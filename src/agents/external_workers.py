@@ -44,6 +44,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional, TypedDict
 
@@ -646,7 +647,13 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
             for event in parse(obj):
                 if private_diagnostics:
                     if event.kind == "error":
-                        event = _personal_codex_error(event.text)
+                        detail = obj.get("error")
+                        code = detail.get("code") if isinstance(detail, dict) else None
+                        event = _personal_codex_error(event.text, code=code or obj.get("code"))
+                        # Some CLI versions end a specific model error with a generic retry/turn.failed.
+                        if (pending_codex_error and pending_codex_error.data.get("model_unavailable")
+                                and event == _personal_codex_error("")):
+                            event = pending_codex_error
                         if kind != "turn.failed":
                             # The CLI emits retry notices as error events before a successful response.
                             pending_codex_error = event
@@ -721,6 +728,10 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
             run.error, run.failure_code = "本机 Codex 没有返回可确认的会话身份", "session_identity"
     if private_diagnostics and not run.error and (run.exit_code != 0 or not codex_turn_completed):
         if pending_codex_error is not None:
+            if pending_codex_error == _personal_codex_error("") and stderr_tail:
+                diagnostic = _personal_codex_error(stderr_tail)
+                if diagnostic.data.get("model_unavailable"):
+                    pending_codex_error = diagnostic
             fold_event(run, pending_codex_error)
         elif run.exit_code == 0:
             run.error = "本机 Codex 没有完成这一轮"
@@ -795,6 +806,54 @@ def _codex_binary_key(binary: str) -> _CodexBinaryKey | None:
     return binary, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
+_MAC_CODEX = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+_OPENAI_CODEX_REQUIREMENT = (
+    '=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"'
+    ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+)
+
+
+def _exec_version(binary: str, scratch: Path) -> tuple[int, ...]:
+    version = _personal_codex_check([binary, "--version"], scratch, _personal_codex_env(scratch))
+    match = _PERSONAL_CODEX_VERSION.fullmatch(version.stdout.decode("ascii", "replace").strip())
+    if version.returncode or not match or match[2] != "0" or int(match[3]) < 172:
+        return ()
+    return tuple(int(part) for part in match[1].split("."))
+
+
+@lru_cache(maxsize=4)
+def _prefer_mac_codex(candidate: _CodexBinaryKey, existing: _CodexBinaryKey | None) -> bool:
+    """Verify the embedded executable before probing it. Never run it with the user's login to compare versions."""
+    binary = candidate[0]
+    try:
+        if Path(binary).resolve(strict=True) != Path(binary):
+            return False
+        with tempfile.TemporaryDirectory(prefix="vortoone-cli-version-") as folder:
+            scratch = Path(folder).resolve()
+            signature = _personal_codex_check(
+                ["/usr/bin/codesign", "--verify", "--strict", "-R" + _OPENAI_CODEX_REQUIREMENT, binary],
+                scratch, {"PATH": os.defpath},
+            )
+            if signature.returncode or _codex_binary_key(binary) != candidate:
+                return False
+            version = _exec_version(binary, scratch)
+            return bool(version and (not existing or version > _exec_version(existing[0], scratch)))
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
+def _personal_codex_exec_binary() -> str | None:
+    """Select once before execution. Managed App Server and external history keep their own pinned CLI."""
+    current = _personal_codex_binary()
+    if (sys.platform != "darwin" or os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1"
+            or worker_home() is not None or os.getenv("VORTOONE_CODEX_BIN", "").strip()):
+        return current
+    candidate = _codex_binary_key(_MAC_CODEX)
+    if candidate and _prefer_mac_codex(candidate, _codex_binary_key(current) if current else None):
+        return _MAC_CODEX
+    return current
+
+
 def _personal_codex_login_info(binary: str, cwd: Path, home: Path) -> tuple[str, str | None]:
     env = _personal_codex_env(home)
     number = None
@@ -823,7 +882,7 @@ def personal_codex_status() -> str:
     """Report local CLI/Login availability without revealing diagnostics or making a model request."""
     if sys.platform != "darwin" or worker_home() is not None:
         return "unsupported"
-    binary = _personal_codex_binary()
+    binary = _personal_codex_exec_binary()
     if binary is None:
         return "missing"
     home = codex_home().expanduser().resolve()
@@ -856,6 +915,7 @@ def personal_codex_availability(*, refresh: bool = False) -> dict[str, str]:
     with _PERSONAL_CODEX_STATUS_LOCK:
         if refresh:
             # A package manager may replace the underlying executable but keep the same launcher.
+            _prefer_mac_codex.cache_clear()
             _personal_codex_cached_status = None
             with _PERSONAL_CODEX_MODELS_LOCK:
                 _personal_codex_cached_models = None
@@ -926,7 +986,7 @@ def personal_codex_models() -> list[PersonalCodexModel]:
     """Prefer the local official catalog, including its visibility rules. Never request a remote refresh."""
     if sys.platform != "darwin" or worker_home() is not None:
         return []
-    binary = _personal_codex_binary()
+    binary = _personal_codex_exec_binary()
     if binary is None:
         return []
     key = _codex_binary_key(binary)
@@ -1042,9 +1102,15 @@ def _personal_codex_port_closed(binary: str, cwd: Path, config: list[str], url: 
         return False
 
 
-def _personal_codex_error(text: str) -> WorkerEvent:
+def _personal_codex_error(text: str, *, code: object = None) -> WorkerEvent:
     # Auth error and command output are not part of this agent's result or logs.
     message = text.lower()
+    model_codes = ("model_not_found", "model_not_supported", "unsupported_model")
+    if (code in model_codes or any(signal in message for signal in model_codes)
+            or "unsupported model" in message or "model not found" in message
+            or re.search(r"\bmodel\b[^\n]{0,120}\b(?:does not exist|is not (?:supported|available))\b", message)):
+        return WorkerEvent("error", "所选模型当前不可用，请更新本机 Codex CLI 或切换模型后重试",
+                           {"model_unavailable": True})
     if any(signal in message for signal in ("usage limit", "rate limit", "quota", "429")):
         return WorkerEvent("error", "Codex 的 ChatGPT 用量已达限制", {"rate_limited": True})
     if any(signal in message for signal in ("401", "unauthorized", "not logged in", "authentication", "login required")):
@@ -1084,7 +1150,7 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
 
     if sys.platform != "darwin" or worker_home() is not None:
         return refused("unsupported")
-    binary = _personal_codex_binary()
+    binary = _personal_codex_exec_binary()
     if binary is None:
         return refused("missing")
     try:

@@ -67,6 +67,18 @@ elif argv[0] == "exec":
         print(json.dumps({"type": "thread.started", "thread_id": thread}))
     print(json.dumps({"type": "item.completed", "item": {"type": "command_execution",
               "command": "fixture-private-command", "aggregated_output": "fixture-sensitive-output", "exit_code": 0}}))
+    if (runtime / "model-error").exists():
+        mode = (runtime / "model-error").read_text()
+        private = "fixture-private prompt /private/credentials"
+        if mode == "stderr":
+            print("model_not_found: " + private, file=sys.stderr)
+            print(json.dumps({"type": "error", "message": private}))
+        else:
+            print(json.dumps({"type": "error", "code": "model_not_found", "message": private}))
+            if mode == "terminal":
+                print(json.dumps({"type": "turn.failed", "error": {"message": private}}))
+        if mode != "recovered":
+            sys.exit(1)
     if (runtime / "fail").exists():
         print("fixture-sensitive-stderr", file=sys.stderr)
         print(json.dumps({"type": "turn.failed", "error": {"message": "429 fixture-sensitive-error"}}))
@@ -190,6 +202,28 @@ async def test_cli_error_keeps_rate_limit_signal_without_raw_diagnostics(fixture
     assert reply.started and not reply.ok and reply.rate_limited and reply.exit_code == 1
     assert "用量" in reply.error
     assert "fixture-sensitive" not in repr(reply) and "fixture-sensitive" not in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["pending", "terminal", "stderr", "recovered"])
+async def test_personal_codex_model_error_is_actionable_and_private(fixture, caplog, mode):
+    (fixture.root / "model-error").write_text(mode)
+    events = []
+    run = await workers.run_personal_codex("fixture-private", str(fixture.project), write=False, on_event=events.append)
+    if mode == "recovered":
+        assert run.ok and not run.error
+    else:
+        assert not run.ok and not run.rate_limited
+        assert run.error == "所选模型当前不可用，请更新本机 Codex CLI 或切换模型后重试"
+    for private in ("fixture-private", "/private/credentials", "model_not_found"):
+        assert private not in repr((run, events)) and private not in caplog.text
+
+
+def test_personal_codex_model_unavailable_classifies_plain_and_structured_errors():
+    for message in ("model_not_found", "The model 'private' does not exist or you do not have access to it.",
+                    "The model is not supported when using Codex with a ChatGPT account."):
+        event = workers._personal_codex_error(message)
+        assert "切换模型" in event.text and "private" not in event.text
+    assert workers._personal_codex_error("404 not found").text == "本机 Codex 执行失败"
 
 
 def test_sandbox_probe_checks_synthetic_links_and_fails_closed_on_no_effect(tmp_path, monkeypatch):
