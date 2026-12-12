@@ -309,6 +309,7 @@ import type {
   HarnessRunResult,
   MainHarnessSessionSummary,
   MergeBranchResult,
+  DeliveryPlan,
   ProjectBranchesResponse,
   ProjectDiffResponse,
   RegisteredProject,
@@ -1100,10 +1101,11 @@ export interface ApiClient {
       orgId: string,
       harnessId?: string,
     ): Promise<{ reset: string[]; mainHarnessSessions: Record<string, MainHarnessSessionSummary> }>;
+    deliveryPlan(orgId: string, projectName: string, branch: string): Promise<DeliveryPlan>;
     projectBranches(orgId: string, projectName: string): Promise<ProjectBranchesResponse>;
     projectDiff(orgId: string, projectName: string, branch: string, base?: string): Promise<ProjectDiffResponse>;
     crossReviewBranch(orgId: string, projectName: string, input: CrossReviewInput): Promise<CrossReviewResult>;
-    mergeProjectBranch(orgId: string, projectName: string, branch: string): Promise<MergeBranchResult>;
+    mergeProjectBranch(orgId: string, projectName: string, branch: string, confirmation: string): Promise<MergeBranchResult>;
     harnessQuotas(orgId: string, refresh?: boolean): Promise<HarnessQuotasResponse>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
@@ -1723,7 +1725,7 @@ export interface ApiClient {
     channelCodexReceipt(orgId: string, channelId: string, id: string): Promise<ChannelCodexReceipt>;
     deliveryCard(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
     /** 所有者推送交付分支并开 PR（没有远端的仓库在本地合入）。 */
-    publishDelivery(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
+    publishDelivery(orgId: string, channelId: string, id: string, confirmation: string): Promise<DeliveryCard>;
     /** 测试结论。 */
     verdict(orgId: string, channelId: string, id: string): Promise<Verdict>;
     /** 所有者验收（只在通过时）：规格书原话题收到「已交付」。 */

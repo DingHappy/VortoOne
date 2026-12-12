@@ -8749,6 +8749,15 @@ export interface CrossReviewResult {
   error: string | null;
 }
 
+/** Owner-only local preflight. Git locations and credentials stay on the workspace host. */
+export interface DeliveryPlan {
+  mode: "pull_request" | "local_merge";
+  branch: string;
+  base: string;
+  head: string;
+  confirmation: string;
+}
+
 export interface MergeBranchResult {
   ok: boolean;
   /** pull_request：已推送并开 PR（合并留给代码托管平台）；local_merge：仓库没有远端，已在本地合入。 */

@@ -76,7 +76,7 @@ def attach_channel_delivery(root: str, task, card_id: str) -> dict | None:
 
     return register_delivery(root, task, card_id, actor=Principal(OWNER, views.owner_id(root), root),
                              service=app_channels.channels(root), agent_id=views.member_agent_id,
-                             mentions=app_channel_agents._MENTION.findall)
+                             mentions=app_channel_agents.mention_handles)
 
 
 @contextmanager

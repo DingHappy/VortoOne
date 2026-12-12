@@ -13,7 +13,8 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
-import { DeliveryResultNote, deliverLabel } from "@/components/DeliveryResultNote";
+import { DeliveryAction } from "@/components/DeliveryAction";
+import { DeliveryResultNote } from "@/components/DeliveryResultNote";
 
 const DELIVERY_BRANCH_RE = /\bvorto\/team-[a-zA-Z0-9._-]+\b/;
 
@@ -25,7 +26,7 @@ export function extractDeliveryBranch(body: string): string | null {
 /**
  * 频道消息内嵌「交付分支卡片」（仅 Owner 可见）：
  * 当专员在 `#channel` 交回 `vorto/team-*` 本地交付分支时，消息下方直接展示紧凑交互卡，
- * 支持就地展开 Diff、指定另一台外部 Harness 做交叉 Review，以及推送分支并开 PR（合并经 CI 在代码托管平台完成）。
+ * 支持就地展开 Diff、指定另一台外部 Harness 做交叉 Review，以及核实目标后推送开 PR 或合入本地分支。
  */
 export function InlineDeliveryBranchCard({ body }: { body: string }) {
   const branch = useMemo(() => extractDeliveryBranch(body), [body]);
@@ -81,7 +82,7 @@ function InlineDeliveryBranchCardInner({
       `- **交付分支**: \`${branch}\``,
       mergeResult?.ok
         ? mergeResult.mode === "pull_request"
-          ? `- **交付状态**: 已推送并开 PR${mergeResult.prUrl ? `（${mergeResult.prUrl}）` : ""}`
+          ? `- **交付状态**: 已推送${mergeResult.prUrl ? `并开 PR（${mergeResult.prUrl}）` : ""}`
           : `- **交付状态**: 已在本地合入（\`${mergeResult.commitSha}\`）`
         : `- **交付状态**: 待交付`,
       "",
@@ -144,7 +145,14 @@ function InlineDeliveryBranchCardInner({
               aria-label={zh ? "所属 Git 项目" : "Git project"}
               value={projectName}
               disabled={busy}
-              onValueChange={setSelectedProject}
+              onValueChange={(next) => {
+                setSelectedProject(next);
+                setReviewResult(null);
+                setMergeResult(null);
+                setArchivedSlug(null);
+                mergeBranch.reset();
+                crossReview.reset();
+              }}
               options={projects.map((p) => ({ value: p.name, label: p.name }))}
             />
           ) : (
@@ -182,18 +190,20 @@ function InlineDeliveryBranchCardInner({
               </Button>
             </>
           )}
-          <Button
-            size="sm"
-            variant="primary"
-            loading={mergeBranch.isPending}
-            disabled={busy || Boolean(mergeResult?.ok)}
-            onClick={() => {
-              setMergeResult(null);
-              mergeBranch.mutate(branch, { onSuccess: (data) => setMergeResult(data) });
-            }}
-          >
-            {mergeResult?.ok ? (zh ? "已交付" : "Delivered") : deliverLabel(zh)}
-          </Button>
+          {mergeResult?.ok ? (
+            <Chip tone="done">{zh ? "已交付" : "Delivered"}</Chip>
+          ) : (
+            <DeliveryAction
+              orgId={orgId}
+              project={projectName}
+              branch={branch}
+              size="sm"
+              variant="primary"
+              loading={mergeBranch.isPending}
+              disabled={busy}
+              onConfirm={(confirmation) => mergeBranch.mutate({ branch, confirmation }, { onSuccess: setMergeResult })}
+            />
+          )}
           {archivedSlug ? (
             <Link
               to="/org/$orgId/wiki/$slug"
