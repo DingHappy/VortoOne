@@ -674,14 +674,15 @@ class MemberAccounts:
 
     # ── 改登录邮箱（2026-11-24）───────────────────────────────────────────────
 
-    def recently_signed_in(self, account_id: str, token: str, *, now: Optional[datetime] = None) -> bool:
-        """这次的会话是 10 分钟内凭密码登录的。"""
+    def recently_signed_in(self, account_id: str, token: str, *, now: Optional[datetime] = None,
+                           within: timedelta = PASSWORD_REAUTH) -> bool:
+        """这次的会话是 ``within``（默认 10 分钟）内凭密码登录的。"""
         with _LOCK:
             state = self._load()
         moment = now or _now()
         session = self._valid_session(state, _digest(token), moment)
         return (session is not None and session["account"] == account_id and session.get("password_verified") is True
-                and _iso(moment - PASSWORD_REAUTH) < str(session.get("created") or "") <= _iso(moment))
+                and _iso(moment - within) < str(session.get("created") or "") <= _iso(moment))
 
     def _held(self, state: Dict[str, Any], account_id: str, address: str) -> bool:
         return any(key != account_id and item.get("email") == address for key, item in state["accounts"].items())

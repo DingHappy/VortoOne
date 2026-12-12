@@ -23,14 +23,15 @@ from src.workflow.members.registry import MemberRegistry
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, WikiError
 from ._common import (
-    _EMPTY,
-    _NEEDS_OWNER,
-    _NOT_MEMBER,
-    _ORG,
     _body,
+    _EMPTY,
     _error,
     _known_agent,
+    _manager,
+    _NEEDS_OWNER,
     _no_store,
+    _NOT_MEMBER,
+    _ORG,
     _pkg,
     _staff_of,
     _team_receipt,
@@ -873,18 +874,15 @@ async def import_wiki_project_docs(org_id: str, body: _WikiImportProjectBody, re
     return await _wiki_call(request, org_id, run)
 
 
-@router.get(_ORG + "/team/permissions-matrix")
+@router.get(_ORG + "/team/permissions-matrix", member=member_auth.ALLOW)
 async def team_permissions_matrix(org_id: str, request: Request):
     from src.workflow.team_permissions_matrix import build_team_permissions_matrix
 
     root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
+    if _who(request, root) is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    if not who.is_owner:
-        return _error(403, "forbidden", "团队权限矩阵仅限所有者查看")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
+    if _manager(request, root, "space.manage_posts") is None:
+        return _error(403, "owner_proof_required", "查看团队权限矩阵需要「管理身份组」权限（所有者要已认证的会话）")
 
     def build():
         owner_id = views.owner_id(root)

@@ -60,9 +60,10 @@ def test_permission_row_uses_current_owner_proof_and_denies_existing_member_sess
     path = f"{base}/permissions/post"
     body = {"everyone": 0, "roles": []}
     before = owner.get(f"{base}/roles").json()
-    for member in (ordinary, manager):
-        assert member.put(path, json=body).status_code == 403
-        assert member.patch(f"{base}/roles/everyone", json={"permissions": []}).status_code == 403
+    assert ordinary.put(path, json=body).status_code == 403
+    assert ordinary.patch(f"{base}/roles/everyone", json={"permissions": []}).status_code == 403
+    # 有「管理身份组」也只能动排在自己之后的：这一行会拿掉他自己那个身份组的「发消息」（ADR-039）
+    assert manager.put(path, json=body).status_code == 403
 
     guest = TestClient(home["app"])
     assert guest.put(path, json=body).status_code == 401
@@ -640,9 +641,13 @@ def test_member_removal_preview_matches_existing_delete_permissions(home, monkey
     visitor = TestClient(home["app"], headers=ORIGIN)
     assert visitor.get(path + "/removal").status_code == 401
     assert visitor.delete(path).status_code == 401
-    for session in (member, manager):
-        assert session.get(path + "/removal").status_code == 403
-        assert session.delete(path).status_code == 403
+    assert member.get(path + "/removal").status_code == 403
+    assert member.delete(path).status_code == 403
+    # 有「管理成员」且排在他之前的能看预览（ADR-039）；真移除要 15 分钟内用密码登录过
+    assert manager.get(path + "/removal").status_code == 200
+    refused = manager.delete(path)
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "reauth.sign_in"
+    assert member.get("/api/app/me").status_code == 200
 
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
     blocked = visitor.get(path + "/removal")
