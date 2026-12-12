@@ -78,10 +78,14 @@ async def test_consult_keeps_pending_patch_and_next_edit_explicit(team, dev, mon
                 return rows if len(rows) == n else None
             return (await _until(latest, timeout=30))[-1]
 
-        first = (await reply(1))["meta"]["specCard"]["id"]
+        submitted = (await reply(1))["meta"]
+        assert submitted["runProgress"]["outcome"] in ("submitted", "checked")
+        first = submitted["specCard"]["id"]
         work = await _until(lambda: app_channel_tasks.delivery_work(team.root, first))
         await _say(owner, team, "@alex 上一版为什么要修改 app.txt？", threadId=root, codexOverride=ask)
-        assert (await reply(2))["body"] == "已读"
+        answer = await reply(2)
+        assert answer["body"] == "已读"
+        assert "outcome" not in answer["meta"]["runProgress"]
         assert app_channel_tasks.delivery_work(team.root, first) == work
         await _say(owner, team, "@alex 补充一行说明", threadId=root)
         second = (await reply(3))["meta"]["specCard"]["id"]

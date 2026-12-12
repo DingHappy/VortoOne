@@ -1845,6 +1845,20 @@
     "failedChecks": "检查失败或未完成",
     "filesChanged_one": "改动 {{count}} 个文件",
     "filesChanged_other": "改动 {{count}} 个文件",
+    "requirement": {
+      "original": "原始要求",
+      "addition": "补充要求",
+      "followup": "后续要求"
+    },
+    "unlocated_one": "{{count}} 项要求未找到对应改动",
+    "unlocated_other": "{{count}} 项要求未找到对应改动",
+    "located_one": "查看 {{count}} 项要求的对应改动位置",
+    "located_other": "查看 {{count}} 项要求的对应改动位置",
+    "checkDraft": "请补上以下要求中尚未处理的部分。",
+    "unavailable_one": "{{count}} 条要求的来源已变化，请核对原话题。",
+    "unavailable_other": "{{count}} 条要求的来源已变化，请核对原话题。",
+    "requestOnDelivery": "去原话题要求修改",
+    "draftBusy": "已保留当前草稿，请先处理输入框里的内容或回复，再要求修改。",
     "reviewFiles": "查看改动文件",
     "checkScope": "检查命令",
     "reviewRisks": "验收前请留意",
@@ -1852,6 +1866,10 @@
     "binaryChange": "请在本机核对二进制文件的变化。",
     "modeChanged": "文件权限或类型发生了变化。",
     "pendingReview": "待验收",
+    "textReviewScope": "验收后，频道成员可以查看这一版。系统不会代你对外发布或发送。",
+    "textPrivate": "验收前，只有发起人和工作空间所有者能查看草稿。",
+    "textChangeNote": "希望这一版怎么改？",
+    "textSendBack": "提交修改要求",
     "pendingAdditions": "补充要求待处理",
     "acceptedLocally": "已验收",
     "pendingPush": "等所有者确认交付方式",
@@ -1952,6 +1970,87 @@
     "review": "核对"
   },
   "runProgress": {
+    "stage": {
+      "checking": "正在核对资料",
+      "investigating": "正在排查原因",
+      "planning": "正在整理方案",
+      "implementing": "正在落实要求",
+      "fixing": "已定位原因，正在修复",
+      "reviewing": "正在核对改动"
+    },
+    "intent": {
+      "answer": "正在分析问题",
+      "result": "正在处理交付要求",
+      "open": "正在梳理需求",
+      "followup": "正在落实补充要求"
+    },
+    "outcome": {
+      "submitted": "已交回改动",
+      "checked": "已交回改动，所选检查通过"
+    },
+    "checkingChanges": "已修改，正在检查",
+    "records": "查看过程",
+    "latest": "{{name}} 的进展说明",
+    "actions": "最近操作",
+    "timing": "执行与耗时明细",
+    "request": "本次要求",
+    "additional": "补充要求",
+    "activity": {
+      "active": {
+        "reading": "正在查看文件",
+        "searching": "正在搜索",
+        "editing": "正在修改文件",
+        "testing": "正在运行检查",
+        "command": "正在运行命令",
+        "tool": "正在使用工具"
+      },
+      "completed": {
+        "reading": "已查看文件",
+        "searching": "已完成搜索",
+        "editing": "已修改文件",
+        "testing": "已运行检查",
+        "command": "已执行命令",
+        "tool": "已调用工具"
+      },
+      "failed": {
+        "reading": "上次读取文件失败",
+        "searching": "上次搜索失败",
+        "editing": "上次修改文件失败",
+        "testing": "上次检查出错",
+        "command": "上条命令出错",
+        "tool": "上次工具调用失败"
+      }
+    },
+    "blocker": {
+      "approval": "等待审批",
+      "input": "等待人工处理",
+      "quota": "用量已达上限",
+      "login": "需要重新登录",
+      "model": "所选模型不可用",
+      "unavailable": "执行器不可用",
+      "timeout": "执行超时",
+      "busy": "会话正忙",
+      "verification": "交付检查未通过",
+      "no_changes": "没有文件改动",
+      "context": "工作依据已变化",
+      "failed": "执行失败",
+      "interrupted": "执行已中断"
+    },
+    "next": {
+      "approval": "请审批人核对操作内容和授权范围。",
+      "input": "请查看当前请求，确认需要谁处理。",
+      "quota": "额度恢复后，请先确认任务是否已继续。",
+      "login": "请由账号持有人在运行智能体的设备上重新登录。",
+      "model": "请让工作区所有者检查成员的模型设置。",
+      "unavailable": "请让工作区所有者检查执行设备和连接。",
+      "timeout": "请先核对已完成的部分，再决定是否继续。",
+      "busy": "请等当前操作结束，避免重复发起。",
+      "verification": "请核对检查结果，修复问题后再验收。",
+      "no_changes": "请查看原话题的说明，确认是否仍需修改。",
+      "context": "请核对最新要求和团队背景，再决定是否继续。",
+      "failed": "请核对原请求和已有结果，再决定是否重试。",
+      "interrupted": "请核对已完成的部分，再决定从哪里继续。"
+    },
     "waitingOutput": "等待首次输出",
     "took": "用时 {{duration}}",
     "queued": "排队中",
@@ -1975,7 +2074,13 @@
     "repliedAt": "回复已发出"
   },
   "projectProgress": {
-    "review": "待验收 v{{version}}",
+    "writing": "正在撰写",
+    "yours": "等你验收 v{{version}}",
+    "checkRequirements_one": "v{{version}} · {{count}} 项待核对",
+    "checkRequirements_other": "v{{version}} · {{count}} 项待核对",
+    "updating": "补充要求待处理",
+    "changed": "请核对最新依据",
+    "review": "v{{version}} 已提交",
     "more": "查看全部 {{total}} 项工作",
     "less": "收起工作列表",
     "once": "仅本次",

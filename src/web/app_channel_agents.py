@@ -236,6 +236,12 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     if (not is_handoff(message) and message.get("author") == {"type": "person", "id": actor.id}
             and staff in mention_handles(message["body"])):
         expected = expectation(message["body"])
+        if (not (continuation or spec or bindings or codex_override or agent.get("writesCode")
+                 or agent.get("localSubscription")) and agent.get("joinable")):
+            from src.web import app_channel_reports
+
+            if app_channel_reports.receive(root, service, actor, message, staff, agent["id"], replayed=replayed):
+                return
         if continuation:
             if spec or continuation["agent"] != agent["id"]:
                 raise ValueError("补充要求涉及的成员或规格已变化")
@@ -390,6 +396,13 @@ def recommendation_task(root: str, channel_id: str, task_id: str) -> BackgroundT
     return task if task.collaboration["dispatch"]["channel"].get("id") == channel_id else None
 
 
+def _refusal(error):
+    from src.workflow.members.registry import Damaged, Refused
+    if isinstance(error, Damaged) or (isinstance(error, OSError) and not isinstance(error, Refused)):
+        return "没能接这件事，请让工作区所有者检查本机服务。"
+    return f"没能接这件事：{error}"
+
+
 def answered(root: str, service, actor, card: Dict[str, Any], message: Dict[str, Any]) -> None:
     """有人答了选择卡：答案那条消息交给发卡的 agent 接着做（不用再 @）。要在事件循环线程里调用。"""
     from src.workflow.members.registry import Damaged, Missing, Refused
@@ -397,7 +410,7 @@ def answered(root: str, service, actor, card: Dict[str, Any], message: Dict[str,
     try:
         _start(root, service, actor, card["channel"], message, thread, card["staff"])
     except (ValueError, Refused, Missing, Damaged, OSError) as error:
-        _say(root, card["channel"], card["staff"], thread, f"没能接这件事：{error}", f"refused:{message['id']}:{card['staff']}")
+        _say(root, card["channel"], card["staff"], thread, _refusal(error), f"refused:{message['id']}:{card['staff']}")
 
 
 def artifact(root: str, card: Dict[str, Any]) -> Dict[str, Any]:
@@ -449,7 +462,11 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
             continue
         try:
             if replayed:
+                from src.web.app_channel_reports import already_routed
                 from src.workflow.members.channel_history import AGENT_AUTHOR
+
+                if already_routed(root, actor, channel_id, message["id"], staff):
+                    continue
                 author = AGENT_AUTHOR + views.member_agent_id(root, staff)
                 if service.history.has_client_message(channel_id, author, f"refused:{message['id']}:{staff}"):
                     continue
@@ -458,7 +475,7 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
             _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed,
                    codex_override=codex_override)
         except (ValueError, Refused, Missing, Damaged, OSError) as error:
-            _say(root, channel_id, staff, thread, f"没能接这件事：{error}", f"refused:{message['id']}:{staff}")
+            _say(root, channel_id, staff, thread, _refusal(error), f"refused:{message['id']}:{staff}")
 
 
 def _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
@@ -539,31 +556,41 @@ def _deliver(root, task, dispatch, where):
     from src.workflow.members.registry import Damaged, Missing, Refused
     from src.workflow.staff.channel_context import ChannelEvidenceChanged, require_current_context
 
-    reply_to = authorize = None
-    if dispatch.get("channel_mention_by"):
-        reply_to = where.get("message")                 # 回答挂在叫它的那条消息下面
+    mentioned = bool(dispatch.get("channel_mention_by"))
+    progress = run_progress(task) if mentioned else None
+    reply_to = where.get("message") if mentioned else None
+    round_number = (task.collaboration or {}).get("round") or 1
+    client = f"{task.id}:{round_number}"
+    service = app_channels.channels(root)
+
+    def check_mention(state):
+        if mentioned:
+            service.check_task_mention(task, state=state)
+
+    authorize = check_mention if mentioned else None
     # A developer may stop and explain a blocker without changing files. A worker's
     # explanation requires the same live membership and evidence checks as a successful reply.
     from src.agents.team_delivery import NO_CHANGES
-    stopped_without_patch = (task.status == "failed" and dispatch.get("channel_mention_by")
+    stopped_without_patch = (task.status == "failed" and mentioned
                              and task.error == NO_CHANGES
                              and (task.collaboration.get("delivery") or {}).get("error") == NO_CHANGES
                              and bool(str(task.result or "").strip()))
     if task.status == "done" or stopped_without_patch:
-        service = app_channels.channels(root)
-
         def authorize(state):
-            if dispatch.get("channel_mention_by"):
-                service.check_task_mention(task, state=state)
+            check_mention(state)
             require_current_context(root, task, state=state)
 
         try:
-            if dispatch.get("channel_mention_by"):
-                service.check_task_mention(task)
+            check_mention(None)
             require_current_context(root, task)
         except ChannelEvidenceChanged as error:
-            _say(root, where["id"], str(dispatch["member"]), where["thread"], str(error),
-                 f"{task.id}:{task.collaboration.get('round', 1)}:stale-evidence", reply_to=reply_to)
+            # Replaying a delivered answer after evidence changed must not post a second outcome.
+            from src.workflow.members.channel_history import AGENT_AUTHOR
+            author = AGENT_AUTHOR + views.member_agent_id(root, str(dispatch["member"]))
+            if not service.history.has_client_message(where["id"], author, f"{client}:stale-evidence"):
+                _say(root, where["id"], str(dispatch["member"]), where["thread"], str(error), client,
+                     reply_to=reply_to, authorize=check_mention,
+                     progress={"phase": "failed", "blocker": "context"} if mentioned else None)
             return
         except (Damaged, Missing, Refused, OSError, ValueError):
             return
@@ -571,11 +598,19 @@ def _deliver(root, task, dispatch, where):
     elif task.status == "cancelled":
         text = "这件事被停止了。"
     else:
-        text = "没能完成：" + (" ".join(str(task.error or "执行中断").split())[:300])
+        # task.error can contain CLI output, local paths and provider diagnostics.
+        reason = (progress or {}).get("blocker")
+        if reason == "context":
+            text = str(ChannelEvidenceChanged())
+        elif reason == "quota":
+            text = "订阅额度已用完，这次没能完成请求。"
+        elif task.error == "Codex 没有返回回答，请重试":
+            text = "Codex 没有返回回答，请重试。"
+        else:
+            text = "这次没能完成请求。"
     if where.get("continuationOf") and task.status != "done":
         from src.workflow.board.channel_additions import UNRESOLVED
         text += "\n" + UNRESOLVED
-    round_number = (task.collaboration or {}).get("round") or 1
     # 开发 agent 交回了分支：回答带上交付卡（ADR-038 第 3 步）。记卡失败不挡回答本身
     delivery = None
     try:
@@ -584,10 +619,10 @@ def _deliver(root, task, dispatch, where):
     except Exception:  # noqa: BLE001
         log.warning("记交付卡失败", exc_info=True)
     # 做完了：这件事发的投票、选择卡跟着回答一起出现；没做完的不发卡片
-    message = _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
+    message = _say(root, where["id"], str(dispatch["member"]), where["thread"], text, client,
                    cards_of=task.id if task.status == "done" else None, reply_to=reply_to, authorize=authorize,
                    card=f"spec:delivery:{delivery['id']}" if delivery else None,
-                   progress=run_progress(task) if dispatch.get("channel_mention_by") else None)
+                   progress=progress)
     if delivery and message:
         app_deliveries.attach(root, delivery["id"], message["id"])
         # Only a new, isolated owner run can create a review. Sweep retries an interrupted
@@ -612,7 +647,12 @@ def on_update(root: str, task: Any) -> None:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        loop.create_task(asyncio.to_thread(sync_message_task, root, task))
+        if task.id.startswith("task-report-") and task.status in _TERMINAL:
+            from src.web import app_channel_reports
+
+            loop.create_task(app_channel_reports.complete(root, task.id))
+        else:
+            loop.create_task(asyncio.to_thread(sync_message_task, root, task))
         return
     if not dispatch.get("channel") or dispatch.get("mission") or task.status not in _TERMINAL:
         return                                  # Mission 的一步由 app_missions 交回并接着派下一步
@@ -657,12 +697,24 @@ def sweep(root: str) -> None:
             deliver(root, task)
 
 
+def _approval_pending(root, task):
+    card = task.collaboration.get("approval")
+    if task.status != "blocked" or not isinstance(card, dict) or card.get("status") != "pending":
+        return False
+    from src.scheduling.staff_runner import get_staff_service
+    try:
+        current = get_staff_service(root).actions.view(task.id)
+        return current["status"] == "pending" and current["digest"] == card.get("digest")
+    except (ValueError, KeyError, TypeError, OSError):
+        return False
+
+
 def runs(root: str, channel_id: str) -> List[Dict[str, Any]]:
     """频道里 agent 正在做的事（调用方已核对看的人能读这个频道）。"""
     rows = []
     for task in TaskLedger(root).active_channel_records(channel_id):
         where = task.collaboration["dispatch"]["channel"]
-        progress = run_progress(task)
+        progress = run_progress(task, approval_pending=_approval_pending(root, task))
         rows.append({"runId": task.id, "agentId": views.member_agent_id(root, str(task.collaboration["dispatch"]["member"])),
                      "channelId": channel_id, "threadId": where["thread"], "triggerMessageId": where["message"],
                      "status": "queued" if task.status == "queued" else "running",

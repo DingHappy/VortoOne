@@ -79,6 +79,23 @@ _ENGINE_TIMINGS = ("engine_started_at", "first_output_at", "engine_finished_at")
 
 
 @dataclass(frozen=True)
+class ExecutionActivity:
+    """One bounded observation, deliberately unable to carry free-form details."""
+    kind: str
+    state: str
+    at: float
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("reading", "searching", "editing", "testing", "command", "tool"):
+            raise ValueError("invalid activity kind")
+        if self.state not in ("active", "completed", "failed"):
+            raise ValueError("invalid activity state")
+        _number(self.at, "activity time")
+        if not 0 < self.at < 253402300800:
+            raise ValueError("invalid activity time")
+
+
+@dataclass(frozen=True)
 class ExecutionProgress:
     summary: str = ""
     completed_steps: int | None = None
@@ -87,9 +104,18 @@ class ExecutionProgress:
     engine_started_at: float | None = None
     first_output_at: float | None = None
     engine_finished_at: float | None = None
+    activities: tuple[ExecutionActivity, ...] = ()
+    reported_stage: str = ""
 
     def __post_init__(self) -> None:
         _text(self.summary, "progress summary")
+        if self.reported_stage not in ("", "checking", "investigating", "planning", "implementing", "fixing", "reviewing"):
+            raise ValueError("invalid reported stage")
+        if not isinstance(self.activities, tuple) or len(self.activities) > 5 or any(
+                not isinstance(step, ExecutionActivity) for step in self.activities):
+            raise ValueError("invalid activity list")
+        if any(a.state == "active" or a.at > b.at for a, b in zip(self.activities, self.activities[1:])):
+            raise ValueError("invalid activity order")
         for name in _ENGINE_TIMINGS:
             if (stamp := getattr(self, name)) is not None:
                 _number(stamp, name)
@@ -201,6 +227,8 @@ class ExecutionSnapshot:
         _text(self.native_state, "native state")
         if not isinstance(self.progress, ExecutionProgress):
             raise ValueError("invalid progress")
+        if self.progress.activities and self.progress.activities[-1].at > self.observed_at:
+            raise ValueError("activity after observation")
         if self.result is not None and not isinstance(self.result, ExecutionResult):
             raise ValueError("invalid result")
         if self.error is not None and not isinstance(self.error, ExecutionFailure):
@@ -212,6 +240,12 @@ class ExecutionSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if not self.progress.reported_stage:
+            del data["progress"]["reported_stage"]
+        if self.progress.activities:
+            data["progress"]["activities"] = list(data["progress"]["activities"])
+        else:
+            del data["progress"]["activities"]
         for name in _ENGINE_TIMINGS:
             if data["progress"][name] is None:
                 del data["progress"][name]
@@ -272,11 +306,16 @@ class ExecutionSnapshot:
         _text(native_state, "native state")
         if unknown_state and not native_state:
             native_state = str(raw_state)
+        progress = fields(value.get("progress", {}), (
+            "summary", "completed_steps", "total_steps", *_ENGINE_TIMINGS, "activities", "reported_stage"))
+        activities = progress.pop("activities", [])
+        if not isinstance(activities, list) or len(activities) > 5 or any(
+                not isinstance(item, dict) or set(item) != {"kind", "state", "at"} for item in activities):
+            raise ValueError("invalid activity list")
         try:
             return cls(ref=ref(value.get("ref")), state=state, observed_at=value["observed_at"],
                        native_state=native_state,
-                       progress=ExecutionProgress(**fields(value.get("progress", {}), (
-                           "summary", "completed_steps", "total_steps", *_ENGINE_TIMINGS))),
+                       progress=ExecutionProgress(**progress, activities=tuple(ExecutionActivity(**a) for a in activities)),
                        result=result, error=error, features=frozenset(features))
         except (KeyError, TypeError) as exc:
             raise ValueError("incomplete execution snapshot") from exc

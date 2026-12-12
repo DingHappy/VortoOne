@@ -248,6 +248,10 @@ async def sweep(root):
     from src.workflow.board.store import Board
 
     try:
+        from src.web import app_channel_reports
+
+        for task_id in Board(root).pending_report_tasks():
+            await app_channel_reports.complete(root, task_id)
         for task_id in Board(root).pending_addition_tasks():
             app_channel_agents.resume_additions(root, task_id)
     except (OSError, LookupError, ValueError):

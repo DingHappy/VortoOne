@@ -103,7 +103,10 @@ def draft_context(root, task):
         return {}
     messages = task.collaboration["messages"]
     peer = peer_for(root, task, revision - 1)
+    prior = ([m["body"] for m in messages if m["kind"] == "followup" and m["round"] < revision]
+             if task.id.startswith("task-report-") else [])
     return {
+        **({"priorRequirements": prior} if prior else {}),
         "previousSubmission": next((m["body"] for m in reversed(messages)
                                     if m["round"] == revision - 1 and m["kind"] == "submitted"), ""),
         "requestedChanges": next((m["body"] for m in reversed(messages)
@@ -146,7 +149,8 @@ def _past_submissions(root, task):
         yield row
 
 
-def dispatch_view(board, issue, *, submission=None, include_result=False, include_history=False, include_binding=False):
+def dispatch_view(board, issue, *, submission=None, include_result=False, include_history=False, include_binding=False,
+                  report_details=False):
     issue_id = issue["id"]
     job = submission if submission is not None else board.message_task(issue_id)
     if not job or not job["task_id"]:
@@ -158,7 +162,20 @@ def dispatch_view(board, issue, *, submission=None, include_result=False, includ
               and where.get("actorId") == review_actor(job) and isinstance(task.status, str))
     state = (work_state(task) or job["state"]) if linked else job["state"]
     result = {"taskId": task_id, "state": state}
+    report = task_id.startswith("task-report-")
+    if report:
+        result["textDelivery"] = True
+        if linked:
+            result["revision"] = task.collaboration["round"]
+        if not report_details:
+            include_history = False
+            include_result = include_result and linked and state == "done" and task.collaboration["review"] == "accepted"
     managed = linked and is_managed_delivery(task)
+    if (job["follow_dispatch"] and (report or (managed and channel_delivery_id(task)))
+            and board.additions_pending(issue_id)):
+        # Pending input is a property of the work even while the reviewer is
+        # being resolved or a new submission is being attached.
+        result["pendingAdditions"] = True
     if managed and (delivery_id := channel_delivery_id(task)):
         revision = review_revision(task)
         result.update(channelDeliveryId=delivery_id, revision=revision)
@@ -201,7 +218,7 @@ def dispatch_view(board, issue, *, submission=None, include_result=False, includ
         text = str(task.result or "").replace("\0", "").strip()
         if text:
             result["result"] = text[:20000]
-        if peer := peer_for(board.root, task, result["revision"]):
+        if (not report or report_details) and (peer := peer_for(board.root, task, result["revision"])):
             result["peer"] = {"handle": peer.collaboration["dispatch"]["member"],
                               "state": "done" if peer.status == "done" else work_state(peer)}
             if peer.status == "done":
@@ -440,7 +457,8 @@ def require_review_basis(root, actor, task, *, for_continuation=False, state=Non
     from src.workflow.members.team_context import read_context
 
     where = task_origin(task)
-    if not for_continuation and channel_delivery_id(task) and Board(root).additions_pending(where["issueId"]):
+    if (not for_continuation and (channel_delivery_id(task) or task.id.startswith("task-report-"))
+            and Board(root).additions_pending(where["issueId"])):
         raise WorkChanged("仍有补充要求尚未处理，请回到原话题查看新版")
     if not (where.get("specId") or where.get("message")):
         return None
@@ -448,7 +466,7 @@ def require_review_basis(root, actor, task, *, for_continuation=False, state=Non
         # A reserved continuation temporarily owns the Board pointer. Check the immutable
         # review receipt against the same evidence even while that pointer is in flight.
         binding = dict(where)
-        if not for_continuation:
+        if not for_continuation or task.id.startswith("task-report-"):
             binding.update(workTaskId=task.id, workRevision=review_revision(task))
         if delivery_id := channel_delivery_id(task):
             from src.workflow.home_identity import ensure_home_identity
@@ -475,7 +493,8 @@ def require_review_basis(root, actor, task, *, for_continuation=False, state=Non
         raise WorkChanged("本次提交的来源或批准规格已变化，请重新确认工作依据。") from error
 
 
-def review_message_task(board, actor, issue_id, channel_id, handles, decision, staff_service, record_audit):
+def review_message_task(board, actor, issue_id, channel_id, handles, decision, staff_service, record_audit,
+                        *, report_batch=False):
     """Check the submitted version, decide and project the result as one ledger transaction."""
     from src.workflow.board.store import WorkChanged
     from src.workflow.members.registry import Refused
@@ -530,7 +549,8 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
             read_context(root, actor, {key: where[key] for key in ("id", "issueId", "thread", "message")},
                          full_spec=False)
         else:
-            require_review_basis(root, actor, task)
+            require_review_basis(root, actor, task, for_continuation=report_batch and action == "rework"
+                                 and task.id.startswith("task-report-"))
         if action == "peer":
             handle = handles.get(decision.agentId)
             if not handle or handle == task.collaboration["dispatch"]["member"]:

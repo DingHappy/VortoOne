@@ -3,7 +3,7 @@ import { keys, type LiveRun, type Message, runsInChannel } from "@vortoone/clien
 import { channelProjectRows } from "@vortoone/client/lib/channel-project-progress";
 import { progressRows, requestTitle } from "@vortoone/client/lib/channel-run-progress";
 import { ChannelRunRow } from "@/components/ChannelRunProgress";
-import { channelWorkRows } from "@vortoone/client/lib/channel-work-rows";
+import { channelWorkRefreshMs, channelWorkRows } from "@vortoone/client/lib/channel-work-rows";
 import { Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,7 +38,7 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
     retry: false,
     // Refresh pending decisions made on another device. Idle channels don't poll.
     refetchInterval: query => query.state.status === "success" &&
-      query.state.data?.items.some(item => item.deliveryRevision) ? 30_000 : false,
+      channelWorkRefreshMs(query.state.data?.items ?? [], thread),
   });
   const shown = new Set(observed.map(r => r.projectWork?.issueNumber));
   const work = [
@@ -56,6 +56,30 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
     gcTime: 0,
     retry: false,
   });
+  // A local channel can receive the final reply without a socket event. Refresh
+  // its messages and issue only on a transition, never on each board read.
+  const previousDrafts = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!board.data) return;
+    const next = new Map<string, string>();
+    const topics = new Set<string>();
+    let changed = false;
+    for (const item of board.data.items) {
+      if (!item.textDelivery || !item.issueNumber) continue;
+      const stamp = [item.state, item.pendingAdditions, item.deliveryRevision].join(":");
+      next.set(item.id, stamp);
+      if (!previousDrafts.current.has(item.id) || previousDrafts.current.get(item.id) === stamp) continue;
+      changed = true;
+      const topic = item.threadId || item.messageId;
+      if (topic) topics.add(topic);
+    }
+    previousDrafts.current = next;
+    if (!changed) return;
+    void qc.invalidateQueries({ queryKey: keys.issues(org.id) });
+    void qc.invalidateQueries({ queryKey: keys.channelThreads(org.id, channel, "all") });
+    void qc.invalidateQueries({ queryKey: keys.messages(org.id, channel), exact: true });
+    for (const id of topics) void qc.invalidateQueries({ queryKey: keys.thread(org.id, channel, id) });
+  }, [board.data, qc, org.id, channel]);
   const previous = useRef<number[]>([]);
   const numbers = rows.map(row => row.issueNumber).join(",");
   useEffect(() => {
@@ -80,8 +104,11 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
               name={agent?.name ?? t("channel.unknownAgent")} />;
           }
           const review = row.phase === "review";
-          const agent = review ? row.assigneeName : dir.anyAgent(row.agentId)?.name;
-          const status = review ? t("projectProgress.review", { version: row.revision }) : t(`projectProgress.${row.phase}`);
+          const agent = "agentId" in row ? dir.anyAgent(row.agentId)?.name : row.assigneeName;
+          const status = !review ? t(`projectProgress.${row.phase}`)
+            : row.unlocatedRequirements
+              ? t("projectProgress.checkRequirements", { count: row.unlocatedRequirements, version: row.revision })
+              : t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision });
           return (
             <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
               to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(row.issueNumber) }}>

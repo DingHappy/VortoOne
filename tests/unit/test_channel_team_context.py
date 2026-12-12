@@ -77,6 +77,7 @@ async def test_member_run_cannot_return_content_after_shared_evidence_is_withdra
         assert "共享依据已更新" in task.error and not task.result
         replies = await _until(lambda: _agent_replies(team, team.owner, posted["id"]))
     assert all("内部退款规则" not in row["body"] for row in replies)
+    assert replies[0]["meta"]["runProgress"]["blocker"] == "context"
 
 
 async def test_finished_run_is_not_published_after_its_evidence_changes(team):
@@ -89,3 +90,15 @@ async def test_finished_run_is_not_published_after_its_evidence_changes(team):
         assert await asyncio.to_thread(app_channel_agents.deliver, team.root, task) is None
     [notice] = _agent_replies(team, team.owner, posted["id"])
     assert "共享依据已更新" in notice["body"] and team.seen.reply not in notice["body"]
+    assert notice["meta"]["runProgress"]["blocker"] == "context"
+
+
+async def test_later_context_change_does_not_add_a_failure_to_a_delivered_reply(team):
+    fact = team_memory.share(team.root, "refund", "旧的内部退款规则", "owner")
+    async with _client(team, team.member) as member:
+        posted = await _say(member, team, "@helper 按规则处理")
+        [answer] = await _until(lambda: _agent_replies(team, team.owner, posted["id"]))
+        assert answer["meta"]["runProgress"]["phase"] == "replied"
+        team_memory.set_archived(team.root, fact["id"], True)
+        await asyncio.to_thread(app_channel_agents.sweep, team.root)
+        assert _agent_replies(team, team.owner, posted["id"]) == [answer]

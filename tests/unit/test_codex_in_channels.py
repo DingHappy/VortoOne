@@ -268,6 +268,7 @@ async def test_owner_sees_why_codex_stopped_without_a_patch(team, project, monke
     [task] = _tasks(team)
     assert task.status == "failed" and not (reply.get("meta") or {}).get("specCard")
     assert "未找到指定的设置页" in reply["body"] and "没有交付" in reply["body"]
+    assert reply["meta"]["runProgress"]["blocker"] == "no_changes"
     # Delegated messages may share the owner's requester ID. Do not promote their text.
     for author in ({"type": "person", "id": "someone-else"}, {"type": "agent", "id": agent}):
         prompt = app_channel_agents._prompt(team.root, app_channels.channels(team.root), owner, team.channel_id,

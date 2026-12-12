@@ -46,7 +46,7 @@ import { workspaceUsesApi } from "../lib/plan-usage";
 import { learnPlanModels } from "../lib/plans";
 import { setMyReaction } from "../lib/reactions";
 import { recentConversations } from "../lib/recent";
-import { replyOf } from "../lib/reply";
+import { quotedMessageId, replyOf } from "../lib/reply";
 import { firstVisitOf } from "../lib/right-hand";
 import { type LodiPrefs, type LodiPrefsPatch, legacyPatch } from "../lib/right-hand-prefs";
 import { usagePauseRefetchMs } from "../lib/routine-view";
@@ -1348,6 +1348,12 @@ export function useAddChannelMember(orgId: string) {
  */
 export function cacheMessage(qc: ReturnType<typeof useQueryClient>, orgId: string, message: Message) {
   outbox.confirm(orgId, message);
+  // Private assignments post short replies without a live run. Refresh even when
+  // the quoted reply belongs to a thread that isn't currently open.
+  if (message.channelId.startsWith("ch_") && message.author.type === "agent" && quotedMessageId(message.meta)) {
+    const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
+    if (viewer) void qc.invalidateQueries({ queryKey: keys.channelBoard(orgId, message.channelId, viewer) });
+  }
   const channelKey = keys.messages(orgId, message.channelId);
   const key = message.threadId ? keys.thread(orgId, message.channelId, message.threadId) : channelKey;
   const withoutLocal = (list: Message[] | undefined) =>
@@ -1601,6 +1607,13 @@ function cacheSent(qc: QueryClient, orgId: string, message: Message, { clientId,
     ...(opened ? { meta: { ...message.meta, [OPEN_THREAD]: true } } : {}),
   };
   cacheMessage(qc, orgId, echoed);
+  if (message.channelId.startsWith("ch_") && message.author.type === "person" && message.author.id &&
+      (message.mentionedAgentIds?.length || message.body.includes("@") || replyOf(meta))) {
+    void qc.invalidateQueries({ queryKey: keys.channelBoard(orgId, message.channelId, message.author.id) });
+    void qc.invalidateQueries({ queryKey: keys.channelThreads(orgId, message.channelId, "all") });
+    const list = message.threadId ? keys.thread(orgId, message.channelId, message.threadId) : keys.messages(orgId, message.channelId);
+    void qc.invalidateQueries({ queryKey: list, exact: true });
+  }
   if (opened) {
     void qc.invalidateQueries({ queryKey: keys.threads(orgId), predicate: (q) => q.queryKey[3] !== "one" });
   }
@@ -4109,6 +4122,8 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     refetchInterval: ({ state: { data, status } }) => {
       if (status === "error") return false;
       const dispatch = data?.channelDispatch?.state;
+      if (data?.channelDispatch?.textDelivery && (dispatch === "todo" || dispatch === "in_progress" ||
+          (dispatch === "in_review" && data.channelDispatch.pendingAdditions))) return 3_000;
       if (data?.channelDispatch?.projectWork && dispatch === "in_progress") return 3_000;
       const peer = data?.channelDispatch?.peer?.state;
       return dispatch === "todo" || dispatch === "in_progress" || peer === "todo" || peer === "in_progress"

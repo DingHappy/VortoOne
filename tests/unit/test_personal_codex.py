@@ -65,8 +65,31 @@ elif argv[0] == "exec":
     thread = "synthetic-thread" if "--ephemeral" in argv else (runtime / "session").read_text()
     if not (runtime / "no-thread").exists():
         print(json.dumps({"type": "thread.started", "thread_id": thread}))
+    if (runtime / "activities").exists():
+        print((runtime / "activities").read_text())
+    if (runtime / "only-messages").exists():
+        print(json.dumps({"type": "turn.completed", "usage": {"output_tokens": 2}}))
+        sys.exit(0)
     print(json.dumps({"type": "item.completed", "item": {"type": "command_execution",
               "command": "fixture-private-command", "aggregated_output": "fixture-sensitive-output", "exit_code": 0}}))
+    if (runtime / "quota-error").exists():
+        mode = (runtime / "quota-error").read_text()
+        error = {"code": "usage_limit_reached", "message": "fixture-private"}
+        if mode == "direct":
+            print(json.dumps({"type": "turn.failed", "error": error}))
+            sys.exit(1)
+        if mode.startswith("retry"):
+            error = {"message": "429 retrying fixture-private"}
+        print(json.dumps({"type": "error", **error}))
+        if mode == "pending":
+            sys.exit(1)
+        if not mode.endswith("recovered"):
+            print(json.dumps({"type": "turn.failed", "error": {"message": "fixture-private"}}))
+            sys.exit(1)
+    if (runtime / "login-error").exists():
+        print(json.dumps({"type": "error", "code": "login_required", "message": "fixture-private"}))
+        print(json.dumps({"type": "turn.failed", "error": {"message": "fixture-private"}}))
+        sys.exit(1)
     if (runtime / "model-error").exists():
         mode = (runtime / "model-error").read_text()
         private = "fixture-private prompt /private/credentials"
@@ -150,6 +173,7 @@ async def test_other_authentication_and_unknown_status_never_launch(fixture, sta
     assert workers.personal_codex_status() == "signed_out"
     run = await workers.run_personal_codex("fixture only", str(fixture.project), write=True)
     assert not run.started and run.failure_code == "unavailable" and not (fixture.root / "launch").exists()
+    assert run.execution_report.error.code == "login_required"
     assert status not in run.error
 
 
@@ -186,6 +210,90 @@ async def test_subscription_launch_uses_scoped_profile_and_stdin(fixture, write)
     assert not any("fixture-private" in repr(event) or "fixture-sensitive" in repr(event) for event in events)
 
 
+def _messages(fixture, *texts):
+    (fixture.root / "activities").write_text("\n".join(json.dumps({
+        "type": "item.completed", "item": {"type": "agent_message", "text": text}}) for text in texts))
+
+
+@pytest.mark.parametrize("consult", [True, False])
+async def test_channel_reports_are_optional_private_and_never_an_answer(fixture, consult):
+    from src.agents.team_engines import run_cli_developer
+
+    reports, receipts = [], []
+    ref = workers.ExecutionRef("codex", "staff-test", "run", task_id="task-channel-test")
+    session = SimpleNamespace(execution=SimpleNamespace(ref=ref),
+                              remember=lambda thread, **kwargs: receipts.append(thread))
+    _messages(fixture, "【VortoOne进展】正在核对资料", "【VortoOne进展】正在核对资料", "【VortoOne进展】正在排查原因",
+              "【VortoOne进展】正在整理方案", "【VortoOne进展】正在落实要求", "【VortoOne进展】已定位原因，正在修复",
+              "【VortoOne进展】正在核对改动", "【VortoOne进展】未知", "【VortoOne进展】正在核对资料\nfixture-private",
+              "fixture-private【VortoOne进展】正在核对资料")
+    result = await run_cli_developer("codex", "gpt-5.4", "fixture", timeout=30, child_id=ref.task_id,
+        workdir=str(fixture.project), execution_ref=ref, on_snapshot=reports.append,
+        personal_codex=True, channel_session=session, consult=consult)
+    prompt = json.loads((fixture.root / "launch").read_text())["stdin"]
+    assert "【VortoOne进展】正在核对资料" in prompt and ("【VortoOne进展】正在落实要求" in prompt) is not consult
+    assert result.text == "Synthetic answer" and not result.error and receipts == [_SESSION]
+    before_output = [s for s in reports if s.progress.reported_stage and not s.progress.first_output_at]
+    expected = ["checking", "investigating", "planning"]
+    assert [s.progress.reported_stage for s in before_output] == (
+        expected if consult else [*expected, "implementing", "fixing", "reviewing"])
+    assert all(s.result is None for s in before_output)
+    assert reports[-1].result.usage.output_tokens == 6
+    assert "【VortoOne进展】" not in repr(reports) and "fixture-private" not in repr(reports)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_progress_is_reserved_only_for_opted_in_channels(fixture, enabled):
+    (fixture.root / "only-messages").touch()
+    _messages(fixture, "【VortoOne进展】正在核对资料", "【VortoOne进展】正在核对资料\nfixture-private")
+    events = []
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=True,
+        persist_session=True, channel_stages=enabled, on_event=events.append)
+    assert run.ok and run.usage == {"output_tokens": 2}
+    if enabled:
+        assert not run.final_text and run.first_output_at is None
+        assert "fixture-private" not in repr((events, run))
+        assert not any(e.kind == "message" for e in events + run.events)
+    else:
+        assert run.final_text == "【VortoOne进展】正在核对资料\nfixture-private"
+        assert not run.reported_stage
+
+
+async def test_normal_progress_heading_remains_a_valid_answer(fixture):
+    (fixture.root / "only-messages").touch()
+    _messages(fixture, "【进展】已按要求整理表格")
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                            persist_session=True, channel_stages=True)
+    assert run.ok and run.final_text == "【进展】已按要求整理表格" and not run.reported_stage
+
+
+async def test_identity_change_clears_channel_report(fixture):
+    _messages(fixture, "【VortoOne进展】正在整理方案")
+    (fixture.root / "second-thread").touch()
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                            persist_session=True, channel_stages=True)
+    assert run.failure_code == "session_identity" and not run.reported_stage
+    assert not run.execution_report.progress.reported_stage
+
+
+async def test_private_activities_keep_only_display_categories(fixture):
+    snapshots, events = [], []
+    command = {"type": "command_execution", "command": "rg fixture-private /private/credentials"}
+    changes = {"type": "file_change", "changes": [{"path": "/private/credentials"}]}
+    (fixture.root / "activities").write_text("\n".join(json.dumps({"type": phase, "item": item})
+        for item in (command, changes) for phase in ("item.started", "item.completed")))
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=True, persist_session=True,
+                                           on_snapshot=snapshots.append, on_event=events.append)
+    assert run.ok
+    first = next(s.progress for s in snapshots if s.progress.activities)
+    assert first.first_output_at is None and first.activities[-1].state == "active"
+    assert [(a.kind, a.state) for a in snapshots[-1].progress.activities] == [
+        ("searching", "completed"), ("editing", "completed"), ("command", "completed")]
+    assert not any(e.kind == "activity" for e in events)
+    for private in ("fixture-private", "/private/credentials", "fixture-sensitive"):
+        assert private not in repr((events, snapshots, run))
+
+
 async def test_fresh_sandbox_probe_failure_or_resident_mode_never_launches(fixture, monkeypatch):
     monkeypatch.setattr(workers, "_personal_codex_isolated", lambda *args: False)
     result = await workers.run_personal_codex("fixture only", str(fixture.project), write=False)
@@ -196,10 +304,34 @@ async def test_fresh_sandbox_probe_failure_or_resident_mode_never_launches(fixtu
     assert not result.started and not (fixture.root / "launch").exists()
 
 
+async def test_private_login_failure_survives_generic_terminal_error(fixture):
+    (fixture.root / "login-error").touch()
+    reply = await workers.run_personal_codex("fixture", str(fixture.project), write=False)
+    assert not reply.ok and not reply.rate_limited and reply.execution_report.error.code == "login_required"
+    assert "fixture-private" not in repr(reply)
+
+
+@pytest.mark.parametrize("mode, expected", [
+    ("direct", "rate_limited"), ("pending", "rate_limited"), ("terminal", "rate_limited"),
+    ("retry", "backend_error"), ("recovered", None), ("retry-recovered", None),
+])
+async def test_subscription_limit_display_requires_specific_evidence_and_a_failed_turn(fixture, mode, expected):
+    (fixture.root / "quota-error").write_text(mode)
+    snapshots = []
+    reply = await workers.run_personal_codex("fixture", str(fixture.project), write=False, on_snapshot=snapshots.append)
+    assert reply.ok == (expected is None)
+    assert not reply.rate_limited  # A display hint cannot put this worker into the scheduler's wait queue.
+    assert (snapshots[-1].error.code if snapshots[-1].error else None) == expected
+    if reply.ok:
+        assert all(s.error is None for s in snapshots)
+    assert "fixture-private" not in repr((reply, snapshots))
+
+
 async def test_cli_error_keeps_rate_limit_signal_without_raw_diagnostics(fixture, caplog):
     (fixture.root / "fail").touch()
     reply = await workers.run_personal_codex("fixture only", str(fixture.project), write=True)
     assert reply.started and not reply.ok and reply.rate_limited and reply.exit_code == 1
+    assert reply.execution_report.error.code == "rate_limited"
     assert "用量" in reply.error
     assert "fixture-sensitive" not in repr(reply) and "fixture-sensitive" not in caplog.text
 
@@ -213,6 +345,7 @@ async def test_personal_codex_model_error_is_actionable_and_private(fixture, cap
         assert run.ok and not run.error
     else:
         assert not run.ok and not run.rate_limited
+        assert run.execution_report.error.code == "model_unavailable"
         assert run.error == "所选模型当前不可用，请更新本机 Codex CLI 或切换模型后重试"
     for private in ("fixture-private", "/private/credentials", "model_not_found"):
         assert private not in repr((run, events)) and private not in caplog.text
@@ -354,7 +487,7 @@ async def test_unconfirmed_thread_does_not_return_a_reply_or_new_thread(fixture,
     run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
                                            persist_session=True, resume_session_id=expected, on_event=events.append)
     assert run.started and not run.ok and run.failure_code == code
-    assert not run.session_id and not run.final_text
+    assert not run.session_id and not run.final_text and not run.execution_report.progress.activities
     assert not any(event.data.get("session_id") == _OTHER_SESSION for event in events)
     assert "fixture-private" not in run.error
 

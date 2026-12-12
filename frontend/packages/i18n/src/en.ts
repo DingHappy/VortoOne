@@ -2007,6 +2007,16 @@ export const en = {
     failedChecks: "Checks failed or could not finish",
     filesChanged_one: "{{count}} file changed",
     filesChanged_other: "{{count}} files changed",
+    requirement: { original: "Original request", addition: "Added request", followup: "Follow-up" },
+    unlocated_one: "No matching change found for {{count}} request",
+    unlocated_other: "No matching change found for {{count}} requests",
+    located_one: "View the matching change for {{count}} request",
+    located_other: "View matching changes for {{count}} requests",
+    checkDraft: "Please add anything still missing from these requests.",
+    unavailable_one: "The source for {{count}} request changed. Check the original thread.",
+    unavailable_other: "The sources for {{count}} requests changed. Check the original thread.",
+    requestOnDelivery: "Request changes in the original thread",
+    draftBusy: "Your draft is unchanged. Finish or clear it before requesting changes.",
     reviewFiles: "View changed files",
     checkScope: "Check command",
     reviewRisks: "Review before accepting",
@@ -2014,6 +2024,10 @@ export const en = {
     binaryChange: "Inspect the binary files locally.",
     modeChanged: "File permissions or types changed.",
     pendingReview: "Awaiting review",
+    textReviewScope: "Channel members can read this version once you accept it. Nothing will be published or sent externally.",
+    textPrivate: "Only the requester and workspace owner can read the draft until it’s accepted.",
+    textChangeNote: "What should change in this draft?",
+    textSendBack: "Send feedback",
     pendingAdditions: "Additional requests pending",
     acceptedLocally: "Accepted",
     pendingPush: "Awaiting owner delivery",
@@ -2114,6 +2128,87 @@ export const en = {
     review: "Review"
   },
   runProgress: {
+    stage: {
+      checking: "Checking sources",
+      investigating: "Investigating the cause",
+      planning: "Preparing a proposal",
+      implementing: "Implementing the request",
+      fixing: "Cause identified, working on a fix",
+      reviewing: "Reviewing the changes"
+    },
+    intent: {
+      answer: "Looking into the question",
+      result: "Working on the requested result",
+      open: "Assessing the request",
+      followup: "Addressing the follow-up"
+    },
+    outcome: {
+      submitted: "Changes submitted",
+      checked: "Changes submitted, selected checks passed"
+    },
+    checkingChanges: "Checking the changes",
+    records: "View activity",
+    latest: "Update from {{name}}",
+    actions: "Recent actions",
+    timing: "Execution and timing details",
+    request: "Request",
+    additional: "Follow-up",
+    activity: {
+      active: {
+        reading: "Reading files",
+        searching: "Searching",
+        editing: "Editing files",
+        testing: "Running checks",
+        command: "Running a command",
+        tool: "Using a tool"
+      },
+      completed: {
+        reading: "Read files",
+        searching: "Completed a search",
+        editing: "Edited files",
+        testing: "Ran checks",
+        command: "Ran a command",
+        tool: "Used a tool"
+      },
+      failed: {
+        reading: "Last file read failed",
+        searching: "Last search failed",
+        editing: "Last edit failed",
+        testing: "Last check failed",
+        command: "Last command failed",
+        tool: "Last tool call failed"
+      }
+    },
+    blocker: {
+      approval: "Awaiting approval",
+      input: "Waiting for someone to respond",
+      quota: "Usage limit reached",
+      login: "Sign-in required",
+      model: "Model unavailable",
+      unavailable: "Runner unavailable",
+      timeout: "Run timed out",
+      busy: "Session busy",
+      verification: "Delivery checks failed",
+      no_changes: "No file changes",
+      context: "Work context changed",
+      failed: "Run failed",
+      interrupted: "Run interrupted"
+    },
+    next: {
+      approval: "An approver needs to review the action and requested access.",
+      input: "Check the request to see who needs to respond.",
+      quota: "When the limit resets, check whether the task has resumed.",
+      login: "The account holder needs to sign in again on the device running the agent.",
+      model: "Ask the workspace owner to check the agent’s model settings.",
+      unavailable: "Ask the workspace owner to check the host and its connection.",
+      timeout: "Check what finished before deciding whether to continue.",
+      busy: "Let the current operation finish before sending another request.",
+      verification: "Review the checks and resolve any problems before accepting.",
+      no_changes: "Check the reply in the thread and confirm whether edits are still needed.",
+      context: "Review the latest requirements and team context before continuing.",
+      failed: "Review the request and any partial results before retrying.",
+      interrupted: "Check completed work before deciding where to resume."
+    },
     waitingOutput: "Waiting for first output",
     took: "took {{duration}}",
     queued: "Queued",
@@ -2137,7 +2232,13 @@ export const en = {
     repliedAt: "Reply posted"
   },
   projectProgress: {
-    review: "Review v{{version}}",
+    writing: "Writing the draft",
+    yours: "Ready for your review · v{{version}}",
+    checkRequirements_one: "v{{version}} · Check {{count}} request",
+    checkRequirements_other: "v{{version}} · Check {{count}} requests",
+    updating: "Follow-up pending",
+    changed: "Check updated requirements",
+    review: "v{{version}} submitted",
     more: "Show all {{total}} tasks",
     less: "Show fewer tasks",
     once: "This message",

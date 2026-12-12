@@ -2365,7 +2365,28 @@ export interface ChannelProjectWork {
     | "unknown" | "unchanged" | "stopped" | "quota" | "failed";
 }
 
+export const CHANNEL_ACTIVITY_KINDS = ["reading", "searching", "editing", "testing", "command", "tool"] as const;
+export const CHANNEL_ACTIVITY_STATES = ["active", "completed", "failed"] as const;
+export const CHANNEL_BLOCKERS = [
+  "approval", "input", "quota", "login", "model", "unavailable", "timeout",
+  "busy", "verification", "no_changes", "context", "failed", "interrupted",
+] as const;
+
+export interface ChannelRunActivity {
+  kind: (typeof CHANNEL_ACTIVITY_KINDS)[number];
+  state: (typeof CHANNEL_ACTIVITY_STATES)[number];
+  at: string;
+}
+
+export const CHANNEL_INTENTS = ["answer", "result", "open", "followup"] as const;
+export const CHANNEL_REPORTED_STAGES = ["checking", "investigating", "planning", "implementing", "fixing", "reviewing"] as const;
+
 export interface ChannelRunProgress {
+  intent?: (typeof CHANNEL_INTENTS)[number];
+  reportedStage?: (typeof CHANNEL_REPORTED_STAGES)[number];
+  outcome?: "submitted" | "checked";
+  activities?: ChannelRunActivity[];
+  blocker?: (typeof CHANNEL_BLOCKERS)[number];
   phase: "queued" | "preparing" | "waiting" | "running" | "finishing" | "blocked"
     | "replied" | "failed" | "cancelled" | "interrupted";
   queuedAt?: string;
@@ -3558,8 +3579,12 @@ export interface ChannelRecommendationDispatch {
 }
 
 export interface ChannelBoardItem {
+  textDelivery?: true;
+  pendingAdditions?: boolean;
   /** Current channel delivery awaiting review, never a previous revision. */
   deliveryRevision?: number;
+  reviewHint?: "yours" | "updating" | "changed";
+  unlocatedRequirements?: number;
   id: string;
   title: string;
   state: "todo" | "in_progress" | "in_review" | "done" | "failed" | "paused" | "canceled";
@@ -3621,7 +3646,22 @@ export interface ChannelMessageTaskInput {
   assignee: Pick<ChannelMessageTaskCandidate, "type" | "id">;
 }
 
+export interface ChannelRequirement {
+  messageId: string;
+  request: string;
+  kind: "original" | "addition" | "followup";
+  /** A location within the submitted changes, not a decision on the requirement. */
+  evidence?: { file: string; line: number };
+}
+
 export interface ChannelMessageTaskDispatch {
+  textDelivery?: true;
+  requirementReview?: {
+    revision: number;
+    items: ChannelRequirement[];
+    deliveryMessageId?: string;
+    unavailableCount?: number;
+  };
   projectWork?: ChannelProjectWork;
   channelDeliveryId?: string;
   taskId?: string;

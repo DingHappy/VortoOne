@@ -154,7 +154,7 @@ function ChannelTaskRow({
   } : undefined;
   const actions = (task ? [task, message ?? thread] : [thread ?? message]).filter((action) => action !== undefined);
   const status = STATE[state];
-  const hasTime = Number.isFinite(Date.parse(updatedAt));
+  const hasTime = !item.textDelivery && Number.isFinite(Date.parse(updatedAt));
   const privateDraft = item.kind === "assignment" && !task;
 
   return (
@@ -181,7 +181,7 @@ function ChannelTaskRow({
       {item.reviewer && item.reviewState && (
         <p className="small muted">{t("channelMessageTask.feedback", { name: item.reviewer })} · {t(`channelBoard.status.${item.reviewState}`)}</p>
       )}
-      {(state === "done" || state === "in_review") && resultPreview && (
+      {(state === "done" || (state === "in_review" && !item.textDelivery)) && resultPreview && (
         <p className="channel-task-board__result">{resultPreview}</p>
       )}
       {actions.length > 0 && (
