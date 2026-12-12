@@ -150,7 +150,7 @@ export function WorkspaceModeDialog({
 export function InviteModeQuestion({ open, onClose, onGo }: { open: boolean; onClose: () => void; onGo: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const switches = can(org, "configure");
+  const switches = can(org, "configure") && org.role === "owner"; // switching the mode stays the owner's (ADR-039)
   const [choice, setChoice] = useState<"family" | "work">("family");
   const [switching, setSwitching] = useState(false);
   useEffect(() => {

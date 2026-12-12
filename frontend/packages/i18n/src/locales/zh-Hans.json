@@ -15586,6 +15586,7 @@
     "contextPlaceholder": "例如：我们是一家面向家庭的旅行社，通过 WhatsApp 服务客户…",
     "contextPlaceholderPersonal": "例如：我是一名老师，和妻子以及两个孩子住在一起。希望在账单、孩子上学和跑步方面得到帮助…",
     "contextMissing": "还可以补充：",
+    "contextOwnerOnly": "只有所有者能改：每个 agent 都会读到它，包括所有者自己的助理。",
     "contextIdeas": {
       "who": "为谁服务",
       "now": "当前的重点",
@@ -15775,7 +15776,7 @@
       "familyText": "他们加入你这里，工作区仍然是个人的。",
       "work": "和你一起工作的人",
       "workText": "先切换为团队工作区：频道、成员和角色会显示出来。",
-      "workLocked": "只有管理这个工作区的人才能把它切换为团队工作区。"
+      "workLocked": "只有所有者能把这个工作区切换为团队工作区。"
     }
   },
   "peopleUsage": {

@@ -16152,6 +16152,7 @@ export const en = {
     contextPlaceholderPersonal:
       "E.g. I'm a teacher and live with my wife and our two kids. I want help with bills, the kids' school and my running…",
     contextMissing: "Still to say:",
+    contextOwnerOnly: "Only the owner can change this: every agent reads it, the owner's own assistant included.",
     contextIdeas: {
       who: "Who it is for",
       now: "What matters now",
@@ -16353,7 +16354,7 @@ export const en = {
       familyText: "They join you here, and the workspace stays personal.",
       work: "People you work with",
       workText: "Switch to a team workspace first: channels, people and roles come into sight.",
-      workLocked: "Only whoever manages this workspace can switch it to a team's.",
+      workLocked: "Only the owner can switch this workspace to a team's.",
     },
   },
   /** Usage per person (ADR 0141): Budget and usage › People, a person's month, Limits, Your usage and the at-limit card. */

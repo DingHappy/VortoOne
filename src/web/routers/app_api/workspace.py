@@ -32,11 +32,11 @@ from ._common import (
     _local_setup,
     _local_setup_enabled,
     _manager,
+    _member_may,
     _member_reauth_refusal,
     _members_call,
     _no_store,
     _origin,
-    _owner_write,
     _pkg,
     _reauth_code_error,
     _shareable_invitation_origin,
@@ -573,16 +573,16 @@ async def settings(org_id: str, request: Request, response: Response):
 _STORAGE = _ORG + "/storage"
 
 
-def _storage_owner(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "读取或管理存储需要已认证的所有者")
+def _storage_admin(org_id: str, request: Request):
+    """存储设置要有「修改空间设置」（ADR-039）；所有者照旧要主人证明。"""
+    if _manager(request, _pkg()._root(org_id), "space.edit_settings") is None:
+        return _error(403, "owner_proof_required", "读取或管理存储要有「修改空间设置」权限（所有者要已认证的会话）")
     return None
 
 
-@router.get(_STORAGE)
+@router.get(_STORAGE, member=member_auth.ALLOW)
 async def storage_status(org_id: str, request: Request):
-    if (refused := _storage_owner(org_id, request)) is not None:
+    if (refused := _storage_admin(org_id, request)) is not None:
         return refused
     # ArtifactStore writes to the server's disk. The client calls that option "agentes".
     return JSONResponse({
@@ -601,13 +601,21 @@ _SETTINGS_WRITABLE = {"name", "mode", "timezone", "context", "shareChannelContex
 
 
 _HOME_SWITCHES = {"gifs", "gifRating", "voiceMessages"}
+# 只有所有者能改的空间设置（ADR-039 第 2 步 1c）：背景信息进每个 agent 的系统提示，包括所有者自己那个能跑命令、
+# 写文件的助理，成员写进去就绕过了污点追踪；向频道共享会把它摆到频道里；个人 / 团队模式关系到整个空间。
+# 持有「修改空间设置」的成员只能改名字、时区和这几个开关。
+_OWNER_SETTINGS = {"context", "shareChannelContext", "mode"}
 
 
-def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
+def _write_settings(root: str, body: Dict[str, Any], *, owner: bool = True) -> Dict[str, Any]:
     from src.memory import assistant_profile
     from src.workflow import desktop_setup
     from src.workflow.staff.routines import Routines
     current = views.settings(root)
+    if not owner:
+        kept = sorted(key for key in _OWNER_SETTINGS if key in body and current.get(key, object()) != body[key])
+        if kept:
+            raise PermissionError(f"这些设置只有所有者能改：{kept}")
     unsupported = sorted(key for key, value in body.items()
                          if key not in _SETTINGS_WRITABLE | _HOME_SWITCHES and current.get(key, object()) != value)
     if unsupported:
@@ -662,24 +670,28 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
 async def _patch_settings(org_id: str, body: Dict[str, Any], request: Request):
     from src.utils.home_maintenance import HomeMaintenanceError
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "空间设置只有所有者能改")
+    who = _who(request, root)
+    owner = who is not None and who.is_owner
+    if who is None or not (owner or _member_may(request, root, who, "space.edit_settings")):
+        return _error(403, "forbidden", "改空间设置要有「修改空间设置」权限")
     if not views.owner_connection():
         return _error(403, "forbidden", "改空间设置需要已认证的主人连接")
     try:
-        return await asyncio.to_thread(_write_settings, root, body)
+        return await asyncio.to_thread(_write_settings, root, body, owner=owner)
+    except PermissionError as error:
+        return _error(403, "settings.owner_only", str(error))
     except HomeMaintenanceError:
         return _error(409, "settings_busy", "工作区设置正在保存，请重试")
     except (ValueError, OSError) as error:
         return _error(400, "invalid", str(error))
 
 
-@router.patch(_ORG + "/settings")
+@router.patch(_ORG + "/settings", member=member_auth.ALLOW)
 async def update_settings(org_id: str, body: Dict[str, Any], request: Request):
     return await _patch_settings(org_id, body, request)
 
 
-@router.patch(_ORG, status_code=204)
+@router.patch(_ORG, status_code=204, member=member_auth.ALLOW)
 async def update_home(org_id: str, body: Dict[str, Any], request: Request):
     """界面「改空间名字与背景」的旧写法，和 PATCH …/settings 同一套规矩。"""
     result = await _patch_settings(org_id, body, request)
@@ -690,11 +702,8 @@ async def _change_workspace_logo(org_id: str, request: Request, *, remove: bool 
     from src.utils.home_maintenance import HomeMaintenanceError
 
     root = _pkg()._root(org_id)
-    refused = await _owner_write(request, root, "工作区 Logo")
-    if refused:
-        return refused
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "更新工作区 Logo 需要所有者的同源会话")
+    if _manager(request, root, "space.edit_settings") is None or not views.owner_connection():
+        return _error(403, "owner_proof_required", "更新工作区 Logo 要有「修改空间设置」权限（所有者要同源会话）")
     try:
         if remove:
             await asyncio.to_thread(app_org_logo.remove_logo, root)
@@ -720,12 +729,12 @@ async def _change_workspace_logo(org_id: str, request: Request, *, remove: bool 
         return _error(409, "logo.unavailable", "无法保存或删除工作区 Logo")
 
 
-@router.put(_ORG + "/logo")
+@router.put(_ORG + "/logo", member=member_auth.ALLOW)
 async def set_workspace_logo(org_id: str, request: Request):
     return await _change_workspace_logo(org_id, request)
 
 
-@router.delete(_ORG + "/logo", status_code=204)
+@router.delete(_ORG + "/logo", status_code=204, member=member_auth.ALLOW)
 async def delete_workspace_logo(org_id: str, request: Request):
     return await _change_workspace_logo(org_id, request, remove=True)
 
