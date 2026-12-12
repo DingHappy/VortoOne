@@ -247,6 +247,9 @@ export function createMockArtifacts(
     rejectSpec: async () => {
       throw new MockNotFoundError("spec card");
     },
+    channelCodexReceipt: async () => {
+      throw new MockNotFoundError("local Codex receipt");
+    },
     deliveryCard: async () => {
       throw new MockNotFoundError("delivery card");
     },
