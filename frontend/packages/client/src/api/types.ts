@@ -2365,7 +2365,22 @@ export interface ChannelProjectWork {
     | "unknown" | "unchanged" | "stopped" | "quota" | "failed";
 }
 
+export const CHANNEL_ACTIVITY_KINDS = ["reading", "searching", "editing", "testing", "command", "tool"] as const;
+export const CHANNEL_ACTIVITY_STATES = ["active", "completed", "failed"] as const;
+export const CHANNEL_BLOCKERS = [
+  "approval", "input", "quota", "login", "model", "unavailable", "timeout",
+  "busy", "verification", "no_changes", "context", "failed", "interrupted",
+] as const;
+
+export interface ChannelRunActivity {
+  kind: (typeof CHANNEL_ACTIVITY_KINDS)[number];
+  state: (typeof CHANNEL_ACTIVITY_STATES)[number];
+  at: string;
+}
+
 export interface ChannelRunProgress {
+  activities?: ChannelRunActivity[];
+  blocker?: (typeof CHANNEL_BLOCKERS)[number];
   phase: "queued" | "preparing" | "waiting" | "running" | "finishing" | "blocked"
     | "replied" | "failed" | "cancelled" | "interrupted";
   queuedAt?: string;

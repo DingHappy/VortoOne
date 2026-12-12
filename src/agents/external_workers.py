@@ -48,8 +48,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional, TypedDict
 
+from src.agents.codex_activity import activity as codex_activity
 from src.agents.backends.execution import (
-    ExecutionFailure, ExecutionProgress, ExecutionRef, ExecutionResult, ExecutionSnapshot,
+    ExecutionActivity, ExecutionFailure, ExecutionProgress, ExecutionRef, ExecutionResult, ExecutionSnapshot,
     ExecutionState, ExecutionUsage, new_run_id, process_instance,
 )
 
@@ -94,9 +95,10 @@ class ExternalWorkerError(RuntimeError):
 
 @dataclass
 class WorkerEvent:
-    kind: str                 # session | message | command | file | tool | usage | error | result
+    kind: str                 # session | message | command | file | tool | usage | error | result | activity
     text: str = ""
     data: dict = field(default_factory=dict)
+    activity: tuple[str, str] | None = None
 
 
 @dataclass
@@ -125,6 +127,8 @@ class WorkerRun:
     engine_started_at: float | None = None
     first_output_at: float | None = None
     engine_finished_at: float | None = None
+    activities: tuple[ExecutionActivity, ...] = ()
+    report_error_code: str = ""  # More specific display category, independent from retry policy.
 
     @property
     def execution_report(self) -> ExecutionSnapshot:
@@ -134,7 +138,8 @@ class WorkerRun:
                  else ExecutionState.RUNNING if self.started else ExecutionState.QUEUED)
         ref = ExecutionRef(self.worker, self.instance_id, self.run_id, session_id=self.session_id,
                            task_id=self.task_id, scope=self.identity_scope)
-        error = (ExecutionFailure("rate_limited" if self.rate_limited else self.failure_code or "backend_error",
+        code = "rate_limited" if self.rate_limited else self.report_error_code or self.failure_code or "backend_error"
+        error = (ExecutionFailure(code,
                  self.error, effect="possible" if self.started else "not_started") if self.error else None)
         result = (ExecutionResult(self.final_text, usage=ExecutionUsage.reported(self.usage, self.cost_usd))
                   if self.final_text or state == ExecutionState.FINISHED else None)
@@ -143,9 +148,12 @@ class WorkerRun:
         if self.worker == "codex" and state == ExecutionState.RUNNING and self.events:
             # The UI can report a file event without parsing a translated summary or exposing paths.
             native = "file_change" if any(e.kind == "file" for e in self.events) else "turn_in_progress"
+        activities = self.activities
+        if state != ExecutionState.RUNNING:
+            activities = tuple(step for step in activities if step.state != "active")
         return ExecutionSnapshot(ref, state, self.observed_at, native_state=native,
             progress=ExecutionProgress(latest, engine_started_at=self.engine_started_at,
-                first_output_at=self.first_output_at, engine_finished_at=self.engine_finished_at),
+                first_output_at=self.first_output_at, engine_finished_at=self.engine_finished_at, activities=activities),
             result=result, error=error,
             features=frozenset({"result.text", "progress.events", "usage.reported"}))
 
@@ -431,23 +439,27 @@ def parse_codex_event(obj: dict) -> list[WorkerEvent]:
     if kind in ("turn.failed", "error"):
         err = obj.get("error") if isinstance(obj.get("error"), dict) else {}
         return [WorkerEvent("error", str(err.get("message") or obj.get("message") or kind))]
-    if kind != "item.completed":
+    item = obj.get("item")
+    if kind not in ("item.started", "item.completed") or not isinstance(item, dict):
         return []
-    item = obj.get("item") or {}
+    activity = codex_activity(item, started=kind == "item.started")
+    if kind == "item.started":
+        return [WorkerEvent("activity", activity=activity)] if activity else []
     itype = item.get("type")
     if itype == "agent_message":
         return [WorkerEvent("message", str(item.get("text") or ""))]
     if itype == "command_execution":
         return [WorkerEvent("command", str(item.get("command") or ""),
                             {"exit_code": item.get("exit_code"),
-                             "output": str(item.get("aggregated_output") or "")[-_TAIL:]})]
+                             "output": str(item.get("aggregated_output") or "")[-_TAIL:]}, activity)]
     if itype == "file_change":
-        paths = [str(c.get("path") or "") for c in item.get("changes") or [] if isinstance(c, dict)]
-        return [WorkerEvent("file", ", ".join(paths), {"paths": paths})]
+        changes = item.get("changes")
+        paths = [str(c.get("path") or "") for c in changes if isinstance(c, dict)] if isinstance(changes, list) else []
+        return [WorkerEvent("file", ", ".join(paths), {"paths": paths}, activity)]
     if itype == "web_search":
-        return [WorkerEvent("tool", str(item.get("query") or "web_search"), {"network": True})]
+        return [WorkerEvent("tool", str(item.get("query") or "web_search"), {"network": True}, activity)]
     if itype == "mcp_tool_call":
-        return [WorkerEvent("tool", f"{item.get('server')}.{item.get('tool')}", {"network": True})]
+        return [WorkerEvent("tool", f"{item.get('server')}.{item.get('tool')}", {"network": True}, activity)]
     if itype == "error":
         return [WorkerEvent("error", str(item.get("message") or "error"))]
     return []
@@ -500,8 +512,18 @@ _PARSERS = {"codex": parse_codex_event, "claude": parse_claude_event}
 
 def fold_event(run: WorkerRun, event: WorkerEvent) -> None:
     """把一条事件并进运行结果（纯函数式累积，便于离线测试）。"""
-    run.events.append(event)
     run.observed_at = time.time()
+    if run.worker == "codex" and event.activity:
+        step = ExecutionActivity(*event.activity, at=run.observed_at)
+        # Only claim the latest currently observed action. Repeated tools of the
+        # same kind collapse without suppressing a change in outcome.
+        previous = tuple(a for a in run.activities if a.state != "active" and a.at <= step.at)
+        if previous and (previous[-1].kind, previous[-1].state) == event.activity:
+            previous = previous[:-1]
+        run.activities = (*previous[-4:], step)
+    if event.kind == "activity":
+        return  # No command output, side effect, or token has been observed yet.
+    run.events.append(event)
     # Use only parsed, accepted output. A CLI can emit a handshake, retry or usage without doing work.
     if run.started and run.first_output_at is None and (event.kind in {"command", "file", "tool"}
             or (event.kind in {"message", "result"} and event.text.strip())):
@@ -519,6 +541,11 @@ def fold_event(run: WorkerRun, event: WorkerEvent) -> None:
         run.usage = dict(event.data)
     elif event.kind == "error":
         run.error = event.text or "外部执行者报错"
+        if run.worker == "codex":
+            run.report_error_code = next((key for key in ("model_unavailable", "login_required")
+                                          if event.data.get(key) is True), "")
+            if event.data.get("usage_limit_reached") is True:
+                run.report_error_code = "rate_limited"
         if event.data.get("session_id"):
             run.session_id = event.data["session_id"]
     if event.data.get("network"):
@@ -648,6 +675,7 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
                             or (expected and observed != expected)):
                         run.session_id = run.final_text = ""
                         run.events.clear()
+                        run.activities = ()
                         run.error = "本机 Codex 返回的会话身份无法确认"
                         run.failure_code = "session_identity"
                         _kill_group(proc)
@@ -657,26 +685,30 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
                     continue
             if private_diagnostics and kind == "turn.completed":
                 codex_turn_completed = True
+                pending_codex_error = None
             for event in parse(obj):
                 if private_diagnostics:
                     if event.kind == "error":
                         detail = obj.get("error")
                         code = detail.get("code") if isinstance(detail, dict) else None
                         event = _personal_codex_error(event.text, code=code or obj.get("code"))
-                        # Some CLI versions end a specific model error with a generic retry/turn.failed.
-                        if (pending_codex_error and pending_codex_error.data.get("model_unavailable")
-                                and event == _personal_codex_error("")):
-                            event = pending_codex_error
+                        if pending_codex_error and event == _personal_codex_error(""):
+                            previous = pending_codex_error.data
+                            if previous.get("usage_limit_reached"):
+                                # Keep the subscription diagnosis, never a retry's scheduling signal.
+                                event = _personal_codex_error("", code="usage_limit_reached")
+                            elif previous.get("model_unavailable") or previous.get("login_required"):
+                                event = pending_codex_error
                         if kind != "turn.failed":
                             # The CLI emits retry notices as error events before a successful response.
                             pending_codex_error = event
                             continue
-                    elif event.kind in ("tool", "command"):
+                    elif event.kind in ("tool", "command", "file"):
                         event = WorkerEvent(event.kind, "", {k: v for k, v in event.data.items()
-                                                            if k in ("network", "exit_code")})
+                                                            if k in ("network", "exit_code")}, event.activity)
                 fold_event(run, event)
                 publish()
-                if on_event is not None:
+                if on_event is not None and event.kind != "activity":
                     try:
                         on_event(event)
                     except Exception:  # noqa: BLE001 —— 进度回调失败不影响运行
@@ -745,7 +777,7 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
         if pending_codex_error is not None:
             if pending_codex_error == _personal_codex_error("") and stderr_tail:
                 diagnostic = _personal_codex_error(stderr_tail)
-                if diagnostic.data.get("model_unavailable"):
+                if diagnostic.data.get("model_unavailable") or diagnostic.data.get("login_required"):
                     pending_codex_error = diagnostic
             fold_event(run, pending_codex_error)
         elif run.exit_code == 0:
@@ -1126,10 +1158,16 @@ def _personal_codex_error(text: str, *, code: object = None) -> WorkerEvent:
             or re.search(r"\bmodel\b[^\n]{0,120}\b(?:does not exist|is not (?:supported|available))\b", message)):
         return WorkerEvent("error", "所选模型当前不可用，请更新本机 Codex CLI 或切换模型后重试",
                            {"model_unavailable": True})
-    if any(signal in message for signal in ("usage limit", "rate limit", "quota", "429")):
-        return WorkerEvent("error", "Codex 的 ChatGPT 用量已达限制", {"rate_limited": True})
-    if any(signal in message for signal in ("401", "unauthorized", "not logged in", "authentication", "login required")):
-        return WorkerEvent("error", "Codex 的 ChatGPT 登录已失效，请在官方 Codex 检查账号")
+    rate_limited = any(signal in message for signal in ("usage limit", "rate limit", "quota", "429"))
+    if code == "usage_limit_reached" or rate_limited:
+        # Only the existing rate_limited signal affects scheduling. A structured
+        # subscription code also explains a generic failure to the channel.
+        return WorkerEvent("error", "Codex 的 ChatGPT 用量已达限制",
+                           {"rate_limited": rate_limited, "usage_limit_reached": code == "usage_limit_reached"})
+    if (code in ("login_required", "unauthorized", "authentication_error")
+            or any(s in message for s in ("401", "unauthorized", "not logged in", "authentication", "login required"))):
+        return WorkerEvent("error", "Codex 的 ChatGPT 登录已失效，请在官方 Codex 检查账号",
+                           {"login_required": True})
     return WorkerEvent("error", "本机 Codex 执行失败")
 
 
@@ -1153,6 +1191,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
 
     def refused(message: str, code: str = "unavailable") -> WorkerRun:
         run.error, run.failure_code = _PERSONAL_CODEX_ERRORS.get(message, message), code
+        if message == "signed_out":
+            run.report_error_code = "login_required"
         publish()
         return run
 

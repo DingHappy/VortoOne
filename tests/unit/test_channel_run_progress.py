@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from src.agents.external_workers import WorkerEvent, WorkerRun, _worker_run, fold_event
+from src.agents.external_workers import WorkerRun, _worker_run, fold_event, parse_codex_event
 from src.web import app_channel_agents
 from src.workflow.board.store import Board
 from src.workflow.staff.channel_progress import reply_progress, run_progress
@@ -122,8 +122,12 @@ async def test_channel_observes_live_engine_boundaries_but_never_private_executi
 
         run.session_id, run.started = native, True
         run.observed_at = run.engine_started_at = time.time()
+        item = {"type": "command_execution", "command": "cat /private/worker-only.txt"}
+        [start] = parse_codex_event({"type": "item.started", "item": item})
+        fold_event(run, start)
         await capture()
-        fold_event(run, WorkerEvent("command", "cat /private/worker-only.txt"))
+        [end] = parse_codex_event({"type": "item.completed", "item": {**item, "exit_code": 0}})
+        fold_event(run, end)
         await capture()
         run.final_text, run.exit_code = "已读完", 0
         run.observed_at = run.engine_finished_at = time.time()
@@ -141,6 +145,10 @@ async def test_channel_observes_live_engine_boundaries_but_never_private_executi
     result = reply["meta"]["runProgress"]
     assert [p["phase"] for p in (live, output, finishing, result)] == ["running", "running", "finishing", "replied"]
     assert "firstOutputAt" not in live and "engineFinishedAt" not in output
+    [action] = live["activities"]
+    assert action["kind"] == "reading" and action["state"] == "active"
+    assert result["activities"] == finishing["activities"] == output["activities"] == [
+        {"kind": "reading", "state": "completed", "at": result["firstOutputAt"]}]
     assert result["engineStartedAt"] == live["engineStartedAt"]
     assert result["firstOutputAt"] == output["firstOutputAt"]
     assert result["engineFinishedAt"] == finishing["engineFinishedAt"]

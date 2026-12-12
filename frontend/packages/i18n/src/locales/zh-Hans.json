@@ -1952,6 +1952,62 @@
     "review": "核对"
   },
   "runProgress": {
+    "activity": {
+      "active": {
+        "reading": "正在查看文件",
+        "searching": "正在搜索",
+        "editing": "正在修改文件",
+        "testing": "正在运行检查",
+        "command": "正在运行命令",
+        "tool": "正在使用工具"
+      },
+      "completed": {
+        "reading": "已查看文件",
+        "searching": "已完成搜索",
+        "editing": "已修改文件",
+        "testing": "已运行检查",
+        "command": "已执行命令",
+        "tool": "已调用工具"
+      },
+      "failed": {
+        "reading": "上次读取文件失败",
+        "searching": "上次搜索失败",
+        "editing": "上次修改文件失败",
+        "testing": "上次检查出错",
+        "command": "上条命令出错",
+        "tool": "上次工具调用失败"
+      }
+    },
+    "blocker": {
+      "approval": "等待审批",
+      "input": "等待人工处理",
+      "quota": "用量已达上限",
+      "login": "需要重新登录",
+      "model": "所选模型不可用",
+      "unavailable": "执行器不可用",
+      "timeout": "执行超时",
+      "busy": "会话正忙",
+      "verification": "交付检查未通过",
+      "no_changes": "没有文件改动",
+      "context": "工作依据已变化",
+      "failed": "执行失败",
+      "interrupted": "执行已中断"
+    },
+    "next": {
+      "approval": "请审批人核对操作内容和授权范围。",
+      "input": "请查看当前请求，确认需要谁处理。",
+      "quota": "额度恢复后，请先确认任务是否已继续。",
+      "login": "请由账号持有人在运行智能体的设备上重新登录。",
+      "model": "请让工作区所有者检查成员的模型设置。",
+      "unavailable": "请让工作区所有者检查执行设备和连接。",
+      "timeout": "请先核对已完成的部分，再决定是否继续。",
+      "busy": "请等当前操作结束，避免重复发起。",
+      "verification": "请核对检查结果，修复问题后再验收。",
+      "no_changes": "请查看原话题的说明，确认是否仍需修改。",
+      "context": "请核对最新要求和团队背景，再决定是否继续。",
+      "failed": "请核对原请求和已有结果，再决定是否重试。",
+      "interrupted": "请核对已完成的部分，再决定从哪里继续。"
+    },
     "waitingOutput": "等待首次输出",
     "took": "用时 {{duration}}",
     "queued": "排队中",

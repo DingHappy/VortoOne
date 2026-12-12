@@ -126,6 +126,74 @@ def test_worker_env_strips_relay_and_repo_tokens(monkeypatch):
 
 # ── 事件解析（真实样本） ──
 
+@pytest.mark.parametrize("command, kind", [
+    ("/bin/zsh -lc 'cat /private/file'", "reading"), ("git status", "reading"),
+    ("rg -n 'text' .", "searching"), ("python -m pytest tests", "testing"),
+    ("npm run test", "testing"), ("echo pytest", "command"), ("cat a && npm test", "command"),
+    ("find . -delete", "command"), ("cat '", "command"), (None, "command"),
+])
+def test_activity_command_category_is_conservative(command, kind):
+    [event] = ew.parse_codex_event({"type": "item.started", "item": {"type": "command_execution",
+                                                                      "command": command}})
+    assert event.activity == (kind, "active")
+    assert not event.text and not event.data
+
+
+@pytest.mark.parametrize("command, code, outcome", [
+    ("rg logo src", 1, "completed"), ("git grep logo", 1, "completed"),
+    ("grep logo file", 2, "failed"), ("find missing", 1, "failed"),
+])
+def test_search_without_matches_is_not_a_failed_command(command, code, outcome):
+    item = {"type": "command_execution", "command": command, "exit_code": code, "status": "failed"}
+    [event] = ew.parse_codex_event({"type": "item.completed", "item": item})
+    assert event.activity == ("searching", outcome)
+
+
+def test_codex_activity_is_bounded_and_independent_of_turn_outcome():
+    run = ew.WorkerRun("codex", started=True)
+    assert "activities" not in run.execution_report.to_dict()["progress"]
+
+    def emit(item_type, phase="completed", **details):
+        [event] = ew.parse_codex_event({"type": "item." + phase, "item": {"type": item_type, **details}})
+        ew.fold_event(run, event)
+
+    emit("command_execution", "started", command="cat file")
+    assert not run.events and run.first_output_at is None
+    emit("command_execution", command="cat file", exit_code=0)
+    assert run.first_output_at and len(run.activities) == 1
+    emit("web_search")
+    emit("file_change", status="failed")
+    emit("command_execution", command="pytest", exit_code=1)
+    emit("command_execution", command="pytest", exit_code=0)
+    emit("command_execution", "started", command="npm test")
+    emit("command_execution", command="npm test", exit_code=0)
+    emit("mcp_tool_call", error={"message": "private"})
+    assert not run.error
+    assert [(step.kind, step.state) for step in run.activities] == [
+        ("searching", "completed"), ("editing", "failed"), ("testing", "failed"),
+        ("testing", "completed"), ("tool", "failed")]
+    emit("file_change", "started")
+    assert run.execution_report.progress.activities[-1].state == "active"
+    run.cancel_requested = True
+    assert all(a.state != "active" for a in run.execution_report.progress.activities)
+
+
+def test_activity_snapshot_schema_rejects_unknown_details_and_bad_timestamps():
+    run = ew.WorkerRun("codex", started=True)
+    ew.fold_event(run, ew.parse_codex_event(CODEX_EVENTS[3])[0])
+    report = run.execution_report
+    data = report.to_dict()
+    [step] = data["progress"]["activities"]
+    assert step == {"kind": "reading", "state": "active", "at": report.observed_at}
+    assert ExecutionSnapshot.from_dict(data) == report
+    for invalid in (None, {}, [step] * 6, [step, step], [dict(step, path="private")],
+                    [dict(step, state="unknown")], [dict(step, kind="private")],
+                    [dict(step, at=True)], [dict(step, at=report.observed_at + 1)]):
+        data["progress"]["activities"] = invalid
+        with pytest.raises(ValueError):
+            ExecutionSnapshot.from_dict(data)
+
+
 def test_codex_events_fold_into_conclusion_session_and_commands():
     run = _fold("codex", CODEX_EVENTS)
     assert run.final_text == "DONE"

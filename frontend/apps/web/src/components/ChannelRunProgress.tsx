@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ChannelRunProgress, LiveRun } from "@vortoone/client";
-import { channelProgress, elapsedSeconds, milestones, progressPhase } from "@vortoone/client/lib/channel-run-progress";
+import { channelProgress, elapsedSeconds, milestones, progressLabel } from "@vortoone/client/lib/channel-run-progress";
 import { Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -33,19 +33,21 @@ function ProgressDetails({ progress, label }: { progress: ChannelRunProgress; la
       <Duration progress={progress} />
     </>
   );
-  if (!times.length) return <span className="channel-run__summary">{summary}</span>;
   return (
     <>
-      <button type="button" className="channel-run__summary" aria-expanded={open}
+      {!times.length ? <span className="channel-run__summary">{summary}</span> : <button type="button" className="channel-run__summary" aria-expanded={open}
         title={t("runProgress.times")} onClick={() => setOpen(!open)}>
         {summary}
         <Icon name={open ? "chevronUp" : "chevronDown"} size={14} />
-      </button>
-      {open && (
+      </button>}
+      {progress.blocker && (
+        <span className="channel-run__next">{t(`runProgress.next.${progress.blocker}`)}</span>
+      )}
+      {open && times.length > 0 && (
         <ol className="channel-run__events" aria-label={t("runProgress.times")}>
-          {times.map(({ key, at, seconds }) => (
-            <li key={key}>
-              <span>{t(`runProgress.${key}`)}</span>
+          {times.map(({ key, at, seconds, activity, label }) => (
+            <li key={key} data-activity={activity?.state}>
+              <span>{t(label)}</span>
               <time className="ac-num" dateTime={at} title={new Date(at).toLocaleString(i18n.language)}>
                 {new Date(at).toLocaleTimeString(i18n.language, { hourCycle: "h23" })}
               </time>
@@ -63,8 +65,8 @@ export function ChannelReplyProgress({ value }: { value: unknown }) {
   const { t } = useTranslation();
   const progress = channelProgress(value, true);
   return progress ? (
-    <div className="channel-run channel-run--reply small" data-phase={progress.phase}>
-      <ProgressDetails progress={progress} label={t(`runProgress.${progress.phase}`)} />
+    <div className="channel-run channel-run--reply small" data-phase={progress.phase} data-blocker={progress.blocker}>
+      <ProgressDetails progress={progress} label={t(progressLabel(progress))} />
     </div>
   ) : null;
 }
@@ -77,15 +79,12 @@ export function ChannelRunRow({ run, name, request }: { run: LiveRun; name: stri
   if (!progress) return null;
   const work = run.projectWork;
   const phase = work?.phase;
-  // Keep concrete project observations when they are more specific than the execution phase.
-  const specific = phase && (["edited", "checking", "waiting", "failed", "quota", "unchanged", "stopped", "unknown"].includes(phase)
-    || (phase === "preparing" && progress.phase === "preparing"));
-  const label = specific && progress.phase !== "blocked"
-    ? t(`projectProgress.${phase}`) : t(`runProgress.${progressPhase(progress)}`);
+  const label = progressLabel(progress, phase);
   return (
-    <div className="channel-run channel-run--active" data-phase={specific ? phase : progress.phase}>
+    <div className="channel-run channel-run--active" data-blocker={progress.blocker}
+      data-phase={label.startsWith("projectProgress.") ? phase : progress.phase}>
       <span className="channel-run__agent">
-        <Icon name={progress.phase === "queued" ? "clock" : "waiting"} size={16} />
+        <Icon name={progress.blocker ? "alert" : progress.phase === "queued" ? "clock" : "waiting"} size={16} />
         <strong>{name}</strong>
       </span>
       {work ? (
@@ -97,7 +96,7 @@ export function ChannelRunRow({ run, name, request }: { run: LiveRun; name: stri
           {request || t("runProgress.topic")}
         </Link>
       )}
-      <ProgressDetails progress={progress} label={label} />
+      <ProgressDetails progress={progress} label={t(label)} />
       {org.role === "owner" && isStoppable(run) && canStop(run) &&
         <StopButton run={run} onStop={stop} place="row" />}
     </div>
