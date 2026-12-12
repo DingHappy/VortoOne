@@ -136,7 +136,7 @@ export function ExecutorSettings() {
     connect.reset();
     chooseDeepSeek.reset();
     if (nativeModels) void models.refetch();
-    if (local) void Promise.all([codex.refetch(), opencode.refetch(), ...tools.map((query) => query.refetch())]);
+    if (local) void Promise.all([codex.recheck(), opencode.refetch(), ...tools.map((query) => query.refetch())]);
   };
   const checking =
     (nativeModels && models.isFetching) ||
@@ -162,7 +162,6 @@ export function ExecutorSettings() {
   );
   return (
     <>
-      <HarnessHubCard />
       <Card aria-labelledby="executors-title">
         <CardHeader
           id="executors-title"
@@ -182,7 +181,7 @@ export function ExecutorSettings() {
           </ConnectionRow>
         )}
         {local && (
-          <ConnectionRow name="Codex" status={status(
+          <ConnectionRow name={codex.data?.version ? `Codex CLI ${codex.data.version}` : "Codex"} status={status(
             codexStatus && t(`personalCodex.status.${codexStatus}`), codex.isFetching, codex.error,
           )} detail={codexAgents.map((agent) => (
             <Link key={agent.id} to="/org/$orgId/agents/$agentId"
@@ -270,6 +269,7 @@ export function ExecutorSettings() {
           <Alert tone="danger">{errorText(t, chooseDeepSeek.error)}</Alert>
         )}
       </Card>
+      <HarnessHubCard />
       {local && creating && (
         <PersonalCodexDialog
           orgId={org.id}
@@ -279,7 +279,7 @@ export function ExecutorSettings() {
           onCreated={(agentId) => {
             setCreating(false);
             void navigate({
-              to: "/org/$orgId/agents/$agentId",
+              to: "/org/$orgId/dm/agent/$agentId",
               params: { orgId: org.id, agentId },
             });
           }}

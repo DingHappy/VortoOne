@@ -94,6 +94,33 @@ else:
     return SimpleNamespace(root=tmp_path, home=home, project=project, probes=calls)
 
 
+def test_same_path_cli_upgrade_and_forced_refresh_replace_both_caches(fixture):
+    binary = fixture.root / "codex"
+    catalog = fixture.root / "catalog"
+
+    def choices(model):
+        catalog.write_text(json.dumps({"models": [{"slug": model, "visibility": "list"}]}))
+
+    choices("model-one")
+    assert workers.personal_codex_availability() == {"status": "ready", "version": "0.172.0"}
+    assert workers.personal_codex_models()[0]["id"] == "model-one"
+    replacement = fixture.root / "new-cli"
+    replacement.write_text(binary.read_text().replace("0.172.0", "0.177.3"))
+    replacement.chmod(0o700)
+    replacement.replace(binary)
+    choices("model-two")
+    assert workers.personal_codex_availability() == {"status": "ready", "version": "0.177.3"}
+    assert workers.personal_codex_models()[0]["id"] == "model-two"
+    assert len(fixture.probes) == 2
+
+    (fixture.root / "status").write_text("Not logged in")
+    choices("model-three")
+    assert workers.personal_codex_status() == "ready"
+    assert workers.personal_codex_availability(refresh=True) == {"status": "signed_out", "version": "0.177.3"}
+    assert workers.personal_codex_models()[0]["id"] == "model-three"
+    assert not (fixture.root / "launch").exists()
+
+
 def test_subscription_status_has_short_cache_and_fails_closed_without_sandbox(fixture, monkeypatch):
     assert workers.personal_codex_status() == "ready"
     assert len(fixture.probes) == 1

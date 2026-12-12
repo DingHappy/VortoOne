@@ -8,7 +8,6 @@ import {
   useProjectBranches,
   useProjectDiff,
   useRefreshHarnessQuotas,
-  useRegisterProject,
   useResetMainHarnessSession,
   useRunHarness,
   useSetMainHarness,
@@ -40,6 +39,7 @@ import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
 import { DeliveryResultNote, deliverLabel } from "@/components/DeliveryResultNote";
 import { useOrg } from "@/components/org-context";
+import { RegisterProjectDialog } from "@/components/RegisterProjectDialog";
 import { useToast } from "@/lib/toast";
 
 type FilterKind = "all" | "ready" | "needs_setup" | "missing";
@@ -238,7 +238,7 @@ export function HarnessQuotaIndicator() {
 }
 
 export function HarnessHubCard() {
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const zh = i18n.language.toLowerCase().startsWith("zh");
@@ -247,7 +247,7 @@ export function HarnessHubCard() {
   const query = useHarnesses(org.id, isOwner);
   const quotasQuery = useHarnessQuotas(org.id, isOwner);
   const refreshQuotas = useRefreshHarnessQuotas(org.id);
-  const removeProject = useDeleteProject(org.id);
+  const removeProject = useDeleteProject(org.id, me.user.id);
   const setMainHarness = useSetMainHarness(org.id);
   const resetSession = useResetMainHarnessSession(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
@@ -691,10 +691,6 @@ export function HarnessHubCard() {
           projects={projects}
           zh={zh}
           onClose={() => setBinding(null)}
-          onOpenRegisterProject={() => {
-            setBinding(null);
-            setAddingProject(true);
-          }}
           onCreated={(agentId) => {
             setBinding(null);
             void navigate({
@@ -708,8 +704,8 @@ export function HarnessHubCard() {
       {addingProject && (
         <RegisterProjectDialog
           orgId={org.id}
-          zh={zh}
           onClose={() => setAddingProject(false)}
+          onRegistered={() => setAddingProject(false)}
         />
       )}
 
@@ -939,111 +935,12 @@ function ProjectDeliveryReviewDialog({
   );
 }
 
-function RegisterProjectDialog({
-  orgId,
-  zh,
-  onClose,
-}: {
-  orgId: string;
-  zh: boolean;
-  onClose: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const [name, setName] = useState("");
-  const [repoRoot, setRepoRoot] = useState("");
-  const [port, setPort] = useState("8080");
-  const register = useRegisterProject(orgId);
-
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const cleanName = name.trim();
-    const cleanRoot = repoRoot.trim();
-    const parsedPort = Number.parseInt(port.trim() || "8080", 10);
-    if (!cleanName || !cleanRoot || register.isPending) return;
-    register.mutate(
-      {
-        name: cleanName,
-        repoRoot: cleanRoot,
-        port: Number.isFinite(parsedPort) ? parsedPort : 8080,
-      },
-      { onSuccess: () => onClose() },
-    );
-  };
-
-  return (
-    <Dialog
-      open
-      title={zh ? "登记本地 Git 项目" : "Register Local Git Project"}
-      description={
-        zh
-          ? "填入本机 Git 仓库根目录的绝对路径。绑定后，AI 专员只会在一次性隔离副本（worktree）里读写代码并交付独立分支，不会直接改脏你的主分支。"
-          : "Enter the absolute path to a local Git repository root. Specialists work in isolated worktree copies and return a review branch."
-      }
-      onOpenChange={(open) => {
-        if (!open && !register.isPending) onClose();
-      }}
-      closeLabel={t("common.close")}
-    >
-      <form onSubmit={onSubmit}>
-        <DialogBody>
-          <Field label={zh ? "项目名称" : "Project name"} id="register-project-name">
-            <Input
-              id="register-project-name"
-              placeholder={zh ? "例如：VortoCode" : "e.g., VortoCode"}
-              value={name}
-              maxLength={100}
-              disabled={register.isPending}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-          <Field label={zh ? "Git 仓库根目录绝对路径" : "Git repo root absolute path"} id="register-project-root">
-            <Input
-              id="register-project-root"
-              placeholder="/Users/you/projects/my-repo"
-              value={repoRoot}
-              maxLength={1024}
-              disabled={register.isPending}
-              onChange={(event) => setRepoRoot(event.target.value)}
-            />
-          </Field>
-          <Field label={zh ? "本地服务端口（可选，默认 8080）" : "Local port (optional, default 8080)"} id="register-project-port">
-            <Input
-              id="register-project-port"
-              value={port}
-              maxLength={5}
-              disabled={register.isPending}
-              onChange={(event) => setPort(event.target.value)}
-            />
-          </Field>
-          {register.isError && (
-            <Alert tone="danger">{errorText(t, register.error, i18n.language)}</Alert>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <Button type="button" disabled={register.isPending} onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!name.trim() || !repoRoot.trim() || register.isPending}
-            loading={register.isPending}
-          >
-            {zh ? "保存项目" : "Register project"}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
-  );
-}
-
 function CreateHarnessAgentDialog({
   orgId,
   harness,
   projects,
   zh,
   onClose,
-  onOpenRegisterProject,
   onCreated,
 }: {
   orgId: string;
@@ -1051,16 +948,30 @@ function CreateHarnessAgentDialog({
   projects: RegisteredProject[];
   zh: boolean;
   onClose: () => void;
-  onOpenRegisterProject: () => void;
   onCreated: (agentId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const [registering, setRegistering] = useState(false);
   const [project, setProject] = useState("");
   const [name, setName] = useState(zh ? `${harness.name} 专员` : `${harness.name} Specialist`);
   const [handle, setHandle] = useState(() => suggestedHandle(harness));
   const [title, setTitle] = useState(harness.name);
   const [instructions, setInstructions] = useState("");
   const create = useCreateHarnessAgent(orgId);
+  const validProject = !project || projects.some((item) => item.name === project);
+
+  if (registering) {
+    return (
+      <RegisterProjectDialog
+        orgId={orgId}
+        onClose={() => setRegistering(false)}
+        onRegistered={(projectName) => {
+          setProject(projectName);
+          setRegistering(false);
+        }}
+      />
+    );
+  }
 
   const onProjectChange = (nextProject: string) => {
     setProject(nextProject);
@@ -1076,7 +987,7 @@ function CreateHarnessAgentDialog({
     event.preventDefault();
     const cleanName = name.trim();
     const cleanHandle = handle.trim().toLowerCase();
-    if (!cleanName || !cleanHandle || create.isPending) return;
+    if (!cleanName || !cleanHandle || !validProject || create.isPending) return;
     create.mutate(
       {
         harnessId: harness.id,
@@ -1116,11 +1027,12 @@ function CreateHarnessAgentDialog({
                   : "Bind local Git project (optional · sandboxed worktree coding + delivery branch)"
               }
               id="harness-agent-project"
+              error={validProject ? undefined : t("personalCodex.projectUnavailable")}
             >
-              {projects.length > 0 ? (
+              {projects.length > 0 || !validProject ? (
                 <Select
                   id="harness-agent-project"
-                  value={project}
+                  value={validProject ? project : undefined}
                   disabled={create.isPending}
                   onValueChange={onProjectChange}
                   options={[
@@ -1136,7 +1048,7 @@ function CreateHarnessAgentDialog({
                   <span className="small muted">
                     {zh ? "尚未登记本地 Git 项目（可先创建纯对话专员，或先登记项目）：" : "No local Git projects registered yet:"}
                   </span>
-                  <Button type="button" size="sm" onClick={onOpenRegisterProject}>
+                  <Button type="button" size="sm" disabled={create.isPending} onClick={() => setRegistering(true)}>
                     {zh ? "去登记 Git 项目" : "Register project"}
                   </Button>
                 </div>
@@ -1199,7 +1111,7 @@ function CreateHarnessAgentDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={!name.trim() || !handle.trim() || create.isPending}
+            disabled={!name.trim() || !handle.trim() || !validProject || create.isPending}
             loading={create.isPending}
           >
             {zh ? "创建并打开专员" : "Create specialist"}

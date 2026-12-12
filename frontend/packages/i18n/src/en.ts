@@ -6935,6 +6935,41 @@ export const en = {
     openUnavailable: "This session couldn’t be opened in OpenCode. Try again when it is idle.",
   },
   personalCodex: {
+    registration: {
+      title: "Register a local Git project",
+      description: "Register a Git repository on this computer. Choose which project to link when you create an agent.",
+      name: "Project name",
+      root: "Absolute path to the Git repository root",
+      advanced: "Advanced settings",
+      port: "Local server port (optional, defaults to 8080)",
+      submit: "Register project"
+    },
+    workspace: {
+      local: "This Mac",
+      account: "Personal ChatGPT account",
+      scope: "Work scope",
+      copy: "{{project}} · Isolated copy",
+      delivery: "Code changes go to a local branch. Your working directory stays untouched.",
+      chatOnly: "Discuss ideas or review code you share. No local project is linked.",
+      projectTitle: "Work on {{project}} with {{agent}}",
+      explore: "Map the project structure and entry points",
+      tests: "Find out how to run the tests",
+      review: "Review the code and suggest one fix to prioritize",
+      available: "Visible work",
+      progress: "Check progress here. Open or create a session to start development.",
+      register: "Manage local projects"
+    },
+    setup: {
+      modelScope: "Change the default model for this agent. It takes effect on your next regular private message.",
+      changeModel: "Change Codex model, currently {{model}}",
+      unavailableModel: "This Codex version does not list the saved model. Check again or select another model.",
+      chat: "Discuss ideas and review files you send, without access to local repositories.",
+      develop: "Develop a local project",
+      copy: "Start from a copy of committed code. Review and merge changes from a local branch.",
+      choose: "Choose a project to link",
+      empty: "Register a Git repository first. You’ll return here to confirm.",
+      bind: "Create and link {{project}}"
+    },
     control: {
       deliveryReady: "Delivery collected · ready for review",
       deliveryChecking: "Project checkpoint · check delivery",

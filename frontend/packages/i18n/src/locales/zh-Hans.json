@@ -6440,6 +6440,41 @@
     "openUnavailable": "无法打开此 OpenCode 会话。请在会话空闲时重试。"
   },
   "personalCodex": {
+    "registration": {
+      "title": "登记本机 Git 项目",
+      "description": "这里只登记这台电脑上的 Git 仓库。创建智能体时再选择要绑定的项目。",
+      "name": "项目名称",
+      "root": "Git 仓库根目录的绝对路径",
+      "advanced": "高级设置",
+      "port": "本地服务端口（可选，默认 8080）",
+      "submit": "登记项目"
+    },
+    "workspace": {
+      "local": "本机 Mac",
+      "account": "个人 ChatGPT 账号",
+      "scope": "工作范围",
+      "copy": "{{project}} · 隔离副本",
+      "delivery": "代码改动会保存在本地分支，原工作目录保持不变。",
+      "chatOnly": "可以讨论方案、分析你提供的代码。尚未绑定本机项目。",
+      "projectTitle": "和 {{agent}} 一起开发 {{project}}",
+      "explore": "梳理项目结构和关键入口",
+      "tests": "找出怎么运行测试",
+      "review": "检查代码，指出一个值得先修的问题",
+      "available": "可查看的工作",
+      "progress": "在这里查进展。要开始开发，请打开或新建会话。",
+      "register": "管理本机项目"
+    },
+    "setup": {
+      "modelScope": "更改这个智能体的默认模型。保存后，从下一条普通私聊消息起生效。",
+      "changeModel": "切换 Codex 模型，当前为 {{model}}",
+      "unavailableModel": "这个版本的 Codex 没有列出已保存的模型。请重新检测，或选择其他模型。",
+      "chat": "讨论方案或分析你发送的文件，不访问本机仓库。",
+      "develop": "开发一个本机项目",
+      "copy": "从已提交的版本创建独立副本。改动留在本地分支，供你检查和合并。",
+      "choose": "选择要绑定的项目",
+      "empty": "先登记一个 Git 仓库，登记后会回到这里。",
+      "bind": "创建并绑定 {{project}}"
+    },
     "control": {
       "deliveryReady": "已收集交付，等待验收",
       "deliveryChecking": "项目检查点，交付待核对",

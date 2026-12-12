@@ -1,27 +1,47 @@
 import { type Agent, keys, type PersonalCodexAgentInput, type PersonalCodexModelChoice, type PersonalCodexStatus } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
-import { PERSONAL_CODEX_ATTACHMENT_LIMIT, PERSONAL_CODEX_ATTACHMENT_MB } from "@vortoone/client/lib/files";
 import { formatFullDate, formatPercent } from "@vortoone/client/lib/format";
 import { AGENT_HANDLE, freeHandle, handleForName } from "@vortoone/client/lib/new-agent";
 import { isLoopback } from "@vortoone/client/lib/server";
-import { BrainIcon, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Select, SettingNote } from "@vortoone/ui";
+import { BrainIcon, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, RadioCard, RadioGroup, Select, SettingNote } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
+import { RegisterProjectDialog } from "@/components/RegisterProjectDialog";
 import { desktopPlatform } from "@/lib/desktop";
 import "./personal-codex.css";
 
 export function usePersonalCodexStatus(enabled = true) {
   const { org, me } = useOrg();
   const api = useApi();
-  return useQuery({
-    queryKey: [...keys.org(org.id), "personal-codex-agent", me.user.id],
-    queryFn: () => api.agents.personalCodexStatus(org.id),
+  const qc = useQueryClient();
+  const force = useRef(false);
+  const query = useQuery({
+    queryKey: keys.personalCodexStatus(org.id, me.user.id),
+    queryFn: () => {
+      const refresh = force.current;
+      force.current = false;
+      return api.agents.personalCodexStatus(org.id, refresh);
+    },
     enabled: enabled && org.role === "owner",
     retry: false,
   });
+  const recheck = async () => {
+    if (query.isFetching) return;
+    force.current = true;
+    const result = await query.refetch();
+    if (result.isSuccess && result.data.status === "ready") {
+      const prefix = keys.personalCodexStatus(org.id, me.user.id);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: prefix, predicate: ({ queryKey }) =>
+          queryKey.length === prefix.length + 2 && queryKey.at(-1) === "model" }),
+        qc.invalidateQueries({ queryKey: [...keys.org(org.id), "codex-model-choices", me.user.id] }),
+      ]);
+    }
+  };
+  return { ...query, recheck };
 }
 
 function StatusNote({ preflight }: { preflight: UseQueryResult<PersonalCodexStatus> }) {
@@ -33,7 +53,7 @@ function StatusNote({ preflight }: { preflight: UseQueryResult<PersonalCodexStat
   if (!status) return <SettingNote icon="waiting" live>{t("common.loading")}</SettingNote>;
   return (
     <SettingNote icon={status === "ready" ? "check" : "alert"} live>
-      {t(`personalCodex.status.${status}`)}
+      {preflight.data?.version && `Codex CLI ${preflight.data.version} · `}{t(`personalCodex.status.${status}`)}
     </SettingNote>
   );
 }
@@ -62,7 +82,7 @@ export function PersonalCodexConnectionDialog({ onClose }: { onClose: () => void
       <DialogFooter>
         <Button onClick={onClose}>{t("common.close")}</Button>
         {!ready && (
-          <Button onClick={() => void preflight.refetch()} disabled={preflight.isFetching} loading={preflight.isFetching}>
+          <Button onClick={() => void preflight.recheck()} disabled={preflight.isFetching} loading={preflight.isFetching}>
             {t("common.retry")}
           </Button>
         )}
@@ -203,7 +223,7 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
       onClose();
     },
   });
-  const canSave = localOwner && ready && catalog.isSuccess && (model !== savedModel || effort !== savedEffort) &&
+  const canSave = localOwner && ready && !preflight.isFetching && !catalog.isFetching && catalog.isSuccess && (model !== savedModel || effort !== savedEffort) &&
     (model === "" || Boolean(selectedModel)) && !save.isPending;
   const close = () => { if (!save.isPending) onClose(); };
 
@@ -213,6 +233,7 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
       open
       onOpenChange={(open) => { if (!open) close(); }}
       title={t("personalCodex.model.title")}
+      description={t("personalCodex.setup.modelScope")}
       closeLabel={t("common.close")}
       unsaved={save.isPending || canSave}
       width={450}
@@ -225,39 +246,34 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
         )}
         {ready && catalog.isSuccess && (
           <>
-            <Field label={t("personalCodex.model.label")} example={t("personalCodex.model.nextTurn")}>
+            <Field label={t("personalCodex.model.label")}>
               <Select value={model} options={modelOptions} onValueChange={changeModel} disabled={save.isPending} />
             </Field>
-            <Field label={t("personalCodex.effort.label")} example={effortHint}>
-              <Select
-                value={effort}
-                options={effortOptions}
-                onValueChange={(effort) => setPicked({ model, effort })}
-                disabled={save.isPending || efforts.length === 0}
-              />
-            </Field>
-          </>
-        )}
-        {ready && (
-          <>
-            <SettingNote icon="info" quiet>
-              {t("personalCodex.attachments.scope", {
-                count: PERSONAL_CODEX_ATTACHMENT_LIMIT,
-                max: PERSONAL_CODEX_ATTACHMENT_MB,
-              })}
-            </SettingNote>
-            <PersonalCodexQuota agentId={agentId} placement="dialog" />
+            {efforts.length > 0 ? (
+              <Field label={t("personalCodex.effort.label")} example={effortHint}>
+                <Select
+                  value={effort}
+                  options={effortOptions}
+                  onValueChange={(effort) => setPicked({ model, effort })}
+                  disabled={save.isPending}
+                />
+              </Field>
+            ) : !model ? (
+              <SettingNote icon="info" quiet>{t("personalCodex.effort.selectModel")}</SettingNote>
+            ) : !selectedModel ? (
+              <SettingNote icon="alert" live>{t("personalCodex.setup.unavailableModel")}</SettingNote>
+            ) : null}
           </>
         )}
         {save.isError && <p role="alert" className="ac-field__error">{errorText(t, save.error, i18n.language)}</p>}
       </DialogBody>
       <DialogFooter>
-        <Button onClick={close} disabled={save.isPending}>{t("common.close")}</Button>
-        {preflight.isError || (preflight.isSuccess && !ready) ? (
-          <Button loading={preflight.isFetching} onClick={() => void preflight.refetch()}>{t("common.retry")}</Button>
-        ) : catalog.isError ? (
-          <Button loading={catalog.isFetching} onClick={() => void catalog.refetch()}>{t("common.retry")}</Button>
-        ) : ready && catalog.isSuccess ? (
+        <Button icon="refresh" size="sm" variant="ghost" disabled={save.isPending || preflight.isFetching || catalog.isFetching}
+          loading={preflight.isFetching || catalog.isFetching} onClick={() => void preflight.recheck()}>
+          {t("executors.detectAgain")}
+        </Button>
+        <Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
+        {ready && catalog.isSuccess ? (
           <Button variant="primary" disabled={!canSave} loading={save.isPending} onClick={() => save.mutate({ model, effort })}>
             {t("common.save")}
           </Button>
@@ -271,7 +287,8 @@ export function PersonalCodexModelButton({ agent }: { agent: Agent }) {
   const { org } = useOrg();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const title = t("personalCodex.model.title");
+  const current = agent.brain?.model || t("personalCodex.model.default");
+  const title = t("personalCodex.setup.changeModel", { model: current });
   if (org.role !== "owner" || desktopPlatform() !== "mac" || !isLoopback(window.location.origin)) return null;
   return (
     <>
@@ -286,7 +303,7 @@ export function PersonalCodexModelButton({ agent }: { agent: Agent }) {
         onClick={() => setOpen(true)}
       >
         <BrainIcon kind="codex" size={14} />
-        <span className="mp-label__text">{agent.brain?.model || title}</span>
+        <span className="mp-label__text">{t("personalCodex.model.label")} · {current}</span>
         <Icon name="chevronDown" size={14} className="mp-trigger__chevron" />
       </button>
       {open && <PersonalCodexModelDialog agentId={agent.id} onClose={() => setOpen(false)} />}
@@ -303,7 +320,7 @@ export function PersonalCodexDialog({
 }: {
   orgId: string;
   handles: Set<string>;
-  preflight: UseQueryResult<PersonalCodexStatus>;
+  preflight: ReturnType<typeof usePersonalCodexStatus>;
   onClose: () => void;
   onCreated: (agentId: string) => void;
 }) {
@@ -312,7 +329,10 @@ export function PersonalCodexDialog({
   const qc = useQueryClient();
   const id = useId();
   const [name, setName] = useState("Codex");
-  const [project, setProject] = useState("");
+  const [scope, setScope] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [selection, setSelection] = useState("");
+  const project = scope === "project" ? selection : "";
   const proposed = handleForName(name);
   const base = AGENT_HANDLE.test(proposed) ? proposed : "codex";
   const handle = handles.has(base) ? freeHandle(base, handles) : base;
@@ -333,7 +353,21 @@ export function PersonalCodexDialog({
   const projects = preflight.data?.projects ?? [];
   const ready = preflight.isSuccess && status === "ready";
   const validProject = !project || projects.includes(project);
-  const canSubmit = ready && !!name.trim() && validProject && !preflight.isFetching && !create.isPending;
+  const canSubmit = ready && !!name.trim() && validProject && !preflight.isFetching && !create.isPending &&
+    (scope === "chat" || (scope === "project" && !!project));
+
+  if (registering) {
+    return (
+      <RegisterProjectDialog
+        orgId={orgId}
+        onClose={() => setRegistering(false)}
+        onRegistered={(name) => {
+          setSelection(name);
+          setRegistering(false);
+        }}
+      />
+    );
+  }
 
   return (
     <Dialog
@@ -363,21 +397,36 @@ export function PersonalCodexDialog({
                   autoFocus
                 />
               </Field>
-              <Field
-                id={`${id}-project`}
-                label={t("personalCodex.project")}
-                error={validProject ? undefined : t("personalCodex.projectUnavailable")}
-              >
-                <Select
-                  value={validProject ? project : undefined}
-                  onValueChange={setProject}
-                  disabled={create.isPending || (projects.length === 0 && validProject)}
-                  options={[
-                    { value: "", label: t("personalCodex.chatOnly") },
-                    ...projects.map((value) => ({ value, label: value })),
-                  ]}
-                />
-              </Field>
+              <RadioGroup value={scope} onValueChange={setScope} aria-label={t("personalCodex.workspace.scope")}
+                className="personal-codex-scopes">
+                <RadioCard id={`${id}-chat`} value="chat" checked={scope === "chat"} disabled={create.isPending}
+                  title={t("personalCodex.chatOnly")} description={t("personalCodex.setup.chat")} />
+                <RadioCard id={`${id}-development`} value="project" checked={scope === "project"} disabled={create.isPending}
+                  title={t("personalCodex.setup.develop")} description={t("personalCodex.setup.copy")} />
+              </RadioGroup>
+              {scope === "project" && (
+                <div className="personal-codex-scopes">
+                  {projects.length > 0 && (
+                    <Field id={`${id}-project`} label={t("personalCodex.project")}>
+                      <Select
+                        value={validProject && project ? project : undefined}
+                        placeholder={t("personalCodex.setup.choose")}
+                        onValueChange={setSelection}
+                        disabled={create.isPending || preflight.isFetching}
+                        options={projects.map((value) => ({ value, label: value }))}
+                      />
+                    </Field>
+                  )}
+                  {!validProject && !preflight.isFetching && (
+                    <SettingNote icon="alert" live>{t("personalCodex.projectUnavailable")}</SettingNote>
+                  )}
+                  {!projects.length && <span className="small muted">{t("personalCodex.setup.empty")}</span>}
+                  <div>
+                    <Button type="button" size="sm" icon="plus" disabled={create.isPending || preflight.isFetching}
+                      onClick={() => setRegistering(true)}>{t("personalCodex.registration.title")}</Button>
+                  </div>
+                </div>
+              )}
             </>
           )}
           {create.isError && <p role="alert" className="ac-field__error">{errorText(t, create.error)}</p>}
@@ -386,10 +435,10 @@ export function PersonalCodexDialog({
           <Button onClick={onClose} disabled={create.isPending}>{t("common.cancel")}</Button>
           {ready ? (
             <Button type="submit" variant="primary" disabled={!canSubmit} loading={create.isPending}>
-              {t("personalCodex.create")}
+              {project && validProject ? t("personalCodex.setup.bind", { project }) : t("personalCodex.create")}
             </Button>
           ) : (
-            <Button onClick={() => void preflight.refetch()} disabled={preflight.isFetching} loading={preflight.isFetching}>
+            <Button onClick={() => void preflight.recheck()} disabled={preflight.isFetching} loading={preflight.isFetching}>
               {t("common.retry")}
             </Button>
           )}

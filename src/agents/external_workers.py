@@ -735,16 +735,17 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
     return run
 
 
-_PERSONAL_CODEX_VERSION = re.compile(r"codex-cli 0\.(\d+)\.\d+")
+_PERSONAL_CODEX_VERSION = re.compile(r"codex-cli (([0-9]{1,5})\.([0-9]{1,5})\.[0-9]{1,5})")
 _PERSONAL_CODEX_PROFILE = "vortoone_personal_project"
 _PERSONAL_CODEX_PROBE_TIMEOUT = 8
-_PERSONAL_CODEX_STATUS_LOCK = threading.Lock()
+_PERSONAL_CODEX_STATUS_LOCK = threading.RLock()
 _PERSONAL_CODEX_MODELS_LOCK = threading.Lock()
 _PERSONAL_CODEX_SESSIONS_LOCK = threading.Lock()
 _personal_codex_resuming: set[str] = set()
-_personal_codex_cached_status: tuple[tuple[str, str], float, str] | None = None
+_CodexBinaryKey = tuple[str, int, int, int, int]
+_personal_codex_cached_status: tuple[tuple[_CodexBinaryKey, str], float, str, str | None] | None = None
 _PERSONAL_CODEX_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"})
-_personal_codex_cached_models: tuple[str, float, dict[str, tuple[str, tuple[str, ...], str]]] | None = None
+_personal_codex_cached_models: tuple[_CodexBinaryKey, float, dict[str, tuple[str, tuple[str, ...], str]]] | None = None
 _PERSONAL_CODEX_ERRORS = {
     "missing": "这台 Mac 上还没有安装官方 Codex CLI",
     "signed_out": "请在这台 Mac 的官方 Codex 中用 ChatGPT 账号登录",
@@ -783,19 +784,36 @@ def _personal_codex_check(argv: list[str], cwd: Path, env: dict[str, str]) -> su
     return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
 
 
-def _personal_codex_login(binary: str, cwd: Path, home: Path) -> str:
+def _codex_binary_key(binary: str) -> _CodexBinaryKey | None:
+    try:
+        stat = os.stat(binary)
+    except OSError:
+        return None
+    return binary, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _personal_codex_login_info(binary: str, cwd: Path, home: Path) -> tuple[str, str | None]:
     env = _personal_codex_env(home)
+    number = None
     try:
         version = _personal_codex_check([binary, "--version"], cwd, env)
         match = _PERSONAL_CODEX_VERSION.fullmatch(version.stdout.decode("ascii", "replace").strip())
-        if version.returncode != 0 or not match or int(match[1]) < 172:
-            return "unsupported"
+        if version.returncode != 0 or not match:
+            return "unsupported", None
+        number = match[1]
+        if match[2] != "0" or int(match[3]) < 172:
+            return "unsupported", number
         # Match the official status line exactly: API keys and access tokens can also exit 0.
         result = _personal_codex_check([binary, "login", "-c", 'cli_auth_credentials_store="auto"', "status"], cwd, env)
     except (OSError, subprocess.TimeoutExpired):
-        return "unsupported"
+        return "unsupported", number
     lines = (result.stdout + b"\n" + result.stderr).splitlines()
-    return "ready" if result.returncode == 0 and b"Logged in using ChatGPT" in lines else "signed_out"
+    status = "ready" if result.returncode == 0 and b"Logged in using ChatGPT" in lines else "signed_out"
+    return status, number
+
+
+def _personal_codex_login(binary: str, cwd: Path, home: Path) -> str:
+    return _personal_codex_login_info(binary, cwd, home)[0]
 
 
 def personal_codex_status() -> str:
@@ -806,13 +824,16 @@ def personal_codex_status() -> str:
     if binary is None:
         return "missing"
     home = codex_home().expanduser().resolve()
-    key = binary, str(home)
+    identity = _codex_binary_key(binary)
+    if identity is None:
+        return "missing"
+    key = identity, str(home)
     global _personal_codex_cached_status
     with _PERSONAL_CODEX_STATUS_LOCK:
         cached = _personal_codex_cached_status
         if cached and cached[0] == key and time.monotonic() < cached[1]:
             return cached[2]
-        status = _personal_codex_login(binary, Path("/"), home)
+        status, version = _personal_codex_login_info(binary, Path("/"), home)
         if status == "ready":
             try:
                 with tempfile.TemporaryDirectory(prefix="vortoone-codex-check-") as folder:
@@ -822,8 +843,24 @@ def personal_codex_status() -> str:
                         status = "unsupported"
             except (OSError, RuntimeError):
                 status = "unsupported"
-        _personal_codex_cached_status = (key, time.monotonic() + 5, status)
+        _personal_codex_cached_status = (key, time.monotonic() + 5, status, version)
         return status
+
+
+def personal_codex_availability(*, refresh: bool = False) -> dict[str, str]:
+    """Return only the local probe status and the validated CLI version from the same check."""
+    global _personal_codex_cached_status, _personal_codex_cached_models
+    with _PERSONAL_CODEX_STATUS_LOCK:
+        if refresh:
+            # A package manager may replace the underlying executable but keep the same launcher.
+            _personal_codex_cached_status = None
+            with _PERSONAL_CODEX_MODELS_LOCK:
+                _personal_codex_cached_models = None
+        status = personal_codex_status()
+        cached = _personal_codex_cached_status
+        if sys.platform == "darwin" and worker_home() is None and cached and cached[2] == status and cached[3]:
+            return {"status": status, "version": cached[3]}
+        return {"status": status}
 
 
 def personal_codex_models() -> list[PersonalCodexModel]:
@@ -833,10 +870,13 @@ def personal_codex_models() -> list[PersonalCodexModel]:
     binary = _personal_codex_binary()
     if binary is None:
         return []
+    key = _codex_binary_key(binary)
+    if key is None:
+        return []
     global _personal_codex_cached_models
     with _PERSONAL_CODEX_MODELS_LOCK:
         cached = _personal_codex_cached_models
-        if cached and cached[0] == binary and time.monotonic() < cached[1]:
+        if cached and cached[0] == key and time.monotonic() < cached[1]:
             choices = cached[2]
         else:
             try:
@@ -868,7 +908,7 @@ def personal_codex_models() -> list[PersonalCodexModel]:
                 )) if isinstance(levels, list) else ()
                 default = entry.get("default_reasoning_level")
                 choices.setdefault(slug, (label if valid_label else slug, efforts, default if default in efforts else ""))
-            _personal_codex_cached_models = (binary, time.monotonic() + 60, choices)
+            _personal_codex_cached_models = (key, time.monotonic() + 60, choices)
     return [{"id": slug, "label": label, "efforts": list(efforts), "defaultEffort": default}
             for slug, (label, efforts, default) in choices.items()]
 

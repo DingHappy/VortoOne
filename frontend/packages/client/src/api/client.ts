@@ -733,7 +733,7 @@ export interface ApiClient {
      */
     setLines(orgId: string, changes: AgentLineChange[]): Promise<{ previous: AgentLineChange[] }>;
     create(orgId: string, input: AgentInput): Promise<Agent>;
-    personalCodexStatus(orgId: string): Promise<PersonalCodexStatus>;
+    personalCodexStatus(orgId: string, refresh?: boolean): Promise<PersonalCodexStatus>;
     createPersonalCodex(orgId: string, input: PersonalCodexAgentInput): Promise<Agent>;
     personalCodexSession(orgId: string, agentId: string, sessionId?: string): Promise<PersonalCodexSession>;
     personalCodexSessions(orgId: string, agentId: string): Promise<PersonalCodexSessionSummary[]>;

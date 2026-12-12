@@ -809,7 +809,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       setLines: (orgId, changes) =>
         request<{ previous: AgentLineChange[] }>(`${org(orgId)}/agent-lines`, { method: "PUT", json: { changes } }),
       create: (orgId, input) => request<Agent>(`${org(orgId)}/agents`, { json: input }),
-      personalCodexStatus: (orgId) => request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent`),
+      personalCodexStatus: (orgId, refresh) =>
+        request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent${refresh ? "?refresh=true" : ""}`),
       createPersonalCodex: (orgId, input) =>
         request<Agent>(`${org(orgId)}/personal-codex-agent`, { json: input }),
       personalCodexSession: (orgId, agentId, sessionId) =>

@@ -6888,6 +6888,41 @@ export const ptBR = {
     openUnavailable: "Não foi possível abrir esta sessão no OpenCode. Tente novamente quando estiver ociosa.",
   },
   personalCodex: {
+    registration: {
+      title: "Cadastrar projeto Git local",
+      description: "Cadastre um repositório Git neste computador. Escolha o projeto ao criar o agente.",
+      name: "Nome do projeto",
+      root: "Caminho absoluto da raiz do repositório Git",
+      advanced: "Configurações avançadas",
+      port: "Porta do servidor local (opcional, padrão 8080)",
+      submit: "Cadastrar projeto"
+    },
+    workspace: {
+      local: "Neste Mac",
+      account: "Conta pessoal do ChatGPT",
+      scope: "Escopo de trabalho",
+      copy: "{{project}} · Cópia isolada",
+      delivery: "As alterações ficam em uma branch local, sem alterar o diretório de trabalho original.",
+      chatOnly: "Discuta ideias ou revise código enviado por você. Nenhum projeto local vinculado.",
+      projectTitle: "Trabalhe em {{project}} com {{agent}}",
+      explore: "Mapear a estrutura e os pontos de entrada",
+      tests: "Descobrir como rodar os testes",
+      review: "Revisar o código e sugerir uma correção prioritária",
+      available: "Trabalhos visíveis",
+      progress: "Confira o progresso aqui. Abra ou crie uma sessão para começar a desenvolver.",
+      register: "Gerenciar projetos locais"
+    },
+    setup: {
+      modelScope: "Altere o modelo padrão deste agente para a próxima mensagem privada comum.",
+      changeModel: "Alterar modelo do Codex, atual {{model}}",
+      unavailableModel: "Esta versão do Codex não lista o modelo salvo. Verifique de novo ou escolha outro.",
+      chat: "Discuta ideias e analise arquivos enviados, sem acesso a repositórios locais.",
+      develop: "Desenvolver um projeto local",
+      copy: "Crie uma cópia do código já commitado. Revise e integre mudanças de uma branch local.",
+      choose: "Escolha um projeto para vincular",
+      empty: "Cadastre um repositório Git e volte aqui para confirmar.",
+      bind: "Criar e vincular {{project}}"
+    },
     control: {
       deliveryReady: "Entrega coletada · pronta para revisão",
       deliveryChecking: "Ponto de restauração do projeto · verificar entrega",

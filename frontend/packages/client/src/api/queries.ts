@@ -2246,25 +2246,28 @@ export function useCreateHarnessAgent(orgId: string) {
   });
 }
 
-export function useRegisterProject(orgId: string) {
+export function refreshProjectQueries(qc: QueryClient, orgId: string, userId: string) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.harnesses(orgId) }),
+    qc.invalidateQueries({ queryKey: keys.personalCodexStatus(orgId, userId), exact: true }),
+  ]);
+}
+
+export function useRegisterProject(orgId: string, userId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: RegisterProjectInput) => api.approvals.registerProject(orgId, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
-    },
+    onSuccess: () => refreshProjectQueries(qc, orgId, userId),
   });
 }
 
-export function useDeleteProject(orgId: string) {
+export function useDeleteProject(orgId: string, userId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (projectName: string) => api.approvals.deleteProject(orgId, projectName),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
-    },
+    onSuccess: () => refreshProjectQueries(qc, orgId, userId),
   });
 }
 

@@ -336,6 +336,34 @@ def test_personal_codex_creation_does_not_fall_back_or_accept_a_path(home, local
     assert client.get(f"{base}/agents").json() == before
 
 
+def test_local_codex_version_filters_diagnostics_and_refreshes(home, local_client, monkeypatch, tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+
+    cli = tmp_path / "private-install"
+    monkeypatch.setattr("src.workflow.workbench.resident_projects.load_resident_projects", lambda: [])
+    cli.touch()
+    monkeypatch.setattr(external_workers, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(external_workers, "worker_home", lambda: None)
+    monkeypatch.setattr(external_workers, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(external_workers, "_personal_codex_binary", lambda: str(cli))
+    monkeypatch.setattr(external_workers, "_personal_codex_cached_status", None)
+    monkeypatch.setattr(external_workers, "_personal_codex_cached_models", None)
+    outputs = iter([b"codex-cli 0.171.0", b"codex-cli 0.172.0\nprivate-output"])
+
+    def check(argv, cwd, env):
+        assert argv == [str(cli), "--version"]
+        return subprocess.CompletedProcess(argv, 0, next(outputs), b"private-diagnostic")
+
+    monkeypatch.setattr(external_workers, "_personal_codex_check", check)
+    path = f"{home['base']}/personal-codex-agent"
+    assert home["client"].get(path + "?refresh=true").status_code == 403
+    result = local_client.get(path)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == {"status": "unsupported", "version": "0.171.0", "projects": []}
+    assert local_client.get(path + "?refresh=true").json() == {"status": "unsupported", "projects": []}
+
+
 def test_remote_owner_cannot_connect_the_hosts_codex_login(home, local_client, monkeypatch):
     def unexpected_probe():
         raise AssertionError("remote requests cannot inspect the Codex login")

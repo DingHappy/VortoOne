@@ -24,7 +24,8 @@ import { ErrorState } from "@/components/Loading";
 import { NavToggle } from "@/components/NavDrawer";
 import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
 import { PersonalCodexHandoff } from "@/components/new-agent/PersonalCodexHandoff";
-import { PersonalCodexSessionPicker, usePersonalCodexSessions } from "@/components/new-agent/PersonalCodexSessions";
+import { isLocalCodexOwner, PersonalCodexSessionPicker, usePersonalCodexSessions } from "@/components/new-agent/PersonalCodexSessions";
+import { codexWorkspaceLine, LocalCodexAgentId } from "@/components/new-agent/PersonalCodexWorkspace";
 import { useOrg } from "@/components/org-context";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { LetMeTalkButton } from "@/components/ReachLines";
@@ -102,11 +103,14 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
   const codexSession = codexSessions.data?.sessions.find((row) => row.id === (sessionId ?? DEFAULT_CODEX_SESSION)) ??
     dm.data.codexSession;
   const linkedMessage = Boolean(codexSession?.managed && focusMessageId);
+  const localCodex = agent?.personalCodex && seesDetails(agent) && isLocalCodexOwner(org.role) &&
+    codexSessions.isSuccess && agent;
+  const project = localCodex ? localCodex.personalCodexProject : undefined;
   const owner = agent?.ownerUserId ? dir.memberById.get(agent.ownerUserId) : undefined;
   const role = agent ? agent.role || `@${agent.handle}` : "";
   // The right hand (ADR 0137) says what it is and whose permissions it acts with, never an owner, nor a model: each
   // person's DM with it thinks with their own AI, shown with its maker's logo in the side panel's Como pensa.
-  const agentLine = agent
+  const agentLine = localCodex ? codexWorkspaceLine(t, project) : agent
     ? rightHand
       ? `${t("rightHand.label")} · ${t("rightHand.actsAsYou")}`
       : owner
@@ -166,7 +170,7 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
               <ModelPickerButton agent={agent} className="channel__brain" />
             </>
           )}
-          {agent && !rightHand && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
+          {agent && !rightHand && !agent.personalCodex && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
           {/* The same field as a channel's, held to this DM. */}
           <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
           {side && (
@@ -221,16 +225,26 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
             ? audienceNotice(t, agent, (uid) => dir.memberById.get(uid)?.name, dir.roleName)
             : undefined,
         lockedAction: agent && !codexSession?.archived && !linkedMessage ? <LetMeTalkButton agent={agent} /> : undefined,
-        emptyText: agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
-        emptyTitle: agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
-        suggestions: agent ? greetingSuggestions(t, agent.role) : [],
+        emptyText: localCodex
+          ? (project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly"))
+          : agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
+        emptyTitle: project
+          ? t("personalCodex.workspace.projectTitle", { agent: name, project })
+          : agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
+        suggestions: agent?.personalCodex
+          ? (project && !linkedMessage && !codexSession?.archived && canTalk(agent) ? [
+              t("personalCodex.workspace.explore"), t("personalCodex.workspace.tests"), t("personalCodex.workspace.review"),
+            ] : [])
+          : agent ? greetingSuggestions(t, agent.role) : [],
       }}
     />
   );
   if (!agent?.personalCodex) return conversation;
   return (
     <HeaderSearchProvider scope={{ id: dm.data.channelId, name: codexSession?.title || name, dm: true }}>
-      {conversation}
+      <LocalCodexAgentId.Provider value={localCodex ? localCodex.id : undefined}>
+        {conversation}
+      </LocalCodexAgentId.Provider>
     </HeaderSearchProvider>
   );
 }

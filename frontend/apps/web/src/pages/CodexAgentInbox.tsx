@@ -8,6 +8,9 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { NavToggle } from "@/components/NavDrawer";
+import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { codexWorkspaceLine } from "@/components/new-agent/PersonalCodexWorkspace";
 import { useOrg } from "@/components/org-context";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
 import "@/components/new-agent/codex-session-panel.css";
@@ -61,11 +64,12 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
       void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: agent.id }, search: { sessionId: session.id } });
     },
   });
-  const data = overview.data;
+  const data = overview.isSuccess ? overview.data : undefined;
+  const local = data && isLocalCodexOwner(org.role);
   const conversation = data?.conversation ?? [];
   const canStart = data?.managedAvailable && (!data.project || data.projectManagedAvailable);
   const linkedWork = workId ? data?.works.find(({ id }) => id === workId) : undefined;
-  const dialog = opened === undefined && canStart ? linkedWork : opened;
+  const dialog = canStart && (opened === undefined ? linkedWork : opened);
   const reviewSessions = dialog ? data?.sessions.filter((session) => !session.archived && session.managed && session.work?.id === dialog.id) ?? [] : [];
 
   return (
@@ -75,8 +79,11 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
         <AgentAvatar agentId={agent.id} name={agent.name} />
         <div className="codex-control__identity">
           <h1>{agent.name}</h1>
-          <span className="small muted">{t("personalCodex.overview.title")}</span>
+          <span className="small muted">
+            {local ? codexWorkspaceLine(t, data.project) : t("personalCodex.overview.title")}
+          </span>
         </div>
+        {local && <PersonalCodexModelButton agent={agent} />}
         <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id }}>
           {t("personalCodex.sessions.manage")}
         </Link>
@@ -88,7 +95,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
         {data && <>
           {workId && (!linkedWork || !canStart) && <p className="small muted" role="status">{t("personalCodex.overview.workUnavailable")}</p>}
           <div className="codex-overview__cards">
-            <h2>{t("personalCodex.overview.work")}</h2>
+            <h2>{t("personalCodex.workspace.available")}</h2>
             {!data.works.length && <p className="small muted">{t("personalCodex.overview.noWork")}</p>}
             {data.works.map((work) => <div className="codex-overview__row" key={work.id}>
               <div>{work.number ? <Link to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(work.number) }}>
@@ -102,6 +109,9 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           </div>
           <div className="codex-overview__cards">
             <h2>{t("personalCodex.sessions.title")}</h2>
+            {local && <span className="small muted">
+              {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
+            </span>}
             {data.sessions.filter((session) => !session.archived).map((session) => <div key={session.id} className="codex-overview__row">
               <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: session.id }}>
                 {session.title || t("personalCodex.sessions.original")}
@@ -109,7 +119,8 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
               {session.runtimeStatus ? <span className="small muted">{t(`personalCodex.control.status.${session.runtimeStatus}`)}</span> :
                 session.running && <span className="small muted">{t("personalCodex.sessions.running")}</span>}
             </div>)}
-            <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
+            {local && <PersonalCodexModelButton agent={agent} />}
+        <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
               {t("personalCodex.sessions.new")}
             </Link>
           </div>
@@ -126,6 +137,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
       }}>
         <div className="codex-control__compose">
           <label htmlFor={id}>{t("personalCodex.overview.compose", { agent: agent.name })}</label>
+          {local && data.project && <span className="small muted">{t("personalCodex.workspace.progress")}</span>}
           <textarea id={id} rows={2} maxLength={2000} value={draft} onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -147,6 +159,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
               params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: session.id }}>{session.title}</Link>)}
           </div>}
           <p>{t("personalCodex.overview.authorize", { title: dialog.title })}</p>
+          {local && <p className="small muted">{codexWorkspaceLine(t, data.project)}</p>}
           {start.error && <p role="alert">{errorText(t, start.error)}</p>}
         </DialogBody>
         <DialogFooter>

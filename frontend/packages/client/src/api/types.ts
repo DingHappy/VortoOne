@@ -1329,6 +1329,7 @@ export interface AgentLookInput {
 }
 
 export interface PersonalCodexStatus {
+  version?: string;
   status: "ready" | "missing" | "signed_out" | "unsupported";
   projects: string[];
 }

@@ -339,8 +339,8 @@ class _PersonalCodexCreate(BaseModel):
 
 
 @router.get(_ORG + "/personal-codex-agent")
-async def personal_codex_availability(org_id: str, request: Request):
-    from src.agents.external_workers import personal_codex_status
+async def personal_codex_availability(org_id: str, request: Request, refresh: bool = False):
+    from src.agents.external_workers import personal_codex_availability as probe
     from src.web.routers.computers import direct_local_request, has_computer_owner_proof
     from src.workflow.workbench.resident_projects import load_resident_projects
 
@@ -348,9 +348,9 @@ async def personal_codex_availability(org_id: str, request: Request):
     if (not direct_local_request(request) or not member_auth.principal(request, root).is_owner
             or not has_computer_owner_proof(request)):
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
-    status = await asyncio.to_thread(personal_codex_status)
+    availability = await asyncio.to_thread(probe, refresh=refresh)
     projects = await asyncio.to_thread(load_resident_projects)
-    return _no_store({"status": status, "projects": [project["name"] for project in projects]})
+    return _no_store({**availability, "projects": [project["name"] for project in projects]})
 
 
 @router.post(_ORG + "/personal-codex-agent")

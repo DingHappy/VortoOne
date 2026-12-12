@@ -71,6 +71,7 @@ export const keys = {
   phoneKeys: (orgId: string) => ["org", orgId, "phone-keys"] as const,
   remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
   harnesses: (orgId: string) => ["org", orgId, "harnesses"] as const,
+  personalCodexStatus: (orgId: string, userId: string) => ["org", orgId, "personal-codex-agent", userId] as const,
   projectBranches: (orgId: string, projectName: string) => ["org", orgId, "projects", projectName, "branches"] as const,
   harnessQuotas: (orgId: string) => ["org", orgId, "harnesses", "quotas"] as const,
   projectDiff: (orgId: string, projectName: string, branch: string, base = "") =>
