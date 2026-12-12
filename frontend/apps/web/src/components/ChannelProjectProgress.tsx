@@ -81,9 +81,10 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
           }
           const review = row.phase === "review";
           const agent = review ? row.assigneeName : dir.anyAgent(row.agentId)?.name;
-          const status = review
-            ? t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision })
-            : t(`projectProgress.${row.phase}`);
+          const status = !review ? t(`projectProgress.${row.phase}`)
+            : row.unlocatedRequirements
+              ? t("projectProgress.checkRequirements", { count: row.unlocatedRequirements, version: row.revision })
+              : t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision });
           return (
             <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
               to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(row.issueNumber) }}>

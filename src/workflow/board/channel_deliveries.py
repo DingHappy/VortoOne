@@ -192,13 +192,14 @@ def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions
                         or service.history.author(reply["author"]) != agent or reply["reply_to"] != source["id"]
                         or reply["client"] != f"{saved.id}:{state['round']}"):
                     return None
-                created = _attach_topic_review(root, actor, service.history, history, source, card, agent)
+                created = _attach_topic_review(root, actor, service.history, history, source, card, agent,
+                                               delivery.get("requirementLocations", {}), where.get("deliveryId"))
     if created:
         inbox_events.notify_members(root, (actor.id,))
     return delivery_work(root, card_id)
 
 
-def _attach_topic_review(root, actor, history, db, source, card, agent):
+def _attach_topic_review(root, actor, history, db, source, card, agent, locations, reply_delivery):
     """Register the shared delivery itself, never the private session or its transcript."""
     from src.workflow.home_identity import ensure_home_identity
     from src.workflow.members.team_context import resolved_context, work_facts, work_source
@@ -224,11 +225,14 @@ def _attach_topic_review(root, actor, history, db, source, card, agent):
         if spec.get("id"):
             where["specId"] = spec["id"]
         revision = previous["revision"] + 1 if previous else 1
+        prior = None
         if previous:
             prior = ledger.load(previous["task_id"], strict_io=True)
             if (channel_delivery_id(prior) != previous["delivery_id"] or task_origin(prior) != where
                     or review_revision(prior) != previous["revision"] or prior.collaboration["review"] != "pending"):
                 raise WorkChanged("上次交付已变化，请检查原工作")
+        from src.workflow.board.requirement_review import requirements
+
         task_id = channel_review_id(delivery)
         receipt = {"commandId": delivery, "deliveryId": delivery, "channelDeliveryId": delivery,
                    "channelRevision": revision, "evidenceVersion": context["evidenceVersion"],
@@ -242,6 +246,9 @@ def _attach_topic_review(root, actor, history, db, source, card, agent):
                     or any(_current_receipt(carrier).get(key) != value for key, value in receipt.items())):
                 raise WorkChanged("未完成的交付与当前工作不一致")
         else:
+            receipt["deliveryMessageId"] = card["message"]
+            receipt["requirements"] = requirements(conn, issue["id"], card, original, source, history, db,
+                                                   prior, locations, reply_delivery)
             CollaborationService(root, f"private-channel-draft:{task_id}").submit_managed_work_review(
                 task_id, title, card["staff"], where, summary, receipt, expected_round=None)
         board.attach_channel_review(conn, card, issue, task_id, revision, actor.id, summary)

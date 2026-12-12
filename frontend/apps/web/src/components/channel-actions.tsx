@@ -8,6 +8,8 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 /** What rows deeper in the timeline can do with the composer ("Chamar um agente", retry). */
 export interface ChannelActions {
   insertMention: (handle: string) => void;
+  /** Draft an unsent reply to this exact delivery, only in an empty topic composer. */
+  prepareReviewReply?: (message: MessageType, handle: string, suggestion?: string) => void;
   retry: (local: MessageType) => void;
   /** A message the server refused for its text: it leaves the list and its text returns to the composer. */
   editUnsent: (local: MessageType) => void;

@@ -1060,6 +1060,31 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   align-items: center;
   gap: 8px;
 }
+.issue-requirements {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.issue-requirements strong { color: var(--warn); }
+.issue-requirements summary { color: var(--muted); cursor: pointer; }
+.issue-requirements ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 15em;
+  overflow: auto;
+  user-select: text;
+}
+.issue-requirements li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding-block: 5px;
+}
+.issue-requirements li span { flex: 1 1 12em; white-space: pre-wrap; }
+.issue-requirements code { color: var(--muted); }
 .issue-codex-delivery {
   display: grid;
   gap: 8px;

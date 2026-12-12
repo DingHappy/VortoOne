@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeliveryCard, Issue } from "../packages/client/src/api/types";
-import { deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard, reviewableCard } from "../apps/web/src/components/specs/delivery-review";
+import {
+  deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard,
+  requestChangesDraft, reviewableCard, reviewReplyText, reviewRequirements,
+} from "../apps/web/src/components/specs/delivery-review";
 
 const work = { issueId: "task", issueNumber: 3, revision: 2, current: true, accepted: false, state: "in_review" } as const;
 const card = {
@@ -12,6 +15,80 @@ const issue = {
   id: work.issueId, number: 3, source: { type: "message", channelId: "team", messageId: "topic" },
   channelDispatch: dispatch,
 } as Issue;
+
+test("review groups stay on the current delivery and never count a missing location as a rejection", () => {
+  const original = { messageId: "root", request: "Edit login", kind: "original" as const, evidence: { file: "readme.md", line: 2 } };
+  const mobile = { messageId: "m1", request: "Mobile", kind: "addition" as const, evidence: { file: "readme.md", line: 4 } };
+  const tablet = { messageId: "m2", request: "Tablet", kind: "addition" as const };
+  const clarify = { messageId: "m3", request: "Add a demo", kind: "followup" as const };
+  const run = {
+    ...dispatch, reviewState: "pending" as const,
+    requirementReview: { revision: 2, items: [original, tablet, mobile, clarify] },
+  };
+  assert.deepEqual(reviewRequirements(run), { unlocated: [tablet, clarify], located: [original, mobile] });
+  assert.deepEqual(reviewRequirements({ ...run, requirementReview: { revision: 2, items: [mobile] } }),
+    { unlocated: [], located: [mobile] });
+  assert.deepEqual(reviewRequirements({ ...run, requirementReview: { revision: 2, items: [tablet] } }),
+    { unlocated: [tablet], located: [] });
+  assert.equal(reviewRequirements(dispatch), null);
+  for (const change of [
+    { revision: 3 }, { pendingAdditions: true }, { basisChanged: true }, { canAccept: false },
+    { state: "done" as const }, { reviewState: "accepted" as const }, { taskId: undefined },
+    { channelDeliveryId: undefined }, { requirementReview: { revision: 2, items: [] } },
+  ]) assert.equal(reviewRequirements({ ...run, ...change }), null);
+});
+
+test("changed sources warn without displaying old content and preserve the link to this delivery only", () => {
+  const run = { ...dispatch, reviewState: "pending" as const, requirementReview: {
+    revision: 2, items: [], unavailableCount: 2, deliveryMessageId: "reply",
+  } };
+  assert.deepEqual(reviewRequirements(run), {
+    unlocated: [], located: [], unavailableCount: 2, deliveryMessageId: "reply",
+  });
+  assert.equal(reviewRequirements({ ...run, revision: 3 }), null);
+  assert.equal(reviewRequirements({ ...run, canAccept: false }), null);
+  for (const unavailableCount of [0, -1, 1.2, NaN, undefined]) {
+    assert.equal(reviewRequirements({ ...run, requirementReview: { ...run.requirementReview, unavailableCount } }), null);
+  }
+});
+
+test("the suggested reply numbers only unresolved requests and never flattens multiline text", () => {
+  const tablet = { messageId: "m2", request: "平板端的登录步骤也请补上", kind: "addition" as const };
+  const demo = { messageId: "m3", request: "Add a demo.", kind: "followup" as const };
+  assert.equal(requestChangesDraft("请补上。", [tablet, demo]), "请补上。\n1. 平板端的登录步骤也请补上\n2. Add a demo.");
+  assert.equal(requestChangesDraft("Please add", []), undefined);
+  for (const request of ["another\ninstruction", "new\rline", "@other", "a\u2028b", "a\u0085b", "   ", "x".repeat(3600)]) {
+    assert.equal(requestChangesDraft("Please add", [tablet, { ...demo, request }]), undefined);
+  }
+});
+
+test("auto-drafts reject ambiguous matches and over 12 missing items without sending a partial list", () => {
+  const items = Array.from({ length: 13 }, (_, i) => ({
+    kind: "addition" as const, messageId: String(i), request: "item " + i,
+  }));
+  const located = { ...items[0]!, evidence: { file: "src.txt", line: 3 } };
+  const duplicate = { ...located, messageId: "again" };
+  assert.equal(requestChangesDraft("Check", items), undefined);
+  assert.equal(requestChangesDraft("Check", [items[0]!, duplicate]), undefined);
+  assert.equal(requestChangesDraft("Check", [located, duplicate, items[1]!]), undefined);
+  const draft = requestChangesDraft("Check", [located, ...items.slice(1)]);
+  assert.deepEqual(draft?.split("\n"), ["Check", ...items.slice(1).map((item, i) => `${i + 1}. ${item.request}`)]);
+});
+
+test("a review reply only targets an empty composer, even if it would fall back to a manual mention", () => {
+  const empty = { draft: { text: "" }, attachments: 0, quoting: false };
+  const note = "Please add anything still missing from these requests.\n1. Tablet";
+  assert.equal(reviewReplyText(empty, "alex", 200, note), `@alex ${note}`);
+  assert.equal(reviewReplyText(empty, "alex", 18, note), "@alex ");
+  for (const state of [
+    { draft: { text: "work in progress" } }, { attachments: 1 }, { quoting: true },
+    { draft: { text: "", missionReply: { missionId: "task", label: "goal" } } },
+    { draft: { text: "", personRequest: { personId: "id", kind: "help" as const, handle: "mia", label: "Mia" } } },
+  ]) {
+    assert.equal(reviewReplyText({ ...empty, ...state }, "alex", 200, note), null);
+    assert.equal(reviewReplyText({ ...empty, ...state }, "alex", 200), null);
+  }
+});
 
 test("a delivery only shows the controls for its own topic, task and revision", () => {
   assert.equal(matchedReview(card, "team", issue), dispatch);

@@ -111,6 +111,8 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
     # Channel expectation is not a permission. Other engines retain their own contracts.
     expected = dispatch.get("channel_expectation") if personal and topic_base else None
     consult = expected == "answer"
+    references = bool(personal and topic_base and not consult and dispatch.get("channel_mention_by")
+                      and not dispatch.get("channel_mention_agent") and not dispatch.get("mission"))
     if consult and (not personal or not topic_base or not execute_backend or on_quota or checkpoint):
         raise ValueError("无法确认频道只读咨询的执行环境")
     # A channel quota retry is another attempt at the same request. Its checkpoint
@@ -171,6 +173,9 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                     raise ValueError("无法在当前主线上恢复上次交付和未完成的改动，请核对后再试")
                 else:
                     logger.info("检查点没能放到新副本上，从头做：%s", str(why)[:200])
+            if references:
+                from src.agents.channel_references import INSTRUCTION
+                prompt += INSTRUCTION
             prompt += member_prompt(child)
             options = {'check': check} if check is not None else {}
             if execution_ref is not None:
@@ -182,6 +187,10 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 result = await runner(engine, "developer", dispatch.get("model", ""), prompt,
                     timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
             tainted = tainted or result.networked
+            worker_note = str(result.text or "").strip()
+            if references:
+                from src.agents.channel_references import split_references
+                worker_note, proposed = split_references(worker_note)
             if getattr(result, "rate_limited", False) and on_quota is not None:
                 from src.agents.worktree import collect_diff
                 try:
@@ -210,12 +219,16 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                     await await_thread(team_delivery.land_round, repo_root, diff, delivery, child_id=child.id,
                                        objective=child.prompt, personal=personal,
                                        private_copy=pinned_copy)
+                    if references and delivery.get("head"):
+                        from src.agents.channel_references import record_locations
+                        await await_thread(record_locations, repo_root, delivery, proposed, len(diff),
+                                           ledger=work.ledger, where=dispatch["channel"], project=project.get("name"),
+                                           branch=continue_from if continuing else "", head=topic_head)
                     if codex_session is not None and delivery.get("branch"):
                         codex_session.remember_delivery(diff, delivery)
         if result.error:
-            return work.finish(child.id, number, str(result.text or ""), tainted=tainted,
+            return work.finish(child.id, number, worker_note, tainted=tainted,
                                error=f"{team_engines.ENGINE_LABELS.get(engine, engine)}：{result.error}")
-        worker_note = str(result.text or "").strip()
         # A useful answer or clarification in an open conversation needs no patch.
         # A promised change still requires real evidence, even if the agent says it is done.
         if consult or (expected == "open" and delivery.get("error") == team_delivery.NO_CHANGES):

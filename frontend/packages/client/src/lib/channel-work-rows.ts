@@ -7,6 +7,7 @@ type Pending = {
   phase: "review";
   revision: number;
   reviewHint?: ChannelBoardItem["reviewHint"];
+  unlocatedRequirements?: number;
   assigneeName?: string;
 };
 
@@ -19,9 +20,12 @@ export function channelWorkRows(live: Running[], board: readonly ChannelBoardIte
     if (row.kind !== "assignment" || row.state !== "in_review" || !row.deliveryRevision ||
         !row.issueNumber || visible.has(row.issueNumber)) continue;
     if (thread && (row.threadId || row.messageId) !== thread) continue;
+    const count = row.unlocatedRequirements;
     visible.set(row.issueNumber, {
       issueNumber: row.issueNumber, title: row.title, phase: "review",
       revision: row.deliveryRevision, assigneeName: row.assigneeName,
+      ...(row.reviewHint === "yours" && count && Number.isSafeInteger(count) && count > 0
+        ? { unlocatedRequirements: count } : {}),
       ...(row.reviewHint === "yours" || row.reviewHint === "updating" || row.reviewHint === "changed"
         ? { reviewHint: row.reviewHint } : {}),
     });
