@@ -78,8 +78,8 @@ export function RemoteAccessCard() {
                 ? "已关闭远程访问"
                 : "Remote access turned off"
               : zh
-                ? "远程访问已更新并同步至手机目录"
-                : "Remote access saved and synced",
+                ? "远程访问已更新"
+                : "Remote access saved",
           );
         },
         onError: (err) => {
@@ -97,14 +97,14 @@ export function RemoteAccessCard() {
       <CardHeader
         id="remote-access-title"
         icon="link"
-        title={zh ? "外网与手机远程访问" : "Remote & Mobile HTTPS Access"}
+        title={zh ? "直连地址与远程访问" : "Direct connections and remote access"}
         action={<Chip tone={statusChip.tone}>{statusChip.label}</Chip>}
       />
       <div className="stack-4" style={{ gap: 12, padding: "4px 16px 16px" }}>
         <p className="small muted" style={{ margin: 0 }}>
           {zh
-            ? "离开家里 Wi-Fi 后，让手机 App 通过公网 HTTPS 直连这台电脑或 VPS。数据始终保留在本地，不经过官方中转。"
-            : "Reach this Home over HTTPS from your iPhone outside local Wi-Fi. Data stays on your machine with zero official bandwidth relay."}
+            ? "已有公网 IP 或域名时，可填写自己的 HTTPS 地址。成员通过该地址直连工作空间，使用本地账号。"
+            : "Use an existing HTTPS domain or public IP to invite members directly. They sign in with workspace accounts."}
         </p>
 
         {data.effectiveOrigin && (
@@ -214,7 +214,7 @@ export function RemoteAccessCard() {
           <div className="stack-4" style={{ gap: 8 }}>
             <p className="small muted" style={{ margin: 0 }}>
               {zh
-                ? "适用于云服务器 VPS（Caddy / Nginx / FRP）场景：填入对外提供 HTTPS 的完整域名。"
+                ? "填写已提供工作空间服务的 HTTPS 域名或公网 IP，可带端口。保存地址不会开放端口或签发证书。"
                 : "For VPS or reverse-proxy setups (Caddy / Nginx / FRP): enter the public HTTPS origin."}
             </p>
             <Input

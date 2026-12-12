@@ -85,9 +85,9 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
 
   return (
     <>
+      <RemoteAccessCard />
       <OfficialRelay />
       <ConnectedComputerPairing />
-      <RemoteAccessCard />
       {/* While the workspace computer is on its way, its setup card says where it is. */}
       {view && view.phase !== "ready" && <WorkspaceComputerCard view={view} />}
       <Toolbar

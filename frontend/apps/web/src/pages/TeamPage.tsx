@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
+import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { TeamChart } from "@/components/team/TeamChart";
@@ -44,6 +45,7 @@ export function TeamPage() {
   const { t, i18n } = useTranslation();
   const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
+  const invite = useInviteDialog();
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
   const channels = useChannels(org.id);
@@ -81,8 +83,9 @@ export function TeamPage() {
   const look = useRightHandLook();
   // Its words match its button: one who may not make agents now (a workspace being deleted) reads a viewer's.
   const maker = makesAgents(org);
-  // The empty state takes over the head's buttons: one way in, in the middle of the page.
+  // Only agent creation moves into the empty state. People can join before the first agent exists.
   const makes = maker && <CreateAgentButton />;
+  const headerCreate = !noAgents && makes;
   return (
     <div className="page team">
       <PageHeader
@@ -95,7 +98,18 @@ export function TeamPage() {
             t("team.sectorsCount", { count: groups.length }),
           ].join(" · ")
         }
-        actions={!noAgents && makes}
+        actions={
+          invite && can(org, "invite_people") ? (
+            <>
+              <Button icon="members" onClick={() => invite.open()}>
+                {t("shell.invite")}
+              </Button>
+              {headerCreate}
+            </>
+          ) : (
+            headerCreate
+          )
+        }
       >
         <Segmented
           value={view}

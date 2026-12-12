@@ -151,7 +151,7 @@ import { HarnessQuotaIndicator } from "./HarnessHubCard";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
 import { localRelay, OfficialRelay } from "./devices/OfficialRelay";
-import { relayTitle } from "./devices/official-relay";
+import { OFFICIAL_ACCOUNT, relayTitle } from "./devices/official-relay";
 import { isLocalCodexOwner, PersonalCodexSidebarSessions } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
@@ -2246,9 +2246,15 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
           </MenuItem>
         )}
         {localRelay(org) && (
-          <MenuItem icon="link" onSelect={openAfter(() => setRelayOpen(true))}>
-            {relayTitle(i18n.language.toLowerCase().startsWith("zh"))}
-          </MenuItem>
+          <>
+            <MenuItem icon="person" onSelect={() => window.open(OFFICIAL_ACCOUNT, "_blank", "noopener,noreferrer")}
+              description={i18n.language.startsWith("zh") ? "在浏览器登录或查看官方账号" : "Sign in or view your account in your browser"}>
+              {i18n.language.startsWith("zh") ? "登录 VortoOne 账号" : "Sign in to VortoOne"}
+            </MenuItem>
+            <MenuItem icon="link" onSelect={openAfter(() => setRelayOpen(true))}>
+              {relayTitle(i18n.language.toLowerCase().startsWith("zh"))}
+            </MenuItem>
+          </>
         )}
         {/* In a personal workspace: every section, what a team's workspace menu opens. In a team's: Your account. */}
         <MenuItem icon="settings" onSelect={() => openSettings(personal ? undefined : "account")}>
@@ -2556,7 +2562,9 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
     <>
       <MenuOverlayGroup label={t("shell.workspaceMenuOf", { name: org.name })}>
         {can(org, "invite_people") && (
-          <MenuOverlayItem icon="plus" shortcut={next()} description={t("shell.inviteHint")} onSelect={inviteNow}>
+          <MenuOverlayItem icon="plus" shortcut={next()} description={invite?.chooseRoute
+            ? (i18n.language.startsWith("zh") ? "自有地址直连或官方中继" : "Direct connection or official relay")
+            : t("shell.inviteHint")} onSelect={inviteNow}>
             {t("shell.invite")}
           </MenuOverlayItem>
         )}

@@ -75,6 +75,9 @@ import {
   rolesToSend,
   useInviteChoices,
 } from "./InviteFields";
+import { localRelay, OfficialRelay } from "@/components/devices/OfficialRelay";
+import { needsInviteRoute, isScopedInvitation } from "@/components/devices/official-relay";
+import { InviteRouteDialog } from "./InviteRouteDialog";
 import { LocalInviteNotice } from "./LocalInviteNotice";
 import "./invite.css";
 
@@ -100,6 +103,7 @@ export interface InviteRequest {
 }
 
 const InviteContext = createContext<{
+  chooseRoute: boolean;
   open: (request?: InviteRequest) => void;
   /**
    * Before something that invites without the dialog (Members' "Copy invitation link"): in a personal workspace, the
@@ -118,6 +122,13 @@ export const useInviteDialog = () => useContext(InviteContext);
  */
 export function InviteDialogProvider({ children }: { children: ReactNode }) {
   const { org } = useOrg();
+  const config = useAuthConfig();
+  const invites = can(org, "invite_people");
+  const held = usePlanHold() !== null;
+  const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
+  const chooseRoute = needsInviteRoute(!!localRelay(org) && invites, config.data?.hasPublicInviteOrigin);
+  const [route, setRoute] = useState<"choose" | "relay" | null>(null);
+  const intent = useRef<InviteRequest | undefined>(undefined);
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -139,17 +150,44 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
     },
     [personal],
   );
-  const value = useMemo(() => ({ open: (next?: InviteRequest) => ask(() => show(next)), ask }), [ask, show]);
+  const value = useMemo(() => ({
+    chooseRoute,
+    open(next?: InviteRequest) {
+      if (chooseRoute && !held && !full) {
+        intent.current = next;
+        setRoute("choose");
+        return;
+      }
+      ask(() => show(next));
+    },
+    ask,
+  }), [chooseRoute, held, full, ask, show]);
+  useEffect(() => { setRoute(null); intent.current = undefined; }, [org.id]);
   const answered = (go: boolean) => {
     const then = after.current;
     after.current = null;
     setAsking(false);
     if (go) then?.();
   };
-  const invites = can(org, "invite_people");
   return (
     <InviteContext.Provider value={value}>
       {children}
+      {invites && !held && !full && route === "relay" && (
+        <OfficialRelay key={org.id} membersFirst onClose={() => setRoute(null)} />
+      )}
+      {invites && !held && !full && route === "choose" && (
+        <InviteRouteDialog
+          key={org.id}
+          scoped={isScopedInvitation(intent.current)}
+          onClose={() => setRoute(null)}
+          onRelay={() => setRoute("relay")}
+          onDirect={() => {
+            const next = intent.current;
+            setRoute(null);
+            ask(() => show(next));
+          }}
+        />
+      )}
       {request && invites && (
         <InviteDialog key={request.n} request={request} open={open} onClose={() => setOpen(false)} />
       )}
@@ -558,7 +596,7 @@ function LinkForm({
         id="invite-link"
         hint={{ name: t("common.about", { label: linkLabel }), text: t("members.dialog.orLink.text") }}
       >
-        <div className="invite-linkrow">
+        {!local && <div className="invite-linkrow">
           <Input
             readOnly
             value={destination?.url ?? ""}
@@ -572,7 +610,7 @@ function LinkForm({
             loading={make.isPending}
             disabled={shown ? !destination || links.isFetching : plain}
             onClick={() => {
-              if (shown && destination) copy(shown.id, destination.url);
+              if (shown && destination && !destination.local) copy(shown.id, destination.url);
               else if (!shown) create();
             }}
           >
@@ -585,7 +623,7 @@ function LinkForm({
               ))}
             </span>
           </Button>
-        </div>
+        </div>}
         {error ? (
           <FieldLine tone="danger">{t("invites.linkFailed", { cause: error })}</FieldLine>
         ) : shown && !destination ? (

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  OFFICIAL_ACCOUNT, OFFICIAL_REGISTER, isScopedInvitation, needsInviteRoute,
   invitationActive, issuedInvitation, loginLink, pairingMatches, type RelayAction,
   relayClient, relayPoll, type RelayState, selectedChannels,
 } from "../apps/web/src/components/devices/official-relay";
@@ -96,4 +97,23 @@ test("selection stays within available channels and verification belongs to one 
   assert.equal(pairingMatches({ ...checked, code: "000002" }, checked), false);
   assert.equal(pairingMatches({ ...checked, name: "Unknown" }, checked), false);
   assert.equal(pairingMatches({ ...checked, code: "" }, { ...checked, code: "" }), false);
+});
+
+test("only local Mac owners without a configured direct origin choose an invitation route", () => {
+  assert.equal(needsInviteRoute(true, false), true);
+  assert.equal(needsInviteRoute(false, false), false);
+  assert.equal(needsInviteRoute(true, true), false);
+  assert.equal(needsInviteRoute(true, undefined), false);
+  assert.equal(needsInviteRoute(false, true), false);
+  assert.equal(OFFICIAL_ACCOUNT, "https://account.vortotech.com/account");
+  assert.equal(OFFICIAL_REGISTER, "https://account.vortotech.com/register");
+});
+
+test("changing a scoped invitation to an ordinary channel invite must be explicit", () => {
+  assert.equal(isScopedInvitation(), false);
+  assert.equal(isScopedInvitation({ emails: [], agentIds: [], roleIds: [] }), false);
+  for (const choice of [{ emails: ["another@example.org"] }, { roleIds: ["r"] }, { channelId: "c" },
+    { channelIds: ["c"] }, { agentIds: ["a"] }, { exact: true }]) {
+    assert.equal(isScopedInvitation(choice), true);
+  }
 });

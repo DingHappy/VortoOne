@@ -2207,6 +2207,7 @@ export function useUpdateRemoteAccess(orgId: string) {
     mutationFn: (input: RemoteAccessUpdateInput) => api.approvals.updateRemoteAccess(orgId, input),
     onSuccess: (next) => {
       qc.setQueryData<RemoteAccessStatus>(keys.remoteAccess(orgId), next);
+      void qc.invalidateQueries({ queryKey: keys.authConfig });
       void qc.invalidateQueries({ queryKey: keys.phoneSignIn });
     },
   });

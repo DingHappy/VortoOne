@@ -1,6 +1,21 @@
 import { createRequester, type FetchLike, type OrgSummary } from "@vortoone/client";
 import { isLoopback } from "@vortoone/client/lib/server";
 
+export const OFFICIAL_ACCOUNT = "https://account.vortotech.com/account";
+export const OFFICIAL_REGISTER = "https://account.vortotech.com/register";
+
+// A configured server retains its own invitation and role semantics.
+export function needsInviteRoute(eligibleMacOwner: boolean, publicOrigin: boolean | undefined) {
+  return eligibleMacOwner && publicOrigin === false;
+}
+
+export function isScopedInvitation(request?: {
+  emails?: string[]; channelId?: string; channelIds?: string[]; roleIds?: string[]; agentIds?: string[]; exact?: boolean;
+}) {
+  return !!(request?.exact || request?.emails?.length || request?.channelId || request?.channelIds?.length ||
+    request?.roleIds?.length || request?.agentIds?.length);
+}
+
 type Item = { id: string; name: string };
 type InviteKind = "self" | "member";
 type Device = Item & { email: string; kind: InviteKind };
