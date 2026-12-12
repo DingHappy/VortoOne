@@ -4100,6 +4100,7 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     refetchInterval: ({ state: { data, status } }) => {
       if (status === "error") return false;
       const dispatch = data?.channelDispatch?.state;
+      if (data?.channelDispatch?.projectWork && dispatch === "in_progress") return 3_000;
       const peer = data?.channelDispatch?.peer?.state;
       return dispatch === "todo" || dispatch === "in_progress" || peer === "todo" || peer === "in_progress"
         || (data?.work && data.work.state !== "stalled")

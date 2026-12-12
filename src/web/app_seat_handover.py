@@ -115,6 +115,7 @@ def _dispatch(root: str, service, actor: Principal, row: Dict[str, Any], handle:
             if source is None or any(source.get(key) != value for key, value in bindings.items()):
                 return False
             get_staff_service(root).resume_after_quota(task_id)
+            app_channel_agents.track_project(root, task_id, service, actor)
             return True
         app_channel_agents._start(root, service, actor, row["channel"], message, row["thread"], handle,
                                   bindings=bindings)

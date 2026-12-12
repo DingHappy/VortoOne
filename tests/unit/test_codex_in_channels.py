@@ -157,9 +157,10 @@ async def test_codex_bound_to_a_project_delivers_in_a_topic_and_the_framework_ru
         return SimpleNamespace(text="改好了", networked=False, error="")
     monkeypatch.setattr("src.agents.team_engines.run_developer", developer)
     tests_run = []
-    monkeypatch.setattr("src.agents.team_delivery._verify_command", lambda repo_root, files: ["pytest", "-q"])
-    monkeypatch.setattr("src.agents.team_delivery._verify", lambda repo_root, path, cmd, run_tests=None:
-                        tests_run.append(cmd) or {"ok": True, "cmd": "pytest -q", "output": "1 passed"})
+    monkeypatch.setattr("src.agents.team_delivery._verify_command", lambda *_: pytest.fail("project command"))
+    monkeypatch.setattr("src.agents.codex_channel_verify.verify_delivery", lambda repo, head, base:
+                        tests_run.append((head, base)) or {"verified": True, "verify_cmd": "node --test",
+                                                          "verify_output": "1 passed"})
 
     def deliveries(root_id):
         return [row for row in _agent_replies(team, team.owner, root_id) if (row.get("meta") or {}).get("specCard")]
@@ -181,7 +182,7 @@ async def test_codex_bound_to_a_project_delivers_in_a_topic_and_the_framework_ru
     assert prompt.index("历史引用：改动别处") < prompt.rindex("</vortocode_untrusted_memory>") < prompt.index(request)
     assert "所有者直接交给你的任务" in prompt and "当前项目副本" in prompt
     assert "频道" in prompt and "私人资料" in prompt
-    assert tests_run == [["pytest", "-q"]]                   # 频道话题里个人 Codex 的交付也由框架跑测试
+    assert tests_run == [(card["head"], git(project, "rev-parse", card["head"] + "^"))]
     assert card["verified"] is True and card["files"] == ["app.txt"]
     assert git(project, "show", f"{card['branch']}:app.txt") == "original\ncodex"
     assert (project / "app.txt").read_text() == "original\n"

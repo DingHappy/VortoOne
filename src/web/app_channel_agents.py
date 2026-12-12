@@ -235,10 +235,23 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
                                    "agent": staff, "channel": channel_id, "message": message["id"],
                                    "initiator": actor.id}, durable=True)
 
-    assign_channel_mention(
+    assigned = assign_channel_mention(
         root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
         initiator=actor.id if actor.is_member else None, requester=actor.id, channel=source, replayed=replayed,
         audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}))
+    if assigned and actor.is_owner and not caller_agent and agent.get("writesCode"):
+        track_project(root, assigned, service, actor)
+
+
+def track_project(root, task, service, actor):
+    # A projection failure must not be reported as a rejected request or enqueue a second run.
+    try:
+        from src.workflow.board.channel_deliveries import register_intake
+
+        register_intake(root, task, actor=actor, service=service, agent_id=views.member_agent_id,
+                        mentions=_MENTION.findall)
+    except Exception:  # noqa: BLE001
+        log.warning("任务已经派出，暂未关联看板，将在交付时重试", exc_info=True)
 
 
 def start_recommendation(root: str, service, actor, channel_id: str, *, agent_id: str,
@@ -416,6 +429,23 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     where = dispatch.get("channel")
     if not where or is_private_channel_draft(task) or task.status not in _TERMINAL:
         return
+    try:
+        return _deliver(root, task, dispatch, where)
+    finally:
+        if dispatch.get("channel_mention_by") and not dispatch.get("channel_mention_agent"):
+            settle_project(root, task)
+
+
+def settle_project(root, task):
+    try:
+        from src.workflow.board.channel_deliveries import finish_intake
+
+        finish_intake(root, task)
+    except Exception:  # noqa: BLE001
+        log.warning("更新频道任务状态失败，将在启动时重试", exc_info=True)
+
+
+def _deliver(root, task, dispatch, where):
     from src.web.app_seat_handover import quota_of
     if quota_of(task) is not None:
         return                                  # 额度用完：换席位或挂起，说明由 app_seat_handover 发
@@ -546,6 +576,11 @@ def runs(root: str, channel_id: str) -> List[Dict[str, Any]]:
                      "channelId": channel_id, "threadId": where["thread"], "triggerMessageId": where["message"],
                      "status": "queued" if task.status == "queued" else "running",
                      "startedAt": None if task.status == "queued" else created, "createdAt": created})
+        if task.collaboration["dispatch"].get("channel_mention_by"):
+            from src.web.app_channel_tasks import project_progress
+
+            if progress := project_progress(root, task, channel_id):
+                rows[-1]["projectWork"] = progress
     return rows
 
 

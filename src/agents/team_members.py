@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from typing import Any, Optional
 
@@ -135,6 +136,12 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 prompt += f"本轮项目副本基于提交 {pinned[:12]}，以副本中的实际文件为准。\n"
             if continuing:
                 prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
+            inherited = None
+            if personal and topic_base and continuing:
+                # The previous patch is applied on the current mainline. Compare that
+                # exact starting point before replaying any new, in-flight checkpoint.
+                from src.agents.worktree import collect_diff
+                inherited = hashlib.sha256((await await_thread(collect_diff, path, personal=True)).encode()).digest()
             if checkpoint.strip():
                 from src.agents.worktree import _apply_diff
                 applied, why = await await_thread(_apply_diff, path, checkpoint, personal=personal)
@@ -170,6 +177,9 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                                                     personal=personal)
                 if diff and pinned_copy and delivery.get("base") != pinned:
                     raise ValueError("执行期间项目副本基线发生变化，未生成交付分支")
+                if inherited is not None and diff and hashlib.sha256(diff.encode()).digest() == inherited:
+                    # Merely loading an old submission must not supersede it with an identical revision.
+                    diff, delivery = "", {"round": number, "files": [], "error": team_delivery.NO_CHANGES}
                 if diff and codex_session is not None and codex_session.delivered(diff):
                     diff, delivery = "", {"round": number, "files": []}
                 if diff:

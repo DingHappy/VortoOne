@@ -106,7 +106,8 @@ def codex_session(root: str, service, actor: Principal, channel_id: str, card_id
     limit = 60000
     return {"threadId": receipt["threadId"], "model": receipt.get("model") or "",
             "reasoningEffort": receipt.get("reasoningEffort") or "", "head": head, "base": base,
-            "verified": card["verified"], "patch": patch[:limit], "truncated": len(patch) > limit}
+            "verified": card["verified"], "verifyCommand": card["verify_cmd"], "verifyOutput": card["verify_output"],
+            "files": card["files"], "patch": patch[:limit], "truncated": len(patch) > limit}
 
 
 def view(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:

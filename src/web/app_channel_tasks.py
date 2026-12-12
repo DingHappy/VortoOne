@@ -12,6 +12,57 @@ from src.workflow.board.store import Board, MAX_DESCRIPTION
 from src.workflow.members.registry import Damaged, Missing, Refused
 
 
+def _project_phase(task) -> str:
+    from src.agents.team_delivery import NO_CHANGES
+    from src.workflow.staff.executions import execution_projection
+
+    if task.status == "queued":
+        return "queued"
+    if task.status == "blocked":
+        return "waiting"
+    if task.status == "cancelled":
+        return "stopped"
+    if task.status == "failed" and task.error == NO_CHANGES:
+        return "unchanged"
+    observation = execution_projection(task)
+    snapshot = observation["snapshot"] if observation and not observation["stale"] else {}
+    failure = (snapshot.get("error") or {}).get("code")
+    if failure == "rate_limited" or (task.status == "failed" and task.collaboration.get("quota")):
+        return "quota"
+    if task.status in {"failed", "interrupted"} or snapshot.get("state") in {"failed", "cancelled"}:
+        return "failed"
+    if observation and observation["stale"]:
+        return "unknown"
+    if task.status == "done" or snapshot.get("state") == "finished":
+        return "checking"
+    if snapshot.get("state") == "waiting_user":
+        return "waiting"
+    if snapshot.get("state") != "running":
+        return "preparing"
+    return "edited" if snapshot.get("native_state") == "file_change" else "working"
+
+
+def project_progress(root, task, channel_id):
+    """Only show an admitted, channel-visible project task. No transcript, path or command crosses this boundary."""
+    from src.workflow.board.channel_deliveries import intake_work
+
+    if not task or not task.id.startswith("task-channel-"):
+        return None
+    dispatch = (task.collaboration or {}).get("dispatch") or {}
+    source = dispatch.get("channel") or {}
+    if (source.get("id") != channel_id or source.get("privateDraft") or not dispatch.get("channel_mention_by")
+            or "channel_mention_agent" in dispatch):
+        return None
+    try:
+        work = intake_work(root, task.id, channel_id)
+    except (OSError, sqlite3.Error, ValueError):
+        return None
+    if not work or work["state"] not in {"in_progress", "failed", "canceled", "paused", "todo"}:
+        return None
+    phase = "failed" if work["state"] == "failed" and task.status == "done" else _project_phase(task)
+    return {"issueNumber": work["issueNumber"], "phase": phase, "title": work["title"]}
+
+
 def delivery_work(root: str, card_id: str) -> dict | None:
     from src.workflow.board.channel_deliveries import delivery_work as lookup
 

@@ -22,7 +22,8 @@ async def test_codex_delivery_proof_is_local_scoped_and_independent_of_checked_o
     store = app_deliveries._store(team.root)
     card = store.record(task="task-channel-test", round_number=1, channel=team.channel_id, thread="topic",
                         staff="dev", agent=team.agent, project="Example",
-                        delivery={"branch": "vorto/team-dev", "files": ["app.txt"], "head": head})
+                        delivery={"branch": "vorto/team-dev", "files": ["app.txt"], "head": head,
+                                  "verified": False, "verify_cmd": "node --test", "verify_output": "1 failed"})
     store.attach(card["id"], "posted")
     url = f"{team.channel}/delivery-cards/{card['id']}"
     proof = {"taskId": card["task"], "round": 1, "agent": "dev", "project": "Example",
@@ -51,6 +52,8 @@ async def test_codex_delivery_proof_is_local_scoped_and_independent_of_checked_o
         assert response.headers["cache-control"] == "no-store"
         assert response.json()["threadId"] == proof["threadId"] and response.json()["base"] == parent
         assert "+isolated-patch-text" in response.json()["patch"] and "later-unrelated-content" not in response.text
+        assert response.json()["files"] == ["app.txt"] and response.json()["verified"] is False
+        assert response.json()["verifyCommand"] == "node --test" and response.json()["verifyOutput"] == "1 failed"
         assert "never-show" not in response.text
         for key in ("round", "head", "project", "thread", "agent", "channelId", "taskId"):
             original, proof[key] = proof[key], "changed"

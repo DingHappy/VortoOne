@@ -183,6 +183,9 @@ async def complete(root, task):
     from src.web import app_discussions, app_seat_handover
     if await app_discussions.on_task_end(root, task):
         return                                  # 研讨里的一步：方案先存着不贴，由研讨流程推进（ADR-038 第 6 步）
+    if app_seat_handover.quota_of(task) is not None:
+        # A quota handoff bypasses deliver() and can immediately start a new attempt.
+        await asyncio.to_thread(app_channel_agents.settle_project, root, task)
     if app_seat_handover.take_over(root, task):
         return                                  # 额度用完：同角色换席位接着做，或挂起等额度（ADR-038 第 5 步）
     message = await asyncio.to_thread(app_channel_agents.deliver, root, task)

@@ -136,7 +136,11 @@ class WorkerRun:
         result = (ExecutionResult(self.final_text, usage=ExecutionUsage.reported(self.usage, self.cost_usd))
                   if self.final_text or state == ExecutionState.FINISHED else None)
         latest = describe_event(self.worker, self.events[-1]) if self.events else ""
-        return ExecutionSnapshot(ref, state, self.observed_at, native_state=f"exit:{self.exit_code}",
+        native = f"exit:{self.exit_code}"
+        if self.worker == "codex" and state == ExecutionState.RUNNING and self.events:
+            # The UI can report a file event without parsing a translated summary or exposing paths.
+            native = "file_change" if any(e.kind == "file" for e in self.events) else "turn_in_progress"
+        return ExecutionSnapshot(ref, state, self.observed_at, native_state=native,
             progress=ExecutionProgress(latest), result=result, error=error,
             features=frozenset({"result.text", "progress.events", "usage.reported"}))
 

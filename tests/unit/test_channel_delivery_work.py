@@ -1,4 +1,5 @@
 """Exercise the channel delivery → Board → owner decision path with a local fake model."""
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,3 +146,168 @@ async def test_interrupted_channel_review_recovers_once_and_rechecks_authority(t
         assert (await owner.post(review, json=decision)).status_code == 409
         assert (await owner.get(detail)).json()["channelDispatch"]["basisChanged"]
         assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]
+
+
+async def test_owner_development_request_is_visible_during_execution_and_reuses_the_review(team, alex, monkeypatch):
+    from src.agents import team_engines
+    from src.web import app_channel_agents, app_channels
+    from src.workflow.board.channel_deliveries import intake_work, register_intake
+
+    board = Board(team.root)
+    developer = team_engines.run_developer
+    release = asyncio.Event()
+
+    async def wait(*args, **kwargs):
+        await asyncio.wait_for(release.wait(), timeout=15)
+        return await developer(*args, **kwargs)
+
+    monkeypatch.setattr(team_engines, "run_developer", wait)
+    async with _client(team) as owner:
+        first = await _say(owner, team, "@alex 请补一条切换 Codex 模型的回归测试。只改 app.txt")
+        [issue] = board.issues()
+        assert issue["status"] == "in_progress" and issue["title"] == "补一条切换 Codex 模型的回归测试"
+        assert issue["source"]["messageId"] == first["id"] and "只改 app.txt" in issue["description"]
+        detail = f"{team.base}/issues/by-number/{issue['number']}"
+        url = f"{team.base}/issues/{issue['id']}"
+        state = (await owner.get(detail)).json()["channelDispatch"]
+        [run] = _tasks(team)
+        assert state["taskId"] == run.id and state["state"] == "in_progress" and not state.get("canAccept")
+        assert (await owner.patch(url, json={"status": "done"})).status_code == 400
+        assert state["projectWork"]["issueNumber"] == issue["number"]
+        [live] = (await owner.get(f"{team.channel}/active-runs")).json()["runs"]
+        assert live["projectWork"]["issueNumber"] == issue["number"]
+        assert live["projectWork"]["phase"] in {"queued", "preparing", "working"}
+        pointer = intake_work(team.root, run.id, team.channel_id)
+        assert pointer["issueId"] == issue["id"] and pointer["issueNumber"] == issue["number"]
+        assert intake_work(team.root, run.id, "other") is None
+        assert register_intake(team.root, run.id, actor=alex.actor, service=app_channels.channels(team.root),
+                               agent_id=app_views.member_agent_id,
+                               mentions=app_channel_agents._MENTION.findall) == pointer
+        [listed] = (await owner.get(f"{team.channel}/board")).json()["items"]
+        assert listed["issueId"] == issue["id"] and listed["state"] == "in_progress"
+        release.set()
+        await _until(lambda: board.issue(issue["id"])["status"] == "in_review", timeout=30)
+        v1 = (await owner.get(detail)).json()["channelDispatch"]
+        assert v1["canAccept"] and v1["revision"] == 1 and v1["taskId"] != run.id
+
+        release.clear()
+        await _say(owner, team, "@alex Please add one more case.", threadId=first["id"])
+        [second] = board.issues()
+        assert second["id"] == issue["id"] and second["status"] == "in_progress"
+        assert not app_channel_tasks.delivery_work(team.root, v1["channelDeliveryId"])["current"]
+        assert not any(
+            item["kind"] == "work_review" for item in app_work_inbox.items(team.root, alex.actor))
+        stale = {"action": "accept", "taskId": v1["taskId"], "revision": 1}
+        assert (await owner.post(f"{url}/review", json=stale)).status_code == 409
+        app_channel_agents.deliver(team.root, TaskLedger(team.root).load(run.id))
+        assert board.issue(issue["id"])["status"] == "in_progress"
+        release.set()
+        await _until(lambda: board.issue(issue["id"])["status"] == "in_review", timeout=30)
+        v2 = (await owner.get(detail)).json()["channelDispatch"]
+        assert v2["canAccept"] and v2["revision"] == 2
+        assert v2["history"][0]["channelDeliveryId"] == v1["channelDeliveryId"]
+        assert len(board.issues()) == 1 and len(alex.calls) == 2
+
+
+async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_duplicates(team, alex, monkeypatch):
+    from src.agents import team_engines
+    from src.workflow.board.channel_deliveries import intake_work
+
+    board = Board(team.root)
+    developer = team_engines.run_developer
+
+    async def no_patch(*args, **kwargs):
+        return SimpleNamespace(text="目前无法定位到该处。", networked=False, error="")
+
+    monkeypatch.setattr(team_engines, "run_developer", no_patch)
+    async with _client(team) as owner:
+        question = await _say(owner, team, "@alex 修改测试应该怎么做？只分析，不改代码。")
+        await _until(lambda: _agent_replies(team, team.owner, question["id"]), timeout=30)
+        assert not board.issues()
+        first = await _say(owner, team, "@alex 修复切换问题")
+        [issue] = board.issues()
+        run = board.message_task(issue["id"])["task_id"]
+        await _until(lambda: intake_work(team.root, run, team.channel_id)["state"] == "failed", timeout=30)
+        assert board.issue(issue["id"])["status"] == "todo"
+        assert board.message_task(issue["id"])["state"] == "failed"
+        monkeypatch.setattr(team_engines, "run_developer", developer)
+        _, _, card = await _deliver(owner, team, "请修改 app.txt", thread=first["id"])
+        latest = await _until(lambda: app_channel_tasks.delivery_work(team.root, card))
+        assert latest["issueId"] == issue["id"] and latest["revision"] == 1
+        monkeypatch.setattr(team_engines, "run_developer", no_patch)
+        await _say(owner, team, "@alex 新增一个用例", threadId=first["id"])
+        await _until(lambda: app_channel_tasks.delivery_work(team.root, card)["current"], timeout=30)
+        assert board.issue(issue["id"])["status"] == "in_review"
+        assert len(board.issues()) == 1 and len(alex.calls) == 1
+        assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]
+        assert len(board.channel_delivery_history(issue["id"], 10)) == 1
+
+
+@pytest.mark.parametrize(("request_text", "early"), [
+    ("@alex 请补充频道任务进度的回归测试。只改 frontend/tests/channel-project-progress.test.ts，不要改其他文件。", True),
+    ("@alex 在 app.txt 末尾加一行，其他不变", True),
+    ("@alex 修改测试应该怎么做？", False),
+    ("@alex 新增这个功能，先不要改代码，只讨论", False),
+    ("@alex 解释一下为什么失败。", False),
+    ("@alex Please add a test. Do not modify other files.", True),
+    ("@alex Add a test? Let's discuss this first.", False),
+])
+def test_only_clear_development_requests_get_early_work(request_text, early):
+    from src.workflow.board.channel_deliveries import _asks_for_change
+
+    assert _asks_for_change(request_text) is early
+
+
+async def test_deleted_running_work_cannot_be_recreated_by_a_late_delivery(team, alex, monkeypatch):
+    from src.agents import team_engines
+    from src.workflow.board.channel_deliveries import intake_work
+
+    release = asyncio.Event()
+    developer = team_engines.run_developer
+
+    async def wait(*args, **kwargs):
+        await asyncio.wait_for(release.wait(), timeout=15)
+        return await developer(*args, **kwargs)
+
+    monkeypatch.setattr(team_engines, "run_developer", wait)
+    async with _client(team) as owner:
+        message = await _say(owner, team, "@alex 修改 app.txt")
+        board = Board(team.root)
+        [issue] = board.issues()
+        try:
+            assert (await owner.delete(f"{team.base}/issues/{issue['id']}")).status_code == 204
+        finally:
+            release.set()
+        [reply] = await _until(lambda: _agent_replies(team, team.owner, message["id"]), timeout=30)
+        card = reply["meta"]["specCard"]["id"]
+        [run] = _tasks(team)
+        assert app_channel_tasks.attach_channel_delivery(team.root, run, card) is None
+        assert not Board(team.root).issues() and not intake_work(team.root, run.id, team.channel_id)
+        assert not (await owner.get(f"{team.channel}/delivery-cards/{card}")).json()["canPublish"]
+
+
+async def test_channel_quota_resume_reopens_only_the_original_work(team, alex, monkeypatch):
+    import time
+
+    from src.agents import team_engines
+    from src.web import app_seat_handover
+    from tests.unit.test_seat_handover import _recovered, _waits
+
+    board = Board(team.root)
+    developer = team_engines.run_developer
+
+    async def limited(*args, **kwargs):
+        return SimpleNamespace(text="", networked=False, error="usage limit reached", rate_limited=True)
+
+    async with _client(team) as owner:
+        monkeypatch.setattr(team_engines, "run_developer", limited)
+        await _say(owner, team, "@alex 修改 app.txt")
+        [issue] = board.issues()
+        await _until(lambda: _waits(team).next_at(), timeout=30)
+        assert board.message_task(issue["id"])["state"] == "failed"
+        monkeypatch.setattr(team_engines, "run_developer", developer)
+        _recovered(team)
+        app_seat_handover.wake(team.root, now=time.time() + 4000)
+        assert board.message_task(issue["id"])["state"] == "in_progress"
+        await _until(lambda: board.issue(issue["id"])["status"] == "in_review", timeout=30)
+        assert len(board.issues()) == 1 and len(alex.calls) == 1

@@ -407,6 +407,7 @@ import {
 import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { BarAlsoTyping, BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { ChannelProjectProgress } from "@/components/ChannelProjectProgress";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -1314,7 +1315,12 @@ function ChannelView({
       else if (!teamChannel && agents.length === 0 && !chrome?.dmAgentId && channelAgents.length > 0 && !isMediaAlone(local))
         live.apply({ type: "message.routing", channelId: channel.id, messageId: local.id, step: "plan" });
     },
-    onSent: (message, local) => live.retarget(local.id, message.id),
+    onSent: (message, local) => {
+      live.retarget(local.id, message.id);
+      if (teamChannel && (local.mentionedAgentIds.length || message.body.includes("@"))) {
+        void reconcileChannelRuns(api, live, org.id, channel.id);
+      }
+    },
     // A thread archived meanwhile (`thread.archived`), GIFs or stickers turned off or a GIF gone (`message.media_*`):
     // say so in the person's language. Without a connection (or with the server restarting) it waits instead, "sai
     // quando a conexão voltar" (`useSendWaiting`).
@@ -2758,6 +2764,7 @@ function ChannelView({
               {/* Under the header: the conversation, and the members beside it (the header spans both, as Discord's). */}
               <div className="channel__body">
                 <div className="channel__col">
+                  {teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} />}
                   {isMember && (
                     <ChannelPinnedBar
                       channelId={channel.id}
