@@ -94,7 +94,7 @@ export function DesktopAiChoices({
   const api = useApi();
   const localTitle = useId();
   const codex = useQuery({
-    queryKey: [...keys.org(orgId), "personal-codex-agent", userId],
+    queryKey: keys.personalCodexStatus(orgId, userId),
     queryFn: () => api.agents.personalCodexStatus(orgId),
     enabled: detectLocal,
     retry: false,
@@ -115,7 +115,7 @@ export function DesktopAiChoices({
     refetchOnWindowFocus: false,
   });
   const tools = [
-    { id: "codex", name: "Codex", query: codex, status: t(`personalCodex.status.${codex.data?.status ?? "missing"}`) },
+    { id: "codex", name: codex.data?.version ? `Codex CLI ${codex.data.version}` : "Codex", query: codex, status: t(`personalCodex.status.${codex.data?.status ?? "missing"}`) },
     {
       id: "opencode", name: "OpenCode", query: opencode,
       status: opencode.data?.status === "ready" ? t("executors.openCodeDetected") :

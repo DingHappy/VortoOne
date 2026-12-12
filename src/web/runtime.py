@@ -117,6 +117,9 @@ async def runtime_lifespan():
             from src.web import app_channel_agents, app_channel_relays, app_missions
 
             def staff_update(task):
+                from src.workflow.tasks.tasks import is_private_managed_codex
+                if is_private_managed_codex(task):
+                    return
                 notify_transition(root, task)
                 app_channel_agents.on_update(root, task)       # 频道里的事结束了：在话题里交回
                 app_missions.on_update(root, task)             # Mission 的一步结束了：交回，再接着做或停下
@@ -148,6 +151,10 @@ async def runtime_lifespan():
         try:
             yield
         finally:
+            from src.workflow.staff.codex_external_shared import disconnect as disconnect_shared_codex
+            from src.workflow.staff.codex_session_control import shutdown
+            await disconnect_shared_codex()
+            await shutdown()
             if general:
                 from src.scheduling.staff_runner import set_staff_service
                 set_staff_service(os.getcwd())

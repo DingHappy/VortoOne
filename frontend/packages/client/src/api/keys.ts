@@ -25,6 +25,8 @@ export const keys = {
   limits: (orgId: string) => ["org", orgId, "members", "limits"] as const,
   invitations: (orgId: string) => ["org", orgId, "invitations"] as const,
   agents: (orgId: string) => ["org", orgId, "agents"] as const,
+  codexSessionDirectory: (orgId: string, agentId: string | undefined, viewerId: string) =>
+    ["org", orgId, "personal-codex-agent", viewerId, agentId, "sessions"] as const,
   /** Set whole by every change; read again on the `agent.groups` org event. */
   agentGroups: (orgId: string) => ["org", orgId, "agent-groups"] as const,
   /** Under `agents`: archiving or deleting one refreshes both. */
@@ -69,6 +71,7 @@ export const keys = {
   phoneKeys: (orgId: string) => ["org", orgId, "phone-keys"] as const,
   remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
   harnesses: (orgId: string) => ["org", orgId, "harnesses"] as const,
+  personalCodexStatus: (orgId: string, userId: string) => ["org", orgId, "personal-codex-agent", userId] as const,
   projectBranches: (orgId: string, projectName: string) => ["org", orgId, "projects", projectName, "branches"] as const,
   harnessQuotas: (orgId: string) => ["org", orgId, "harnesses", "quotas"] as const,
   projectDiff: (orgId: string, projectName: string, branch: string, base = "") =>
@@ -230,10 +233,18 @@ export const keys = {
   reactions: (orgId: string, messageId: string) => ["org", orgId, "reactions", messageId] as const,
   /** Every notification read (prefix): lists per filter and the badge count. */
   notifications: (orgId: string) => ["org", orgId, "notifications"] as const,
-  notificationList: (orgId: string, filter: string) => ["org", orgId, "notifications", "list", filter] as const,
-  notificationCount: (orgId: string) => ["org", orgId, "notifications", "count"] as const,
+  mentionRequest: (orgId: string, viewerId: string, id: string) =>
+    ["org", orgId, "notifications", "mentionRequest", viewerId, id] as const,
+  workProgressPolicy: (orgId: string, channelId: string, workRef: string, viewerId: string) =>
+    ["org", orgId, "workProgressPolicy", channelId, workRef, viewerId] as const,
+  focusedNotice: (orgId: string, viewerId: string, id: string) =>
+    ["org", orgId, "notifications", "focus", viewerId, id] as const,
+  notificationList: (orgId: string, filter: string, viewer?: string) =>
+    ["org", orgId, "notifications", "list", filter, ...(viewer ? [viewer] : [])] as const,
+  notificationCount: (orgId: string, viewer?: string) =>
+    ["org", orgId, "notifications", "count", ...(viewer ? [viewer] : [])] as const,
   /** "Esperando você": under the notifications prefix, so whatever refreshes the inbox refreshes it. */
-  waiting: (orgId: string) => ["org", orgId, "notifications", "waiting"] as const,
+  waiting: (orgId: string, viewer?: string) => ["org", orgId, "notifications", "waiting", ...(viewer ? [viewer] : [])] as const,
   noticePrefs: (orgId: string) => ["org", orgId, "notice-prefs"] as const,
   myPhones: (orgId: string) => ["org", orgId, "my-phones"] as const,
   memberPhones: (orgId: string, userId: string) => ["org", orgId, "member-phones", userId] as const,

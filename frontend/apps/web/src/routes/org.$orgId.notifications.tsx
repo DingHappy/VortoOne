@@ -14,6 +14,6 @@ export const Route = createFileRoute("/org/$orgId/notifications")({
 });
 
 function NotificationsRoute() {
-  const { open } = Route.useSearch();
-  return <Main>{open ? <OpeningNotification id={open} /> : <NotificationsPage />}</Main>;
+  const { open, request, work } = Route.useSearch();
+  return <Main>{open ? <OpeningNotification id={open} work={work} /> : <NotificationsPage key={request} focusId={request} />}</Main>;
 }

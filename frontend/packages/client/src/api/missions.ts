@@ -21,6 +21,10 @@ type QC = ReturnType<typeof useQueryClient>;
 export function cacheMission(qc: QC, orgId: string, mission: Mission) {
   qc.setQueryData(keys.mission(orgId, mission.id), mission);
   qc.setQueryData(keys.threadMission(orgId, mission.threadId), mission);
+  if (!mission.basis) {
+    void qc.invalidateQueries({ queryKey: keys.mission(orgId, mission.id) });
+    void qc.invalidateQueries({ queryKey: keys.threadMission(orgId, mission.threadId) });
+  }
   void qc.invalidateQueries({ queryKey: [...keys.missions(orgId), "list"] });
   void qc.invalidateQueries({ queryKey: keys.threads(orgId), predicate: (q) => q.queryKey[3] !== "one" });
 }

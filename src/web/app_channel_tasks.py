@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from contextlib import contextmanager
 from hashlib import sha256
 
 from src.web import app_board, app_channels, app_members
-from src.workflow.board.channel_tasks import launch_message_task
+from src.workflow.board.channel_tasks import is_managed_delivery, launch_message_task, review_actor
 from src.workflow.board.store import Board, MAX_DESCRIPTION
-from src.workflow.members.registry import Refused
+from src.workflow.members.registry import Damaged, Missing, Refused
 
 
 @contextmanager
@@ -26,6 +27,8 @@ def _source(root, service, actor, channel_id, message_id):
             raise Refused("你没有编辑看板的权限")
         with service.history.database() as conn:
             row = service.history.find(conn, channel_id, message_id)
+            from src.workflow.members import channel_threads
+            channel_threads.read(conn, row["thread"] or row["id"]).allow_reply()
         roster = {(person["type"], person["id"]): person["name"] for person in service._people(state, channel)}
         staff = {}
         if "talk_to_agents" in access.permissions and (actor.is_owner or "assign_work" in app_members.permission_keys(root, actor)):
@@ -67,11 +70,18 @@ def launch(root, service, actor, issue, submission):
     channel_id, message_id = source["channelId"], source["messageId"]
 
     def start(current):
-        with _source(root, service, actor, channel_id, message_id) as (_, text, _, staff):
+        with _source(root, service, actor, channel_id, message_id) as (origin, text, _, staff):
             handle = staff.get(current["assignee"]["id"])
             if handle is None:
                 raise Refused("你无法分派给这个智能体")
-        where = {"id": channel_id, "actorId": actor.id, "privateDraft": True, "issueId": issue_id}
+        thread = origin["threadId"] or origin["messageId"]
+        where = {"id": channel_id, "actorId": actor.id, "privateDraft": True, "issueId": issue_id,
+                 "thread": thread, "message": origin["messageId"]}
+        from src.workflow.members.team_context import read_context
+        basis = read_context(root, actor, where, full_spec=False)
+        spec = basis["facts"].get("approvedHandoff")
+        if isinstance(spec, dict):
+            where["specId"] = spec["id"]
         if actor.is_owner:
             where["ownerIdentity"] = ensure_home_identity(root)
 
@@ -91,3 +101,104 @@ def launch(root, service, actor, issue, submission):
         )
 
     launch_message_task(board, issue, task_id, start)
+
+
+def review(root, actor, issue_id, decision, *, owner_proof):
+    """One request against one specific submission. Only the original caller may start another run."""
+    from src.gateway.audit import append_audit
+    from src.scheduling.staff_runner import get_staff_service
+    from src.workflow.board.channel_tasks import message_channel, review_message_task
+    from src.workflow.board.store import NotFound
+
+    if actor.is_owner and not owner_proof:
+        raise Refused("请使用已验证的所有者身份")
+    board = Board(root)
+    issue = board.issue(issue_id)
+    channel_id = message_channel(issue)
+    if not channel_id or not app_board.can_see(issue, actor):
+        raise NotFound("没有这张频道任务卡")
+    service = app_channels.channels(root)
+    with _source(root, service, actor, channel_id, issue["source"]["messageId"]) as (_, _, _, staff):
+        handles = dict(staff)
+
+    action, version = decision.action, decision.revision
+
+    def audit(task):
+        return append_audit(root, {"category": "decision", "decision": "allowed",
+            "decision_source": "user" if actor.is_owner else "member",
+            "operation_kind": "write" if action == "accept" or (action == "rework" and is_managed_delivery(task)) else "execute",
+            "operation": {"peer": "邀请复核", "accept": "验收频道工作", "rework": "退回修改"}[action],
+            "channel": channel_id, "task": task.id, "round": version, "initiator": actor.id,
+            "agent": handles.get(decision.agentId) if action == "peer" else task.collaboration["dispatch"]["member"]},
+            durable=True)
+
+    review_message_task(board, actor, issue_id, channel_id, handles, decision, get_staff_service(root), audit)
+    return app_board.get(root, actor, issue["number"])
+
+
+def waiting_reviews(root, actor):
+    """Eligible review actions against the current source and submission revision."""
+    from src.scheduling.staff_runner import get_staff_service
+    from src.workflow.board.channel_tasks import (message_channel, peer_for, peer_in_progress, require_review_basis,
+                                                  submitted_task)
+    from src.workflow.board.store import BoardError, WorkChanged
+    from src.workflow.members.channel_threads import ThreadArchived
+    from src.workflow.tasks.collaboration import MAX_ROUNDS
+
+    service = app_channels.channels(root)
+    board = Board(root)
+    try:
+        candidates = board.waiting_message_tasks(actor_id=actor.id if actor.is_member else None)
+    except (BoardError, sqlite3.Error) as error:
+        raise Damaged("频道工作提交记录不可用") from error
+    for issue, job in candidates:
+        channel = message_channel(issue)
+        if not channel:
+            continue
+        task_id, revision = job["task_id"], job["revision"]
+        try:
+            task = submitted_task(root, issue["id"], channel, job, task_id, revision)
+        except WorkChanged:
+            continue
+        if task.collaboration["review"] != "pending":
+            continue
+        try:
+            with _source(root, service, actor, channel, issue["source"]["messageId"]) as (source, _, _, staff):
+                handles = dict(staff)
+        except (Missing, Refused, ThreadArchived):
+            continue
+        try:
+            require_review_basis(root, actor, task)
+        except (WorkChanged, Refused):
+            if is_managed_delivery(task) and actor.is_owner and actor.id == review_actor(job):
+                if revision < MAX_ROUNDS and not peer_in_progress(peer_for(root, task, revision)):
+                    yield (issue, task, source, ["rework"])
+            continue
+        agent = task.collaboration["dispatch"]["member"]
+        peer = peer_for(root, task, revision)
+        actions = []
+        if actor.is_owner:
+            if any(not criterion["done"] for criterion in issue["criteria"]):
+                actions.append("check")
+            elif not peer_in_progress(peer):
+                actions.append("accept")
+        if is_managed_delivery(task):
+            if actor.is_owner and actor.id == review_actor(job):
+                if peer is None and set(handles.values()) - {agent}:
+                    actions.append("peer")
+                if revision < MAX_ROUNDS and not peer_in_progress(peer):
+                    actions.append("rework")
+        elif actor.id == review_actor(job) and handles.get((issue["assignee"] or {}).get("id")) == agent:
+            staff_service = get_staff_service(root)
+            try:
+                member, role = staff_service.execution_identity(task)
+                staff_service.check(member, role, task=task)
+            except (LookupError, ValueError, Refused):
+                pass
+            else:
+                if peer is None and set(handles.values()) - {agent}:
+                    actions.append("peer")
+                if revision < MAX_ROUNDS and not peer_in_progress(peer):
+                    actions.append("rework")
+        if actions:
+            yield (issue, task, source, actions)

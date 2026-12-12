@@ -603,6 +603,42 @@ async def create_channel_task(org_id: str, channel_id: str, message_id: str, bod
     return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
 
 
+class _ConsensusDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    messageId: str = Field(min_length=1, max_length=128)
+    threadId: str = Field(min_length=1, max_length=128)
+    scope: Literal["topic", "channel", "workspace", "dismissed"]
+    revision: int = Field(ge=0)
+    text: str = Field(default="", max_length=600)
+
+
+@router.get(_ORG + "/channels/{channel_id}/consensus", member=member_auth.ALLOW_TEAM_CHANNEL)
+async def channel_consensus_for_message(org_id: str, channel_id: str, request: Request,
+                                        messageId: str = Query(..., min_length=1, max_length=128)):
+    from src.workflow.members import channel_consensus
+
+    result = _team_response(await _team_call(request, org_id, lambda service, actor:
+        channel_consensus.for_message(service, actor, channel_id, messageId), channel_id=channel_id))
+    return result if isinstance(result, Response) else _no_store(result)
+
+
+@router.post(_ORG + "/channels/{channel_id}/consensus", member=member_auth.ALLOW_TEAM_CHANNEL)
+async def decide_channel_consensus(org_id: str, channel_id: str, request: Request, body: _ConsensusDecision):
+    from src.workflow.members import channel_consensus
+    from src.workflow.members.context_proposals import ProposalError
+
+    def decide(service, actor):
+        try:
+            return channel_consensus.decide(_pkg()._root(org_id), service, actor, channel_id, body)
+        except channel_consensus.ConsensusChanged as error:
+            return _error(409, "consensus.changed", str(error))
+        except ProposalError as error:
+            return _error(error.status, error.code, str(error))
+
+    result = _team_response(await _team_call(request, org_id, decide, channel_id=channel_id))
+    return result if isinstance(result, Response) else _no_store(result)
+
+
 @router.get(_ORG + "/channels/{channel_id}/board", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def team_channel_board(org_id: str, channel_id: str, request: Request, limit: int = Query(60, ge=1, le=100)):
     from src.web import app_channel_board

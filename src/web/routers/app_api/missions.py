@@ -122,7 +122,8 @@ def _mission_progress(items=()):
             "doing": statuses.count("doing"), "waiting": statuses.count("waiting_you")}
 
 
-def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owner", wiki_page=None):
+def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owner", wiki_page=None,
+                  latest_step=None, pending_note=None):
     """plan：最新一版计划（{"version", "items"}，没有就 None）；running：正在做的步数；
     pending：还在等人的决定和交付（{decisions, provisional, deliveries}）。"""
     pending = pending or {}
@@ -140,7 +141,7 @@ def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owne
                  "items": [{"id": item["id"], "title": item["title"], "status": item["status"]} for item in items]},
         "pending": {"decisions": pending.get("decisions", 0), "provisional": pending.get("provisional", 0),
                     "deliveries": pending.get("deliveries", 0)},
-        "runningTasks": running,
+        "runningTasks": running, "latestStep": latest_step, "pendingNote": pending_note,
         # 拍板人（所有者、设目标的成员、「决定」成员）能开始、暂停、拍板、验收；收尾和取消是所有者和设目标的人，
         # 管拍板人只有所有者（主人 2026-11-23 定，2026-12-10 并进话题）。旧版界面不认识 setter：role 照旧给 decide
         "role": "decide" if role == "setter" else role, "setBy": role == "setter" or None,
@@ -163,13 +164,43 @@ def _mission_full(drafts, actor, mission_id):
     people = MissionPeople(runs)
     _, role = people.visible(actor, mission_id)
     row, plans, steps = runs.details(actor, mission_id)
+    root = drafts.channels.registry.root
     return _mission_view(drafts, row, plan=plans[0] if plans else None,
-                         running=app_missions.running(drafts.channels.registry.root, mission_id, steps),
+                         running=app_missions.running(root, mission_id, steps),
                          pending=MissionCards(runs).counts(mission_id),
-                         role=role, wiki_page=MissionCards(runs).wiki_page_of(mission_id))
+                         role=role, wiki_page=MissionCards(runs).wiki_page_of(mission_id),
+                         latest_step=app_missions.execution_receipt(root, steps),
+                         pending_note=app_missions.pending_note(row))
 
 
-async def _mission_request(org_id, request, action, *, status=200, members=False):
+def _mission_with_basis(drafts, actor, mission_id):
+    from src.web.app_missions import require_drive
+    from src.workflow.members.registry import Damaged, Missing, Refused
+    from src.workflow.members.team_context import read_context
+
+    view = _mission_full(drafts, actor, mission_id)
+    if view["startedAt"] is None:
+        return view
+    root = drafts.channels.registry.root
+    view["canDrive"] = False
+    if view["canAct"]:
+        try:
+            require_drive(drafts, actor, drafts.get(actor, mission_id))
+        except (Refused, Missing):
+            pass
+        else:
+            view["canDrive"] = True
+    view["canSaveWiki"] = view["role"] in {"owner", "decide"} and _wiki_for(root, actor).reader.can_write
+    try:
+        context = read_context(root, actor, {"id": view["channelId"], "thread": view["threadId"]}, full_spec=False)
+    except (Missing, Damaged, OSError):
+        view["basis"] = {"facts": {}, "missing": ["confirmed_context_unavailable"]}
+    else:
+        view["basis"] = {key: context[key] for key in ("facts", "version", "missing", "conflicts") if key in context}
+    return view
+
+
+async def _mission_request(org_id, request, action, *, status=200, members=False, inbox_mission_id=None):
     """members：成员会话也能进（处理函数里按他在这个 Mission 里的身份核对）。所有者照旧要所有者证明。"""
     from src.workflow.members.mission_drafts import AgentUnavailable, DraftClosed, DraftConflict, MissionDrafts
     from src.workflow.members.mission_runs import BadOption, WrongStatus
@@ -201,8 +232,12 @@ async def _mission_request(org_id, request, action, *, status=200, members=False
         return _error(409, "thread.archived", str(error))
     except (Damaged, OSError, ValueError):
         return _error(409, "mission.unavailable", "读取或保存任务草案失败")
-    return value if isinstance(value, Response) else JSONResponse(value, status_code=status,
-                                                                  headers={"Cache-Control": "no-store"})
+    response = value if isinstance(value, Response) else JSONResponse(value, status_code=status,
+                                                                      headers={"Cache-Control": "no-store"})
+    if inbox_mission_id and response.status_code < 300:
+        from src.web import app_missions
+        await asyncio.to_thread(app_missions.notify_inbox, root, inbox_mission_id)
+    return response
 
 
 @router.get(_ORG + "/missions", member=member_auth.ALLOW)
@@ -328,7 +363,8 @@ async def mission_eligible_agents(org_id: str, request: Request):
 
 @router.get(_ORG + "/missions/{mission_id}", member=member_auth.ALLOW)
 async def get_mission_draft(org_id: str, mission_id: str, request: Request):
-    return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(drafts, actor, mission_id))
+    return await _mission_request(org_id, request, members=True,
+                                  action=lambda drafts, actor: _mission_with_basis(drafts, actor, mission_id))
 
 
 @router.post(_ORG + "/missions/{mission_id}/close", member=member_auth.ALLOW)
@@ -348,7 +384,7 @@ async def close_mission_draft(org_id: str, mission_id: str, body: _CloseMissionD
         _, stop["task"] = MissionRuns(drafts).close(actor, mission_id, body.outcome, note)
         return _mission_full(drafts, actor, mission_id)
 
-    response = await _mission_request(org_id, request, close, members=True)
+    response = await _mission_request(org_id, request, close, members=True, inbox_mission_id=mission_id)
     if stop.get("task"):
         await _stop_mission_step(_pkg()._root(org_id), stop["task"])
     return response
@@ -383,14 +419,8 @@ async def _mission_dispatched(org_id, request, response, claimed):
 
 
 def _may_drive(drafts, actor, row):
-    """成员的这一下会让 agent 接着干活：他要在这个频道里有叫 agent 办事的权限，也要能用这个 agent。"""
-    from src.web import app_members
-    from src.workflow.members.registry import Refused
-    if not actor.is_member:
-        return
-    if (not drafts.channels.can_call_agents(actor, row["channel_id"])
-            or app_members.usable_level(drafts.channels.registry.root, row["staff_id"], actor) == "none"):
-        raise Refused("你不能让这个 agent 办事")
+    from src.web.app_missions import require_drive
+    require_drive(drafts, actor, row)
 
 
 @router.post(_ORG + "/missions/{mission_id}/start", member=member_auth.ALLOW)
@@ -424,7 +454,7 @@ async def pause_mission(org_id: str, mission_id: str, request: Request):
         MissionRuns(drafts).pause(actor, mission_id)
         return _mission_full(drafts, actor, mission_id)
 
-    return await _mission_request(org_id, request, members=True, action=pause)
+    return await _mission_request(org_id, request, members=True, action=pause, inbox_mission_id=mission_id)
 
 
 @router.post(_ORG + "/missions/{mission_id}/resume", member=member_auth.ALLOW)
@@ -448,7 +478,8 @@ async def resume_mission(org_id: str, mission_id: str, request: Request):
             claimed.update(mission=mission_id, task=task_id, trigger="resume")
         return _mission_full(drafts, actor, mission_id)
 
-    return await _mission_dispatched(org_id, request, await _mission_request(org_id, request, members=True, action=resume), claimed)
+    response = await _mission_request(org_id, request, members=True, action=resume, inbox_mission_id=mission_id)
+    return await _mission_dispatched(org_id, request, response, claimed)
 
 
 @router.post(_ORG + "/missions/{mission_id}/stop", member=member_auth.ALLOW)
@@ -461,7 +492,7 @@ async def stop_mission(org_id: str, mission_id: str, request: Request):
         _, stop["task"] = MissionRuns(drafts).stop(actor, mission_id)
         return None
 
-    response = await _mission_request(org_id, request, members=True, action=halt)
+    response = await _mission_request(org_id, request, members=True, action=halt, inbox_mission_id=mission_id)
     if response.status_code >= 300:
         return response
     canceled = 1 if stop.get("task") and await _stop_mission_step(_pkg()._root(org_id), stop["task"]) else 0
@@ -534,14 +565,14 @@ def _mission_cards(drafts):
     return MissionCards(MissionRuns(drafts))
 
 
-async def _mission_proceed(org_id, mission_id, proceed):
-    """拍板或提出修改以后：能接着做就派下一步（在事件循环线程里）。"""
+async def _mission_proceed(org_id, mission_id, task_id, trigger):
+    """派出和拍板或修改意见一并登记的下一步。"""
     from src.web import app_missions
-    if not proceed:
+    if not task_id:
         return
     root = _pkg()._root(org_id)
     await _mission_chat_ready(root)
-    await app_missions.proceed(root, mission_id, proceed)
+    await app_missions.dispatch(root, mission_id, task_id, trigger, automatic=True)
 
 
 @router.get(_ORG + "/missions/{mission_id}/decisions", member=member_auth.ALLOW)
@@ -566,17 +597,16 @@ async def approve_mission_provisional(org_id: str, mission_id: str, request: Req
 async def choose_mission_decision(org_id: str, mission_id: str, decision_id: str, body: _MissionOption,
                                   request: Request):
     """拍板。阻塞的问题都有了答案、没有在做的一步时，agent 接着做。"""
-    proceed: Dict[str, Any] = {}
+    claimed: Dict[str, Any] = {}
 
     def choose(drafts, actor):
-        _may_drive(drafts, actor, drafts.get(actor, mission_id))
-        view, go = _mission_cards(drafts).choose(actor, mission_id, decision_id, body.option)
-        if go:
-            proceed["trigger"] = "decision"
+        view, claimed["task"] = _mission_cards(drafts).choose(
+            actor, mission_id, decision_id, body.option, authorize=lambda row: _may_drive(drafts, actor, row))
         return view
 
-    response = await _mission_request(org_id, request, members=True, action=choose)
-    await _mission_proceed(org_id, mission_id, proceed.get("trigger"))
+    response = await _mission_request(org_id, request, members=True, action=choose, inbox_mission_id=mission_id)
+    if response.status_code < 300:
+        await _mission_proceed(org_id, mission_id, claimed.get("task"), "decision")
     return response
 
 
@@ -634,6 +664,7 @@ async def accept_mission_delivery(org_id: str, mission_id: str, delivery_id: str
     stop: Dict[str, Any] = {}
 
     def accept(drafts, actor):
+        from src.web import app_missions
         cards = _mission_cards(drafts)
         root = drafts.channels.registry.root
         wiki = None
@@ -643,9 +674,11 @@ async def accept_mission_delivery(org_id: str, mission_id: str, delivery_id: str
                 return _error(403, "forbidden", "你没有编辑 Wiki 的权限：取消「存到 Wiki」再完成")
         note = (body.note or "").strip() or None
         delivery, _, stop["task"] = cards.conclude(actor, mission_id, delivery_id, "accepted", note)
+        app_missions.notify_inbox(root, mission_id)
         if wiki is not None and not cards.wiki_page_of(mission_id):
             try:
-                page = wiki.create(_mission_wiki_page(drafts, actor, mission_id, delivery, note, wiki.reader))
+                page = wiki.create(_mission_wiki_page(drafts, actor, mission_id, delivery, note, wiki.reader),
+                                   mission_delivery_id=delivery_id)
                 cards.mark_saved(delivery_id, page["id"])
             except (WikiError, OSError, ValueError) as error:
                 return _error(409, "mission.wiki_failed", f"Mission 已经完成，但没能存到 Wiki：{error}")
@@ -666,22 +699,20 @@ class _MissionChanges(BaseModel):
 async def request_mission_changes(org_id: str, mission_id: str, delivery_id: str, body: _MissionChanges,
                                   request: Request):
     """提出修改：Mission 回到进行中，agent 带着意见接着做。"""
-    proceed: Dict[str, Any] = {}
+    claimed: Dict[str, Any] = {}
     note = body.note.strip()
     if not note:
         return _error(400, "mission.delivery_note_required", "请写下要改什么")
 
     def changes(drafts, actor):
-        _may_drive(drafts, actor, drafts.get(actor, mission_id))
-        _, go, _ = _mission_cards(drafts).conclude(actor, mission_id, delivery_id, "changes_requested", note)
-        if go:
-            proceed["trigger"] = "changes"
+        _, claimed["task"], _ = _mission_cards(drafts).conclude(
+            actor, mission_id, delivery_id, "changes_requested", note, authorize=lambda row: _may_drive(drafts, actor, row))
         return None
 
-    response = await _mission_request(org_id, request, members=True, action=changes)
+    response = await _mission_request(org_id, request, members=True, action=changes, inbox_mission_id=mission_id)
     if response.status_code >= 300:
         return response
-    await _mission_proceed(org_id, mission_id, proceed.get("trigger"))
+    await _mission_proceed(org_id, mission_id, claimed.get("task"), "changes")
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(drafts, actor, mission_id))
 
 
@@ -721,13 +752,15 @@ async def add_mission_participant(org_id: str, mission_id: str, body: _MissionPa
         refused = _grantable(drafts, mission_id, body.userId, body.role)
         return refused or _mission_people(drafts).set_participant(actor, mission_id, body.userId, body.role)
 
-    return await _mission_request(org_id, request, add)
+    return await _mission_request(org_id, request, add, inbox_mission_id=mission_id)
 
 
 @router.delete(_ORG + "/missions/{mission_id}/participants/{user_id}", status_code=204)
 async def remove_mission_participant(org_id: str, mission_id: str, user_id: str, request: Request):
     def remove(drafts, actor):
+        from src.workflow.members import inbox_events
         _mission_people(drafts).remove_participant(actor, mission_id, user_id)
+        inbox_events.notify_member(drafts.channels.registry.root, user_id)
         return Response(status_code=204)
 
     return await _mission_request(org_id, request, remove)
@@ -735,7 +768,7 @@ async def remove_mission_participant(org_id: str, mission_id: str, user_id: str,
 
 @router.get(_ORG + "/threads/{thread_id}/mission", member=member_auth.ALLOW)
 async def thread_mission_draft(org_id: str, thread_id: str, request: Request):
-    return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(
+    return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_with_basis(
         drafts, actor, drafts.get(actor, thread_id, by_thread=True)["id"]))
 
 
@@ -811,7 +844,7 @@ def _issue_card(root, who, issue):
 
 async def _board(org_id: str, request: Request, action, *, edit: bool = False, dispatch: bool = False,
                  card: bool = False):
-    from src.workflow.board.store import BoardError, CriterionChanged, NotFound
+    from src.workflow.board.store import BoardError, CriterionChanged, NotFound, WorkChanged
     from src.workflow.members.registry import Damaged, Refused
     root = _pkg()._root(org_id)
     who = _who(request, root)
@@ -844,6 +877,8 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
         return _error(404, "not_found", str(error))
     except (Refused, PermissionError) as error:
         return _error(403, "forbidden", str(error))
+    except WorkChanged as error:
+        return _error(409, "issue.work_changed", str(error))
     except CriterionChanged as error:
         return _error(409, "issue.criterion_changed", str(error))
     except (Damaged, OSError):
@@ -880,6 +915,22 @@ async def create_issue(org_id: str, body: Dict[str, Any], request: Request):
 async def update_issue(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.update(root, who, issue_id, body),
                         edit=True, card=True)
+
+
+class _ChannelWorkDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    taskId: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=1)
+    action: Literal["peer", "rework", "accept"]
+    agentId: str = Field(default="", max_length=128)
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post(_ORG + "/issues/{issue_id}/review", member=member_auth.ALLOW)
+async def review_channel_issue(org_id: str, issue_id: str, body: _ChannelWorkDecision, request: Request):
+    from src.web import app_channel_tasks
+    return await _board(org_id, request, lambda root, who: app_channel_tasks.review(
+        root, who, issue_id, body, owner_proof=app_staff.owner_proof(request)), edit=True, dispatch=True, card=True)
 
 
 @router.delete(_ORG + "/issues/{issue_id}", status_code=204, member=member_auth.ALLOW)

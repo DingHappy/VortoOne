@@ -72,6 +72,9 @@ def _claim_waiting() -> bool:
 
 @router.get("/api/app/auth-config")
 async def auth_config():
+    from src.workflow.members.person_mention_proxy import enabled as proxy_enabled
+    from src.workflow.members.person_mentions import creation_enabled
+
     local_feedback = views.owner_connection()
     # The durable outbox can replay the owner's normal chat requests by client ID.
     return JSONResponse({
@@ -81,6 +84,7 @@ async def auth_config():
         # workspaceBundleImport：agent 导入已删除（2026-12-06）；仍发 False，旧版 Desktop 缺字段会当作打开
         "workspaceS3Storage": False, "workspaceBundleImport": False,
         "messageMaxLength": views.CHAT_MESSAGE_MAX_LENGTH, "chatRequestIdempotency": True,
+        "personMentions": creation_enabled(os.getcwd()), "personMentionProxy": proxy_enabled(os.getcwd()),
     }, headers={"Cache-Control": "no-store"})
 
 

@@ -1,3 +1,5 @@
+import type { PersonRequestIntent } from "../api/types";
+
 /**
  * What a person typed in a conversation's composer and didn't send, kept on this device so switching
  * conversations or reloading doesn't lose it. One book per person (JSON, by conversation key); the app stores it
@@ -13,6 +15,7 @@ export interface ComposerDraftValue {
   text: string;
   missionReply?: MissionReplyTarget;
   missionSendId?: string;
+  personRequest?: PersonRequestIntent & { handle: string; label: string };
 }
 
 export interface ComposerDraft extends ComposerDraftValue {
@@ -42,7 +45,7 @@ export function readDraftBook(raw: string | null, now: number): DraftBook {
   const book: DraftBook = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
-    const { text, at, missionReply, missionSendId } = value as Record<string, unknown>;
+    const { text, at, missionReply, missionSendId, personRequest } = value as Record<string, unknown>;
     if (typeof text !== "string" || typeof at !== "number" || !text.trim()) continue;
     if (now - at > DRAFT_TTL_MS) continue;
     if (missionReply !== undefined) {
@@ -52,6 +55,13 @@ export function readDraftBook(raw: string | null, now: number): DraftBook {
       const sentId = typeof missionSendId === "string" && /^[A-Za-z0-9._-]{1,120}$/.test(missionSendId)
         ? missionSendId : undefined;
       book[key] = { text, at, missionReply: { missionId, label }, ...(sentId && { missionSendId: sentId }) };
+    } else if (personRequest && typeof personRequest === "object") {
+      const { personId, kind, handle, label, workRef } = personRequest as Record<string, unknown>;
+      book[key] = { text, at };
+      if (typeof personId === "string" && (kind === "help" || kind === "decision") &&
+          typeof handle === "string" && typeof label === "string") {
+        book[key].personRequest = { personId, kind, handle, label, ...(typeof workRef === "string" && { workRef }) };
+      }
     } else {
       book[key] = { text, at };
     }
@@ -67,10 +77,12 @@ export function withDraft(
   now: number,
   missionReply?: MissionReplyTarget,
   missionSendId?: string,
+  personRequest?: ComposerDraftValue["personRequest"],
 ): DraftBook {
   const next: DraftBook = { ...book };
   if (text.trim()) next[key] = {
     text, at: now, ...(missionReply && { missionReply, ...(missionSendId && { missionSendId }) }),
+    ...(!missionReply && personRequest && { personRequest }),
   };
   else delete next[key];
   const keys = Object.keys(next);

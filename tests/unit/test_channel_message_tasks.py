@@ -1,5 +1,8 @@
 """Message-to-task submissions keep the source and channel ACL through dispatch."""
+import json
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from types import SimpleNamespace
 
 from src.web import app_channel_agents
 from src.workflow.tasks.tasks import TaskLedger
@@ -88,16 +91,229 @@ async def test_agent_message_task_uses_one_run_and_projects_its_result(home, mon
     issue = first["issue"]
     detail = f"{home['base']}/issues/by-number/{issue['number']}"
     final = owner.get(detail).json()
-    assert final["status"] == "done"
-    assert final["channelDispatch"] == {"taskId": task_id, "state": "done", "result": "合成任务结果"}
+    assert final["status"] == "in_review"
+    assert final["channelDispatch"] == {"taskId": task_id, "state": "in_review", "result": "合成任务结果",
+                                        "revision": 1, "canAccept": True, "canRequestChanges": True}
     [card] = owner.get(f"{channel}/board").json()["items"]
-    assert card["state"] == "done" and card["resultPreview"] == "合成任务结果"
+    assert card["state"] == "in_review" and card["resultPreview"] == "合成任务结果"
     assert len(owner.get(f"{channel}/messages").json()["messages"]) == 2
     changed = owner.patch(f"{home['base']}/issues/{issue['id']}", json={"status": "canceled"})
     assert changed.status_code == 200, changed.text
     app_channel_agents.sweep(home["root"])
     assert owner.get(detail).json()["status"] == "canceled"
     assert owner.get(f"{channel}/board").json()["items"][0]["state"] == "canceled"
+
+
+async def test_member_work_routes_review_to_initiator_and_acceptance_to_owner(home, monkeypatch):
+    owner, initiator = home["owner"], _join(home)
+    ordinary = _join(home, "ordinary@example.test")
+    owner.headers.update({"Origin": "http://testserver"})
+    channel = _create(home, "member-review", people=[initiator.member_id, ordinary.member_id])
+    agent = home["agent"]["id"]
+    assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    message = _message(initiator, channel, "核对退款记录")
+
+    async def execute(_task, _work, _role, _staff, check):
+        check()
+        return "退款记录已核对"
+
+    monkeypatch.setattr(home["service"], "execute", execute)
+    work = _submission(initiator, f"{channel}/messages/{message}/task", assignee={"type": "agent", "id": agent})
+    task_id = work["dispatch"]["taskId"]
+    await _finish(home["pool"], task_id)
+    app_channel_agents.sweep(home["root"])
+
+    def waiting(browser):
+        result = browser.get(f"{home['base']}/notifications?filter=waiting")
+        assert result.status_code == 200, result.text
+        return [item for item in result.json()["items"] if item["kind"] == "work_review"]
+
+    [owner_item], [member_item] = waiting(owner), waiting(initiator)
+    assert owner_item["source"] == member_item["source"]
+    assert owner_item["id"] != member_item["id"]
+    assert owner_item["allowedActions"] == ["accept"]
+    assert member_item["allowedActions"] == ["rework"]
+    assert waiting(ordinary) == []
+    issue_path = f"{home['base']}/issues/{work['issue']['id']}"
+    card = owner.get(f"{home['base']}/issues/by-number/{work['issue']['number']}").json()
+    # Manual sorting includes the existing column. Neither this nor a same-status
+    # write hands off responsibility or makes an unreviewed delivery complete.
+    for patch in ({"columnId": card["columnId"], "boardRank": 42}, {"status": "in_review"}):
+        updated = ordinary.patch(issue_path, json=patch)
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["boardRank"] == 42
+        assert ordinary.patch(issue_path, json={"status": "done"}).status_code == 400
+        assert waiting(owner) == [owner_item]
+        assert waiting(initiator) == [member_item]
+
+    review = f"{issue_path}/review"
+    accept = {"action": "accept", "taskId": task_id, "revision": 1}
+    assert initiator.post(review, json=accept).status_code == 403
+    assert ordinary.post(review, json={**accept, "action": "rework", "note": "请改"}).status_code == 403
+    assert owner.post(review, json=accept).status_code == 200
+    assert waiting(owner) == waiting(initiator) == []
+
+
+async def test_approval_of_a_new_spec_version_invalidates_review_of_the_bound_result(home, monkeypatch):
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_channels, app_views
+    from src.workflow.members.spec_cards import SpecCards
+    from src.workflow.specs import render
+
+    owner = home["owner"]
+    owner.headers.update({"Origin": "http://testserver"})
+    channel = _create(home, "spec-review")
+    channel_id = channel.rsplit("/", 1)[1]
+    agent = home["agent"]["id"]
+    assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    channels = app_channels.channels(home["root"])
+    cards = SpecCards(channels.registry.directory)
+    actor = Principal(OWNER, app_views.owner_id(home["root"]), home["root"])
+
+    def publish(version, criterion, thread=None):
+        body = render(goal="退款验收", scenarios="线上订单退款", acceptance=[criterion])
+        card = cards.submit(channel=channel_id, thread=thread or "product", staff="pm", agent=agent,
+                            page="refund-spec", slug="refund-spec", title="退款规格", version=version,
+                            acceptance=[criterion], body=body)
+        cards.decide(card["id"], state="approved", person=actor.id, target=channel_id)
+        post = channels.post(actor, channel_id, "批准的规格", thread=thread, card="spec:handoff:" + card["id"])
+        cards.handed_off(card["id"], thread or post["id"])
+        return card["id"], thread or post["id"]
+
+    first_spec, thread = publish(1, "验证原路退款")
+    message = _message(owner, channel, "执行退款验收", threadId=thread)
+
+    async def execute(_task, _work, _role, _staff, check):
+        check()
+        return "原路退款通过"
+
+    monkeypatch.setattr(home["service"], "execute", execute)
+    work = _submission(owner, f"{channel}/messages/{message}/task", assignee={"type": "agent", "id": agent})
+    task_id = work["dispatch"]["taskId"]
+    assert TaskLedger(home["root"]).load(task_id).collaboration["dispatch"]["channel"]["specId"] == first_spec
+    await _finish(home["pool"], task_id)
+    app_channel_agents.sweep(home["root"])
+    issue = work["issue"]
+    detail = f"{home['base']}/issues/by-number/{issue['number']}"
+    assert owner.get(detail).json()["channelDispatch"]["approvedSpec"]["version"] == 1
+    publish(2, "同时验证换卡后的退款", thread)
+    assert owner.get(detail).json()["channelDispatch"]["basisChanged"] is True
+    action = owner.post(f"{home['base']}/issues/{issue['id']}/review",
+                        json={"action": "accept", "taskId": task_id, "revision": 1})
+    assert action.status_code == 409 and action.json()["error"]["code"] == "issue.work_changed"
+    assert TaskLedger(home["root"]).load(task_id).collaboration["review"] == "pending"
+
+
+async def test_channel_work_peer_rework_and_accept_are_bound_to_one_submission(home, monkeypatch):
+    from src.agents.staff import execute_staff
+    from src.memory import team_memory
+    from src.workflow.board.channel_tasks import peer_id
+
+    owner = home["owner"]
+    owner.headers.update({"Origin": "http://testserver"})
+    member = _join(home)
+    channel = _create(home, "work-review", people=[member.member_id])
+    author = home["agent"]["id"]
+    reviewer = owner.post(f"{home['base']}/agents", json={"name": "复核", "handle": "reader"}).json()["id"]
+    for agent in (author, reviewer):
+        assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    message = _message(owner, channel, "核对本月数据")
+    rule = team_memory.share(home["root"], "scope", "只统计本月", "owner")
+    _message(owner, channel, "无关消息")
+    contexts = []
+
+    async def chat(messages, **kwargs):
+        data = json.loads(messages[1]["content"])
+        shared = data.pop("sharedContext")
+        assert ("只统计本月" if not contexts else "只统计上月") in shared
+        if contexts:
+            assert "只统计本月" not in shared
+        assert "无关消息" not in data.pop("draft")
+        assignment = data.pop("assignment")
+        assert ("逐项复核" in assignment) == (len(contexts) in (1, 3))
+        contexts.append(data)
+        return {"content": ["缺少样本，无法核对", "需要说明样本规模", "100 人中有 72 人完成", "本轮样本已核对"][len(contexts) - 1]}
+
+    async def close():
+        pass
+
+    monkeypatch.setattr("src.llm.background.background_client",
+                        lambda: SimpleNamespace(config=SimpleNamespace(), chat=chat, close=close))
+    monkeypatch.setattr("src.llm.desktop_models.assigned", lambda _: "")
+    monkeypatch.setattr("src.llm.providers.chat_target", lambda _: None)
+    monkeypatch.setattr(home["service"], "execute", partial(execute_staff, home["root"]))
+    created = _submission(owner, f"{channel}/messages/{message}/task", assignee={"type": "agent", "id": author},
+                          criteria=["数字已核对"])
+    issue, tid = created["issue"], created["dispatch"]["taskId"]
+    url = f"{home['base']}/issues/{issue['id']}"
+    detail = f"{home['base']}/issues/by-number/{issue['number']}"
+    review = f"{url}/review"
+    decision = {"taskId": tid, "revision": 1, "action": "accept"}
+
+    def waiting(browser):
+        result = browser.get(f"{home['base']}/notifications", params={"filter": "waiting"})
+        assert result.status_code == 200, result.text
+        return [row for row in result.json()["items"] if row["kind"] == "work_review"]
+
+    await _finish(home["pool"], tid)
+    app_channel_agents.sweep(home["root"])
+    [notification] = waiting(owner)
+    assert notification["source"]["taskId"] == tid and notification["source"]["revision"] == 1
+    assert notification["source"]["issueNumber"] == issue["number"]
+    assert set(notification["allowedActions"]) == {"check", "peer", "rework"}
+    assert waiting(member) == []
+    assert owner.get(detail).json()["status"] == "in_review"
+    assert owner.patch(url, json={"status": "done"}).status_code == 400
+    assert owner.post(review, json=decision).status_code == 400
+    team_memory.edit(home["root"], rule["id"], "只统计上月", "owner")
+    assert member.post(review, json=decision).status_code == 403
+    invite = {**decision, "action": "peer", "agentId": reviewer}
+    assert owner.post(review, json={**invite, "agentId": author}).status_code == 403
+    assert member.post(review, json=invite).status_code == 403
+    for _ in range(2):
+        response = owner.post(review, json=invite)
+        assert response.status_code == 200, response.text
+        assert response.json()["channelDispatch"]["peer"]["state"] == "todo"
+    assert len(home["pool"].jobs) == 2
+    rework = {**decision, "action": "rework", "note": "按样本复核并说明"}
+    assert owner.post(review, json=rework).status_code == 400
+    await _finish(home["pool"], peer_id(tid, 1))
+    assert contexts[1] == {"submission": "缺少样本，无法核对", "version": 1}
+    assert owner.get(detail).json()["channelDispatch"]["peer"]["result"] == "需要说明样本规模"
+    [card] = owner.get(f"{channel}/board").json()["items"]
+    assert (card["state"], card["reviewer"], card["reviewState"]) == ("in_review", "reader", "done")
+    criterion = issue["criteria"][0]
+    check_url = f"{url}/criteria/{criterion['id']}"
+    assert owner.put(check_url, json={"done": True}).status_code == 200
+    returned = owner.post(review, json=rework)
+    assert returned.status_code == 200, returned.text
+    assert returned.json()["status"] == "todo" and not returned.json()["criteria"][0]["done"]
+    assert owner.post(review, json=rework).status_code == 409
+    assert waiting(owner) == []
+    await _finish(home["pool"], tid)
+    app_channel_agents.sweep(home["root"])
+    assert contexts[2] == {"previousSubmission": "缺少样本，无法核对", "requestedChanges": "按样本复核并说明",
+                           "peerFeedback": "需要说明样本规模"}
+    latest = owner.get(detail).json()["channelDispatch"]
+    [replacement] = waiting(owner)
+    assert replacement["id"] != notification["id"] and replacement["source"]["revision"] == 2
+    assert latest["revision"] == 2 and "peer" not in latest
+    assert latest["history"] == [{"revision": 1, "result": "缺少样本，无法核对", "requestedChanges": "按样本复核并说明",
+                                  "peer": {"handle": "reader", "result": "需要说明样本规模"}}]
+    invite_latest = owner.post(review, json={**invite, "revision": 2})
+    assert invite_latest.status_code == 200, invite_latest.text
+    await _finish(home["pool"], peer_id(tid, 2))
+    assert contexts[3] == {"submission": "100 人中有 72 人完成", "version": 2, "requestedChanges": "按样本复核并说明"}
+    assert owner.put(check_url, json={"done": True}).status_code == 200
+    assert owner.post(review, json=decision).status_code == 409
+    accepted = owner.post(review, json={**decision, "revision": 2})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "done"
+    assert waiting(owner) == []
+    assert TaskLedger(home["root"]).load(tid).collaboration["review"] == "accepted"
+    app_channel_agents.sweep(home["root"])
+    [card] = owner.get(f"{channel}/board").json()["items"]
+    assert card["state"] == "done" and card["resultPreview"] == "100 人中有 72 人完成"
 
 
 def test_board_link_follows_a_message_moved_into_a_thread(home):

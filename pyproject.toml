@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vortocode"
-version = "0.3.31"
+version = "0.3.32"
 description = "本地优先、可常驻运行的个人 AI Agent"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -19,6 +19,7 @@ dependencies = [
     "websockets>=12",      # uvicorn 的 WS 升级库：缺了 /ws 无法握手、/agent 页连不上（裸 uvicorn 不含）
     "pydantic>=2.0.0",
     "pyyaml>=6.0",
+    "tomli>=2.0; python_version < '3.11'",
     "aiohttp>=3.9.0",
     "imageio-ffmpeg>=0.8.2,<1",
     "python-dotenv>=1.0.0",

@@ -31,6 +31,7 @@ import {
 } from "@/lib/context-menu";
 import { useToast } from "@/lib/toast";
 import { CorrectionDialog } from "./MessageFeedback";
+import { MessageAgreementDialog } from "./ChannelAgreements";
 import { DOWN, ReactButton, reactionOf, useEmojiLabels, useMessageReactions } from "./Reactions";
 import { SaveToWikiDialog } from "./SaveToWiki";
 
@@ -116,6 +117,7 @@ export function useMessageMenu(
   const reactions = useMessageReactions(message.id, message.reactions, { feedback: options.feedback });
   // What Salvar na wiki saves: the selection when it was asked, else the whole message.
   const [saving, setSaving] = useState<string | null>(null);
+  const [agreement, setAgreement] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [picking, setPicking] = useState(false);
   const [handingOff, setHandingOff] = useState(false);
@@ -176,6 +178,10 @@ export function useMessageMenu(
           run: () => actions.taskFromMessage?.(message),
         }]
       : [];
+    const record = (text: string): MenuEntry[] => org.role === "owner" && actions?.taskFromMessage && !options.readOnly
+      ? [{ kind: "item", id: "message-agreement", label: t("consensus.record"), icon: "check",
+          run: () => setAgreement(text) }]
+      : [];
     const wiki = (text: string): MenuEntry => ({
       kind: "item",
       id: "wiki",
@@ -184,7 +190,8 @@ export function useMessageMenu(
       run: () => setSaving(text),
     });
     if (selected) {
-      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink, ...task, wiki(selected)];
+      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink,
+        ...task, ...record(selected), wiki(selected)];
     }
     // A file with no words has no text to copy or save.
     const words = message.body.trim() !== "" && !voiceOf(message.meta);
@@ -229,6 +236,7 @@ export function useMessageMenu(
       copyLink,
       { kind: "separator" },
       ...task,
+      ...(words ? record(message.body) : []),
       ...(words && !options.readOnly && can(org, "post") && actions?.handoffToAgent && handoffTargets.length > 0
         ? ([
             {
@@ -260,6 +268,10 @@ export function useMessageMenu(
   const more = tidy(entries(""));
   const dialog = (
     <>
+      {agreement !== null && (
+        <MessageAgreementDialog channelId={message.channelId} messageId={message.id}
+          selection={agreement} onClose={() => setAgreement(null)} />
+      )}
       {saving !== null && (
         <SaveToWikiDialog
           open

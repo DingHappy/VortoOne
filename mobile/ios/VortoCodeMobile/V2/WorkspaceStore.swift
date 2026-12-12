@@ -47,6 +47,9 @@ final class WorkspaceStore: ObservableObject {
     @Published var activityFilter: ActivityFilter = .waiting
     @Published var workbench: V2Workbench = .empty
     @Published var notifications: [V2Notification] = []
+    @Published private(set) var notificationCursor: Int?
+    @Published private(set) var isLoadingMoreNotifications = false
+    @Published private var serverWaitingCount: Int?
     @Published var approvals: [V2Approval] = []
     @Published var decidingApprovalIds: Set<String> = []
     /// 结构化研讨（ADR-038 第 6 步）：消息里的研讨卡、拍板卡按研讨编号取一次存这里。
@@ -284,11 +287,11 @@ final class WorkspaceStore: ObservableObject {
     }
 
     var waitingNotificationsCount: Int {
-        notifications.filter { $0.waiting && $0.isUnread }.count
+        serverWaitingCount ?? notifications.filter(\.waiting).count
     }
 
     var activityBadgeCount: Int {
-        pendingApprovalCount + waitingNotificationsCount
+        serverWaitingCount ?? max(pendingApprovalCount, waitingNotificationsCount)
     }
 
     var busyAgents: [(agent: V2Agent, status: V2AgentStatus)] {
@@ -743,6 +746,7 @@ final class WorkspaceStore: ObservableObject {
             } else if let remote = platformWorkspaces.first(where: { $0.homeId == targetHomeId }) {
                 _ = await connectPlatformWorkspace(remote)
             }
+            guard activeWorkspace?.homeInstanceId == targetHomeId || activeWorkspace?.id == targetHomeId else { return }
         }
         if let approvalId = route.approvalId, !approvalId.isEmpty {
             selectedTab = .activity
@@ -759,6 +763,10 @@ final class WorkspaceStore: ObservableObject {
                 navigationPath = NavigationPath()
                 navigationPath.append(item)
             }
+        } else {
+            selectedTab = .activity
+            activityFilter = .waiting
+            await refreshNotifications()
         }
     }
 
@@ -889,6 +897,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private func activateNewSession(origin: String, response: V2SessionResponse, preferredName: String? = nil) async {
+        await stopRealtime()
         let conn = HomeConnection(
             id: response.homeId,
             homeInstanceId: response.homeId,
@@ -905,6 +914,10 @@ final class WorkspaceStore: ObservableObject {
         WorkspaceVault.setActiveWorkspaceId(conn.id)
 
         // Reset view state for clean switch
+        bootstrap = nil
+        conversations = .empty
+        clearNotifications()
+        approvals = []
         workbench = .empty
         messagesByChannel = [:]
         pendingOutbox = []
@@ -914,8 +927,6 @@ final class WorkspaceStore: ObservableObject {
         toolHintByChannel = [:]
         navigationPath = NavigationPath()
         selectedTab = .messages
-        hydrateFromCache(workspaceId: conn.id)
-
         await refreshAll()
         if response.role == .owner {
             await ensureSigningKeysBound()
@@ -942,7 +953,7 @@ final class WorkspaceStore: ObservableObject {
         conversations = .empty
         workbench = .empty
         messagesByChannel = [:]
-        notifications = []
+        clearNotifications()
         approvals = []
         pendingOutbox = []
         isOfflineMode = false
@@ -964,7 +975,7 @@ final class WorkspaceStore: ObservableObject {
         WorkspaceVault.saveWorkspaces(workspaces)
 
         messagesByChannel = [:]
-        notifications = []
+        clearNotifications()
         approvals = []
         conversations = .empty
         workbench = .empty
@@ -1008,9 +1019,10 @@ final class WorkspaceStore: ObservableObject {
             let (boot, conv, notifs, apps, wb, harnessResp) = try await (
                 bootTask, convTask, notifTask, appTask, wbTask, harnessTask
             )
+            guard activeWorkspace?.id == ws.id, activeToken == token else { return }
             bootstrap = boot
             conversations = conv
-            notifications = notifs.items
+            applyNotificationPage(notifs)
             approvals = apps
             if let wb {
                 workbench = wb
@@ -1022,6 +1034,7 @@ final class WorkspaceStore: ObservableObject {
                 mainHarnessSessions = harnessResp.mainHarnessSessions ?? [:]
                 harnessRouting = harnessResp.routing
                 if let qResp = try? await api.harnessQuotas(origin: ws.origin, token: token, refresh: false) {
+                    guard activeWorkspace?.id == ws.id, activeToken == token else { return }
                     harnessQuotas = qResp.items
                     harnessQuotaAlerts = qResp.alerts ?? []
                     harnessQuotaRecoveries = qResp.recovered ?? []
@@ -1074,7 +1087,8 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func hydrateFromCache(workspaceId: String) {
-        guard let snap = WorkspaceCache.load(workspaceId: workspaceId) else { return }
+        guard let snap = WorkspaceCache.load(workspaceId: workspaceId),
+              let userId = activeWorkspace?.userId, snap.bootstrap?.me.id == userId else { return }
         if bootstrap == nil { bootstrap = snap.bootstrap }
         if conversations.dms.isEmpty && conversations.channels.isEmpty { conversations = snap.conversations }
         if workbench == .empty { workbench = snap.workbench }
@@ -1148,20 +1162,30 @@ final class WorkspaceStore: ObservableObject {
 
     // MARK: - Messaging & Threads
 
-    func loadMessages(channelId: String, threadId: String = "") async {
+    func loadMessages(channelId: String, threadId: String = "", focusMessageId: String? = nil) async {
         guard let ws = activeWorkspace, let token = activeToken else { return }
         let key = threadId.isEmpty ? channelId : "\(channelId)#\(threadId)"
         loadingChannelIds.insert(key)
         defer { loadingChannelIds.remove(key) }
 
         do {
-            let list = try await api.messages(
+            var list = try await api.messages(
                 origin: ws.origin,
                 token: token,
                 channelId: channelId,
                 limit: 80,
                 threadId: threadId
             )
+            if let focusMessageId, !list.contains(where: { $0.id == focusMessageId }) {
+                if let focused = try? await api.messages(
+                    origin: ws.origin, token: token, channelId: channelId, threadId: threadId, anchor: focusMessageId
+                ), !focused.isEmpty {
+                    list.insert(contentsOf: focused, at: 0)
+                } else if activeWorkspace?.id == ws.id, activeToken == token {
+                    bannerError = "暂时无法打开原卡片。它可能已删除，或你已没有查看权限。"
+                }
+            }
+            guard activeWorkspace?.id == ws.id, activeToken == token else { return }
             // Keep any unsent outbox rows for this channel pinned at the bottom
             let queued = pendingOutbox
                 .filter { $0.channelId == channelId && ($0.threadId ?? "") == threadId }
@@ -1475,6 +1499,68 @@ final class WorkspaceStore: ObservableObject {
 
     // MARK: - Activity Notifications & Approvals
 
+    private func clearNotifications() {
+        notifications = []
+        notificationCursor = nil
+        isLoadingMoreNotifications = false
+        serverWaitingCount = nil
+    }
+
+    private func applyNotificationPage(_ page: V2NotificationsResponse, append: Bool = false) {
+        if append {
+            let known = Set(notifications.map(\.id))
+            notifications += page.items.filter { !known.contains($0.id) }
+        } else {
+            notifications = page.items
+        }
+        notificationCursor = page.nextCursor
+        serverWaitingCount = page.counts?["waiting"]
+    }
+
+    private func refreshNotifications() async {
+        guard let ws = activeWorkspace, let token = activeToken,
+              let page = try? await api.notifications(origin: ws.origin, token: token, limit: 60),
+              activeWorkspace?.id == ws.id, activeToken == token else { return }
+        applyNotificationPage(page)
+        persistCache()
+    }
+
+    func loadMoreNotifications() async {
+        guard !isLoadingMoreNotifications, let cursor = notificationCursor,
+              let ws = activeWorkspace, let token = activeToken else { return }
+        isLoadingMoreNotifications = true
+        defer {
+            if activeWorkspace?.id == ws.id, activeToken == token { isLoadingMoreNotifications = false }
+        }
+        guard let page = try? await api.notifications(origin: ws.origin, token: token, cursor: cursor, limit: 60),
+              activeWorkspace?.id == ws.id, activeToken == token, notificationCursor == cursor else { return }
+        applyNotificationPage(page, append: true)
+    }
+
+    func openWorkNotification(_ notice: V2Notification) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        do {
+            let current = try await api.openNotification(origin: ws.origin, token: token, id: notice.id)
+            guard activeWorkspace?.id == ws.id, activeToken == token,
+                  let channelId = current.targetChannelId else { return }
+            if conversationItem(for: channelId) == nil { await refreshAll() }
+            guard activeWorkspace?.id == ws.id, activeToken == token else { return }
+            guard let conversation = conversationItem(for: channelId) else {
+                bannerError = "无法打开原话题。它可能已归档，或你已没有查看权限。"
+                return
+            }
+            selectedTab = .messages
+            navigationPath = NavigationPath()
+            navigationPath.append(ConversationNoticeDestination(
+                conversation: conversation, threadId: current.source.threadId, messageId: current.source.messageId
+            ))
+        } catch {
+            guard activeWorkspace?.id == ws.id, activeToken == token else { return }
+            await refreshNotifications()
+            bannerError = "暂时无法打开这项待办。它可能已处理，或你已没有查看权限。"
+        }
+    }
+
     func markNotificationRead(_ notice: V2Notification) async {
         guard let ws = activeWorkspace, let token = activeToken else { return }
         if let idx = notifications.firstIndex(where: { $0.id == notice.id }) {
@@ -1683,6 +1769,7 @@ final class WorkspaceStore: ObservableObject {
         case .ready:
             isConnectedRealtime = true
             isOfflineMode = false
+            await refreshNotifications()
             if !pendingOutbox.isEmpty {
                 Task { await self.flushPendingOutbox() }
             }
@@ -1718,8 +1805,14 @@ final class WorkspaceStore: ObservableObject {
             } else {
                 notifications.insert(notice, at: 0)
             }
-        case .notificationCounts:
-            break
+            persistCache()
+        case .notificationRemoved(let id):
+            if let index = notifications.firstIndex(where: { $0.id == id }) {
+                notifications.remove(at: index)
+                persistCache()
+            }
+        case .notificationCounts(_, let waiting):
+            serverWaitingCount = waiting
         default:
             break
         }

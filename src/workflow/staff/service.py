@@ -8,6 +8,7 @@ from datetime import datetime, time, timedelta
 from contextlib import asynccontextmanager, AsyncExitStack
 from contextvars import ContextVar
 from copy import deepcopy
+from weakref import WeakValueDictionary
 
 from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.collaboration import CollaborationService
@@ -49,9 +50,16 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
         ):
             # Older runtimes assigned random task IDs to this same message.
             return
-        if any(task.collaboration['dispatch']['member'] == staff
-               for task in ledger.active_channel_records(channel['id'])):
-            raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
+        for task in ledger.active_channel_records(channel['id']):
+            running = task.collaboration['dispatch']
+            if running['member'] != staff:
+                continue
+            # Only independent human requests can wait their turn. Never start a second
+            # run in the same topic, or silently queue a relay behind another assignment.
+            other_thread = running['channel'].get('thread')
+            if (caller_agent or running.get('channel_mention_agent') or not running.get('channel_mention_by')
+                    or not other_thread or other_thread == channel['thread']):
+                raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
         if not audit():
             raise OSError('审计未能保存，没有派出')
         get_staff_service(root).assign(owner, args, initiator=initiator, channel=channel, task_id=task_id,
@@ -91,6 +99,7 @@ class StaffService:
         self.on_update = on_update
         self.registry = StaffRegistry(root)
         self._slots = {}
+        self._channel_turns = WeakValueDictionary()
         self._department_slots = {}
         self._budget_changed = asyncio.Event()
         self._loop = None
@@ -353,6 +362,31 @@ class StaffService:
                 count[0] -= 1
                 condition.notify_all()
 
+    async def reserve_direct_codex_slot(self, member):
+        """Nonblocking admission for a direct turn already holding its session lease."""
+        slots = [(self._slots.setdefault(member['id'], (asyncio.Condition(), [0])), member['limits']['parallel'])]
+        department = member['department']
+        if department:
+            slots.append((self._department_slots.setdefault(department, (asyncio.Condition(), [0])),
+                          self.registry.department(department)['limits']['parallel']))
+        if any(count[0] >= limit for (_, count), limit in slots):
+            raise ValueError('这个专员当前没有可用的执行名额')
+        release_pool = await self.runner.reserve_direct_slot()
+        for (_, count), _ in slots:
+            count[0] += 1
+
+        async def wake(condition):
+            async with condition:
+                condition.notify_all()
+
+        def release():
+            release_pool()
+            for (condition, count), _ in slots:
+                count[0] -= 1
+                asyncio.create_task(wake(condition))
+
+        return release
+
     def assign_member_chat(self, owner, args, *, initiator, client_id, via, audit):
         """Find or create one member chat assignment and audit the first dispatch."""
         from src.workflow.staff.conversations import StaffConversations
@@ -397,7 +431,7 @@ class StaffService:
 
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
                via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
-               codex_attachment_only=False, codex_session=None, channel_mention_by=None,
+               codex_attachment_only=False, codex_session=None, codex_epoch=None, channel_mention_by=None,
                channel_mention_agent=None):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
@@ -409,11 +443,25 @@ class StaffService:
         # 普通频道任务绑定消息/话题；确认的草稿只绑定频道，交付给自己的确认记录。
         private_draft = isinstance(channel, dict) and channel.get('privateDraft') is True
         channel_fields = {'id', 'actorId', 'privateDraft'} if private_draft else {'id', 'thread', 'message'}
+        if isinstance(channel, dict) and (not private_draft or 'issueId' in channel) and 'specId' in channel:
+            import re
+            from src.workflow.members.spec_cards import CARD_ID_PATTERN
+            if not re.fullmatch(CARD_ID_PATTERN, str(channel['specId'])):
+                raise ValueError('规格版本标识无效')
+            channel_fields.add('specId')
+        if isinstance(channel, dict) and not private_draft and 'deliveryId' in channel:
+            import re
+            from src.workflow.members.delivery_cards import DELIVERY_ID_PATTERN
+            if not re.fullmatch(DELIVERY_ID_PATTERN, str(channel['deliveryId'])):
+                raise ValueError('交付版本标识无效')
+            channel_fields.add('deliveryId')
         if private_draft and 'issueId' in channel:
             value = channel['issueId']
             if not isinstance(value, str) or len(value) != 32 or any(char not in '0123456789abcdef' for char in value):
                 raise ValueError('频道任务卡标识无效')
             channel_fields.add('issueId')
+            if 'thread' in channel or 'message' in channel:
+                channel_fields.update(('thread', 'message'))
         if private_draft and initiator is None:
             channel_fields.add('ownerIdentity')
         if channel is not None and (not isinstance(channel, dict) or set(channel) != channel_fields
@@ -460,6 +508,8 @@ class StaffService:
             codex_owner = None
             codex_attachments = None
             session = None
+            control_epoch = None
+            codex_work = {}
             codex_in_channel = (member['engine'] == 'codex' and isinstance(channel, dict) and bool(channel.get('id'))
                                 and not channel.get('privateDraft') and channel_mention_by is not None)
             if codex_in_channel:
@@ -468,7 +518,7 @@ class StaffService:
                 from src.workflow.staff.initiators import PERSONAL_CODEX_CHANNEL, require_personal_codex_owner
                 if (any(value is not None for value in (routine, initiator, via, mission)) or owner_chat
                         or channel_mention_by != workspace_owner_id(self.root)
-                        or codex_session is not None or codex_attachment_ids is not None):
+                        or codex_session is not None or codex_attachment_ids is not None or codex_epoch is not None):
                     raise ValueError(PERSONAL_CODEX_CHANNEL)
                 require_personal_codex_owner(self.root, role)
             elif member['engine'] == 'codex':
@@ -483,11 +533,21 @@ class StaffService:
                 require_owner_route(self.root)
                 codex_owner = require_personal_codex_owner(self.root, role)
                 session = PersonalCodexSessions(self.root, member['id'], codex_owner).session(codex_session, writable=True)
+                if session.managed():
+                    from src.workflow.staff import codex_session_control as controls
+                    from src.workflow.staff.codex_managed import task_work_source
+
+                    if not controls.enabled():
+                        raise ValueError('实时 Codex 已暂停，请打开会话核对')
+                    control_epoch = controls.control(session).agent_epoch(codex_epoch)
+                    codex_work = task_work_source(session)
+                elif codex_epoch is not None:
+                    raise ValueError('这条消息没有匹配的实时 Codex 会话')
                 if codex_attachment_ids is not None:
                     from src.workflow.staff.personal_codex_attachments import pin_attachments
                     codex_attachments = pin_attachments(self.root, member['id'], codex_owner, codex_attachment_ids,
                                                        codex_session=session.id)
-            elif codex_session is not None:
+            elif codex_session is not None or codex_epoch is not None:
                 raise ValueError('这个智能体没有个人 Codex 会话')
             elif codex_attachment_ids is not None:
                 raise ValueError('这个私聊暂不支持发送附件')
@@ -518,6 +578,8 @@ class StaffService:
                              if channel_mention_agent is not None else {}),
                           **({'mission': mission} if mission is not None else {}),
                           **({'personal_codex_owner': codex_owner, 'codex_session': session.id} if session else {}),
+                          **({'codex_control_epoch': control_epoch} if control_epoch is not None else {}),
+                          **codex_work,
                           **({'codex_attachments': codex_attachments, 'codex_attachment_only': codex_attachment_only}
                              if codex_attachments else {}),
                           'delivery': args.get('delivery', 'review'), 'max_steps': role['max_steps'],
@@ -550,7 +612,13 @@ class StaffService:
         private_draft = is_private_channel_draft(task)
         # A slot is local scheduling state; durable work remains the existing task record.
         condition, running = self._slots.setdefault(member['id'], (asyncio.Condition(), [0]))
-        mention = bool(task.collaboration['dispatch'].get('channel_mention_by'))
+        dispatch = task.collaboration['dispatch']
+        mention = bool(dispatch.get('channel_mention_by'))
+        serial = None
+        if mention:
+            # Recovered mentions enter this same FIFO in original message order.
+            key = (dispatch['channel']['id'], member['id'])
+            serial = self._channel_turns.setdefault(key, asyncio.Lock())
         def check_assignment():
             reread = member['engine'] == 'codex' or mention
             self.check(member, role, task=work.get(task.id) if reread else task)
@@ -559,6 +627,12 @@ class StaffService:
             current = work.get(task.id)
             if current.collaboration['round'] != number:
                 raise ValueError('任务轮次已变化')
+            if mention:
+                # Prior work may have exhausted the caller's or channel's allowance while queued.
+                from src.workflow.usage_month import check_channel, check_member
+                check_channel(self.root, dispatch['channel']['id'])
+                if dispatch.get('initiator'):
+                    check_member(self.root, dispatch['initiator']['id'])
             work.start(task.id, number)
             legacy = ((current.collaboration['dispatch'].get('routine') or {}).get('legacy') or {})
             budget = _ActiveBudget(task.id, min(role['timeout_seconds'], legacy.get('timeout', role['timeout_seconds'])))
@@ -609,11 +683,20 @@ class StaffService:
                     condition.notify_all()
         @asynccontextmanager
         async def admission():
-            async with AsyncExitStack() as stack:
-                if extra_admission is not None:
-                    await stack.enter_async_context(extra_admission())
-                await stack.enter_async_context(staff_admission())
-                yield
+            try:
+                async with AsyncExitStack() as stack:
+                    if extra_admission is not None:
+                        await stack.enter_async_context(extra_admission())
+                    await stack.enter_async_context(staff_admission())
+                    yield
+            finally:
+                if 'codex_control_epoch' in dispatch:
+                    from src.workflow.staff import codex_session_control as controls
+                    from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions, task_codex_session
+
+                    sessions = PersonalCodexSessions(self.root, member['id'], dispatch['personal_codex_owner'])
+                    session = sessions.session(task_codex_session(dispatch))
+                    await controls.control(session).staff_released(task.id)
         def stopped(error='', cancelled=False):
             current = work.abort(task.id, number, cancelled=cancelled, error=error)
             if after is not None:
@@ -626,7 +709,7 @@ class StaffService:
         queued = self.runner.enqueue_existing(task.id, execute, admission=admission,
             on_cancel=lambda: stopped(cancelled=True), on_failure=failed,
             # 关机时还在排队的频道呼叫留在原记录里，下次启动核对后恢复；不当成「被停止」。
-            preserve_on_shutdown=mention)
+            preserve_on_shutdown=mention, serial=serial)
         if not queued:
             raise ValueError('任务未能排入执行池')
 

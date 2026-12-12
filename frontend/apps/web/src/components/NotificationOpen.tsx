@@ -1,7 +1,8 @@
-import type { AiStatus, AppNotification, Dashboard } from "@vortoone/client";
-import { cacheNotification, keys, useApi } from "@vortoone/client";
+import type { AiStatus, AppNotification, Dashboard, Me } from "@vortoone/client";
+import { ApiError, cacheNotification, dropNotification, keys, useApi } from "@vortoone/client";
 import {
   homeTarget,
+  isWorkWaitingKind,
   type OpenTarget,
   opensConnectAi,
   opensOnComputer,
@@ -10,6 +11,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { requestBrowserCard } from "@/components/browser/open";
 import { useConnectAi } from "@/components/ConnectAi";
 import { useOpenComputer } from "@/components/computer/open";
@@ -18,6 +20,7 @@ import { deviceTarget } from "@/components/devices/DeviceNotice";
 import { LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { fallbackTarget, type PushOpenData } from "@/lib/push-open";
+import { useToast } from "@/lib/toast";
 
 /**
  * Opening a notification, wherever the click was: the inbox's "Abrir" and a click on a browser notification
@@ -69,11 +72,29 @@ export type Opened = "page" | "dialog" | null;
 export function useNotificationOpener() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const api = useApi();
   const connect = useConnectAi();
   const openDetails = useContext(OpenDetailsContext);
   const openComputer = useOpenComputer();
+  const toast = useToast();
+  const { t } = useTranslation();
   return useCallback(
-    (n: AppNotification, orgId: string, options: { ai?: AiStatus; replace?: boolean } = {}): Opened => {
+    (n: AppNotification, orgId: string, options: { ai?: AiStatus; replace?: boolean; checked?: boolean } = {}): Opened => {
+      if (isWorkWaitingKind(n.kind) && !options.checked) {
+        const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
+        void api.notifications.read(orgId, n.id, true).then((current) => {
+          if (viewer !== qc.getQueryData<Me | null>(keys.me)?.user.id) return;
+          const target = openTarget(current);
+          if (target) goToTarget(navigate, orgId, target, options.replace ?? false);
+        }).catch((error: unknown) => {
+          if (viewer !== qc.getQueryData<Me | null>(keys.me)?.user.id) return;
+          const gone = error instanceof ApiError && (error.status === 403 || error.status === 404);
+          if (gone) dropNotification(qc, orgId, n.id);
+          void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
+          toast.show(t(gone ? "notifications.work.unavailable" : "notifications.work.checkFailed"), gone ? "info" : "error");
+        });
+        return "page";
+      }
       if (connect && opensConnectAi(n, options.ai)) {
         connect.open({ ready: true });
         return "dialog";
@@ -111,7 +132,7 @@ export function useNotificationOpener() {
       goToTarget(navigate, orgId, target, options.replace ?? false);
       return "page";
     },
-    [navigate, qc, connect, openDetails, openComputer],
+    [navigate, qc, api, connect, openDetails, openComputer, toast, t],
   );
 }
 
@@ -125,10 +146,11 @@ export function useNotificationHref() {
     (n: AppNotification, orgId: string): string => {
       const device = deviceTarget(n);
       if (device !== null) return router.buildLocation(deviceOptions(orgId, device)).href;
-      const target = opensOnComputer(n) || n.kind === "computer_ready" ? null : openTarget(n);
+      const work = isWorkWaitingKind(n.kind);
+      const target = work || opensOnComputer(n) || n.kind === "computer_ready" ? null : openTarget(n);
       const options = target
         ? targetOptions(orgId, target)
-        : ({ to: "/org/$orgId/notifications", params: { orgId }, search: { open: n.id } } as never);
+        : ({ to: "/org/$orgId/notifications", params: { orgId }, search: { open: n.id, ...(work && { work: true }) } } as never);
       return router.buildLocation(options).href;
     },
     [router],
@@ -145,12 +167,30 @@ export function useOpenPushed() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const open = useNotificationOpener();
+  const toast = useToast();
+  const { t } = useTranslation();
   return useCallback(
     async (data: PushOpenData, replace: boolean): Promise<void> => {
       const { orgId, notificationId } = data;
-      const n = await api.notifications.read(orgId, notificationId, true).catch(() => null);
+      const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
+      const result = await api.notifications.read(orgId, notificationId, true).then(
+        (item) => ({ item, gone: false }),
+        (error: unknown) => ({ item: null, gone: error instanceof ApiError && (error.status === 403 || error.status === 404) }),
+      );
+      const n = result.item;
+      if (viewer !== qc.getQueryData<Me | null>(keys.me)?.user.id) return;
       if (n) {
         cacheNotification(qc, orgId, n);
+        if (n.request && viewer) {
+          qc.setQueryData(keys.focusedNotice(orgId, viewer, n.id), n);
+          await navigate({
+            to: "/org/$orgId/notifications",
+            params: { orgId },
+            search: { request: n.id },
+            replace,
+          });
+          return;
+        }
         const ai =
           n.kind === "computer_ready"
             ? await qc
@@ -166,16 +206,23 @@ export function useOpenPushed() {
         const target = openTarget(n);
         const overInbox = replace && ((target && routineOf(target)) || opensOnComputer(n));
         if (overInbox) await goToInbox(navigate, orgId, true);
-        const opened = open(n, orgId, { ai, replace });
+        const opened = open(n, orgId, { ai, replace, checked: true });
         if (!overInbox && (opened === null || (opened === "dialog" && replace)))
           void goToInbox(navigate, orgId, replace);
+        return;
+      }
+      if (data.work || isWorkWaitingKind(data.kind)) {
+        if (result.gone) dropNotification(qc, orgId, notificationId);
+        void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
+        await goToInbox(navigate, orgId, replace);
+        toast.show(t(result.gone ? "notifications.work.unavailable" : "notifications.work.checkFailed"), result.gone ? "info" : "error");
         return;
       }
       const target = fallbackTarget(data);
       if (target) goToTarget(navigate, orgId, target, replace);
       else goToInbox(navigate, orgId, replace);
     },
-    [api, qc, navigate, open],
+    [api, qc, navigate, open, toast, t],
   );
 }
 
@@ -183,14 +230,14 @@ export function useOpenPushed() {
  * The inbox opened with `?open=<id>` (a notification's address):
  * opens that notification in place of this page, as the inbox would; the page shows loading meanwhile.
  */
-export function OpeningNotification({ id }: { id: string }) {
+export function OpeningNotification({ id, work }: { id: string; work?: boolean }) {
   const { org } = useOrg();
   const openPushed = useOpenPushed();
   const started = useRef<string | null>(null);
   useEffect(() => {
     if (started.current === id) return;
     started.current = id;
-    void openPushed({ orgId: org.id, notificationId: id, kind: null }, true);
-  }, [id, org.id, openPushed]);
+    void openPushed({ orgId: org.id, notificationId: id, kind: null, work }, true);
+  }, [id, org.id, work, openPushed]);
   return <LoadingPage />;
 }

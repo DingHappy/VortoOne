@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sqlite3
 from contextlib import suppress
-from typing import Any, Dict, Optional
-from fastapi import Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from typing import Any, Dict, Literal, Optional
+from uuid import UUID
+from fastapi import Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from src.web import app_artifact_upload
 from src.web import app_views as views
@@ -337,8 +339,8 @@ class _PersonalCodexCreate(BaseModel):
 
 
 @router.get(_ORG + "/personal-codex-agent")
-async def personal_codex_availability(org_id: str, request: Request):
-    from src.agents.external_workers import personal_codex_status
+async def personal_codex_availability(org_id: str, request: Request, refresh: bool = False):
+    from src.agents.external_workers import personal_codex_availability as probe
     from src.web.routers.computers import direct_local_request, has_computer_owner_proof
     from src.workflow.workbench.resident_projects import load_resident_projects
 
@@ -346,9 +348,9 @@ async def personal_codex_availability(org_id: str, request: Request):
     if (not direct_local_request(request) or not member_auth.principal(request, root).is_owner
             or not has_computer_owner_proof(request)):
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
-    status = await asyncio.to_thread(personal_codex_status)
+    availability = await asyncio.to_thread(probe, refresh=refresh)
     projects = await asyncio.to_thread(load_resident_projects)
-    return _no_store({"status": status, "projects": [project["name"] for project in projects]})
+    return _no_store({**availability, "projects": [project["name"] for project in projects]})
 
 
 @router.post(_ORG + "/personal-codex-agent")
@@ -372,17 +374,30 @@ async def create_personal_codex_agent(org_id: str, request: Request, body: _Pers
 
 
 _CODEX_SESSIONS = _ORG + "/personal-codex-agent/{agent_id}/sessions"
+_CODEX_SESSION = _CODEX_SESSIONS + "/{session_id}"
+
+
+class _CodexWorkSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    channelId: str = Field(min_length=1, max_length=100)
+    issueId: str = Field(min_length=1, max_length=100)
+    threadId: str | None = Field(default=None, max_length=100)
+    messageId: str | None = Field(default=None, max_length=100)
 
 
 class _NewCodexSession(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     title: str = Field(min_length=1, max_length=80)
+    managed: bool = False
+    controller: Literal["human", "agent"] | None = None
+    work: _CodexWorkSource | None = None
 
 
 class _EditCodexSession(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     title: str | None = Field(default=None, min_length=1, max_length=80)
     archived: bool | None = None
+    managed: Literal[True] | None = None
 
 
 @router.get(_CODEX_SESSIONS)
@@ -392,8 +407,17 @@ async def list_codex_sessions(org_id: str, agent_id: str, request: Request):
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
 
     def run():
-        _, sessions = _personal_codex_sessions(root, agent_id)
-        return _no_store({"sessions": sessions.list()})
+        from src.workflow.staff import codex_session_control as controls
+        from src.workflow.staff.codex_managed import project_enabled, role_for
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        available = controls.enabled() and (not role_for(root, member).get("project_binding") or project_enabled())
+        listing = sessions.list()
+        for row in listing:
+            if (available and not row.get("managed") and not row["archived"] and not row["running"]
+                    and row["threadId"] is None and row["id"] != "default"):
+                row["canEnableManaged"] = True
+        return _no_store({"sessions": listing, "managedAvailable": controls.enabled(),
+                          "projectManagedAvailable": controls.enabled() and project_enabled()})
 
     return await _lifecycle(request, run)
 
@@ -405,27 +429,325 @@ async def create_codex_session(org_id: str, agent_id: str, body: _NewCodexSessio
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
 
     def run():
-        _, sessions = _personal_codex_sessions(root, agent_id)
-        return JSONResponse(sessions.create(body.title), status_code=201, headers={"Cache-Control": "no-store"})
+        from src.workflow.staff import codex_session_control as controls
+        from src.workflow.staff.codex_managed import bind_work, project_enabled, role_for, validate_work_source
+
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        if body.managed and not controls.enabled():
+            return _codex_error(409, "runtime_disabled", "本机尚未启用实时 Codex 会话")
+        if not body.managed and (body.controller is not None or body.work is not None):
+            return _codex_error(422, "invalid", "控制方式和工作来源只可用于实时会话")
+        role = role_for(root, member)
+        if body.managed and role.get("project_binding") and not project_enabled():
+            return _codex_error(409, "project_disabled", "本机尚未启用实时项目副本")
+        source = validate_work_source(root, _who(request, root), body.work.model_dump(exclude_none=True)) if body.work else None
+        created = sessions.create(body.title)
+        if body.managed:
+            session = sessions.session(created["id"], writable=True)
+            controller = body.controller or "human"
+            controls.initialize(session, controller=controller, allow_agent=controller == "agent")
+            if source:
+                bind_work(session, source)
+            created = session.view()
+        return JSONResponse(created, status_code=201, headers={"Cache-Control": "no-store"})
 
     return await _lifecycle(request, run)
 
 
-@router.patch(_CODEX_SESSIONS + "/{session_id}")
+@router.patch(_CODEX_SESSION)
 async def edit_codex_session(org_id: str, agent_id: str, session_id: str, body: _EditCodexSession, request: Request):
+    from src.workflow.staff import codex_session_control as controls
+    from src.workflow.staff.codex_managed import project_enabled, role_for
+
     root = _pkg()._root(org_id)
     if not _local_personal_codex_owner(root, request):
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
-    if (body.title is None) == (body.archived is None):
-        return _error(400, "invalid", "每次只修改会话名称或归档状态")
+    if sum(change is not None for change in (body.title, body.archived, body.managed)) != 1:
+        return _error(400, "invalid", "每次只修改一个会话设置")
+
+    if body.archived:
+        import subprocess
+
+        try:
+            member, sessions = _personal_codex_sessions(root, agent_id)
+            session = sessions.session(session_id)
+            if controls.is_managed(session):
+                async def archive():
+                    if not _local_personal_codex_owner(root, request):
+                        raise controls.ControlError("local_owner_required", "无法核对当前所有者", status=403)
+                    from src.workflow.staff.codex_managed_project import ManagedProject
+
+                    role = role_for(root, member)
+                    project = ManagedProject(session, role) if role.get("project_binding") else None
+                    return await asyncio.to_thread(sessions.archive, session_id, True,
+                                                   preflight=project.verify_checkpoint if project else None)
+
+                return _no_store(await controls.control(session).archive_ready(archive))
+        except controls.ControlError as error:
+            return _codex_error(error.status, error.code, str(error))
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            return _codex_error(409, "session_unavailable", "请核对会话执行状态和项目检查点后再归档")
 
     def run():
-        _, sessions = _personal_codex_sessions(root, agent_id)
+        member, sessions = _personal_codex_sessions(root, agent_id)
         if body.title is not None:
             return _no_store(sessions.rename(session_id, body.title))
+        if body.managed:
+            session = sessions.session(session_id, writable=True)
+            if session.managed():
+                return _no_store(session.view())
+            if session.id == "default" or session.thread_id():
+                return _codex_error(409, "legacy_external_ownership", "原线程继续使用旧版 Codex 执行方式")
+            if role_for(root, member).get("project_binding") and not project_enabled():
+                return _codex_error(409, "project_disabled", "本机尚未启用实时项目副本")
+            try:
+                controls.initialize(session, controller="agent", allow_agent=True)
+            except controls.ControlError as error:
+                return _codex_error(error.status, error.code, str(error))
+            return _no_store(session.view())
         return _no_store(sessions.archive(session_id, body.archived))
 
     return await _lifecycle(request, run)
+
+
+def _codex_error(status: int, code: str, message: str) -> JSONResponse:
+    result = _error(status, code, message)
+    result.headers["Cache-Control"] = "no-store"
+    return result
+
+
+def _runtime_access(root, agent_id, session_id, request, *, write=False):
+    from src.workflow.staff import codex_session_control as controls
+
+    if not _local_personal_codex_owner(root, request):
+        raise controls.ControlError("local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区", status=403)
+    try:
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        session = sessions.session(session_id, writable=write)
+    except ValueError as error:
+        raise controls.ControlError("session_unavailable", "这个个人 Codex 会话当前不可用", status=404) from error
+    if not controls.is_managed(session):
+        raise controls.ControlError("legacy_session", "此会话使用旧版 Codex 执行方式", status=404)
+    if write and not controls.enabled():
+        raise controls.ControlError("runtime_disabled", "实时执行已暂停，历史和队列仍可查看")
+    return member, sessions.owner, session
+
+
+async def _codex_runtime_call(org_id, agent_id, session_id, request, action, *, write=False, status=200):
+    from src.workflow.staff import codex_session_control as controls
+    from src.workflow.members.registry import Refused
+
+    root = _pkg()._root(org_id)
+    try:
+        member, owner, session = _runtime_access(root, agent_id, session_id, request, write=write)
+        result = await action(root, member, owner, session, controls.control(session))
+        _runtime_access(root, agent_id, session_id, request, write=write)
+    except controls.ControlError as error:
+        return _codex_error(error.status, error.code, str(error))
+    except (ValueError, Refused, OSError):
+        return _codex_error(409, "session_unavailable", "当前会话或授权已变化，请刷新后核对")
+    if isinstance(result, Response):
+        return result
+    return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@router.get(_CODEX_SESSION + "/runtime")
+async def codex_runtime(org_id: str, agent_id: str, session_id: str, request: Request):
+    async def action(root, member, owner, session, control):
+        from src.workflow.staff.codex_managed import run_config, runtime_details
+        state = await control.runtime()
+        if state["status"] == "reconciling" and not session.archived():
+            await control.reconcile(authorize=lambda: _runtime_access(root, agent_id, session_id, request, write=True),
+                                    config=run_config(root, member, owner, session))
+            state = await control.runtime()
+        return {**state, **await asyncio.to_thread(runtime_details, root, member, session, _who(request, root))}
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action)
+
+
+@router.get(_CODEX_SESSION + "/events")
+async def codex_runtime_events(org_id: str, agent_id: str, session_id: str, request: Request,
+                               after: int = Query(default=0, ge=0)):
+    async def action(root, member, owner, session, control):
+        if "text/event-stream" not in request.headers.get("accept", ""):
+            return await control.events(after)
+        from src.workflow.staff.codex_session_control import ControlError
+
+        async def stream():
+            sequence = after
+            while not await request.is_disconnected():
+                try:
+                    _runtime_access(root, agent_id, session_id, request)
+                    page = await control.events(sequence)
+                except (ControlError, OSError, ValueError):
+                    return
+                events = page.get("events", [])
+                if events:
+                    sequence = events[-1]["seq"]
+                yield f"id: {sequence}\ndata: {json.dumps(page, ensure_ascii=False)}\n\n"
+                if page.get("gap") or page.get("reset"):
+                    return
+                await asyncio.sleep(0.6)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action)
+
+
+@router.get(_CODEX_SESSION + "/history")
+async def codex_runtime_history(org_id: str, agent_id: str, session_id: str, request: Request,
+                                cursor: int | None = Query(default=None, ge=0)):
+    async def action(root, member, owner, session, control):
+        return await control.history(cursor)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action)
+
+
+@router.post(_CODEX_SESSION + "/commands", status_code=202)
+async def codex_runtime_command(org_id: str, agent_id: str, session_id: str, body: dict, request: Request):
+    async def action(root, member, owner, session, control):
+        from src.workflow.staff.codex_managed import run_config, validate_turn_model
+        from ._common import _dispatch_ready
+
+        await asyncio.to_thread(validate_turn_model, member, body)
+        if body.get("action") in {"send", "enqueue", "resumeQueue"}:
+            await _dispatch_ready(root)
+
+        def authorize():
+            _runtime_access(root, agent_id, session_id, request, write=True)
+
+        config = run_config(root, member, owner, session, direct=True)
+        return await control.command(body, authorize=authorize, config=config)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action, write=True, status=202)
+
+
+@router.get(_CODEX_SESSION + "/commands/{command_id}")
+async def codex_runtime_receipt(org_id: str, agent_id: str, session_id: str, command_id: str, request: Request):
+    async def action(root, member, owner, session, control):
+        return await control.receipt(command_id)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action)
+
+
+class _CodexShareProgress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    commandId: UUID
+    workVersion: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]+$")
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class _CodexWorkRequestDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    workVersion: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]+$")
+
+
+class _CodexWorkSubmission(_CodexWorkRequestDecision):
+    model_config = ConfigDict(extra="forbid", strict=False)
+    commandId: UUID
+    expectedTaskId: str | None = Field(max_length=96, pattern="^task-[a-z0-9-]+$")
+    expectedRevision: int | None = Field(strict=True, ge=1, le=100_000)
+    deliveryId: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]+$")
+    summary: str = Field(min_length=1, max_length=4000)
+
+
+@router.get(_CODEX_SESSION + "/work-submission")
+async def codex_work_submission_preview(org_id: str, agent_id: str, session_id: str, request: Request):
+    from src.workflow.staff.codex_work_submission import work_submission_preview
+
+    async def action(root, member, owner, session, control):
+        state = await control.runtime()
+        return await asyncio.to_thread(work_submission_preview, root, _who(request, root), member, session,
+                                       settled=state["status"] in {"idle", "offline"})
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action)
+
+
+@router.post(_CODEX_SESSION + "/work-submission")
+async def codex_submit_work(org_id: str, agent_id: str, session_id: str, body: _CodexWorkSubmission, request: Request):
+    from src.workflow.board.channel_tasks import ManagedDeliveryConflict
+    from src.workflow.board.store import WorkChanged
+    from src.workflow.staff.codex_session_control import ControlError
+    from src.workflow.staff.codex_work_submission import confirm_work_submission
+    from src.utils.async_ops import await_thread
+
+    async def action(root, member, owner, session, control):
+        if (body.expectedTaskId is None) != (body.expectedRevision is None) or not body.summary.strip():
+            raise ControlError("invalid", "请确认当前验收版本并填写提交摘要", status=422)
+
+        def authorize():
+            _runtime_access(root, agent_id, session_id, request, write=True)
+
+        async def submit():
+            try:
+                return await await_thread(confirm_work_submission, root, _who(request, root), member, session,
+                                          command_id=str(body.commandId), delivery_id=body.deliveryId,
+                                          work_version=body.workVersion, expected_task_id=body.expectedTaskId,
+                                          expected_revision=body.expectedRevision, summary=body.summary.strip())
+            except ManagedDeliveryConflict as error:
+                raise ControlError("submission_conflict", str(error)) from error
+            except WorkChanged as error:
+                raise ControlError("work_changed", str(error)) from error
+            except Refused as error:
+                raise ControlError("forbidden", str(error), status=403) from error
+
+        return await control.with_settled_turn(authorize, submit)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action, write=True)
+
+
+@router.post(_CODEX_SESSION + "/work-requests/{request_id}/dismiss")
+async def codex_dismiss_work_request(org_id: str, agent_id: str, session_id: str, request_id: str,
+                                     body: _CodexWorkRequestDecision, request: Request):
+    from src.workflow.staff.codex_managed import dismiss_work_request
+
+    async def action(root, member, owner, session, control):
+        return await asyncio.to_thread(dismiss_work_request, root, _who(request, root), member,
+                                       session, request_id, body.workVersion)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action, write=True)
+
+
+@router.post(_CODEX_SESSION + "/share")
+async def codex_share_progress(org_id: str, agent_id: str, session_id: str, body: _CodexShareProgress, request: Request):
+    from src.workflow.staff.codex_managed import share_work_progress
+
+    async def action(root, member, owner, session, control):
+        return await asyncio.to_thread(share_work_progress, root, _who(request, root), member, session,
+                                       command_id=str(body.commandId), version=body.workVersion, text=body.text)
+
+    return await _codex_runtime_call(org_id, agent_id, session_id, request, action, write=True)
+
+
+async def _codex_overview(org_id, agent_id, request, question="", client_id=None):
+    from src.workflow.staff.codex_managed import work_overview
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _codex_error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        return _no_store(work_overview(root, _who(request, root), agent_id, member, sessions, question, client_id))
+
+    return await _lifecycle(request, run)
+
+
+class _CodexOverviewQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    q: str = Field(min_length=1, max_length=4000)
+    clientId: UUID | None = None
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/overview")
+async def codex_agent_overview(org_id: str, agent_id: str, request: Request):
+    return await _codex_overview(org_id, agent_id, request)
+
+
+@router.post(_ORG + "/personal-codex-agent/{agent_id}/overview")
+async def question_codex_agent_overview(org_id: str, agent_id: str, request: Request, body: _CodexOverviewQuestion):
+    return await _codex_overview(org_id, agent_id, request, body.q, str(body.clientId) if body.clientId else None)
 
 
 @router.get(_ORG + "/personal-codex-agent/{agent_id}/session")
@@ -439,7 +761,7 @@ async def personal_codex_session(org_id: str, agent_id: str, request: Request, s
         session = sessions.session(sessionId)
         # Check the lease before reading the ID so an in-flight turn does not show as ready.
         running = session.running()
-        return _no_store({"threadId": session.thread_id(), "running": running})
+        return _no_store({"threadId": None if session.managed() else session.thread_id(), "running": running})
 
     return await _lifecycle(request, run)
 

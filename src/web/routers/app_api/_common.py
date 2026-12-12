@@ -20,6 +20,7 @@ from src.web import app_member_briefs
 from src.web import app_member_push
 from src.llm import decisions as _decisions
 from src.web import app_channels, app_members, app_org_logo, app_staff, app_voice, member_auth
+from src.workflow.members.person_mentions import MentionConflict, MentionsDisabled
 from src.workflow.members.channel_threads import ThreadArchived, ThreadInUse, ThreadRangeUnavailable
 from src.workflow.members.channels import (
     MAIN_CHANNEL_AGENT,
@@ -72,7 +73,7 @@ _APPROVAL_BROWSER_PREVIEW = _ORG + "/approvals/{approval_id}/browser-preview"
 # 界面接口的版本是区间，不要求两边相等（HOME_AND_MEMBERS_DESIGN 第 4 节）：这个服务能给 MIN_API 到 API_CONTRACT
 # 的界面用，App 自己也声明它能用的最老的服务（packages/client/src/lib/server.ts 的 APP_API_MIN）。两段有重叠就能连，
 # 没有重叠时界面说清是哪一边要升级。加了界面要用的新东西就把 API_CONTRACT 加一；去掉老界面还在用的东西时才动 MIN_API。
-API_CONTRACT = 20
+API_CONTRACT = 21
 
 
 MIN_API = 1
@@ -345,6 +346,10 @@ async def _team_call(request, org_id, action, *, channel_id=None, empty_listing=
         return _error(409, "channel.name_taken", str(error))
     except ChannelCategoryNameConflict as error:
         return _error(409, "channel_category.name_taken", str(error))
+    except MentionConflict as error:
+        return _error(409, "person_mentions.conflict", str(error))
+    except MentionsDisabled as error:
+        return _error(409, "person_mentions.disabled", str(error))
     except ThreadArchived as error:
         return _error(409, "thread.archived", str(error))
     except ThreadInUse as error:

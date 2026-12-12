@@ -31,6 +31,7 @@ from . import (
     approvals,
     auth,
     chat,
+    codex_external,
     knowledge,
     missions,
     realtime,
@@ -48,6 +49,7 @@ for _sub in (
     missions.router,
     resources.router,
     agents.router,
+    codex_external.router,
     realtime.router,
 ):
     router.include_router(_sub)

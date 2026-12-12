@@ -146,6 +146,49 @@ final class MobileV2Tests: XCTestCase {
             V2RealtimeFrame.decode(from: Data(countsJSON.utf8)),
             .notificationCounts(unread: 3, waiting: 1)
         )
+        let removed = #"{"type":"event","scope":"user","event":{"type":"notification.removed","id":"n1"}}"#
+        XCTAssertEqual(V2RealtimeFrame.decode(from: Data(removed.utf8)), .notificationRemoved(id: "n1"))
+    }
+
+    func testProgressProxyRequiresMatchingServerAuthorAndShowsAnsweredInboxState() throws {
+        let json = """
+        {"id":"m1","channelId":"ch1","author":{"type":"agent","id":"personal-proxy:u1"},"body":"评审中",
+         "createdAt":"2026-12-06T09:00:00Z","meta":{"personalProxy":{"onBehalfOfUserId":"u1", "onBehalfOfName":"Alex",
+         "source":{"channelId":"ch1","messageId":"m0"}}}}
+        """
+        let decoder = JSONDecoder()
+        let message = try decoder.decode(V2Message.self, from: Data(json.utf8))
+        XCTAssertEqual(message.personalProxy?.onBehalfOfName, "Alex")
+        XCTAssertEqual(message.personalProxy?.sourceMessageId, "m0")
+        let forged = json.replacingOccurrences(of: "personal-proxy:u1", with: "ordinary-agent")
+        XCTAssertNil(try decoder.decode(V2Message.self, from: Data(forged.utf8)).personalProxy)
+
+        let inbox = """
+        {"id":"n1","kind":"mention","waiting":false,"actors":[],"count":1,"source":{"channelId":"ch1"},
+         "latest":{"title":"退款"},"request":{"kind":"progress","state":"answered"},
+         "createdAt":"2026-12-06T09:00:00Z","updatedAt":"2026-12-06T09:00:01Z"}
+        """
+        let notice = try decoder.decode(V2Notification.self, from: Data(inbox.utf8))
+        XCTAssertEqual(notice.headline, "我的助理已代答 · 退款")
+        XCTAssertTrue(notice.isUnread)
+    }
+
+    func testWorkNoticeKeepsItsOriginalTopicAndPaginatesIndependentlyOfUnread() throws {
+        let page = """
+        {"items":[{"id":"n1","kind":"mission_decision","waiting":true,"actors":[],"count":1,
+         "source":{"channelId":"ch1","threadId":"t1","messageId":"m1"},"latest":{"title":"退款"},
+         "readAt":"2026-12-06T09:00:00Z","createdAt":"2026-12-06T09:00:00Z","updatedAt":"2026-12-06T09:00:00Z"}],
+         "counts":{"waiting":61,"unread":0},"nextCursor":"60"}
+        """
+        let response = try JSONDecoder().decode(V2NotificationsResponse.self, from: Data(page.utf8))
+        let notice = try XCTUnwrap(response.items.first)
+        XCTAssertEqual(response.nextCursor, 60)
+        XCTAssertEqual(response.counts?["waiting"], 61)
+        XCTAssertTrue(notice.isWorkWaiting)
+        XCTAssertFalse(notice.isUnread)
+        XCTAssertEqual(notice.headline, "等你决定 · 退款")
+        XCTAssertEqual(notice.source.threadId, "t1")
+        XCTAssertEqual(notice.source.messageId, "m1")
     }
 
     func testDecideApprovalAttachesHardwareSignatureHeaders() async throws {

@@ -140,6 +140,8 @@ import type {
   QuietHours,
   NotificationCount,
   NotificationFeedback,
+  MentionRequestMutation,
+  PersonRequestIntent,
   NotificationEvent,
   NotificationFilter,
   OrgRoles,
@@ -1119,11 +1121,12 @@ export const useChannelMembers = (orgId: string, channelId: string, enabled = tr
   return useQuery({ ...channelMembersQuery(api, orgId, channelId), enabled });
 };
 
-export const useChannelBoard = (orgId: string, channelId: string, viewerId: string) => {
+export const useChannelBoard = (orgId: string, channelId: string, viewerId: string, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.channelBoard(orgId, channelId, viewerId),
     queryFn: ({ signal }) => api.chat.board(orgId, channelId, signal),
+    enabled,
     gcTime: 0,
     retry: false,
     refetchInterval: (query) => (query.state.status === "error" ? false : 10_000),
@@ -1568,7 +1571,7 @@ export const newClientId = () =>
  * What `chat.post` gets for a message of mine: the quoted message, the files by id and a GIF or a sticker by what
  * names it (ADR 0091), from which the server builds the real meta (it checks them).
  */
-function postBody({ body, clientId, threadId, meta, steer }: PostInput) {
+function postBody({ body, clientId, threadId, meta, steer, personRequests }: PostInput) {
   const replyTo = replyOf(meta)?.messageId;
   const attachments = artifactRefs(meta).map((r) => r.id);
   const media = messageMediaOf(meta);
@@ -1581,6 +1584,7 @@ function postBody({ body, clientId, threadId, meta, steer }: PostInput) {
     ...(threadId && meta?.[OPEN_THREAD] === true ? { openThread: true } : {}),
     ...(steer ? { steer } : {}),
     ...(media ? { media: postedMedia(media) } : {}),
+    ...(personRequests?.length ? { personRequests } : {}),
   };
 }
 
@@ -1643,7 +1647,7 @@ export function postMessageMutation(
     // A POST a dead connection holds would keep it "enviando…" for good: past `SEND_ANSWER_MS` it waits in the outbox
     // and goes again with the same `clientId` (written once), unless its copy comes over the socket first.
     mutationFn: (input: PostInput) => answerWithin(api.chat.post(orgId, channelId, postBody(input), options.me.id), SEND_ANSWER_MS),
-    onMutate: ({ body, clientId, threadId, meta, steer, onReserved }) => {
+    onMutate: ({ body, clientId, threadId, meta, steer, personRequests, onReserved }) => {
       const local: Message = {
         id: `local-${clientId}`,
         channelId,
@@ -1656,9 +1660,12 @@ export function postMessageMutation(
         clientId,
         local: "pending",
         createdAt: new Date().toISOString(),
+        ...(personRequests?.length ? { personRequests } : {}),
       };
       // Auth metadata is fetched from this origin on startup and isn't restored from a device snapshot.
-      const replaySafe = !options.member && qc.getQueryData<AuthConfig>(keys.authConfig)?.chatRequestIdempotency === true;
+      const config = qc.getQueryData<AuthConfig>(keys.authConfig);
+      const replaySafe = config?.chatRequestIdempotency === true &&
+        (!options.member || (config.personMentions === true && Boolean(personRequests?.length)));
       if (!outbox.begin(orgId, local, steer, replaySafe)) {
         throw new ApiError(507, "message.local_save_failed", "Couldn't save this message on this device.");
       }
@@ -1688,7 +1695,10 @@ export function postMessageMutation(
       if (!outbox.hasLocal(clientId)) return;
       const waits = sendWaits(error) && outbox.canReplay(clientId);
       const refusal = !waits && (sendWaits(error) || errorCode(error) === "message.account_changed" ||
-        (error instanceof ApiError && error.status >= 500)) ? unconfirmedSend() : error;
+        (error instanceof ApiError && error.status >= 500)) ? unconfirmedSend()
+        : ctx.local.personRequests?.length && errorCode(error) === "invalid"
+          ? new ApiError(400, "person_mentions.invalid", "The request target or work changed.")
+          : error;
       if (waits) outbox.wait(clientId);
       else outbox.refuse(clientId, sendFailureOf(refusal));
       if (ctx.signedIn && qc.getQueryData<Me | null>(keys.me)?.user.id !== options.me.id) return;
@@ -1856,12 +1866,14 @@ interface PostInput {
   meta?: Record<string, unknown>;
   /** "Parar e mandar": an agent working here stops its current step and reads it now. */
   steer?: "now";
+  personRequests?: PersonRequestIntent[];
   onReserved?: () => void;
 }
 
 /** How a message goes out while an agent works: joins its task (default) or stops it to read now. */
 export interface SendOptions {
   steer?: "now";
+  personRequests?: PersonRequestIntent[];
   onReserved?: () => void;
 }
 
@@ -1882,6 +1894,7 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
         threadId,
         meta: meta ? rest : undefined,
         ...(steer ? { steer } : {}),
+        ...(options.personRequests?.length ? { personRequests: options.personRequests } : {}),
         onReserved: options.onReserved,
       });
     },
@@ -1891,6 +1904,7 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
         clientId: local.clientId ?? newClientId(),
         threadId: local.threadId,
         meta: local.meta,
+        personRequests: local.personRequests,
       }),
   };
 }
@@ -1920,25 +1934,27 @@ export function flushOutbox(
     const pending = outbox.of(orgId).filter((message) => message.author.id === me);
     if (pending.length === 0) return false;
     let verified: Me | null;
-    let replay = false;
+    let config: AuthConfig;
     try {
-      const [current, config] = await Promise.all([api.account.me(), api.account.authConfig()]);
-      verified = current;
-      replay = config.chatRequestIdempotency === true;
+      [verified, config] = await Promise.all([api.account.me(), api.account.authConfig()]);
     } catch {
       return true;
     }
     const currentSender = () => qc.getQueryData<Me | null>(keys.me)?.user.id === me;
     if (verified?.user.id !== me || !currentSender()) return false;
-    const owner = verified.organizations.some((org) => org.id === orgId && org.role === "owner");
+    const organization = verified.organizations.find((org) => org.id === orgId);
     for (const local of pending) {
       if (!currentSender()) return false;
       const clientId = local.clientId ?? "";
       if (!outbox.claim(clientId)) continue;
-      const input: PostInput = { body: local.body, clientId, threadId: local.threadId, meta: local.meta };
+      const personRequests = local.personRequests;
+      const input: PostInput = { body: local.body, clientId, threadId: local.threadId, meta: local.meta, personRequests };
       try {
         // An interruption made in a previous window may target an unrelated run now.
-        if (!owner || !replay || !outbox.canReplay(clientId) ||
+        const authorized = organization && (personRequests?.length
+          ? config.personMentions === true
+          : organization.role === "owner");
+        if (!authorized || config.chatRequestIdempotency !== true || !outbox.canReplay(clientId) ||
             (outbox.wasRecovered(clientId) && outbox.steer(clientId))) throw unconfirmedSend();
         const message = await answerWithin(api.chat.post(orgId, local.channelId, postBody(input), me), SEND_ANSWER_MS);
         outbox.remove(clientId);
@@ -1950,7 +1966,10 @@ export function flushOutbox(
           outbox.wait(clientId);
           return true;
         }
-        const refusal = errorCode(error) === "message.account_changed" ? unconfirmedSend() : error;
+        const refusal = errorCode(error) === "message.account_changed" ? unconfirmedSend()
+          : personRequests?.length && errorCode(error) === "invalid"
+            ? new ApiError(400, "person_mentions.invalid", "The request target or work changed.")
+            : error;
         outbox.refuse(clientId, sendFailureOf(refusal));
         if (!currentSender()) return false;
         const update = (list: Message[] | undefined) =>
@@ -2227,25 +2246,28 @@ export function useCreateHarnessAgent(orgId: string) {
   });
 }
 
-export function useRegisterProject(orgId: string) {
+export function refreshProjectQueries(qc: QueryClient, orgId: string, userId: string) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.harnesses(orgId) }),
+    qc.invalidateQueries({ queryKey: keys.personalCodexStatus(orgId, userId), exact: true }),
+  ]);
+}
+
+export function useRegisterProject(orgId: string, userId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: RegisterProjectInput) => api.approvals.registerProject(orgId, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
-    },
+    onSuccess: () => refreshProjectQueries(qc, orgId, userId),
   });
 }
 
-export function useDeleteProject(orgId: string) {
+export function useDeleteProject(orgId: string, userId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (projectName: string) => api.approvals.deleteProject(orgId, projectName),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
-    },
+    onSuccess: () => refreshProjectQueries(qc, orgId, userId),
   });
 }
 
@@ -3686,6 +3708,9 @@ export function useCardProposals(orgId: string, ids: string[]) {
  * (profile card, hero, team), and the apps (the Access tab and the matrix).
  */
 function refreshAccepted(qc: QueryClient, orgId: string, decided: Proposal[]) {
+  if (decided.some((p) => p.status === "accepted" && p.target.type === "org_context")) {
+    void qc.invalidateQueries({ queryKey: keys.settings(orgId) });
+  }
   const accepted = decided.filter((p) => p.status === "accepted" && p.target.type !== "org_context");
   if (accepted.length === 0) return;
   void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
@@ -4072,7 +4097,9 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     refetchInterval: ({ state: { data, status } }) => {
       if (status === "error") return false;
       const dispatch = data?.channelDispatch?.state;
-      return dispatch === "todo" || dispatch === "in_progress" || (data?.work && data.work.state !== "stalled")
+      const peer = data?.channelDispatch?.peer?.state;
+      return dispatch === "todo" || dispatch === "in_progress" || peer === "todo" || peer === "in_progress"
+        || (data?.work && data.work.state !== "stalled")
         ? 10_000
         : false;
     },
@@ -5484,13 +5511,15 @@ type QC = ReturnType<typeof useQueryClient>;
 /** One filter's list (pages of 50), with the counts of every filter on the first page. */
 export function useNotifications(orgId: string, filter: NotificationFilter) {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useInfiniteQuery({
-    queryKey: keys.notificationList(orgId, filter),
+    queryKey: keys.notificationList(orgId, filter, viewer),
     queryFn: ({ pageParam }) =>
       api.notifications.list(orgId, { filter, limit: 50, ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: "",
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, query) => query?.queryKey[1] === orgId && query.queryKey[5] === viewer ? prev : undefined,
+    enabled: Boolean(viewer),
     staleTime: 30_000,
   });
 }
@@ -5498,13 +5527,38 @@ export function useNotifications(orgId: string, filter: NotificationFilter) {
 /** The badge on the bell: unread (and how many wait on me). Live via `notification.counts`. */
 export const useNotificationCount = (orgId: string) => {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useQuery({
-    queryKey: keys.notificationCount(orgId),
+    queryKey: keys.notificationCount(orgId, viewer),
     queryFn: () => api.notifications.count(orgId),
+    enabled: Boolean(viewer),
     staleTime: 60_000,
     meta: { quiet: true },
   });
 };
+
+export function useMentionRequest(orgId: string, viewerId: string, id: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.mentionRequest(orgId, viewerId, id),
+    queryFn: ({ signal }) => api.notifications.mentionRequest(orgId, id, signal),
+    enabled,
+    gcTime: 0,
+    // Another person's edit may change shared evidence without changing this personal request's revision.
+    refetchInterval: enabled ? 15_000 : false,
+    retry: false,
+  });
+}
+
+export function useMentionRequestAction(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; action: MentionRequestMutation; expectedRevision: number; clientId: string }) =>
+      api.notifications.actOnMentionRequest(orgId, id, input),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.notifications(orgId) }),
+  });
+}
 
 /**
  * "Esperando você" (ADR 0172): what waits on me in this workspace, oldest first. Live through the inbox's own events
@@ -5512,9 +5566,11 @@ export const useNotificationCount = (orgId: string) => {
  */
 export const useWaitingOnMe = (orgId: string) => {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useQuery({
-    queryKey: keys.waiting(orgId),
+    queryKey: keys.waiting(orgId, viewer),
     queryFn: () => api.notifications.waiting(orgId),
+    enabled: Boolean(viewer),
     staleTime: 60_000,
     meta: { quiet: true },
   });
@@ -5835,8 +5891,13 @@ export function useSetSidebarToolOrder(orgId: string, personal = false) {
   });
 }
 
-const listCaches = (qc: QC, orgId: string) =>
-  qc.getQueriesData<NotificationPages>({ queryKey: [...keys.notifications(orgId), "list"] });
+const notificationViewer = (qc: QC) => qc.getQueryData<Me | null>(keys.me)?.user.id;
+
+const listCaches = (qc: QC, orgId: string, viewer = notificationViewer(qc)) => viewer
+  ? qc.getQueriesData<NotificationPages>({
+      queryKey: [...keys.notifications(orgId), "list"], predicate: (q) => q.queryKey[5] === viewer,
+    })
+  : [];
 
 const knownNotification = (qc: QC, orgId: string, id: string) => {
   for (const [, data] of listCaches(qc, orgId)) {
@@ -5848,9 +5909,11 @@ const knownNotification = (qc: QC, orgId: string, id: string) => {
 
 /** The badge follows one item's change (read, done, snoozed, new) until the server's numbers arrive. */
 function moveCount(qc: QC, orgId: string, before: AppNotification | undefined, after: AppNotification | undefined) {
+  const viewer = notificationViewer(qc);
+  if (!viewer) return;
   const delta = (f: "unread" | "waiting") =>
     (after && matchesFilter(after, f) ? 1 : 0) - (before && matchesFilter(before, f) ? 1 : 0);
-  qc.setQueryData<NotificationCount>(keys.notificationCount(orgId), (c) =>
+  qc.setQueryData<NotificationCount>(keys.notificationCount(orgId, viewer), (c) =>
     c ? { unread: Math.max(0, c.unread + delta("unread")), waiting: Math.max(0, c.waiting + delta("waiting")) } : c,
   );
 }
@@ -5858,6 +5921,10 @@ function moveCount(qc: QC, orgId: string, before: AppNotification | undefined, a
 /** A fresh notification (event, server answer or my optimistic change) in every loaded list and the badge. */
 export function cacheNotification(qc: QC, orgId: string, item: AppNotification) {
   const before = knownNotification(qc, orgId, item.id);
+  const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
+  if (viewer && qc.getQueryState(keys.focusedNotice(orgId, viewer, item.id))) {
+    qc.setQueryData(keys.focusedNotice(orgId, viewer, item.id), item);
+  }
   for (const [key, data] of listCaches(qc, orgId)) {
     if (!data) continue;
     const filter = key[4] as NotificationFilter;
@@ -5873,6 +5940,10 @@ export function cacheNotification(qc: QC, orgId: string, item: AppNotification) 
  */
 export function dropNotification(qc: QC, orgId: string, id: string, keepDone = false) {
   const before = knownNotification(qc, orgId, id);
+  const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
+  if (viewer && qc.getQueryState(keys.focusedNotice(orgId, viewer, id))) {
+    qc.setQueryData(keys.focusedNotice(orgId, viewer, id), null);
+  }
   for (const [key, data] of listCaches(qc, orgId)) {
     if (data && !(keepDone && key[4] === "done"))
       qc.setQueryData<NotificationPages>(key, removeFromPages(data, id, before));
@@ -5882,21 +5953,23 @@ export function dropNotification(qc: QC, orgId: string, id: string, keepDone = f
 
 /** `notification.upserted` / `removed` / `counts` (user scope). */
 export function applyNotificationEvent(qc: QC, orgId: string, event: NotificationEvent) {
+  const viewer = notificationViewer(qc);
+  if (!viewer) return;
   if (event.type === "notification.upserted" && event.notification.kind === "join_request")
     void qc.invalidateQueries({ queryKey: keys.joinRequests(orgId) });
   // What waits on me changes with a waiting row coming or any row leaving (a count alone says nothing new).
   // `cancelRefetch: false`: "Concluir todas" sends one event per row, all after its single update, so the fetch already
   // under way serves the whole burst.
   if (event.type === "notification.removed" || (event.type === "notification.upserted" && event.notification.waiting))
-    void qc.invalidateQueries({ queryKey: keys.waiting(orgId) }, { cancelRefetch: false });
+    void qc.invalidateQueries({ queryKey: keys.waiting(orgId, viewer) }, { cancelRefetch: false });
   if (event.type === "notification.upserted") cacheNotification(qc, orgId, event.notification);
   else if (event.type === "notification.removed") {
     dropNotification(qc, orgId, event.id, true);
     // Marked done on another device: "Concluídas" gains it (one auto-resolved changes nothing there).
-    void qc.invalidateQueries({ queryKey: keys.notificationList(orgId, "done") }, { cancelRefetch: false });
+    void qc.invalidateQueries({ queryKey: keys.notificationList(orgId, "done", viewer) }, { cancelRefetch: false });
   } else {
     const count = { unread: event.unread, waiting: event.waiting };
-    qc.setQueryData<NotificationCount>(keys.notificationCount(orgId), count);
+    qc.setQueryData<NotificationCount>(keys.notificationCount(orgId, viewer), count);
     for (const [key, data] of listCaches(qc, orgId))
       if (data) qc.setQueryData<NotificationPages>(key, withServerCounts(data, count.unread, count.waiting));
   }
@@ -5934,7 +6007,7 @@ function optimistic(qc: QC, orgId: string, action: NotificationAction, now: stri
     case "snooze":
       return [{ ...action.item, snoozedUntil: action.until }];
     case "readAll": {
-      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter)));
+      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter, notificationViewer(qc))));
       return loaded.filter((n) => n.readAt === null).map((n) => ({ ...n, readAt: now }));
     }
     case "unreadMany":
@@ -5943,7 +6016,7 @@ function optimistic(qc: QC, orgId: string, action: NotificationAction, now: stri
         return known ? [{ ...known, readAt: null }] : [];
       });
     case "doneAll": {
-      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter)));
+      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter, notificationViewer(qc))));
       return loaded.filter((n) => !n.waiting && n.doneAt === null).map((n) => ({ ...n, doneAt: now }));
     }
     case "undoneMany":
@@ -6011,18 +6084,21 @@ export function useNotificationAction(orgId: string) {
       }
     },
     onMutate: async (action) => {
+      const viewer = notificationViewer(qc);
       await qc.cancelQueries({ queryKey: keys.notifications(orgId) });
+      if (!viewer || viewer !== notificationViewer(qc)) return;
       const lists = listCaches(qc, orgId);
-      const count = qc.getQueryData<NotificationCount>(keys.notificationCount(orgId));
+      const count = qc.getQueryData<NotificationCount>(keys.notificationCount(orgId, viewer));
       for (const item of optimistic(qc, orgId, action, new Date().toISOString())) cacheNotification(qc, orgId, item);
-      return { lists, count };
+      return { lists, count, viewer };
     },
     onError: (_error, _action, ctx) => {
-      if (!ctx) return;
+      if (!ctx || ctx.viewer !== notificationViewer(qc)) return;
       for (const [key, data] of ctx.lists) qc.setQueryData(key, data);
-      qc.setQueryData(keys.notificationCount(orgId), ctx.count);
+      qc.setQueryData(keys.notificationCount(orgId, ctx.viewer), ctx.count);
     },
-    onSuccess: (result) => {
+    onSuccess: (result, _action, ctx) => {
+      if (!ctx || ctx.viewer !== notificationViewer(qc)) return;
       for (const item of result.items) cacheNotification(qc, orgId, item);
     },
     onSettled: (_r, _e, action) => {
@@ -6057,15 +6133,19 @@ export function useNotificationReply(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ target, text, choice }: { target: ReplyTarget; text: string; choice?: boolean }) => {
+    mutationFn: async ({ target, text, choice, clientId }: {
+      target: ReplyTarget; text: string; choice?: boolean; clientId?: string;
+    }) => {
       switch (target.kind) {
         case "message": {
           const message = await api.chat.post(orgId, target.channelId, {
             body: text,
-            clientId: newClientId(),
+            clientId: clientId ?? newClientId(),
             ...(target.threadId ? { threadId: target.threadId } : {}),
-          });
+            ...(target.replyTo ? { replyTo: target.replyTo } : {}),
+          }, target.replyTo ? qc.getQueryData<Me | null>(keys.me)?.user.id : undefined);
           cacheMessage(qc, orgId, message);
+          if (target.replyTo) void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
           return { kind: "message" as const, message };
         }
         case "issue":

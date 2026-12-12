@@ -33,6 +33,7 @@ OUTBOUND: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
 # 给某个人的事件（scope="user"）：类型 → (必填字段, 可选字段)。由 user_event 校验。
 USER_EVENTS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "notification.upserted": (("notification",), ("alert",)),
+    "notification.removed": (("id",), ()),
     "notification.counts": (("unread", "waiting"), ()),
 }
 

@@ -9,6 +9,7 @@ struct ConversationDetailView: View {
     let conversation: ConversationItem
     var threadId: String? = nil
     var rootMessage: V2Message? = nil
+    var focusMessageId: String? = nil
 
     @State private var draft: String = ""
     @State private var replyTarget: V2Message?
@@ -36,6 +37,11 @@ struct ConversationDetailView: View {
 
     private var messages: [V2Message] {
         store.messagesByChannel[messageKey] ?? []
+    }
+
+    private var hasFocusedMessage: Bool {
+        guard let focusMessageId else { return false }
+        return messages.contains { $0.id == focusMessageId }
     }
 
     private var channelApprovals: [V2Approval] {
@@ -100,6 +106,7 @@ struct ConversationDetailView: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if let root = rootMessage {
                             threadRootBanner(root)
+                                .id(root.id)
                         }
 
                         if let tid = threadId, !tid.isEmpty, conversation.kind == .channel {
@@ -133,6 +140,9 @@ struct ConversationDetailView: View {
                                         titleHint: att.name
                                     )
                                 },
+                                onOpenProxySource: proxySource(for: msg).map { source in
+                                    { withAnimation { proxy.scrollTo(source, anchor: .center) } }
+                                },
                                 onToggleReaction: { emoji in
                                     Task {
                                         await store.toggleReaction(
@@ -144,6 +154,7 @@ struct ConversationDetailView: View {
                                     }
                                 }
                             )
+                            .background(msg.id == focusMessageId ? Palette.accent.opacity(0.08) : .clear)
                             .id(msg.id)
                         }
 
@@ -186,12 +197,16 @@ struct ConversationDetailView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .background(Palette.bg)
                 .onChange(of: messages.count) { _, _ in
+                    guard focusMessageId == nil else { return }
                     withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo("bottom-anchor", anchor: .bottom)
                     }
                 }
                 .onAppear {
-                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    if focusMessageId == nil { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
+                }
+                .onChange(of: hasFocusedMessage, initial: true) { _, visible in
+                    if visible, let focusMessageId { proxy.scrollTo(focusMessageId, anchor: .center) }
                 }
             }
 
@@ -295,8 +310,8 @@ struct ConversationDetailView: View {
                 }
             }
         }
-        .task(id: messageKey) {
-            await store.loadMessages(channelId: conversation.id, threadId: threadId ?? "")
+        .task(id: "\(messageKey)#\(focusMessageId ?? "")") {
+            await store.loadMessages(channelId: conversation.id, threadId: threadId ?? "", focusMessageId: focusMessageId)
         }
         .onDisappear {
             speech.stop()
@@ -691,10 +706,21 @@ struct ConversationDetailView: View {
     }
 
     private func authorDisplayName(for msg: V2Message) -> String {
+        if let proxy = msg.personalProxy {
+            let name = proxy.onBehalfOfName ?? store.memberName(for: proxy.onBehalfOfUserId)
+            return "\(name) 的个人助理 · 代理回复"
+        }
         if msg.isAgent {
             return store.agent(for: msg.author.id)?.name ?? conversation.title
         }
         return store.memberName(for: msg.author.id)
+    }
+
+    private func proxySource(for msg: V2Message) -> String? {
+        guard let source = msg.personalProxy?.sourceMessageId,
+              source == rootMessage?.id || messages.contains(where: { $0.id == source })
+        else { return nil }
+        return source
     }
 
     private func threadRootBanner(_ root: V2Message) -> some View {
@@ -759,6 +785,7 @@ private struct MessageRowView: View {
     let onReply: () -> Void
     let onOpenThread: () -> Void
     let onOpenAttachment: (V2AttachmentRef) -> Void
+    let onOpenProxySource: (() -> Void)?
     let onToggleReaction: (String) -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -777,6 +804,10 @@ private struct MessageRowView: View {
     }
 
     private var authorName: String {
+        if let proxy = message.personalProxy {
+            let name = proxy.onBehalfOfName ?? store.memberName(for: proxy.onBehalfOfUserId)
+            return "\(name) 的个人助理"
+        }
         if message.isAgent {
             return authorAgent?.name ?? conversation.title
         }
@@ -862,7 +893,9 @@ private struct MessageRowView: View {
                         Text(authorName)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(isMine ? Palette.accent : Palette.ink)
-                        if message.isAgent {
+                        if message.personalProxy != nil {
+                            SectionTagPill(text: "代理回复", tint: Palette.accent)
+                        } else if message.isAgent {
                             let tag = authorAgent?.isPrivateAssistant == true ? "私人助理" : (authorAgent?.role.isEmpty == false ? authorAgent!.role : "AI")
                             SectionTagPill(text: tag, tint: Palette.accent)
                         }
@@ -902,6 +935,13 @@ private struct MessageRowView: View {
                         }
                     }
                     .contextMenu { messageContextMenu }
+                }
+
+                if let onOpenProxySource {
+                    Button("查看来源", action: onOpenProxySource)
+                        .font(.system(size: 12, weight: .semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Palette.accent)
                 }
 
                 if !attachments.isEmpty {

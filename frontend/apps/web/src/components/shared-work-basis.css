@@ -1,0 +1,22 @@
+.shared-work-basis {
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.shared-work-basis summary {
+  cursor: pointer;
+}
+
+.shared-work-basis section {
+  margin-block: var(--space-2);
+}
+
+.shared-work-basis h4,
+.shared-work-basis p {
+  margin: 0;
+}
+
+.shared-work-basis small {
+  color: var(--faint);
+  font-weight: normal;
+}

@@ -1267,6 +1267,9 @@ function presenceOf(state: FakeState, userId: string): Pick<Person, "online" | "
 }
 
 export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
+  const unsupportedNativeCodex = async (): Promise<never> => {
+    throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+  };
   const log = (method: string, ...args: unknown[]): void => {
     state.calls.push({ method, args });
   };
@@ -2094,6 +2097,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           .filter((g) => all || g.agentIds.length > 0);
       },
     },
+    personalCodexExternal: {
+      status: async () => ({ available: false, connected: false, reason: null }),
+      connect: unsupportedNativeCodex,
+      disconnect: unsupportedNativeCodex,
+      sessions: unsupportedNativeCodex,
+      history: unsupportedNativeCodex,
+      transition: unsupportedNativeCodex,
+      association: unsupportedNativeCodex,
+      link: unsupportedNativeCodex,
+      unlink: unsupportedNativeCodex,
+    },
     personalOpenCode: {
       status: async () => ({ status: "unsupported" }),
       sessions: async () => [],
@@ -2104,6 +2118,36 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       send: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
     },
     agents: {
+      personalCodexSessionDirectory: async () => ({ sessions: [], managedAvailable: false }),
+      personalCodexAgentOverview: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexRuntime: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexEvents: async () => ({ events: [], lastSeq: 0, reset: false }),
+      streamCodexEvents: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexHistory: async () => ({ items: [], nextCursor: null, incomplete: false }),
+      codexCommand: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexCommandReceipt: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      shareCodexProgress: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexWorkSubmission: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      submitCodexWork: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      dismissCodexWorkRequest: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
       personalCodexStatus: async () => {
         throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
       },
@@ -2897,7 +2941,16 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!channel || !channel.isMember) throw new ApiError(404, "not_found", "Channel not found");
         return { items: [], hasMore: false };
       },
+      askWorkProgress: async () => { throw new ApiError(404, "not_found", "Work not found"); },
+      workProgressPolicy: async () => { throw new ApiError(404, "not_found", "Work not found"); },
+      setWorkProgressPolicy: async () => { throw new ApiError(404, "not_found", "Work not found"); },
       messageTaskCandidates: async () => ({ candidates: [] }),
+      messageAgreement: async () => {
+        throw new ApiError(501, "unavailable", "Shared decisions are unavailable in this preview");
+      },
+      decideAgreement: async () => {
+        throw new ApiError(501, "unavailable", "Shared decisions are unavailable in this preview");
+      },
       createTaskFromMessage: async () => {
         throw new ApiError(501, "unavailable", "Message conversion is unavailable in this preview");
       },

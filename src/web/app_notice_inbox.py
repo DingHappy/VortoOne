@@ -187,13 +187,21 @@ def _waiting_item(approval):
             "createdAt": stamp, "updatedAt": stamp}
 
 
-def _with_waiting(items, waiting, mentions=()):
+def _with_waiting(items, waiting, mentions=(), work=()):
     """等你处理的排在前面，其余按时间新的在前（与界面的排序一致）。「@我」（``app_mentions``）也并进来。"""
     from src.web.app_mentions import public
     merged = {**{item["id"]: item for item in map(_waiting_item, waiting or ())},
-              **{item["id"]: public(item) for item in mentions or ()}, **items}
+              **{item["id"]: public(item) for item in mentions or ()},
+              **{item["id"]: item for item in work}, **items}
     ordered = sorted(merged.items(), key=lambda entry: entry[1]["createdAt"], reverse=True)
-    return dict(sorted(ordered, key=lambda entry: not entry[1]["waiting"]))
+    def priority(entry):
+        item = entry[1]
+        request = item.get("request") or {}
+        if item["waiting"]:
+            return 0 if item["kind"] in {"approval", "mission_decision"} or request.get("kind") == "decision" else 1
+        return 2 if request.get("state") == "answered" else 3
+
+    return dict(sorted(ordered, key=priority))
 
 
 def _member_item(root, member_id, row):
@@ -228,18 +236,18 @@ def _items(root, member_id):
                        reverse=True))
 
 
-def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int, *, member_id: str | None = None,
-         waiting=(), mentions=()):
-    items = _with_waiting(_items(root, member_id), waiting, mentions)
+def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int | None, *, member_id: str | None = None,
+         waiting=(), mentions=(), work=()):
+    items = _with_waiting(_items(root, member_id), waiting, mentions, work)
     now = datetime.now(timezone.utc)
     shown = _select(items.values(), filter_name, now)
-    end = cursor + limit
+    end = len(shown) if limit is None else cursor + limit
     return {"items": shown[cursor:end], "counts": _counts(items.values(), now),
             "nextCursor": str(end) if end < len(shown) else None}
 
 
-def count(root: str, *, member_id: str | None = None, waiting=(), mentions=()):
-    items = _with_waiting(_items(root, member_id), waiting, mentions)
+def count(root: str, *, member_id: str | None = None, waiting=(), mentions=(), work=()):
+    items = _with_waiting(_items(root, member_id), waiting, mentions, work)
     counts = _counts(items.values(), datetime.now(timezone.utc))
     return {key: counts[key] for key in ("unread", "waiting")}
 
@@ -315,7 +323,12 @@ def _apply(item, field, value, now: str):
 
 
 def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze"], value: bool | str | None, *,
-               member_id: str | None = None, waiting=(), mentions=(), save_mentions=None):
+               member_id: str | None = None, waiting=(), mentions=(), work=(), save_mentions=None):
+    projected = next((item for item in work if item["id"] == notice_id), None)
+    if projected is not None:
+        if field == "read":
+            return projected
+        raise ValueError("请在原工作中处理这项待办")
     pending = {item["id"]: item for item in map(_waiting_item, waiting or ())}
     if notice_id in pending:
         if field == "read":
@@ -324,9 +337,13 @@ def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze
     mentioned = next((dict(item) for item in mentions or () if item["id"] == notice_id), None)
     if mentioned is not None and save_mentions is not None:
         from src.web.app_mentions import public
+        if field == "done" and mentioned["waiting"]:
+            raise ValueError("请通过请求操作结束待处理事项")
         _apply(mentioned, field, value, _format_date(datetime.now(timezone.utc)))
-        save_mentions([mentioned])
-        return public(mentioned)
+        saved = save_mentions([mentioned], field).get(notice_id)
+        if saved is None:
+            raise NoticeMissing("没有这条通知")
+        return public(saved)
 
     def apply(items, now):
         item = items.get(notice_id)
@@ -362,7 +379,7 @@ def clear(root: str, filter_name: NoticeFilter, *, done: bool, member_id: str | 
         now = datetime.now(timezone.utc)
         stamp, touched = _format_date(now), []
         for item in _select([dict(row) for row in mentions], filter_name, now):
-            if done and item["doneAt"] is None:
+            if done and not item["waiting"] and item["doneAt"] is None:
                 _done(item, True, stamp)
             elif not done and item["readAt"] is None:
                 _read(item, True, stamp)
@@ -370,8 +387,8 @@ def clear(root: str, filter_name: NoticeFilter, *, done: bool, member_id: str | 
                 continue
             touched.append(item)
         if touched:
-            save_mentions(touched)
-            result = {"ids": result["ids"] + [item["id"] for item in touched]}
+            saved = save_mentions(touched, "done" if done else "read")
+            result = {"ids": result["ids"] + list(saved)}
     return result
 
 
@@ -401,23 +418,38 @@ def _member_row_push(row):
     return "replies", urgent, str(row["text"])
 
 
-def push_candidates(root, member_id, *, waiting=(), mentions=()):
-    """成员手机推送要看的：他此刻还没读、没处理的几条，各带类别和是否必须提醒。
-
-    返回 ``[{"id", "category", "urgent", "text"}]``，``id`` 与收件箱里的条目 id 一致。等他批准的都是必须提醒；
-    @他和私信只说「谁找你」，不放消息原文（那是别人写的，锁屏上不该出现）。"""
+def push_candidates(root, member_id, *, waiting=(), mentions=(), work=(), now=None):
+    """Read mobile candidates from the same filtered mention projection as the inbox."""
+    stamp = _format_date(now or datetime.now(timezone.utc))
     out = []
     for approval in waiting or ():
         out.append({"id": _id("waiting-approval", approval["id"]), "category": "waiting", "urgent": True,
                     "text": "有一件事在等你批准，打开 VortoOne 查看"})
-    for row in _member_rows(root, member_id):
-        if row["readAt"] is not None or row["doneAt"] is not None:
+    for item in work:
+        label = {"mission_decision": "待决定", "mission_delivery": "待验收", "work_review": "待复核"}.get(item["kind"])
+        if label:
+            source = item["source"]
+            out.append({"id": item["id"], "category": "replies", "urgent": False,
+                        "priority": True, "text": f"有一项工作{label}，打开 VortoOne 查看",
+                        "group": f"work:{source['channelId']}:{source['threadId'] or source['messageId']}"})
+    for row in _member_rows(root, member_id) if member_id is not None else ():
+        if row["readAt"] is not None or not _visible(row, stamp):
             continue
         category, urgent, text = _member_row_push(row)
         out.append({"id": _id("member-notice", member_id, row["id"]), "category": category, "urgent": urgent,
                     "text": text})
     for item in mentions or ():
-        if item.get("readAt") is not None or item.get("doneAt"):
+        request = item.get("request") or {}
+        if member_id is None and (not request or not any(author["type"] == "person" for author in item["actors"])):
+            continue  # Owners already receive agent mentions through the existing agent notification path.
+        snoozed = item.get("snoozedUntil")
+        if item.get("doneAt") or (snoozed and snoozed > stamp):
+            continue
+        state = request.get("state", "info")
+        waiting_for_person = state in ("pending", "accepted")
+        if state != "info" and state != "pending" and not (waiting_for_person and snoozed):
+            continue
+        if item.get("readAt") is not None and not (waiting_for_person and snoozed):
             continue
         if item.get("kind") == "dm":
             name = str((item.get("latest") or {}).get("title") or "").strip()[:40]
@@ -427,6 +459,10 @@ def push_candidates(root, member_id, *, waiting=(), mentions=()):
         source = item.get("source") or {}
         # 同一话题里接连几次 @他（比如 agent 来回交接）：同一轮巡检里合成一条（ADR-038 第 11 节第 3 条）
         topic = f"topic:{source.get('channelId')}:{source.get('threadId') or source.get('messageId')}"
-        out.append({"id": item["id"], "category": "mentions", "urgent": False, "text": "有人在频道里 @了你",
-                    "group": topic})
+        text = "有一件事需要你处理，打开 VortoOne 查看" if waiting_for_person else "有人在频道里 @了你"
+        candidate = {"id": item["id"], "category": "replies" if member_id is None else "mentions",
+                     "urgent": False, "priority": waiting_for_person, "text": text, "group": topic}
+        if snoozed:
+            candidate["deliveryKey"] = f"{item['id']}:{snoozed}"
+        out.append(candidate)
     return out

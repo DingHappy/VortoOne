@@ -331,6 +331,23 @@ def test_a_voice_message_in_a_team_channel(home, speech):
     assert len(speech["calls"]) == calls and len(owner.get(f"{url}/messages").json()["messages"]) == 1
 
 
+def test_voice_transcript_persists_a_plain_person_mention_on_retry(home, speech):
+    from tests.unit.test_inbox_mentions import _mentions, _named
+
+    _key(home)
+    owner, member = home["owner"], _join(home)
+    _named(home, member, "alex")
+    channel = _create(home, "语音转写")
+    assert member.post(f"{channel}/join").status_code == 204
+    speech["state"]["text"] = "@alex 请看进度"
+    sent = _send(owner, channel)
+    assert sent.status_code == 200, sent.text
+    assert _send(owner, channel).json() == sent.json()
+    item, = _mentions(member, home)["items"]
+    assert item["request"]["state"] == "info" and item["latest"]["text"] == speech["state"]["text"]
+    assert home["pool"].jobs == {}
+
+
 def test_someone_outside_the_channel_cannot_listen(home, speech):
     _key(home)
     owner = home["owner"]

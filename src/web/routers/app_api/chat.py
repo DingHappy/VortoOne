@@ -150,6 +150,7 @@ class _OpenDm(BaseModel):
     agentId: str = ""
     userId: str = ""
     sessionId: str | None = Field(default=None, max_length=36)
+    agentInbox: StrictBool = False
 
 
 @router.post(_ORG + "/dms", member=member_auth.ALLOW)
@@ -158,6 +159,20 @@ async def open_dm(org_id: str, body: _OpenDm, request: Request):
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
+    if body.agentInbox:
+        if body.sessionId is not None or body.userId or not body.agentId:
+            return _error(400, "invalid", "请选择一个 Codex 智能体")
+        if not _local_personal_codex_owner(root, request):
+            return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+        from ._common import _personal_codex_member
+
+        def inbox():
+            member, _ = _personal_codex_member(root, body.agentId)
+            dm = views.member_dm(root, member["id"])
+            channel_id = f"codex-inbox-{body.agentId}"
+            return _no_store({"channelId": channel_id, "dm": {**dm, "channelId": channel_id}, "agentInbox": True})
+
+        return await _lifecycle(request, inbox)
     if body.sessionId is not None and (not who.is_owner or not _local_personal_codex_owner(root, request)):
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
     if body.userId:
@@ -718,7 +733,12 @@ async def _own_assistant_call(action):
 
 @router.get(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def channel_messages(org_id: str, channel_id: str, request: Request, before: str = "", limit: int = 100,
-                           threadId: str = ""):  # noqa: N803 —— 界面的查询参数名
+                           threadId: str = "",  # noqa: N803 —— 界面的查询参数名
+                           anchor: str = Query(default="", max_length=128)):
+    if anchor:
+        team = await _team_call(request, org_id, lambda service, actor: _no_store({"messages": [
+            service.anchored_message(actor, channel_id, anchor, thread=threadId or None)]}), channel_id=channel_id)
+        return team if team is not None else _error(404, "not_found", "没有这条消息")
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex
@@ -838,6 +858,13 @@ async def confirm_channel_recommendation(org_id: str, channel_id: str, body: _Ch
     return JSONResponse(receipt, headers={"Cache-Control": "no-store"})
 
 
+class _PersonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    personId: str = Field(min_length=1, max_length=120)
+    kind: Literal["help", "decision"]
+    workRef: str | None = Field(default=None, min_length=1, max_length=120)
+
+
 class _Post(BaseModel):
     model_config = ConfigDict(extra="allow")
     body: str = ""
@@ -845,6 +872,8 @@ class _Post(BaseModel):
     threadId: str | None = None
     replyTo: str | None = None
     openThread: bool = False
+    personRequests: list[_PersonRequest] = Field(default_factory=list, max_length=1)
+    expectedControlEpoch: int | None = Field(default=None, strict=True, ge=0, le=2**53 - 1)
 
 
 def _over_message_limit(length: int, limit: int) -> JSONResponse:
@@ -861,9 +890,13 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         caller = _who(request, _pkg()._root(org_id))
         if caller is None or caller.id != expected_author:
             return _error(409, "message.account_changed", "登录账号已经更换，请切回原账号再处理待发消息")
+    if body.personRequests and not is_team_channel(channel_id):
+        return _error(400, "invalid", "只有团队频道支持成员请求")
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex
+    if body.expectedControlEpoch is not None and not codex:
+        return _error(422, "invalid", "这个对话没有实时 Codex 控制版本")
     own = None if codex else _own_assistant(request, org_id, channel_id)
     if own:
         text = body.body.strip()
@@ -918,13 +951,14 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
                 return media
         receipt = await _team_call(request, org_id, lambda service, actor: service.post_with_receipt(
             actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
-            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media))
+            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
+            person_request=body.personRequests[0].model_dump(exclude_none=True) if body.personRequests else None))
         if not isinstance(receipt, tuple):
             return receipt
         posted, created = receipt
         driving = None
         if posted.get("threadId"):
-            driving = await _note_goal_message(request, org_id, posted, wake=created)
+            driving = await _note_goal_message(request, org_id, posted, wake=created and not body.personRequests)
         if "@" in text:
             await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving)
         return posted
@@ -960,7 +994,7 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         await _pkg()._dispatch_ready(member[0])
         return _staff_read(lambda: app_staff.send(member[0], member[1], text, client_id, local_owner=local_owner,
                                                 codex_session=codex[2] if codex else None,
-                                                codex_files=codex_files))
+                                                codex_files=codex_files, codex_epoch=body.expectedControlEpoch))
     from src.gateway.personal_handoff import LOCAL_OWNER_REQUIRED, MAX_TASK_CHARS, command_task
     from src.web.routers.computers import (
         direct_local_request, has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
@@ -1108,6 +1142,10 @@ async def stop_reason(org_id: str, run_id: str, body: _StopReason, request: Requ
     if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", _NEEDS_OWNER)
     try:
+        if not _local_personal_codex_owner(root, request):
+            from src.workflow.tasks.tasks import TaskLedger, is_private_managed_codex
+            if is_private_managed_codex(await asyncio.to_thread(TaskLedger(root).load, run_id)):
+                return _error(404, "run.not_found", "没有这件事")
         await asyncio.to_thread(app_staff.record_stop_reason, root, run_id, body.reason)
     except LookupError:
         return _error(404, "run.not_found", "没有这件事")
@@ -1138,6 +1176,23 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
             return _error(403, "owner_proof_required", _NEEDS_OWNER)
         try:
             from src.web import app_missions
+            from src.workflow.tasks.tasks import TaskLedger, is_private_managed_codex
+            task = TaskLedger(root).load(run_id)
+            if is_private_managed_codex(task):
+                if not _local_personal_codex_owner(root, request):
+                    return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上停止这项工作")
+                from src.workflow.staff import codex_session_control as controls
+                from src.workflow.staff.initiators import require_personal_codex_dispatch
+                from src.workflow.staff.registry import StaffRegistry
+                from src.scheduling.staff_runner import get_staff_service
+
+                registry = StaffRegistry(root)
+                staff = registry.member(task.collaboration["dispatch"]["member"])
+                session = require_personal_codex_dispatch(root, task, staff, registry.role(staff["role"]))
+                stopped = await controls.control(session).interrupt_task(run_id)
+                if not stopped and task.status == "queued":
+                    stopped = get_staff_service(root).runner.cancel(run_id)
+                return Response(status_code=204) if stopped else _error(409, "run_finished", "这件事已经不在进行")
             await asyncio.to_thread(app_missions.runs(root).request_step_stop, run_id)   # Mission 的一步：记下是人要停的
             stopped = app_staff.stop(root, run_id)
         except (ValueError, OSError) as error:

@@ -98,6 +98,7 @@ def recall_wiki_for_agent(
     owner_id: str | None = None,
     channel_member_ids: Iterable[str] | None = None,
     channel_id: str | None = None,
+    exclude_page: str | None = None,
     max_pages: int = 4,
     max_chars: int = 4000,
     record_read: bool = True,
@@ -116,7 +117,8 @@ def recall_wiki_for_agent(
 
     authorized: list[dict[str, Any]] = []
     for page in pages:
-        if page.get("deletedAt"):
+        # The handoff supplies its own approved version. Do not recall or log a newer draft.
+        if page.get("deletedAt") or page["id"] == exclude_page:
             continue
         agents = page_agents(page)
         if agents is not None and agent_id not in agents:

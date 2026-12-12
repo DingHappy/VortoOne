@@ -34,9 +34,17 @@ const WAITING_ORDER: NotificationKind[] = [
   "secret_request",
   "agent_question",
   "approval",
+  "mission_decision",
+  "mission_delivery",
+  "mission_blocked",
+  "work_review",
   "join_request",
   "team_watch",
 ];
+
+/** A live view of an original card, with its own workflow for completing it. */
+export const isWorkWaitingKind = (kind: string | null | undefined) =>
+  kind === "mission_decision" || kind === "mission_delivery" || kind === "mission_blocked" || kind === "work_review";
 
 export const isSnoozed = (n: Pick<AppNotification, "snoozedUntil">, now = Date.now()) =>
   !!n.snoozedUntil && new Date(n.snoozedUntil).getTime() > now;
@@ -87,8 +95,13 @@ const compareDone = (a: AppNotification, b: AppNotification) => (b.doneAt ?? "")
 
 /** The waiting section's order (question, approval), the newest first within a kind. */
 export function sortWaiting(list: AppNotification[]) {
+  const order = (n: AppNotification) => {
+    if (n.request) return n.request.kind === "decision" ? 2.25 : 2.5;
+    const index = WAITING_ORDER.indexOf(n.kind);
+    return index < 0 ? WAITING_ORDER.length : index;
+  };
   return [...list].sort(
-    (a, b) => WAITING_ORDER.indexOf(a.kind) - WAITING_ORDER.indexOf(b.kind) || b.updatedAt.localeCompare(a.updatedAt),
+    (a, b) => order(a) - order(b) || b.updatedAt.localeCompare(a.updatedAt),
   );
 }
 
@@ -354,11 +367,18 @@ export function runFailedGroupOf(n: Pick<AppNotification, "kind" | "latest">) {
 
 /** How I answer from the inbox, if I can (through the endpoints that already exist). */
 export type ReplyTarget =
-  | { kind: "message"; channelId: string; threadId: string | null }
+  | { kind: "message"; channelId: string; threadId: string | null; replyTo?: string }
   | { kind: "issue"; issueId: string }
   | { kind: "question"; questionId: string };
 
 export function replyTarget(n: AppNotification): ReplyTarget | null {
+  if (isWorkWaitingKind(n.kind)) return null;
+  if (n.request) {
+    const { channelId, threadId, messageId } = n.request.source;
+    return n.request.allowedActions.includes("reply")
+      ? { kind: "message", channelId, threadId: threadId ?? null, replyTo: messageId }
+      : null;
+  }
   const s = n.source;
   switch (n.kind) {
     case "agent_question":
@@ -543,6 +563,9 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // The workspace held for its payment: Cobrança, where it is paid.
   if (n.kind === "org_standing" && n.latest.billingHold)
     return { to: "/org/$orgId/settings/$section", params: { section: "billing" } };
+  // The work review controls are on the issue. Its source message lives in a different conversation.
+  if (n.kind === "work_review" && s.issueNumber != null)
+    return { to: "/org/$orgId/issues/$number", params: { number: String(s.issueNumber) } };
   // A reply in a task's conversation (ADR 0145) opens the task at that message.
   if (s.issueNumber != null)
     return { to: "/org/$orgId/issues/$number", params: { number: String(s.issueNumber) }, ...at };
@@ -655,7 +678,7 @@ export function snoozeTimes(now = new Date()) {
  * What a waiting item asks of you: approve, answer an agent, help in a browser, give
  * a secret, let someone in, or review tools a connected server changed.
  */
-export type WaitingCardKind = "approval" | "question" | "browser" | "secret" | "join" | "limit";
+export type WaitingCardKind = "approval" | "question" | "browser" | "secret" | "join" | "limit" | "work";
 
 export interface WaitingCard {
   kind: WaitingCardKind;
@@ -673,6 +696,8 @@ export interface WaitingCard {
 /** A waiting inbox item as a card: who asks (`actors`), the kind, the exact request, the deadline, one button. */
 export function waitingCardOf(n: Pick<AppNotification, "kind" | "count" | "latest">): WaitingCard {
   const l = n.latest;
+  if (isWorkWaitingKind(n.kind))
+    return { kind: "work", title: l.text ?? l.title ?? "", expiresAt: null, action: "open" };
   if (n.kind === "browser_handoff")
     return { kind: "browser", title: l.text ?? l.title ?? "", expiresAt: l.expiresAt ?? null, action: "open" };
   // Its name and what it is for, as its card says: typed there, in the conversation, never here.

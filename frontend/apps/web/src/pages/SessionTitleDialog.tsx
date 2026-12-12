@@ -1,11 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { errorText } from "@vortoone/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input } from "@vortoone/ui";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-export function SessionTitleDialog<Row>({ currentTitle, save, onClose, onSave }: {
+export function SessionTitleDialog<Row>({ currentTitle, extra, save, onClose, onSave }: {
   currentTitle?: string | null;
+  extra?: ReactNode;
   save: (title: string) => Promise<Row>;
   onClose: () => void;
   onSave: (row: Row) => Promise<void> | void;
@@ -26,6 +27,7 @@ export function SessionTitleDialog<Row>({ currentTitle, save, onClose, onSave }:
             <Input id={id} autoFocus maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)}
               disabled={mutation.isPending} />
           </Field>
+          {extra}
           {mutation.isError && <p role="alert" className="ac-field__error">{errorText(t, mutation.error)}</p>}
         </DialogBody>
         <DialogFooter>

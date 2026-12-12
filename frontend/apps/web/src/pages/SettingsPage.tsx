@@ -618,6 +618,25 @@ function GeneralSection() {
         placeholder={t(modeKey(org, "settings.contextPlaceholder"))}
         aria-label={t(modeKey(org, "settings.context"))}
       />
+      {!personal && editable && org.role === "owner" && settings.data?.shareChannelContext !== undefined && (
+        <div className="settings-row ac-actrow">
+          <div className="settings-row__text ac-actrow__text">
+            <label className="settings-row__label" htmlFor="set-share-channel-context">
+              {t("settings.shareChannelContext")}
+            </label>
+            <span className="settings-row__status" id="share-channel-context-help">
+              {t("settings.shareChannelContextHelp")}
+            </span>
+          </div>
+          <Switch
+            id="set-share-channel-context"
+            checked={settings.data.shareChannelContext}
+            onCheckedChange={(on) => save(on ? { context, shareChannelContext: true } : { shareChannelContext: false })}
+            disabled={update.isPending || (!settings.data.shareChannelContext && overLimit(context, contextLimit))}
+            aria-describedby="share-channel-context-help"
+          />
+        </div>
+      )}
       {editable && missing.length > 0 && (
         <div className="settings-ideas">
           <span>{t("settings.contextMissing")}</span>

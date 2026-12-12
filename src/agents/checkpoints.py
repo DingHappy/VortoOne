@@ -1,7 +1,7 @@
 """做到一半的改动（检查点），供下一位接着做（ADR-038 第 4 节第 6 条：上下文归团队，不归 harness）。
 
 开发 agent 在一次性项目副本里改代码，额度用完时副本会被清掉。清掉之前把副本里相对起点的改动存成
-一个 diff，按「这件事在哪里做」记（频道话题用 ``topic_key``）。下一次在同一个地方开工的开发 agent
+一个 diff，按频道、项目和原始工作请求隔离。下一次接手同一项工作的开发 agent
 （同一个席位等到额度恢复，或者同角色换上来的另一个席位）在新副本上先把它放回去，再接着改。
 交付成功（改动落到交付分支上）后清掉。
 
@@ -18,7 +18,13 @@ MAX_BYTES = 4 * 1024 * 1024        # 超过的不存：太大的半成品恢复�
 
 
 def topic_key(channel_id: str, thread: str) -> str:
+    """Legacy key. An old unscoped diff cannot safely be assigned to a new request."""
     return f"topic:{channel_id}:{thread}"
+
+
+def work_key(channel_id: str, project: str, request: str, base: str = "", *, spec: str = "") -> str:
+    """Shared across seat changes for this request, never across projects or different base versions."""
+    return "work:" + "\0".join((channel_id, project, request, base, spec))
 
 
 def _path(root: str, key: str) -> Path:

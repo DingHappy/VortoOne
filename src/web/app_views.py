@@ -372,9 +372,10 @@ def _home_switches(root: str) -> Dict[str, Any]:
 def settings(root: str) -> Dict[str, Any]:
     from src.web import app_gifs, app_voice
     switches = _home_switches(root)
-    from src.memory.assistant_profile import load_home_context
+    from src.memory.assistant_profile import channel_context_shared, load_home_context
     name, mode = workspace_identity(root)
     return {"name": name, "context": load_home_context(root), "defaultCredentialId": None,
+            "shareChannelContext": channel_context_shared(root),
             "routerModel": None,
             "summaryModel": None, "timezone": _timezone(root), "actionCheck": True,
             "actionCheckEditable": False, "autoModels": {},
@@ -1657,11 +1658,11 @@ _RUN_STATUS = {"queued": "queued", "running": "running", "blocked": "running", "
 
 def _staff_tasks(root: str) -> List[Any]:
     """专员名下的任务，新的在前。台账读不全时照样返回读到的部分——这里只做展示，不据此下结论。"""
-    from src.workflow.tasks.tasks import TaskLedger, is_private_channel_draft
+    from src.workflow.tasks.tasks import TaskLedger, is_private_channel_draft, is_private_managed_codex
     tasks = [task for task in TaskLedger(root).list(limit=500)
              if (task.collaboration or {}).get("dispatch", {}).get("source") == "staff"
              and (task.collaboration or {}).get("dispatch", {}).get("member")
-             and not is_private_channel_draft(task)]
+             and not is_private_channel_draft(task) and not is_private_managed_codex(task)]
     return sorted(tasks, key=lambda task: (task.created, task.id), reverse=True)
 
 

@@ -19,7 +19,7 @@ import math
 import time
 from typing import Any, Dict, List, Optional
 
-from src.agents.principal import MEMBER, OWNER, Principal
+from src.agents.principal import OWNER, Principal
 from src.web import app_channel_agents, app_channels, app_seats, app_views as views
 from src.workflow.members.registry import Damaged, MemberRegistry, Missing, Refused
 from src.workflow.members.seat_waits import SeatWaits, handled_key
@@ -47,11 +47,6 @@ def quota_of(task: Any) -> Optional[Dict[str, Any]]:
     return quota
 
 
-def _actor(root: str, dispatch: Dict[str, Any]) -> Principal:
-    member = (dispatch.get("initiator") or {}).get("id")
-    return Principal(MEMBER, member, root) if member else Principal(OWNER, views.owner_id(root), root)
-
-
 def _role_of(root: str, staff: str) -> str:
     card = app_seats._cards(root).get(f"agent:{views.member_agent_id(root, staff)}") or {}
     return str(card.get("role") or "")
@@ -71,14 +66,6 @@ def _in(seconds: float) -> str:
     if seconds < 3600:
         return f"{max(1, math.ceil(seconds / 60))} 分钟后"
     return f"{round(seconds / 3600) or 1} 小时后"
-
-
-def _message(service, owner: Principal, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    try:
-        rows = service.messages(owner, row["channel"], thread=row["thread"], limit=200)
-    except (Missing, Refused, Damaged, OSError, ValueError):
-        return None
-    return next((message for message in rows if message.get("id") == row["message"]), None)
 
 
 def _candidates(root: str, service, owner: Principal, row: Dict[str, Any], initiator: Optional[str],
@@ -116,7 +103,7 @@ def _next_try(root: str, service, owner: Principal, row: Dict[str, Any]) -> floa
 
 
 def _dispatch(root: str, service, actor: Principal, row: Dict[str, Any], handle: str,
-              message: Dict[str, Any]) -> bool:
+              message: Dict[str, Any], bindings: Dict[str, Any]) -> bool:
     """让 handle 接这件事。它之前也接过这条消息、同样因为额度停下：同一条记录开新一轮。"""
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.staff.service import channel_mention_task_id
@@ -124,11 +111,13 @@ def _dispatch(root: str, service, actor: Principal, row: Dict[str, Any], handle:
     try:
         existing = TaskLedger(root).load(task_id)
         if existing is not None:
-            if quota_of(existing) is None:
+            source = existing.collaboration["dispatch"]["channel"] if quota_of(existing) is not None else None
+            if source is None or any(source.get(key) != value for key, value in bindings.items()):
                 return False
             get_staff_service(root).resume_after_quota(task_id)
             return True
-        app_channel_agents._start(root, service, actor, row["channel"], message, row["thread"], handle)
+        app_channel_agents._start(root, service, actor, row["channel"], message, row["thread"], handle,
+                                  bindings=bindings)
         return True
     except (ValueError, Refused, Missing, Damaged, OSError) as error:
         log.info("额度用完后 %s 没能接手：%s", handle, error)
@@ -140,22 +129,39 @@ def _say(root: str, row: Dict[str, Any], handle: str, text: str, key: str) -> No
 
 
 def _attempt(root: str, row: Dict[str, Any], *, first: bool, now: Optional[float] = None) -> None:
+    from src.workflow.members.team_context import read_context
+    from src.workflow.staff.channel_context import context_actor
+
     store = _store(root)
     task = TaskLedger(root).load(row["task"])
     service = app_channels.channels(root)
     owner = Principal(OWNER, views.owner_id(root), root)
     staff_name = _name(root, row["staff"])
-    dispatch = ((task.collaboration or {}).get("dispatch") or {}) if task is not None else {}
     done = handled_key(row["task"], (task.collaboration or {}).get("round") if task is not None else 0)
-    message = _message(service, owner, row) if task is not None else None
-    if message is None:
+    if task is None:
         store.remove(row["task"], handled=done)
         _say(root, row, row["staff"], f"{staff_name} 的额度用完了，原来那条消息找不到了，这件事停下了。", "gone")
         return
-    actor = _actor(root, dispatch)
+    dispatch = task.collaboration["dispatch"]
+    where = dispatch["channel"]
+    bindings = {key: where[key] for key in ("specId", "deliveryId") if key in where}
+    try:
+        if (row["channel"], row["thread"], row["message"]) != (where["id"], where["thread"], where["message"]):
+            raise Refused("挂起记录与原任务不匹配")
+        actor = context_actor(root, task)
+        if not service.can_call_agents(actor, row["channel"]):
+            raise Refused("发起人已经不能在这个频道里叫智能体办事")
+        message = service.anchored_message(actor, row["channel"], row["message"], thread=row["thread"])
+        read_context(root, actor, where, full_spec=False)
+    except Damaged:
+        raise
+    except (Missing, Refused, ValueError):
+        store.remove(row["task"], handled=done)
+        _say(root, row, row["staff"], "暂时无法按原授权和绑定版本接手，请核对来源与当前规格后重新派发。", "stale")
+        return
     initiator = (dispatch.get("initiator") or {}).get("id")
     for handle in _candidates(root, service, owner, row, initiator, exclude=(row["staff"],) if first else ()):
-        if not _dispatch(root, service, actor, row, handle, message):
+        if not _dispatch(root, service, actor, row, handle, message, bindings):
             continue
         store.remove(row["task"], handled=done)
         if handle == row["staff"]:

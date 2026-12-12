@@ -70,6 +70,7 @@ export function MissionStrip({
 export type MissionStatusKey =
   | "needsYou"
   | "proposed"
+  | "queued"
   | "working"
   | "active"
   | "paused"
@@ -78,7 +79,9 @@ export type MissionStatusKey =
   | "done"
   | "canceled";
 
-export function missionStatusKey(m: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct">): MissionStatusKey {
+export function missionStatusKey(
+  m: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct" | "latestStep">,
+): MissionStatusKey {
   if (m.status === "done" || m.status === "canceled" || m.status === "proposed" || m.status === "paused") {
     return m.status;
   }
@@ -86,6 +89,7 @@ export function missionStatusKey(m: Pick<Mission, "status" | "runningTasks" | "p
   if (m.status === "awaiting_close") return m.canAct ? "awaitingClose" : "readyToClose";
   const waiting = m.canAct && m.pending.decisions + m.pending.provisional + m.pending.deliveries > 0;
   if (waiting) return "needsYou";
+  if (m.latestStep?.status === "queued") return "queued";
   return m.runningTasks > 0 ? "working" : "active";
 }
 
@@ -102,6 +106,7 @@ export function missionSummaryStatusKey(m: Pick<ThreadMissionSummary, "status" |
 const STATUS_ICON: Record<MissionStatusKey, IconName> = {
   needsYou: "waiting",
   proposed: "document",
+  queued: "clock",
   working: "spinner",
   active: "play",
   paused: "pause",
@@ -116,7 +121,7 @@ export function MissionStatusChip({
   status,
   agentId,
 }: {
-  mission?: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct" | "agentId">;
+  mission?: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct" | "agentId" | "latestStep" | "pendingNote">;
   /** A state already known (a thread row's summary). */
   status?: MissionStatusKey;
   /** Whose work it is ("Trabalhando" in that agent's tones); the mission's agent by default. */
@@ -130,8 +135,9 @@ export function MissionStatusChip({
       icon={STATUS_ICON[key]}
       lead={key === "working" && who ? <AgentSpinner agentId={who} /> : undefined}
       tone={key === "needsYou" || key === "awaitingClose" ? "waiting" : "neutral"}
+      title={mission?.pendingNote ?? undefined}
     >
-      {t(`missions.status.${key}`)}
+      {key === "queued" ? t("channelBoard.queued") : t(`missions.status.${key}`)}
     </Chip>
   );
 }

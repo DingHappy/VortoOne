@@ -3,7 +3,7 @@ import { deviceNoticeOf } from "@vortoone/client/lib/devices";
 import { firstName } from "@vortoone/client/lib/format";
 import { noticeLine } from "@vortoone/client/lib/island";
 import { mediaWord } from "@vortoone/client/lib/media";
-import { openTarget, targetPath } from "@vortoone/client/lib/notifications";
+import { isWorkWaitingKind, openTarget, targetPath } from "@vortoone/client/lib/notifications";
 import type { i18n as I18n, TFunction } from "i18next";
 import { useEffect } from "react";
 import { desktopMetadata } from "./desktop-metadata";
@@ -100,6 +100,14 @@ export function desktopNotice(
   n: AppNotification,
   agentName?: (agentId: string) => string | undefined,
 ): { title: string; body: string; path: string; phoneId?: string } | null {
+  if (isWorkWaitingKind(n.kind)) {
+    if (n.doneAt || n.kind === "mission_blocked") return null;
+    return {
+      title: t("desktopNotice.waiting"),
+      body: t(n.kind === "mission_decision" ? "notifications.work.pushDecision" : "notifications.work.pushReview"),
+      path: `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}&work=true`,
+    };
+  }
   if (n.readAt || n.doneAt || n.count > 1) return null;
   const device = n.kind === "device.in_use" ? deviceNoticeOf(n) : null;
   if (device?.phoneId) {
@@ -133,10 +141,12 @@ export function desktopNotice(
     title: oneLine(t(`desktopNotice.${kind}`), NOTICE_TITLE_MAX),
     // The snippet, an approval's action, or the word for a GIF, a sticker or a voice message (ADR 0091, 0100).
     body: oneLine(
-      noticeLine(n, (media) => mediaWord(t, media)),
+      n.request ? t("mentions.request.desktop") : noticeLine(n, (media) => mediaWord(t, media)),
       NOTICE_BODY_MAX,
     ),
-    path: target ? targetPath(orgId, target) : `/org/${encodeURIComponent(orgId)}/notifications`,
+    path: n.request
+      ? `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}`
+      : target ? targetPath(orgId, target) : `/org/${encodeURIComponent(orgId)}/notifications`,
   };
 }
 

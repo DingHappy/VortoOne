@@ -94,6 +94,9 @@ export function createFakeNotifications(
       const c = counts(inbox.items, Date.now());
       return { unread: c.unread, waiting: c.waiting };
     },
+    mentionRequest: async () => { throw new MockNotFoundError("Mention request not found"); },
+    prepareMentionReply: async () => { throw new MockNotFoundError("Mention request not found"); },
+    actOnMentionRequest: async () => { throw new MockNotFoundError("Mention request not found"); },
     waiting: async (orgId, channelId) => {
       log("notifications.waiting", orgId, channelId);
       const now = Date.now();

@@ -12,12 +12,13 @@ from datetime import datetime, timedelta, timezone
 from heapq import nlargest
 from pathlib import Path
 
-from src.workflow.members import channel_threads, thread_reads
+from src.workflow.members import channel_threads, person_mentions, thread_reads
 from src.workflow.members.registry import Damaged, Missing
 
 OWNER_KEY = "owner"
 # 频道里 agent 发的消息：作者记成 "agent:<界面上的 agent id>"。人的键（成员 id、owner）不会以它开头。
 AGENT_AUTHOR = "agent:"
+PERSONAL_PROXY_AUTHOR = AGENT_AUTHOR + "personal-proxy:"
 AGENT_REPLY_PREVIEW_LENGTH = 500
 
 
@@ -40,10 +41,21 @@ CREATE TABLE IF NOT EXISTS messages (
     thread_range TEXT,
     removed INTEGER NOT NULL DEFAULT 0,
     mission_card TEXT,
+    mention_meta TEXT,
     UNIQUE (channel, author, client)
 );
 CREATE INDEX IF NOT EXISTS messages_in_channel ON messages(channel, sequence);
 CREATE INDEX IF NOT EXISTS messages_in_thread ON messages(channel, thread, created);
+CREATE TABLE IF NOT EXISTS channel_consensus (
+    message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('topic','channel','workspace','dismissed')),
+    body TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    confirmed_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS consensus_in_channel ON channel_consensus(channel, scope, thread);
 CREATE TABLE IF NOT EXISTS pins (
     message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
     author TEXT NOT NULL,
@@ -272,6 +284,11 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN removed INTEGER NOT NULL DEFAULT 0")
     if "mission_card" not in columns:
         conn.execute("ALTER TABLE messages ADD COLUMN mission_card TEXT")
+    if "mention_meta" not in columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN mention_meta TEXT")
+    mentions = {row[1] for row in conn.execute("PRAGMA table_info(person_mention_posts)")}
+    if mentions and "group_allowed" not in mentions:
+        conn.execute("ALTER TABLE person_mention_posts ADD COLUMN group_allowed INTEGER NOT NULL DEFAULT 0")
     steps = {row[1] for row in conn.execute("PRAGMA table_info(mission_steps)")}
     if "launch_ready" not in steps:
         conn.execute("ALTER TABLE mission_steps ADD COLUMN launch_ready INTEGER NOT NULL DEFAULT 0 "
@@ -302,6 +319,18 @@ def _visible_sql(conn):
     return " AND m.removed = 0" if _has_ranges(conn) else ""
 
 
+def _approved_snapshot(card, source, *, full_spec):
+    from src.workflow.specs import parse
+
+    snapshot = {"id": card["id"], "version": card["version"], "title": card["title"], "slug": card["slug"],
+                "source": source}
+    if full_spec or len(card["body"]) <= 3000:
+        return {**snapshot, "body": card["body"]}
+    sections = parse(card["body"])["sections"]
+    return {**snapshot, "acceptance": card["acceptance"], "outOfScope": sections["不做什么"],
+            "goal": sections["目标"], "readFull": "调用 read_spec，传入此处的 slug 和 version 获取完整规格。"}
+
+
 class ChannelHistory:
     def __init__(self, directory: Path, owner_id: str):
         self.path = directory / "channel-messages.sqlite3"
@@ -312,6 +341,8 @@ class ChannelHistory:
         return self.owner_id if key == OWNER_KEY else key
 
     def author(self, key: str) -> dict:
+        if key.startswith(PERSONAL_PROXY_AUTHOR):
+            return {"type": "agent", "id": "personal-proxy:" + self.person_id(key.removeprefix(PERSONAL_PROXY_AUTHOR))}
         if key.startswith(AGENT_AUTHOR):
             return {"type": "agent", "id": key[len(AGENT_AUTHOR):]}
         return {"type": "person", "id": self.person_id(key)}
@@ -322,6 +353,12 @@ class ChannelHistory:
                   "mentionedAgentIds": [], "agentRunId": None,
                   "createdAt": row["created"], "sequence": row["sequence"]}
         meta = {}
+        mention_meta = row["mention_meta"] if "mention_meta" in row.keys() else None
+        if mention_meta:
+            stored = json.loads(mention_meta)
+            field = "personalProxy" if row["author"].startswith(PERSONAL_PROXY_AUTHOR) else "progressQuery"
+            if field in stored:
+                meta[field] = stored[field]
         if row["reply_to"]:
             meta["replyTo"] = row["reply_to"]
         if (context := _context(row)) is not None:
@@ -361,6 +398,8 @@ class ChannelHistory:
     @contextmanager
     def database(self, *, write=False):
         """Callers hold the member registry lock while checking access and writing."""
+        from src.workflow.members import person_mention_proxy
+
         if self.path.is_symlink():
             raise Damaged("频道记录不能是符号链接")
         if not write and not self.path.exists():
@@ -376,7 +415,8 @@ class ChannelHistory:
                 conn.create_function("has_text", 1, lambda text: bool(text.strip()), deterministic=True)
                 if write:
                     conn.execute("PRAGMA foreign_keys = ON")
-                    conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA + "COMMIT;")
+                    conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA
+                                       + person_mentions.SCHEMA + person_mention_proxy.SCHEMA + "COMMIT;")
                     _migrate(conn)
                 yield conn
         except sqlite3.Error as error:
@@ -390,6 +430,81 @@ class ChannelHistory:
         if not _visible(row):
             raise Missing("没有这条消息")
         return row
+
+    def confirmed_facts(self, conn, channel, thread, *, full_spec=True, legacy_handoff=False,
+                        exclude_decision_task_id=None):
+        """Read channel facts on the caller's authorized history snapshot."""
+        from src.workflow.members.channel_consensus import evidence
+        from src.workflow.members.discussions import Discussions
+        from src.workflow.members.spec_cards import SpecCards
+
+        if thread:
+            anchor = self.find(conn, channel, thread)
+            if anchor["thread"] is not None or channel_threads.read(conn, thread).archived_at:
+                raise Missing("话题已归档或不可见")
+        if conn is None:
+            return {}
+        result = {}
+        if agreements := evidence(conn, channel, thread):
+            result["agreements"] = agreements
+        if not thread:
+            return result
+
+        def source(message_id):
+            return {"channelId": channel, "threadId": thread, "messageId": message_id}
+
+        for row in Discussions(self.path.parent).decided_in(channel, thread):
+            receipt = conn.execute(
+                "SELECT m.id FROM messages m WHERE m.channel = ? AND m.thread = ? AND m.client = ?"
+                " AND m.author IN (?, ?)" + _visible_sql(conn),
+                (channel, thread, f"discussion:{row['id']}:decided", OWNER_KEY, row["decided_by"])).fetchone()
+            if not receipt:
+                continue
+            chosen = row["memo"]["options"][row["choice"] - 1]
+            result.setdefault("discussionDecisions", []).append({
+                "question": row["question"][:240], "chosen": chosen["title"][:120],
+                "summary": chosen["summary"][:300], "note": (row["note"] or "")[:500],
+                "source": source(receipt["id"]), "revision": row["decided_at"],
+            })
+        if "mission_card" in anchor.keys():
+            handoff = conn.execute(
+                "SELECT m.* FROM messages m WHERE m.channel = ? AND (m.id = ? OR m.thread = ?)"
+                " AND m.mission_card LIKE 'spec:handoff:%' ORDER BY m.sequence DESC LIMIT 1",
+                (channel, thread, thread)).fetchone()
+            if _visible(handoff):
+                specs = SpecCards(self.path.parent)
+                card = specs.by_handoff(channel, thread)
+                if card and handoff["mission_card"] == "spec:handoff:" + card["id"]:
+                    result["approvedHandoff"] = _approved_snapshot(card, source(handoff["id"]), full_spec=full_spec)
+                elif legacy_handoff and not specs.path.exists():
+                    body = handoff["body"]
+                    intro, separator, approved = body.partition("\n验收标准：\n")
+                    result["legacyHandoff"] = intro.split("\n", 1)[0] + separator + approved if separator else body
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_decisions'").fetchone():
+            decisions = conn.execute(
+                "SELECT d.question, d.chosen, d.chosen_at, d.message_id FROM mission_decisions d"
+                " JOIN mission_drafts g ON d.mission_id = g.id JOIN messages m ON m.id = d.message_id"
+                " WHERE g.thread_id = ? AND m.channel = ? AND m.thread = ?"
+                " AND (? IS NULL OR d.task_id IS NULL OR d.task_id != ?)"
+                " AND d.status = 'taken' AND d.chosen IS NOT NULL" + _visible_sql(conn)
+                + " ORDER BY d.chosen_at DESC, m.sequence DESC LIMIT 5",
+                (thread, channel, thread, exclude_decision_task_id, exclude_decision_task_id)).fetchall()
+            if decisions:
+                result["decisions"] = [{"question": row["question"][:240], "chosen": row["chosen"][:240],
+                                        "source": source(row["message_id"]), "revision": row["chosen_at"]}
+                                       for row in reversed(decisions)]
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_deliveries'").fetchone():
+            change = conn.execute(
+                "SELECT d.summary, d.note, d.decided_at, d.message_id FROM mission_deliveries d"
+                " JOIN mission_drafts g ON d.mission_id = g.id JOIN messages m ON m.id = d.message_id"
+                " WHERE g.thread_id = ? AND m.channel = ? AND m.thread = ? AND d.status = 'changes_requested'"
+                " AND (? IS NULL OR d.task_id != ?)" + _visible_sql(conn)
+                + " ORDER BY d.decided_at DESC, m.sequence DESC LIMIT 1",
+                (thread, channel, thread, exclude_decision_task_id, exclude_decision_task_id)).fetchone()
+            if change:
+                result["deliveryChanges"] = {"note": change["note"], "summary": change["summary"],
+                                              "source": source(change["message_id"]), "revision": change["decided_at"]}
+        return result
 
     def work_sources(self, channel, message_ids):
         """Read only visible source messages in this channel, including old histories without tombstones."""
@@ -513,10 +628,12 @@ class ChannelHistory:
                                                 media, mission_card)
             return message
 
-    def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
+    def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None,
+                  *, mention_meta=None):
         """Append or read the exact prior message within the caller's transaction."""
         media = check_media(media)
         stored = json.dumps(media, ensure_ascii=False, sort_keys=True) if media else None
+        metadata = json.dumps(mention_meta, ensure_ascii=False, sort_keys=True) if mention_meta else None
         if client is not None:
             existing = conn.execute("SELECT * FROM messages WHERE channel = ? AND author = ? AND client = ?",
                                     (channel, actor, client)).fetchone()
@@ -524,7 +641,8 @@ class ChannelHistory:
                 if not _visible(existing):
                     raise Missing("没有这条消息")
                 if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
-                        existing["media"]) != (body, thread, reply_to, int(opened), stored):
+                        existing["media"], existing["mention_meta"]) != (
+                        body, thread, reply_to, int(opened), stored, metadata):
                     raise ValueError("同一条消息的重试内容发生变化")
                 reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
                 return self.message(existing, actor, reactions=reactions), False
@@ -538,8 +656,9 @@ class ChannelHistory:
         message_id = str(uuid.uuid4())
         conn.execute(
             "INSERT INTO messages(id, channel, author, body, created, client, thread, reply_to, opened, media,"
-            " mission_card) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card))
+            " mission_card, mention_meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card,
+             metadata))
         if thread is not None:
             channel_threads.apply(conn, channel, thread, actor, "reopen", now)
         return self.message(self.find(conn, channel, message_id), actor), True
@@ -579,16 +698,40 @@ class ChannelHistory:
             reactions = self.reactions(conn, [row["id"] for row in rows])
             return [self.message(row, viewer, reactions=reactions.get(row["id"]), conn=conn) for row in rows]
 
+    def anchored_message(self, channel, viewer, message_id, *, thread=None):
+        with self.database() as conn:
+            row = self.find(conn, channel, message_id)
+            if thread:
+                root = self.find(conn, channel, thread)
+                if root["thread"] is not None or (row["id"] != thread and row["thread"] != thread):
+                    raise Missing("没有这条话题消息")
+            elif row["thread"] is not None:
+                raise Missing("没有这条频道消息")
+            reactions = self.reactions(conn, [message_id]).get(message_id)
+            return self.message(row, viewer, reactions=reactions, conn=conn)
+
     @staticmethod
-    def search(conn, channels, needle, *, after="", before="", oldest=False, limit=20):
+    def search(conn, channels, needle, *, after="", before="", oldest=False, limit=20, legacy_mentions=False):
         """在这几个频道里按子串找消息（不分大小写），默认新的在前。语音没有文字，找不到。"""
         if conn is None or not channels or not needle:
             return []
         marks = ",".join("?" * len(channels))
         escaped = needle.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         ordinary_messages = " AND m.thread_range IS NULL" if _has_ranges(conn) else ""
+        direct = "1"
+        if legacy_mentions:
+            ordinary_messages += _visible_sql(conn)
+            cutoff = person_mentions.cutover(conn)
+            if cutoff is not None:
+                direct = (f"(m.sequence<={cutoff} AND NOT EXISTS "
+                          "(SELECT 1 FROM person_mention_posts mp WHERE mp.message=m.id))")
+                conn.create_function("group_mention", 1, lambda text: bool(person_mentions.GROUP_TOKEN.search(text)))
+                ordinary_messages += (f" AND ({direct} OR (group_mention(m.body) AND EXISTS "
+                                      "(SELECT 1 FROM person_mention_posts mp WHERE mp.message=m.id "
+                                      "AND mp.group_allowed=1)))")
         rows = conn.execute(
-            f"SELECT m.*, p.message IS NOT NULL AS pinned FROM messages m LEFT JOIN pins p ON p.message = m.id "
+            f"SELECT m.*, p.message IS NOT NULL AS pinned, {direct} AS legacy_direct "
+            f"FROM messages m LEFT JOIN pins p ON p.message = m.id "
             f"WHERE m.channel IN ({marks}) AND lower(m.body) LIKE ? ESCAPE '\\' AND m.created >= ? AND m.created < ?"
             f"{ordinary_messages} "
             f"ORDER BY m.sequence {'ASC' if oldest else 'DESC'} LIMIT ?",

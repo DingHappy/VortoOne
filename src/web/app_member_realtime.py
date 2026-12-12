@@ -13,7 +13,8 @@ import asyncio
 import logging
 import json
 from contextlib import suppress
-from typing import Optional, Tuple
+from datetime import datetime, timezone
+from typing import Callable, Optional, Tuple
 
 from fastapi import WebSocketDisconnect
 
@@ -22,6 +23,7 @@ from src.gateway import app_protocol as F
 from src.web import (app_channels, app_member_assistant, app_members, app_presence, app_staff,
                      app_views as views, member_auth)
 from src.workflow.members import inbox_events
+from src.workflow.members.registry import Damaged, MemberRegistry, Missing, Refused
 
 
 INBOX_POLL_SECONDS = 60.0       # 低频兜底对账间隔（正常变更由 inbox_events 按人即时唤醒）
@@ -29,24 +31,94 @@ INBOX_POLL_SECONDS = 60.0       # 低频兜底对账间隔（正常变更由 inb
 
 async def _inbox_page(root: str, actor) -> Optional[dict]:
     """他此刻的收件箱（与 GET …/notifications 同一份）。读不出来返回 None，这一轮不推。"""
-    from src.web import app_mentions, app_notice_inbox, app_waiting
-    from src.workflow.members.registry import Damaged, MemberRegistry, Refused
+    from src.web import app_mentions, app_notice_inbox, app_waiting, app_work_inbox
     try:
         waiting = app_waiting.live_approvals(root, actor)      # 读会话侧的内存记录：留在事件循环线程
+        if actor.is_owner:
+            waiting += await asyncio.to_thread(app_waiting.staff_proposal_approvals, root)
     except (Damaged, OSError, ValueError):
         return None                                            # 例如界面偏好损坏：这一轮不推，连接照常
 
     def read():
-        try:
-            mentions = app_mentions.items(root, actor)
-        except app_mentions.MentionsUnavailable:
-            mentions = []
-        with MemberRegistry(root).while_member_active(actor):
-            return app_notice_inbox.page(root, "all", 0, 100, member_id=actor.id, waiting=waiting, mentions=mentions)
+        mentions = app_mentions.items(root, actor)
+        # The realtime diff needs every visible request so pagination cannot look like removal.
+        work = app_work_inbox.items(root, actor)
+        with MemberRegistry(root).while_actor_current(actor):
+            return app_notice_inbox.page(root, "all", 0, None, member_id=actor.id if actor.is_member else None,
+                                         waiting=waiting, mentions=mentions, work=work)
     try:
         return await asyncio.to_thread(read)
-    except (Refused, Damaged, app_notice_inbox.InboxUnavailable, OSError, ValueError):
+    except (Refused, Damaged, app_notice_inbox.InboxUnavailable, app_mentions.MentionsUnavailable, OSError, ValueError):
         return None
+
+
+def _request_visible(root: str, actor: Principal, request: dict) -> bool:
+    service = app_channels.channels(root)
+    try:
+        with service.registry.while_actor_current(actor) as state, service.history.database() as conn:
+            row, _, _, _ = service.person_mentions.load(conn, state, actor, request["id"])
+            return row["revision"] == request["revision"]
+    except (Refused, Missing, Damaged, OSError):
+        return False
+
+
+async def watch_inbox(socket, root: str, actor: Principal, session_valid: Callable[[], bool],
+                      subscription: inbox_events.InboxSubscription) -> None:
+    """Send changes from the authenticated person's current inbox projection."""
+    from src.web.app_member_push import work_alert_allowed
+    from src.web.app_work_inbox import KINDS
+
+    def projected(item):
+        return item.get("request") is not None or item["kind"] in KINDS
+
+    previous = counts = None
+    while session_valid():
+        subscription.clear()
+        try:
+            page = await _inbox_page(root, actor)
+        except Exception:  # noqa: BLE001 - a failed reminder read cannot break the connection
+            logging.getLogger(__name__).warning("收件箱提醒这一轮没读出来", exc_info=True)
+            page = None
+        if page is not None and session_valid():
+            current = {item["id"]: item for item in page["items"] if not actor.is_owner or projected(item)}
+            if previous is not None:
+                work_alert = False
+                if any(item["kind"] in KINDS and previous.get(item_id) != item
+                       for item_id, item in current.items()):
+                    work_alert = await asyncio.to_thread(work_alert_allowed, root, actor, datetime.now(timezone.utc))
+                    checked = await _inbox_page(root, actor)
+                    if checked is None:
+                        await subscription.wait(timeout=INBOX_POLL_SECONDS)
+                        continue
+                    page = checked
+                    current = {item["id"]: item for item in page["items"] if not actor.is_owner or projected(item)}
+                for item_id, item in current.items():
+                    before = previous.get(item_id)
+                    request = item.get("request")
+                    new = before is None and item["doneAt"] is None
+                    alert = new and (item["readAt"] is None or work_alert and item["kind"] in KINDS
+                                     and item["kind"] != "mission_blocked")
+                    if not alert and not (projected(item) and item != before):
+                        continue
+                    if request and not await asyncio.to_thread(_request_visible, root, actor, request):
+                        continue
+                    if not session_valid():
+                        return
+                    await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
+                        "notification.upserted", notification=item, alert=alert)))
+                for item_id in previous.keys() - current.keys():
+                    if not projected(previous[item_id]):
+                        continue
+                    if not session_valid():
+                        return
+                    await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
+                        "notification.removed", id=item_id)))
+            now = {"unread": page["counts"]["unread"], "waiting": page["counts"]["waiting"]}
+            if counts is not None and now != counts and session_valid():
+                await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
+                    "notification.counts", **now)))
+            previous, counts = current, now
+        await subscription.wait(timeout=INBOX_POLL_SECONDS)
 
 
 def identity(socket, root: str) -> Optional[Tuple[str, str]]:
@@ -95,38 +167,10 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
                 raise WebSocketDisconnect(code=1008)
             await socket.send_json(F.make_app_frame(F.EVENT, channelId=frame["channelId"], event=frame["event"]))
 
-    async def watch_inbox():
-        seen, counts = None, None
-        while True:
-            inbox_sub.clear()
-            try:
-                page = await _inbox_page(root, actor)
-            except Exception:  # noqa: BLE001 —— 提醒是旁路：出任何错都只跳过这一轮，不能拖垮这条连接
-                logging.getLogger(__name__).warning("成员收件箱提醒这一轮没读出来", exc_info=True)
-                page = None
-            if page is not None:
-                current = {item["id"]: item for item in page["items"]}
-                if seen is not None:
-                    for item_id, item in current.items():
-                        # 等你处理的记成已读（免得算两遍），所以不会弹；新来的未读才推
-                        if item_id in seen or item["readAt"] is not None or item["doneAt"] is not None:
-                            continue
-                        if not session_valid():
-                            await socket.close(code=1008)
-                            return
-                        await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
-                            "notification.upserted", notification=item, alert=True)))
-                now = {"unread": page["counts"]["unread"], "waiting": page["counts"]["waiting"]}
-                if counts is not None and now != counts and session_valid():
-                    await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
-                        "notification.counts", **now)))
-                seen, counts = set(current), now
-            await inbox_sub.wait(timeout=INBOX_POLL_SECONDS)
-
     await socket.accept()
     watches = {}
     inbox_sub = inbox_events.subscribe(root, actor.id, is_channel_watched=watches.__contains__)
-    inbox = asyncio.create_task(watch_inbox())
+    inbox = asyncio.create_task(watch_inbox(socket, root, actor, session_valid, inbox_sub))
     pending_receive: Optional[asyncio.Task[str]] = None
     presence = app_presence.connected(root, actor.id)
     try:

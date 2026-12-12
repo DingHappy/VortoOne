@@ -13,6 +13,7 @@ import type {
   MemoryUpdate,
   MessageMedia,
   Message as MessageType,
+  PersonalCodexSessionSummary,
   ReplyRef,
   RunConsultation,
   ScreenKind,
@@ -103,6 +104,7 @@ import { returnsHere } from "@vortoone/client/lib/agent-work";
 import { looksLikeApiKey } from "@vortoone/client/lib/api-key-text";
 import { approvalCardItems, asOfNow, cardDeadline } from "@vortoone/client/lib/approval-card";
 import { artifactRefs } from "@vortoone/client/lib/artifacts";
+import { personalProxyOf } from "@vortoone/client/lib/personal-proxy";
 import { canTalk, unavailableNotice } from "@vortoone/client/lib/audience";
 import {
   accessInput, accessOf, accessValid, channelAliasAgent, isMainChannelAgent, type ChannelAccess,
@@ -230,7 +232,7 @@ import {
   skeletonOnScreen,
   type VoiceNotice,
 } from "@vortoone/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Children,
@@ -297,6 +299,7 @@ import { ChannelMessageTaskDialog } from "@/components/ChannelMessageTaskDialog"
 import { ChannelPermissions } from "@/components/ChannelPermissions";
 import { ChannelPinnedBar } from "@/components/ChannelPins";
 import { ChannelTaskBoard } from "@/components/ChannelTaskBoard";
+import { PersonMentionIntent, type PersonMentionTarget } from "@/components/PersonMentionIntent";
 import { InlineProposal, MemoryChangeCard, QuestionCard, SecretCard } from "@/components/ChatCards";
 import {
   AppViaTag,
@@ -361,6 +364,7 @@ import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
 import { piTaskDraft } from "@/components/DesktopAiSetup";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { CodexSessionPanel } from "@/components/new-agent/CodexSessionPanel";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AuthorStatus } from "@/components/Presence";
@@ -487,6 +491,7 @@ export interface ChannelChrome {
   /** A DM with this agent: it answers every message (optimistic "pensando…" is allowed). */
   dmAgentId?: string;
   codexSessionId?: string;
+  codexControl?: { agent: Agent; session: PersonalCodexSessionSummary };
   /** A DM with this person: their face on my latest message once they read it. */
   dmPersonId?: string;
   /** The agent won't answer me: the composer is off and says why ("O Theo só responde a Walter."). */
@@ -645,7 +650,7 @@ export function ChannelPage({
   fallback?: Channel;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const router = useRouter();
   const channels = useChannels(org.id);
   const channel = channels.data?.find((c) => c.id === channelId) ?? fallback;
@@ -654,6 +659,11 @@ export function ChannelPage({
   const dm = channel ? undefined : dms.data?.find((d) => d.channelId === channelId);
   // "#loja · Acme": the window's name in the app (Window menu, Mission Control), the tab's in a browser.
   useDocumentTitle(channel && !fallback && !thread ? `#${channel.name} · ${org.name}` : undefined);
+
+  if (!thread && chrome?.codexSessionId && chrome.codexControl && isLocalCodexOwner(org.role)) {
+    return <CodexSessionPanel key={`${me.user.id}:${org.id}:${chrome.codexControl.session.id}`}
+      channelId={channelId} {...chrome.codexControl} />;
+  }
 
   if (channels.isPending && !fallback) return <ChannelSkeleton />;
   if (dm) {
@@ -817,6 +827,9 @@ function ChannelBoardPanel({
     <ChannelTaskBoard
       {...panelProps}
       items={data?.items}
+      channelId={channelId}
+      agreements={data?.agreements}
+      context={data?.context}
       hasMore={data?.hasMore}
       loading={board.isPending}
       refreshing={board.isFetching}
@@ -1197,6 +1210,17 @@ function ChannelView({
     chrome?.dmAgentId || chrome?.dmPersonId ? "dm" : "channel",
     offersEveryone(org, Boolean(chrome?.dmAgentId || chrome?.dmPersonId)),
   );
+  const canCreatePersonRequest = authConfig.data?.personMentions === true && teamAssistant &&
+    !chrome?.dmAgentId && !chrome?.dmPersonId && !chrome?.task && !missionReply;
+  const [mentionTarget, setMentionTarget] = useState<PersonMentionTarget | null>(null);
+  const personRequest = editor.value.personRequest;
+  const mentionTargetOf = personRequest ?? mentionTarget;
+  const hasIntentMention = (text: string) => Boolean(mentionTargetOf && tokenizeBody(text).some(
+    (token) => token.type === "mention" && token.handle.toLowerCase() === mentionTargetOf.handle.toLowerCase(),
+  ));
+  const containsPersonMention = hasIntentMention(draft);
+  const showPersonIntent = Boolean(personRequest || (canCreatePersonRequest && containsPersonMention));
+  const blockedPersonRequest = Boolean(personRequest && (!canCreatePersonRequest || !containsPersonMention));
   const channelSearch = useChannelSearch();
   const composer = useRef<HTMLTextAreaElement>(null);
   const emojiPicker = useEmojiLabels();
@@ -1287,7 +1311,7 @@ function ChannelView({
       if (fresh.length > 0) live.expect(channel.id, local.id, fresh, local.threadId ?? undefined);
       // No one guessed in a channel with agents: the router picks, and its `message.routed` always follows. The
       // clock at once, as its own `message.routing` says; a GIF or a sticker alone routes to nobody, so no clock.
-      else if (agents.length === 0 && !chrome?.dmAgentId && channelAgents.length > 0 && !isMediaAlone(local))
+      else if (!teamChannel && agents.length === 0 && !chrome?.dmAgentId && channelAgents.length > 0 && !isMediaAlone(local))
         live.apply({ type: "message.routing", channelId: channel.id, messageId: local.id, step: "plan" });
     },
     onSent: (message, local) => live.retarget(local.id, message.id),
@@ -1298,7 +1322,8 @@ function ChannelView({
       if (local && !waits) live.rejectSend(local.channelId, local.id);
       const code = errorCode(error);
       if (code === "message.local_save_failed") reservingSend.current = false;
-      if (code?.startsWith("thread.") || code?.startsWith("message.media_") || code === "message.reply_not_found" ||
+      if (code?.startsWith("thread.") || code?.startsWith("message.media_") ||
+          code?.startsWith("person_mentions.") || code === "message.reply_not_found" ||
           code === "message.local_save_failed")
         toast.show(errorText(t, error), "error");
     },
@@ -1365,6 +1390,19 @@ function ChannelView({
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
+  const [focusTarget, setFocusTarget] = useState(focusMessageId);
+  const [focusDone, setFocusDone] = useState(!focusMessageId);
+  // A work card can stay pending long after the thread's normal history window has moved on.
+  const needsAnchor = Boolean(teamChannel && readable && serverRead && focusTarget &&
+    !messages.data?.some((m) => m.id === focusTarget) && !older.some((m) => m.id === focusTarget));
+  const anchorRead = useQuery({
+    queryKey: [...keys.messages(org.id, channel.id), "anchor", thread?.id, focusTarget, me.user.id],
+    queryFn: ({ signal }) => api.chat.messages(org.id, channel.id, { threadId: thread?.id, anchor: focusTarget, signal }),
+    enabled: needsAnchor,
+    gcTime: 0,
+    retry: false,
+  });
+  const focused = needsAnchor ? anchorRead.data : undefined;
   const anchor = useRef<{ height: number; top: number } | null>(null);
   const loadOlder = (limit = OLDER_PAGE) => {
     // A thread view loads its whole conversation at once.
@@ -1413,12 +1451,12 @@ function ChannelView({
   // The channel's messages: only what was said in the channel (agents asked there answer there).
   const channelList = useMemo(() => {
     if (thread) return null;
-    const top = [...older, ...(channelMessages.data ?? [])];
+    const top = mergeTimeline([...older, ...(channelMessages.data ?? [])], [focused]);
     const hidden = hiddenByThreads(threadList, top);
     // My replies from the panel wait in the channel's page until sent: they belong to the thread.
     const visible = top.filter((m) => !m.threadId && !hidden(m));
     return { visible, lines: threadLines };
-  }, [thread, older, channelMessages.data, threadList, threadLines]);
+  }, [thread, older, channelMessages.data, focused, threadList, threadLines]);
   // The channel's threads as the timeline draws them (none in a thread view). Every row reads this context, so it
   // must not change with the messages: a new message or an older page would draw every row again.
   const threadsView = useMemo<ChannelThreadsView | null>(() => {
@@ -1441,7 +1479,7 @@ function ChannelView({
       // moved messages (written before the root; the context block lists them).
       const mine = (channelMessages.data ?? []).filter((m) => m.local && m.threadId === thread.id);
       // A task's conversation: not its root, which stands for the task beside it (ADR 0145).
-      const list = mergeTimeline(threadMessages.data ?? [], [mine]).filter(
+      const list = mergeTimeline(threadMessages.data ?? [], [focused, mine]).filter(
         (m) =>
           !taskConversationOf(m.meta) &&
           (!thread.context || m.local || (m.id !== thread.id && m.createdAt > thread.createdAt)),
@@ -1466,7 +1504,7 @@ function ChannelView({
       threadsView?.byId.get(m.id)?.state === "closed" ||
       Boolean(channelList?.lines.has(m.id));
     return ungroupAfter(items, special);
-  }, [thread, channelList, channelMessages.data, threadMessages.data, threadsView]);
+  }, [thread, channelList, channelMessages.data, threadMessages.data, focused, threadsView]);
 
   // The agents' blocks (one per run, from "pensando" to its final message: `chat/run-slots.ts`), at the end. They
   // change when runs start or end, never on another of a run's events.
@@ -2052,10 +2090,7 @@ function ChannelView({
     if (stick.current && Date.now() >= autoScrollUntil.current) follow();
   }, [messages.dataUpdatedAt, timeline.length]);
 
-  // `?m=` (or a quote clicked): find the message (paging back up to FOCUS_MAX_PAGES), scroll to it,
-  // highlight it once.
-  const [focusTarget, setFocusTarget] = useState(focusMessageId);
-  const [focusDone, setFocusDone] = useState(!focusMessageId);
+  // `?m=` (or a quote clicked): find the message, scroll to it and highlight it once.
   const focusPages = useRef(0);
   const jumping = useRef(false);
   const found = focusTarget ? timeline.some((i) => i.kind === "message" && i.message.id === focusTarget) : false;
@@ -2071,6 +2106,7 @@ function ChannelView({
       highlightMessage(scroller.current, focusTarget);
       return;
     }
+    if (needsAnchor && anchorRead.isPending) return;
     // A thread view holds all it can show: nothing to page in.
     if (thread || olderState === "done" || focusPages.current >= FOCUS_MAX_PAGES) {
       // A cached page refreshing may still bring it.
@@ -2094,7 +2130,7 @@ function ChannelView({
       focusPages.current += 1;
       loadOlder(FOCUS_PAGE);
     }
-  }, [found, focusDone, focusTarget, serverRead, olderState, older.length, messages.isFetching]);
+  }, [found, focusDone, focusTarget, serverRead, olderState, older.length, messages.isFetching, needsAnchor, anchorRead.isPending]);
   /** A quote was clicked: the original on screen, or paged in like `?m=`. */
   const jumpTo = (messageId: string) => {
     if (highlightMessage(scroller.current, messageId)) {
@@ -2248,12 +2284,13 @@ function ChannelView({
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
     if (reservingSend.current || sendingMission.current || filesBlockSend || countDraft(text) > draftLimit) return;
     if (!text && (missionReply || attached.length === 0)) return;
+    if (personRequest && (!canCreatePersonRequest || !hasIntentMention(text))) return;
     const key = opts?.keyChecked ? null : looksLikeApiKey(text);
     if (key) {
       setKeyAsk({ text, key, draft: editor.value, interrupt: opts?.interrupt });
       return;
     }
-    if (!missionReply && attached.length === 0 && parseMissionCommand(text)) {
+    if (!missionReply && !personRequest && attached.length === 0 && parseMissionCommand(text)) {
       void runCommand(text);
       return;
     }
@@ -2287,9 +2324,15 @@ function ChannelView({
     reservingSend.current = true;
     send(text, thread ? thread.id : null, meta, {
       ...(opts?.interrupt && { steer: "now" }),
+      ...(personRequest && { personRequests: [{
+        personId: personRequest.personId,
+        kind: personRequest.kind,
+        workRef: personRequest.workRef,
+      }] }),
       onReserved: () => {
         reservingSend.current = false;
         editor.confirmSend(submitted);
+        setMentionTarget(null);
         setQuote((current) => current === submittedQuote ? null : current);
         dropFiles((file) => !submittedFiles.has(file.key));
       },
@@ -3014,28 +3057,45 @@ function ChannelView({
                         ) : (
                           <>
                             <Composer
-                              header={
-                                quote ? (
-                                  <QuoteBar
-                                    name={dir.authorName(quote.author)}
-                                    onCancel={() => {
-                                      setQuote(null);
-                                      composer.current?.focus();
-                                    }}
-                                  />
-                                ) : finishing ? (
-                                  <div className="composer-quote" role="note">
-                                    <Icon name="edit" size={16} />
-                                    <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
-                                  </div>
-                                ) : showsAssignmentRecommendation ? (
-                                  <ChannelAssigneeRecommendation
-                                    orgId={org.id}
-                                    channelId={channel.id}
-                                    text={draft.trim()}
-                                  />
-                                ) : undefined
-                              }
+                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent ? (
+                                <>
+                                  {quote ? (
+                                    <QuoteBar
+                                      name={dir.authorName(quote.author)}
+                                      onCancel={() => {
+                                        setQuote(null);
+                                        composer.current?.focus();
+                                      }}
+                                    />
+                                  ) : finishing ? (
+                                    <div className="composer-quote" role="note">
+                                      <Icon name="edit" size={16} />
+                                      <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
+                                    </div>
+                                  ) : showsAssignmentRecommendation ? (
+                                    <ChannelAssigneeRecommendation
+                                      orgId={org.id}
+                                      channelId={channel.id}
+                                      text={draft.trim()}
+                                    />
+                                  ) : undefined}
+                                  {mentionTargetOf && showPersonIntent && (
+                                    <PersonMentionIntent
+                                      target={mentionTargetOf}
+                                      request={personRequest}
+                                      channelId={channel.id}
+                                      threadId={thread?.id}
+                                      valid={containsPersonMention}
+                                      paused={!canCreatePersonRequest}
+                                      onChange={(request) => editor.update((v) => ({ ...v, personRequest: request }))}
+                                      onClose={() => {
+                                        setMentionTarget(null);
+                                        editor.update((v) => ({ ...v, personRequest: undefined }));
+                                      }}
+                                    />
+                                  )}
+                                </>
+                              ) : undefined}
                               attachments={
                                 !missionReply && files.length > 0
                                   ? files.map((f) => (
@@ -3061,7 +3121,7 @@ function ChannelView({
                               }
                               onFiles={canAttachFiles && !missionReply ? addFiles : undefined}
                               canSendEmpty={!missionReply && attached.length > 0}
-                              sendBlocked={missionPending || filesBlockSend || overDraftLimit}
+                              sendBlocked={missionPending || filesBlockSend || overDraftLimit || blockedPersonRequest}
                               notice={
                                 overDraftLimit ? (
                                   <LongDraftNotice
@@ -3134,6 +3194,12 @@ function ChannelView({
                                 onPick: (item) => {
                                   // Only a channel's list carries the note (a DM takes no new member).
                                   if (item.note && item.key.startsWith("agent:")) setOffer(item.key.slice(6));
+                                  if (canCreatePersonRequest && !personRequest && item.key.startsWith("person:")) {
+                                    const personId = item.key.slice(7);
+                                    if (members.data?.some((member) => member.type === "person" && member.id === personId)) {
+                                      setMentionTarget({ personId, handle: item.insert, label: item.label });
+                                    }
+                                  }
                                 },
                               }}
                             />
@@ -4553,7 +4619,11 @@ export const TimelineMessage = memo(function TimelineMessage({
   // Mine in a DM between people: the slot of their face, from the moment it is sent, so it never rewraps a line.
   const own = m.author.type === "person" && m.author.id === me.user.id;
   const seenSlot = dmPersonId !== undefined && own;
-  const name = rosterAuthor?.name ?? dir.authorName(m.author);
+  const personalProxy = personalProxyOf(m);
+  const proxyOwner = personalProxy && (dir.memberById.get(personalProxy.onBehalfOfUserId)?.name || personalProxy.onBehalfOfName);
+  const name = personalProxy
+    ? (proxyOwner ? t("mentions.progress.proxyName", { name: proxyOwner }) : t("mentions.progress.proxyNameAny"))
+    : rosterAuthor?.name ?? dir.authorName(m.author);
   // What a routine found, told by its agent (`meta.routine`): a tag that opens the routine, and the report
   // it answers on demand (that report's own line folds into this message).
   const routine = routineReplyOf(m);
@@ -4817,7 +4887,9 @@ export const TimelineMessage = memo(function TimelineMessage({
         onFocus={feedback ? () => setActive(true) : undefined}
         onContextMenu={live || readOnly ? undefined : menu.onContextMenu}
         avatar={
-          rosterOnlyAuthor && m.author.id ? (
+          personalProxy ? (
+            <AgentAvatar name={name} />
+          ) : rosterOnlyAuthor && m.author.id ? (
             <AgentAvatar agentId={m.author.id} name={name} />
           ) : m.author.id ? (
             <ProfileTrigger
@@ -4849,7 +4921,9 @@ export const TimelineMessage = memo(function TimelineMessage({
           )
         }
         author={
-          m.author.id && !rosterOnlyAuthor ? (
+          personalProxy ? (
+            <>{name} · {t("mentions.progress.proxyLabel")}</>
+          ) : m.author.id && !rosterOnlyAuthor ? (
             <>
               <ProfileTrigger
                 actor={{ type: m.author.type, id: m.author.id }}
@@ -4994,6 +5068,21 @@ export const TimelineMessage = memo(function TimelineMessage({
                   )}
                 </ClippedBody>
               </MessageText>
+            )}
+            {personalProxy && (
+              <div className="msg-proxy-source small muted">
+                {personalProxy.source.threadId ? (
+                  <Link className="ac-link" to="/org/$orgId/threads/$threadId"
+                    params={{ orgId: org.id, threadId: personalProxy.source.threadId }}
+                    search={{ m: personalProxy.source.messageId }}>{t("mentions.request.workSource")}</Link>
+                ) : (
+                  <Link className="ac-link" to="/org/$orgId/c/$channelId"
+                    params={{ orgId: org.id, channelId: personalProxy.source.channelId }}
+                    search={{ m: personalProxy.source.messageId }}>{t("mentions.request.workSource")}</Link>
+                )}
+                {" · "}
+                <time dateTime={personalProxy.recordedAt}>{formatFullDate(i18n.language, personalProxy.recordedAt)}</time>
+              </div>
             )}
             {choiceReply && (
               <p className="choice-reply">

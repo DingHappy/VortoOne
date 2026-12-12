@@ -316,6 +316,9 @@ const KNOWN = {
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
   "message.reply_not_found": "errors.replyGone",
+  "person_mentions.disabled": "mentions.intent.disabled",
+  "person_mentions.conflict": "mentions.intent.conflict",
+  "person_mentions.invalid": "mentions.intent.invalid",
   "message.media_off": "errors.media.off",
   "message.media_not_found": "errors.media.notFound",
   "gifs.off": "errors.media.gifsOff",
@@ -736,7 +739,8 @@ export const sendFailureText = (t: TFunction, failure: SendFailure | undefined, 
 
 /** Sending the same text again can't work: it has to change first. */
 export const sendNeedsEdit = (failure: SendFailure | undefined) =>
-  failure?.status === 413 || failure?.code === "message.too_long" || failure?.code === "message_too_long";
+  failure?.status === 413 || failure?.code === "message.too_long" || failure?.code === "message_too_long" ||
+  failure?.code === "person_mentions.invalid";
 
 /**
  * A message that failed to go out with no answer at all (`fetch` throws a `TypeError`: no network), or only the

@@ -639,6 +639,9 @@ export function createMockPlanning(
           }),
         );
       },
+      reviewChannelWork: async () => {
+        throw new ApiError(501, "unavailable", "Channel task review is unavailable in this preview");
+      },
       askAgent: async (orgId, id, agentId) => {
         const i = await findIssue(orgId, id);
         i.assignee = { type: "agent", id: agentId };

@@ -62,16 +62,16 @@ def test_mission_reply_retry_commits_one_message_and_one_dispatch(home, monkeypa
 
     notices = []
     monkeypatch.setattr(inbox_events, "notify_members",
-                        lambda root, ids, *, channel_id: notices.append((root, ids, channel_id)))
+                        lambda root, ids, *, channel_id=None: notices.append((root, ids, channel_id)))
     monkeypatch.setattr(app_missions, "dispatch", dispatch)
     path = f"{base}/missions/{mission_id}/messages"
-    body = {"text": "@小王 该任务的新资料", "clientId": "fixture-retry-reply"}
+    body = {"text": f"@{member.member_id} 该任务的新资料", "clientId": "fixture-retry-reply"}
     first = owner.post(path, json=body)
     assert first.status_code == 200 and first.json()["delivered"] is True
     assert owner.post(path, json=body).json() == first.json()
     assert owner.post(path, json={**body, "text": "不同的内容"}).status_code == 409
     assert calls == [(mission_id, first.json()["taskId"], "message")]
-    assert notices == [(home["root"], [member.member_id], channel.rsplit("/", 1)[-1])]
+    assert notices == [(home["root"], [member.member_id], None)]
     rows = owner.get(channel + "/messages", params={"threadId": thread}).json()["messages"]
     assert [entry["body"] for entry in rows].count(body["text"]) == 1
 

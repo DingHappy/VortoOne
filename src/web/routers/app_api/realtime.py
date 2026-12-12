@@ -23,6 +23,7 @@ async def app_socket(websocket: WebSocket):
     from src.web.auth import ws_token_ok
     from src.web import app_member_realtime, app_presence
     from src.agents.principal import OWNER, Principal
+    from src.workflow.members import inbox_events
     root = os.getcwd()
     owner = ws_token_ok(websocket)
     member = None if owner else app_member_realtime.identity(websocket, root)
@@ -40,7 +41,12 @@ async def app_socket(websocket: WebSocket):
     def team_session_valid():
         return app_staff.owner_proof(websocket)
 
-    presence = app_presence.connected(root, actor.id) if team_session_valid() or not views.owner_connection() else None
+    owner_authenticated = team_session_valid()
+    presence = app_presence.connected(root, actor.id) if owner_authenticated or not views.owner_connection() else None
+    inbox_sub = inbox_events.subscribe(root, actor.id) if owner_authenticated else None
+    inbox = asyncio.create_task(app_member_realtime.watch_inbox(
+        websocket, root, actor, team_session_valid, inbox_sub,
+    )) if inbox_sub is not None else None
     try:
         await websocket.send_json(F.make_app_frame(F.READY, orgId=views.home_id(root), userId=actor.id))
         while True:
@@ -96,8 +102,13 @@ async def app_socket(websocket: WebSocket):
     finally:
         if presence is not None:
             app_presence.disconnected(presence)
-        for watch in watches.values():
+        if inbox_sub is not None:
+            inbox_sub.close()
+        tasks = [*watches.values()]
+        if inbox is not None:
+            tasks.append(inbox)
+        for watch in tasks:
             watch.cancel()
-        await asyncio.gather(*watches.values(), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         if bridge is not None:
             bridge.unsubscribe(websocket)

@@ -260,6 +260,12 @@ html:not([data-pointer]) .dm-side__row--link:focus-visible {
   margin: 0;
   color: var(--ink);
 }
+.dm-side__codex dd {
+  overflow-wrap: anywhere;
+}
+.dm-side__codex + .dm-side__using {
+  margin-bottom: var(--space-2);
+}
 /* Its plan for this person is a row that opens, as the panel's other pressable rows: its plate reaches 8 past the
    section's sides, so its icon starts on the heading's edge and stays 8 inside the plate. */
 .dm-side__sec .settings-row--open {

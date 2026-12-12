@@ -5,10 +5,13 @@
 真实派发、执行池和频道记录，只有模型是假的。
 """
 import asyncio
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from tests.unit.test_channel_agents_answer import _client, _until, team  # noqa: F401
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
-from tests.unit.test_mission_cards import ASK, DELIVER
+from tests.unit.test_mission_cards import ASK, DELIVER, SOFT
 from tests.unit.test_mission_runs import PLAN_A, PLAN_DONE, _get, _note, _settled, _steps, mission  # noqa: F401
 from tests.unit.test_team_channels import _override
 
@@ -93,6 +96,203 @@ async def test_a_decider_can_choose_and_the_agent_carries_on(mission):
     # 所有者设的目标：每一步照旧以所有者的主要聊天派出、只用团队安全工具（成员拍板不改变谁在派活）
     for task in _steps(mission):
         assert "initiator" not in task.collaboration["dispatch"] and task.collaboration["tainted"] is True
+
+
+async def test_goal_cards_reach_deciders_and_clear_for_everyone(mission):
+    mission.script.extend([([("goal_plan", {"items": PLAN_A}), ASK], "问一下"),
+                           ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "做完了")])
+    member = _name_decider(mission)
+    owner = mission.owner
+    ordinary = _join(mission.__dict__, "ordinary@example.com", "普通成员")
+    outsider = _join(mission.__dict__, "outsider@example.com", "频道外成员")
+    added = owner.post(mission.channel + "/members", json={"userId": ordinary.member_id})
+    assert added.status_code in (200, 201, 204), added.text
+
+    def waiting(browser, expected):
+        response = browser.get(mission.base + "/notifications?filter=waiting")
+        assert response.status_code == 200, response.text
+        items = response.json()["items"]
+        assert len(items) == expected, items
+        count = browser.get(mission.base + "/notifications/count")
+        assert count.status_code == 200, count.text
+        assert count.json()["waiting"] == expected
+        return items
+
+    async with _client(mission) as live_owner, _client(mission, member) as live_member:
+        assert (await live_owner.post(mission.route + "/start", json={})).status_code == 200
+        await _note(mission, "拍板")
+        [decision] = member.get(mission.route + "/decisions").json()["decisions"]
+        for browser in (owner, member):
+            assert _view(mission, browser)["canAct"] is True
+            [item] = waiting(browser, 1)
+            assert item["kind"] == "mission_decision"
+            assert item["source"]["decisionId"] == decision["id"]
+            assert item["source"]["messageId"] == decision["messageId"]
+            response = browser.post(f"{mission.base}/notifications/{item['id']}/done", json={"done": True})
+            assert response.status_code == 400, response.text
+            assert browser.post(mission.base + "/notifications/read-all", json={"filter": "waiting"}).status_code == 200
+            assert browser.post(mission.base + "/notifications/done-all", json={"filter": "waiting"}).status_code == 200
+            waiting(browser, 1)
+        for browser in (ordinary, outsider):
+            waiting(browser, 0)
+        chosen = await live_member.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
+        assert chosen.status_code == 200, chosen.text
+        await _settled(mission, "awaiting_close")
+        [delivery] = member.get(mission.route + "/deliveries").json()
+        for browser in (owner, member):
+            [item] = waiting(browser, 1)
+            assert item["kind"] == "mission_delivery"
+            assert item["source"]["deliveryId"] == delivery["id"]
+            assert item["source"]["messageId"] == delivery["messageId"]
+        accepted = await live_member.post(f"{mission.route}/deliveries/{delivery['id']}/accept", json={})
+        assert accepted.status_code == 200 and accepted.json()["status"] == "done"
+        for browser in (owner, member, ordinary, outsider):
+            waiting(browser, 0)
+    assert len(_steps(mission)) == 2
+    assert "问卷" in mission.seen.prompts[1]
+
+
+async def test_each_blocking_card_waits_independently_and_respects_current_access(mission):
+    from src.web.app_member_push import candidates
+
+    member = _name_decider(mission)
+    second = (ASK[0], {**ASK[1], "question": "需要哪份材料"})
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK, second, SOFT], "请确认"))
+    inbox = mission.base + "/notifications"
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await _note(mission, "拍板")
+        first = member.get(inbox, params={"filter": "waiting", "limit": 1}).json()
+        second = member.get(inbox, params={"filter": "waiting", "limit": 1, "cursor": first["nextCursor"]}).json()
+        [a], [b] = first["items"], second["items"]
+        assert a["id"] != b["id"] and second["counts"]["waiting"] == 2
+        assert {row["kind"] for row in (a, b)} == {"mission_decision"}
+
+        def for_card(item):
+            return f"{mission.route}/decisions/{item['source']['decisionId']}/choose"
+
+        now = datetime.now(timezone.utc)
+        for recipient in (None, member.member_id):
+            pushes = await candidates(mission.root, recipient, now)
+            work = [item for item in pushes if item["text"] == "有一项工作待决定，打开 VortoOne 查看"]
+            assert len(work) == 2 and len({item["group"] for item in work}) == 1
+            assert all(item["category"] == "replies" and item["urgent"] is False for item in work)
+        assert (await owner.post(for_card(a), json={"option": "问卷"})).status_code == 200
+        assert len(_steps(mission)) == 1
+        assert _override(mission.owner, mission.channel, "person", member.member_id, deny=["talk_to_agents"]).status_code == 200
+        assert member.get(inbox + "/count").json()["waiting"] == 0
+        assert all(item["id"] != b["id"] for item in await candidates(mission.root, member.member_id, now))
+        assert member.post(for_card(b), json={"option": "问卷"}).status_code == 403
+        assert (await owner.post(mission.route + "/pause", json={})).status_code == 200
+        assert (await owner.post(f"{mission.base}/threads/{mission.thread}/archive", json={})).status_code == 200
+        assert mission.owner.get(inbox + "/count").json()["waiting"] == 0
+        assert (await owner.post(for_card(b), json={"option": "问卷"})).status_code == 404
+        assert (await owner.post(f"{mission.base}/threads/{mission.thread}/unarchive", json={})).status_code == 200
+        assert (await owner.post(for_card(b), json={"option": "问卷"})).status_code == 200
+        assert len(_steps(mission)) == 1 and _view(mission, mission.owner)["status"] == "paused"
+
+
+async def test_unpublished_and_removed_cards_cannot_be_used_from_the_inbox(mission):
+    from src.web import app_channels
+
+    member = _name_decider(mission)
+    mission.seen.release = asyncio.Event()
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK], "请看下一条"))
+    inbox = mission.base + "/notifications?filter=waiting"
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await _until(lambda: len(mission.seen.results) == 2)
+        assert member.get(inbox).json()["items"] == [] and (await owner.get(inbox)).json()["items"] == []
+        mission.seen.release.set()
+        await _note(mission, "拍板")
+        [decision] = member.get(mission.route + "/decisions").json()["decisions"]
+        with app_channels.channels(mission.root).history.database(write=True) as conn:
+            conn.execute("UPDATE messages SET removed = 1 WHERE id = ?", (decision["messageId"],))
+        assert member.get(inbox).json()["items"] == []
+        [hint] = (await owner.get(inbox)).json()["items"]
+        assert hint["kind"] == "mission_blocked" and hint["source"]["messageId"] == mission.thread
+        assert decision["question"] not in hint["latest"]["text"] and hint["allowedActions"] == []
+        assert (await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})).status_code == 404
+        closed = await owner.post(mission.route + "/close", json={"outcome": "canceled"})
+        assert closed.status_code == 200 and (await owner.get(inbox)).json()["items"] == []
+
+
+async def test_confirmed_rule_links_member_choice_goal_continuation_and_peer_review(mission, monkeypatch):
+    from src.llm.client import add_usage
+    from src.workflow.board.channel_tasks import peer_id
+    from src.workflow.tasks.tasks import TaskLedger
+    from tests.unit.test_person_mention_drafts import _agreement
+
+    member = _name_decider(mission)
+    owner = mission.owner
+    finance = owner.post(mission.channel + "/messages", json={"body": "财务规范"}).json()["id"]
+    text = "同一笔退款始终原路退回"
+    source = _agreement(owner, mission.channel, finance, text, scope="channel")
+    reviewer = owner.post(mission.base + "/agents", json={"name": "退款复核", "handle": "refund-review"}).json()["id"]
+    assert owner.post(mission.channel + "/members", json={"agentId": reviewer}).status_code == 204
+    mission.script.extend([([("goal_plan", {"items": PLAN_A}), ASK], "待选择"),
+                           ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "已整理")])
+    draft_inputs = []
+
+    async def chat(messages, **_):
+        payload = json.loads(messages[1]["content"])
+        draft_inputs.append(payload)
+        add_usage(12, 4)
+        return {"content": "原路凭证已核对"}
+
+    async def close():
+        pass
+
+    monkeypatch.setattr("src.llm.background.background_client",
+                        lambda: SimpleNamespace(config=SimpleNamespace(), chat=chat, close=close))
+    monkeypatch.setenv("VORTOONE_USAGE_DIR", mission.root + "/mock-model-usage")
+    monkeypatch.setattr("src.llm.desktop_models.assigned", lambda _: "")
+    monkeypatch.setattr("src.llm.providers.chat_target", lambda _: None)
+    ledger = TaskLedger(mission.root)
+    async with _client(mission) as live_owner, _client(mission, member) as live_member:
+        assert (await live_owner.post(mission.route + "/start", json={})).status_code == 200
+        await _note(mission, "拍板")
+        detail = _view(mission, member)["basis"]
+        [rule] = detail["facts"]["agreements"]
+        assert rule["text"] == text and rule["revision"] == 1 and rule["source"]["messageId"] == source["id"]
+        assert not detail["facts"].get("decisions")
+        [decision] = member.get(mission.route + "/decisions").json()["decisions"]
+        chosen = await live_member.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
+        assert chosen.status_code == 200, chosen.text
+        await _settled(mission, "awaiting_close")
+        [choice] = _view(mission, member)["basis"]["facts"]["decisions"]
+        assert choice["chosen"] == "问卷" and choice["source"]["messageId"] == decision["messageId"]
+        assert mission.seen.prompts[1].count(text) == 1 and source["id"] in mission.seen.prompts[1]
+
+        request = await live_member.post(mission.channel + "/messages", json={"body": "复核已生成的退款凭证",
+                                                                             "threadId": mission.thread})
+        work = await live_member.post(f"{mission.channel}/messages/{request.json()['id']}/task", json={
+            "clientId": "refund-review", "title": "退款凭证核对", "assignee": {"type": "agent", "id": mission.agent},
+        })
+        assert work.status_code == 201, work.text
+        issue, task_id = work.json()["issue"], work.json()["dispatch"]["taskId"]
+        async def completed(identifier):
+            task = await _until(lambda: (record := ledger.load(identifier)) and record.status in
+                                ("done", "failed", "interrupted", "cancelled") and record)
+            assert task.status == "done", task.error
+
+        await completed(task_id)
+        review = f"{mission.base}/issues/{issue['id']}/review"
+        target = {"taskId": task_id, "revision": 1}
+        invited = await live_member.post(review, json={**target, "action": "peer", "agentId": reviewer})
+        assert invited.status_code == 200, invited.text
+        await completed(peer_id(task_id, 1))
+        accepted = await live_owner.post(review, json={**target, "action": "accept"})
+        assert accepted.status_code == 200 and accepted.json()["status"] == "done"
+        [delivery] = (await live_member.get(mission.route + "/deliveries")).json()
+        accepted = await live_member.post(f"{mission.route}/deliveries/{delivery['id']}/accept", json={})
+        assert accepted.status_code == 200 and accepted.json()["status"] == "done"
+        for browser in (live_owner, live_member):
+            assert (await browser.get(mission.base + "/notifications/count")).json()["waiting"] == 0
+    assert len(draft_inputs) == 2
+    for payload in draft_inputs:
+        assert payload["sharedContext"].count(text) == 1 and source["id"] in payload["sharedContext"]
+    assert draft_inputs[1]["version"] == 1 and draft_inputs[1]["submission"] == "原路凭证已核对"
 
 
 async def test_decide_needs_the_right_to_call_the_agent(mission):

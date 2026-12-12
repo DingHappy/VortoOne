@@ -97,13 +97,14 @@ def appearance(root: str) -> Dict[str, str] | None:
     return value if isinstance(value, dict) and value else None
 
 
-def save_agent_settings(root: str, *, model: str | None = None, look: Dict[str, str] | None = None) -> None:
+def save_agent_settings(root: str, *, model: str | None = None, look: Dict[str, str] | None = None,
+                        share_channel_context: bool | None = None) -> None:
     """Persist the main agent's model and appearance together when both were edited."""
     path = _state(root) / "assistant.json"
     with _PROFILE_LOCK:
         data = _assistant_metadata(path)
         updated = dict(data)
-        for key, value in (("model", model), ("appearance", look)):
+        for key, value in (("model", model), ("appearance", look), ("shareChannelContext", share_channel_context)):
             if value is not None:
                 if value:
                     updated[key] = value
@@ -116,6 +117,14 @@ def save_agent_settings(root: str, *, model: str | None = None, look: Dict[str, 
 
 
 MAX_CONTEXT = 2000
+
+
+def channel_context_shared(root: str) -> bool:
+    """Legacy profiles and the personal workspace's 'About you' field are private by default."""
+    from src.workflow import desktop_setup
+
+    return (desktop_setup.preferences(root).get("mode") == "team"
+            and _assistant_metadata(_state(root) / "assistant.json").get("shareChannelContext") is True)
 
 
 def load_home_context(root: str) -> str:

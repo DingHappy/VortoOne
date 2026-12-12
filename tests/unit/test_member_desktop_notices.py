@@ -9,6 +9,7 @@ from src.gateway.protocol import ProtocolError
 from src.web import app_member_realtime
 from src.workflow.members import inbox_events, member_inbox
 from tests.unit.test_member_agents import ORIGIN, _join, home  # noqa: F401 - pytest fixture
+from tests.unit.test_team_channels import _create
 
 
 def _record(home, member_id, key, text):
@@ -136,3 +137,63 @@ def test_person_dm_and_channel_mention_push_immediately_without_polling(home, mo
         mention_event = _until(socket, "notification.upserted", seconds=2.0)
         assert mention_event["notification"]["source"]["channelId"] == team_channel
     assert inbox_events.active_subscriber_count(home["root"], ana.member_id) == 0
+
+
+@pytest.mark.parametrize("recipient_is_owner", [False, True])
+def test_active_channel_and_reconnect_keep_explicit_requests_in_sync(home, monkeypatch, recipient_is_owner):
+    monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
+    owner, alex = home["owner"], _join(home)
+    sender, recipient = (alex, owner) if recipient_is_owner else (owner, alex)
+    person_id = owner.get("/api/app/me").json()["user"]["id"] if recipient_is_owner else alex.member_id
+    handle = "owner" if recipient_is_owner else alex.member_id
+    channel = _create(home, "原频道", people=[alex.member_id])
+    channel_id = channel.rsplit("/", 1)[1]
+    org = home["base"].rsplit("/", 1)[1]
+    inbox = f"{home['base']}/notifications"
+
+    def ask(kind):
+        posted = sender.post(f"{channel}/messages", json={
+            "body": f"@{handle} 确认时间", "personRequests": [{"personId": person_id, "kind": kind}],
+        })
+        assert posted.status_code == 200, posted.text
+        return posted.json()["id"]
+
+    with recipient.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_json({"type": "subscribe", "channelId": channel_id})
+        assert socket.receive_json()["type"] == "subscribed"
+        time.sleep(0.15)
+        message_id = ask("decision")
+        arrival = _until(socket, "notification.upserted")
+        assert arrival["notification"]["source"]["messageId"] == message_id
+        assert arrival["notification"]["waiting"] is True
+        assert arrival["alert"] is True
+        assert _until(socket, "notification.counts")["waiting"] == 1
+        assert recipient.post(f"{inbox}/read-all", json={"filter": "all"}).status_code == 200
+        read = _until(socket, "notification.upserted")
+        assert read["alert"] is False and read["notification"]["readAt"]
+    assert inbox_events.active_subscriber_count(home["root"], person_id) == 0
+
+    second = ask("help")
+    with recipient.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        shown = recipient.get(inbox, params={"filter": "waiting"}).json()
+        assert {item["source"]["messageId"] for item in shown["items"]} == {message_id, second}
+
+
+def test_lost_channel_access_removes_request_from_live_inbox(home, monkeypatch):
+    monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
+    owner, alex = home["owner"], _join(home)
+    channel = _create(home, "待撤权限", people=[alex.member_id])
+    org = home["base"].rsplit("/", 1)[1]
+    with alex.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        time.sleep(0.15)
+        posted = owner.post(f"{channel}/messages", json={
+            "body": f"@{alex.member_id} 确认时间", "personRequests": [{"personId": alex.member_id, "kind": "help"}],
+        })
+        assert posted.status_code == 200, posted.text
+        item_id = _until(socket, "notification.upserted")["notification"]["id"]
+        assert alex.post(f"{channel}/leave").status_code == 204
+        assert _until(socket, "notification.removed")["id"] == item_id
+        assert _until(socket, "notification.counts")["waiting"] == 0

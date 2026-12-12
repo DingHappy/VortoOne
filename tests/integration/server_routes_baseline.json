@@ -1010,6 +1010,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
     "methods": [
       "GET"
@@ -1293,6 +1305,24 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/voice",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-policy",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-policy",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-query",
     "methods": [
       "POST"
     ]
@@ -1838,6 +1868,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/review",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/issues/{issue_id}/share",
     "methods": [
       "POST"
@@ -2356,6 +2392,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}/actions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}/draft",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/messages/{message_id}/answer-now",
     "methods": [
       "POST"
@@ -2632,6 +2686,102 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/connect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/disconnect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands/{command_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/continue",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/control-history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/events",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/return-to-codex",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/runtime",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/shared",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/personal-codex-agent",
     "methods": [
       "GET"
@@ -2662,6 +2812,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/overview",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/overview",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/session",
     "methods": [
       "GET"
@@ -2683,6 +2845,60 @@
     "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}",
     "methods": [
       "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/commands",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/commands/{command_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/events",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/runtime",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/share",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/work-requests/{request_id}/dismiss",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/work-submission",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}/work-submission",
+    "methods": [
+      "POST"
     ]
   },
   {

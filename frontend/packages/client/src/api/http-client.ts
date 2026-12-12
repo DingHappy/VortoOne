@@ -15,7 +15,7 @@ import type {
   VaultOverview,
 } from "../vault/types";
 import type { HttpApi, OpenedWorkspace } from "./client";
-import { ApiError, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
+import { ApiError, createEventRequester, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
 import type {
   AccountDeletionPlan,
   AccountLoginStart,
@@ -64,6 +64,7 @@ import type {
   CalendarEvent,
   CalendarRange,
   Channel,
+  ChannelAgreement,
   ChannelBoard,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskResult,
@@ -163,6 +164,10 @@ import type {
   NewAgentSetup,
   NoticePrefs,
   NotificationCount,
+  MentionRequest,
+  MentionRequestDetail,
+  WorkProgressPolicy,
+  WorkProgressResult,
   NotificationPage,
   OpenConsult,
   Organization,
@@ -176,7 +181,23 @@ import type {
   Person,
   PersonalCodexModel,
   PersonalCodexSession,
+  OpenedDm,
   PersonalCodexSessionSummary,
+  CodexCommandReceipt,
+  CodexControlScope,
+  CodexAgentOverview,
+  CodexEventBatch,
+  CodexRuntime,
+  CodexSessionDirectory,
+  CodexSessionHistory,
+  CodexSessionScope,
+  ExternalCodexAssociation,
+  ExternalCodexDirectory,
+  ExternalCodexHistory,
+  ExternalCodexStatus,
+  ExternalCodexTransitionReceipt,
+  CodexWorkSubmissionPreview,
+  CodexWorkSubmissionReceipt,
   PersonalCodexStatus,
   PersonalOpenCodeSession,
   PersonalOpenCodeStatus,
@@ -286,7 +307,12 @@ const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
 const openCode = (orgId: string) => `${org(orgId)}/personal-opencode`;
 const openCodeSession = (orgId: string, sessionId: string) => `${openCode(orgId)}/sessions/${enc(sessionId)}`;
 const codexAgent = (orgId: string, agentId: string) => `${org(orgId)}/personal-codex-agent/${enc(agentId)}`;
+const codexExternal = (orgId: string) => `${org(orgId)}/personal-codex/external`;
 const codexSessionQuery = (sessionId?: string) => sessionId === undefined ? "" : `?sessionId=${enc(sessionId)}`;
+const codexSession = ({ orgId, agentId, sessionId }: CodexSessionScope) =>
+  `${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`;
+const codexControl = (scope: CodexControlScope) => "source" in scope
+  ? `${codexExternal(scope.orgId)}/sessions/${enc(scope.ref)}` : codexSession(scope);
 /** The most agents one `POST …/agent-setup` takes (the server's `SETUP_AGENTS_MAX`). */
 const SETUP_AGENTS_PER_CALL = 200;
 
@@ -331,6 +357,7 @@ const artifactQuery = (f: ArtifactFilters) => ({
 export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
+  const stream = createEventRequester(options);
   // VortoOne itself, for its public answers (the desktop app's newest build): another origin, no cookie.
   const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
@@ -345,6 +372,23 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
   };
 
   return {
+    personalCodexExternal: {
+      status: (orgId, signal) => request<ExternalCodexStatus>(codexExternal(orgId), { signal }),
+      connect: (orgId) => request<ExternalCodexStatus>(`${codexExternal(orgId)}/connect`, { json: {} }),
+      disconnect: (orgId) => request<ExternalCodexStatus>(`${codexExternal(orgId)}/disconnect`, { json: {} }),
+      sessions: (orgId, { cursor, project, signal } = {}) =>
+        request<ExternalCodexDirectory>(`${codexExternal(orgId)}/sessions`, { query: { cursor, project }, signal }),
+      history: (scope, cursor, signal) =>
+        request<ExternalCodexHistory>(`${codexControl(scope)}/history`, { query: { cursor }, signal }),
+      transition: (scope, action, input) =>
+        request<ExternalCodexTransitionReceipt>(`${codexControl(scope)}/${action}`, { json: input }),
+      association: (scope, signal) =>
+        request<{ association: ExternalCodexAssociation | null }>(`${codexControl(scope)}/association`, { signal }),
+      link: (scope, input) =>
+        request<{ association: ExternalCodexAssociation }>(`${codexControl(scope)}/association`, { json: input }),
+      unlink: (scope, commandId) =>
+        request<{ association: null }>(`${codexControl(scope)}/association`, { method: "DELETE", query: { commandId } }),
+    },
     personalOpenCode: {
       status: (orgId) => request<PersonalOpenCodeStatus>(openCode(orgId)),
       sessions: async (orgId) =>
@@ -765,19 +809,39 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       setLines: (orgId, changes) =>
         request<{ previous: AgentLineChange[] }>(`${org(orgId)}/agent-lines`, { method: "PUT", json: { changes } }),
       create: (orgId, input) => request<Agent>(`${org(orgId)}/agents`, { json: input }),
-      personalCodexStatus: (orgId) => request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent`),
+      personalCodexStatus: (orgId, refresh) =>
+        request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent${refresh ? "?refresh=true" : ""}`),
       createPersonalCodex: (orgId, input) =>
         request<Agent>(`${org(orgId)}/personal-codex-agent`, { json: input }),
       personalCodexSession: (orgId, agentId, sessionId) =>
         request<PersonalCodexSession>(`${codexAgent(orgId, agentId)}/session${codexSessionQuery(sessionId)}`),
       personalCodexSessions: async (orgId, agentId) =>
-        (await request<{ sessions: PersonalCodexSessionSummary[] }>(`${codexAgent(orgId, agentId)}/sessions`)).sessions,
-      createPersonalCodexSession: (orgId, agentId, title) =>
-        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions`, { json: { title } }),
+        (await request<CodexSessionDirectory>(`${codexAgent(orgId, agentId)}/sessions`)).sessions,
+      personalCodexSessionDirectory: (orgId, agentId) =>
+        request<CodexSessionDirectory>(`${codexAgent(orgId, agentId)}/sessions`),
+      createPersonalCodexSession: (orgId, agentId, title, options) =>
+        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions`, { json: { title, ...options } }),
       updatePersonalCodexSession: (orgId, agentId, sessionId, change) =>
         request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`, {
           method: "PATCH", json: change,
         }),
+      codexRuntime: (scope) => request<CodexRuntime>(`${codexControl(scope)}/runtime`),
+      personalCodexAgentOverview: (orgId, agentId, question) =>
+        request<CodexAgentOverview>(`${codexAgent(orgId, agentId)}/overview`, question ? { json: question } : {}),
+      codexEvents: (scope, after) => request<CodexEventBatch>(`${codexControl(scope)}/events`, { query: { after } }),
+      streamCodexEvents: (scope, after, receive, signal) =>
+        stream(`${codexControl(scope)}/events?after=${enc(after)}`, receive, signal),
+      codexHistory: (scope, cursor) =>
+        request<CodexSessionHistory>(`${codexControl(scope)}/${"source" in scope ? "control-history" : "history"}`, { query: { cursor } }),
+      codexCommand: (scope, command) => request<CodexCommandReceipt>(`${codexControl(scope)}/commands`, { json: command }),
+      codexCommandReceipt: (scope, commandId) =>
+        request<CodexCommandReceipt>(`${codexControl(scope)}/commands/${enc(commandId)}`),
+      shareCodexProgress: (scope, progress) => request(`${codexSession(scope)}/share`, { json: progress }),
+      codexWorkSubmission: (scope) => request<CodexWorkSubmissionPreview>(`${codexSession(scope)}/work-submission`),
+      submitCodexWork: (scope, submission) =>
+        request<CodexWorkSubmissionReceipt>(`${codexSession(scope)}/work-submission`, { json: submission }),
+      dismissCodexWorkRequest: (scope, requestId, workVersion) =>
+        request<void>(`${codexSession(scope)}/work-requests/${enc(requestId)}/dismiss`, { json: { workVersion } }),
       personalCodexModel: (orgId, agentId) =>
         request<PersonalCodexModel>(`${org(orgId)}/personal-codex-agent/${enc(agentId)}/model`),
       setPersonalCodexModel: (orgId, agentId, choice) =>
@@ -1032,6 +1096,22 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         (await request<{ members: RosterMember[] }>(`${org(orgId)}/channels/${enc(channelId)}/roster`)).members,
       board: (orgId, channelId, signal) =>
         request<ChannelBoard>(`${org(orgId)}/channels/${enc(channelId)}/board`, { signal }),
+      askWorkProgress: (orgId, channelId, workRef, input, expectedAuthorId) =>
+        request<WorkProgressResult>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-query`, {
+          json: input, headers: { "x-vortoone-expected-author-id": expectedAuthorId },
+        }),
+      workProgressPolicy: (orgId, channelId, workRef) =>
+        request<WorkProgressPolicy>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-policy`),
+      setWorkProgressPolicy: (orgId, channelId, workRef, input, expectedAuthorId) =>
+        request<WorkProgressPolicy>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-policy`, {
+          method: "PUT", json: input, headers: { "x-vortoone-expected-author-id": expectedAuthorId },
+        }),
+      messageAgreement: (orgId, channelId, messageId) =>
+        request<ChannelAgreement>(`${org(orgId)}/channels/${enc(channelId)}/consensus?messageId=${enc(messageId)}`),
+      decideAgreement: (orgId, channelId, input) =>
+        request<{ revision?: number; proposalId?: string }>(`${org(orgId)}/channels/${enc(channelId)}/consensus`, {
+          method: "POST", json: input,
+        }),
       messageTaskCandidates: (orgId, channelId, messageId, signal) =>
         request<{ candidates: ChannelMessageTaskCandidate[] }>(
           `${org(orgId)}/channels/${enc(channelId)}/messages/${enc(messageId)}/task`, { signal },
@@ -1068,8 +1148,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         })) ?? null,
       messages: async (orgId, channelId, options = {}) => {
         const path = `${org(orgId)}/channels/${enc(channelId)}/messages`;
-        const query = { threadId: options.threadId, before: options.before, limit: options.limit };
-        const { messages } = await request<{ messages: Message[] }>(path, { query });
+        const { threadId, before, limit, anchor, signal } = options;
+        const { messages } = await request<{ messages: Message[] }>(path, {
+          query: { threadId, before, limit, anchor }, signal,
+        });
         steerStore.seed(channelId, messages);
         return messages;
       },
@@ -1211,7 +1293,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     dms: {
       list: async (orgId) => (await request<{ dms: DirectMessage[] }>(`${org(orgId)}/dms`)).dms,
       open: (orgId, target) =>
-        request<{ channelId: string; dm?: DirectMessage }>(`${org(orgId)}/dms`, { json: target }),
+        request<OpenedDm>(`${org(orgId)}/dms`, { json: target }),
       markRead: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}/read`, { json: {} }),
       reads: async (orgId, channelId) =>
         (await request<{ reads: DmRead[] }>(`${org(orgId)}/channels/${enc(channelId)}/reads`)).reads,
@@ -1601,6 +1683,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       askAgent: (orgId, id, agentId) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/ask-agent`, { json: { agentId } }),
+      reviewChannelWork: (orgId, id, decision) =>
+        request<Issue>(`${org(orgId)}/issues/${enc(id)}/review`, { json: decision }),
       conversation: (orgId, id) =>
         request<IssueConversationRef>(`${org(orgId)}/issues/${enc(id)}/conversation`, { method: "POST" }),
       columns: async (orgId) => (await request<{ columns: IssueColumn[] }>(`${org(orgId)}/issue-columns`)).columns,
@@ -1795,6 +1879,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           query: { filter: query.filter, cursor: query.cursor, limit: query.limit },
         }),
       count: (orgId) => request<NotificationCount>(`${org(orgId)}/notifications/count`),
+      mentionRequest: (orgId, id, signal) =>
+        request<MentionRequestDetail>(`${org(orgId)}/mention-requests/${enc(id)}`, { signal }),
+      prepareMentionReply: (orgId, id, signal) =>
+        request<{ draft: string }>(`${org(orgId)}/mention-requests/${enc(id)}/draft`, { json: {}, signal }),
+      actOnMentionRequest: (orgId, id, input) =>
+        request<MentionRequest>(`${org(orgId)}/mention-requests/${enc(id)}/actions`, { json: input }),
       waiting: (orgId, channelId) => request<WaitingList>(`${org(orgId)}/waiting`, { query: { channelId } }),
       read: (orgId, id, read) =>
         request<AppNotification>(`${org(orgId)}/notifications/${enc(id)}/read`, { json: { read } }),

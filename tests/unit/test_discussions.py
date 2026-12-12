@@ -130,6 +130,7 @@ def test_without_a_reviewer_the_plan_says_what_to_set_up(team):
 
 
 async def test_a_whole_discussion_from_independent_drafts_to_a_decision_and_a_spec_request(team, monkeypatch):
+    from src.workflow.members.team_context import channel_context
     _cast(team)
     seen = _fake(monkeypatch)
     team.seen.reply = "helper 的方案：原生做法"
@@ -172,6 +173,8 @@ async def test_a_whole_discussion_from_independent_drafts_to_a_decision_and_a_sp
     # 成员不是发起人：看得到，拍不了板
     assert team.member.get(f"{team.channel}/discussions/{shown['id']}").json()["canDecide"] is False
     assert team.member.post(f"{team.channel}/discussions/{shown['id']}/decide", json={"option": 1}).status_code == 403
+    where = {"id": team.channel_id, "thread": thread}
+    assert not channel_context(team.root, where)
     # 所有者拍板：话题里说结果，请产品 agent 照选定的选项写规格书，它读得到整个研讨
     async with _client(team) as owner:
         decided = await owner.post(f"{team.channel}/discussions/{shown['id']}/decide",
@@ -179,6 +182,8 @@ async def test_a_whole_discussion_from_independent_drafts_to_a_decision_and_a_sp
         assert decided.status_code == 200, decided.text
         await _until(lambda: seen.get("other_read"))
     assert decided.json()["state"] == "decided" and decided.json()["choice"] == 1
+    context = channel_context(team.root, where)
+    assert "只做 CSV" in context and "先上 CSV" in context and "helper 的方案" not in context
     decision = next(body for body in _thread(team, thread) if body.startswith("【拍板】"))
     assert "选了选项 1「只做 CSV」" in decision and "@pm" in decision and "附言：先上 CSV" in decision
     assert {"read_discussion", "draft_spec", "submit_spec"} <= seen["other_tools"]
@@ -192,9 +197,10 @@ async def test_fewer_than_two_drafts_stops_the_discussion(team, monkeypatch):
     async with _client(team) as owner:
         shown = (await _start(owner, team)).json()
         await _state(team, shown["id"], "failed")
+        # The state is persisted before the agent posts its final notice.
+        await _until(lambda: any("【研讨停下了】" in body for body in _thread(team, shown["threadId"])))
     view = team.owner.get(f"{team.channel}/discussions/{shown['id']}").json()
     assert "只有 1 份" in view["reason"]
-    assert any("【研讨停下了】" in body for body in _thread(team, shown["threadId"]))
     assert not any(body.startswith("【研讨·方案") for body in _thread(team, shown["threadId"]))
     assert not [call for call in seen["calls"] if call[0] == "critique"]
 

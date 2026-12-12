@@ -108,6 +108,8 @@ export interface AuthConfig {
   messageMaxLength?: number;
   /** Owner chat accepts a stable client ID and an expected authenticated sender when replaying a request. */
   chatRequestIdempotency?: boolean;
+  personMentions?: boolean;
+  personMentionProxy?: boolean;
   /** No account yet, and the first one only through the owner link (`/owner#claim=…`; absent: false). */
   ownerClaim?: boolean;
   /** "Esqueci a senha" can send its e-mail. */
@@ -1327,6 +1329,7 @@ export interface AgentLookInput {
 }
 
 export interface PersonalCodexStatus {
+  version?: string;
   status: "ready" | "missing" | "signed_out" | "unsupported";
   projects: string[];
 }
@@ -1374,6 +1377,289 @@ export interface PersonalCodexSessionSummary extends PersonalCodexSession {
   archived: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  managed?: boolean;
+  canEnableManaged?: boolean;
+  runtimeStatus?: CodexRuntimeStatus;
+}
+
+export type CodexRuntimeStatus = "idle" | "running" | "waiting" | "stopping" | "reconciling" | "offline";
+export type CodexCommandStatus = "queued" | "sending" | "accepted" | "unknown" | "completed" | "failed" | "removed" | "fenced";
+export type CodexCommandAction = "takeover" | "release" | "send" | "enqueue" | "edit" | "move" | "remove" |
+  "pause" | "resumeQueue" | "steer" | "interrupt" | "answer";
+export type CodexTextInput = { type: "text"; text: string };
+
+export interface CodexCommand {
+  action: CodexCommandAction;
+  commandId: string;
+  expectedControlEpoch: number;
+  expectedTurnId?: string;
+  expectedQueueVersion?: number;
+  input?: CodexTextInput[];
+  attachmentIds?: string[];
+  model?: string;
+  effort?: string;
+  targetCommandId?: string;
+  position?: number;
+  requestId?: string;
+  answers?: Record<string, { answers: string[] }>;
+  continueCommandIds?: string[];
+}
+
+export interface CodexCommandReceipt {
+  action: CodexCommandAction;
+  commandId: string;
+  status: CodexCommandStatus;
+  turnId?: string;
+  code?: string;
+  message?: string;
+}
+
+export interface CodexQueuedInput {
+  commandId: string;
+  input?: CodexTextInput[];
+  attachmentIds?: string[];
+  model?: string;
+  effort?: string;
+  status: CodexCommandStatus;
+  source?: string;
+}
+
+export interface CodexUserInputRequest {
+  requestId: string;
+  turnId: string;
+  itemId?: string;
+  kind: "userInput";
+  questions: {
+    id: string;
+    header?: string;
+    question: string;
+    isOther?: boolean;
+    isSecret?: boolean;
+    options?: { label: string; description?: string }[] | null;
+  }[];
+}
+
+export interface CodexRuntime {
+  managed: boolean;
+  status: CodexRuntimeStatus;
+  controller: "agent" | "human";
+  hold: "manual" | "turn" | null;
+  controlEpoch: number;
+  instanceId?: string | null;
+  turnId?: string | null;
+  currentTurnId?: string | null;
+  queueVersion: number;
+  queue: CodexQueuedInput[];
+  queuePaused?: boolean;
+  requests: CodexUserInputRequest[];
+  lastSeq: number;
+  lastSyncAt?: string | null;
+  pendingRelease?: boolean;
+  capabilities?: Record<string, boolean> | string[];
+  reason?: string | null;
+  project?: string | null;
+  work?: {
+    label?: string;
+    title?: string;
+    version?: string;
+    status?: string;
+    channelId?: string;
+    threadId?: string | null;
+    changed?: boolean;
+    unavailable?: boolean;
+    requests?: {
+      id: string;
+      text: string;
+      createdAt?: string;
+      channelId?: string;
+      threadId?: string | null;
+      messageId?: string;
+    }[];
+  } | null;
+  model?: string | null;
+  effort?: string | null;
+  checkpoint?: string | null;
+  delivery?: { branch: string; head: string; digest?: string; files?: string[] | number; verified: boolean } | null;
+}
+
+export interface CodexSessionEvent {
+  seq: number;
+  type: string;
+  turnId?: string;
+  itemId?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CodexEventBatch {
+  events: CodexSessionEvent[];
+  lastSeq: number;
+  reset: boolean;
+}
+
+export interface CodexSessionHistory {
+  items: CodexSessionEvent[];
+  nextCursor: string | number | null;
+  incomplete: boolean;
+}
+
+export interface CodexSessionDirectory {
+  sessions: PersonalCodexSessionSummary[];
+  managedAvailable?: boolean;
+  projectManagedAvailable?: boolean;
+}
+
+export interface NewCodexSessionOptions {
+  managed?: true;
+  controller?: "agent" | "human";
+  work?: { channelId: string; issueId: string; threadId?: string; messageId?: string };
+}
+
+export interface CodexOverviewWork {
+  id: string;
+  number?: number | string;
+  title: string;
+  status: string;
+  channelId: string;
+  threadId?: string | null;
+  messageId?: string | null;
+}
+
+export interface CodexAgentOverview {
+  agent: { id: string; name: string };
+  sessions: (PersonalCodexSessionSummary & { work?: CodexOverviewWork })[];
+  works: CodexOverviewWork[];
+  answer?: string;
+  conversation?: { id: string; question: string; answer: string }[];
+  project?: string | null;
+  managedAvailable?: boolean;
+  projectManagedAvailable?: boolean;
+}
+
+export interface CodexSessionScope {
+  orgId: string;
+  agentId: string;
+  sessionId: string;
+}
+
+export interface ExternalCodexSessionScope {
+  orgId: string;
+  source: "local";
+  ref: string;
+}
+
+export type CodexControlScope = CodexSessionScope | ExternalCodexSessionScope;
+
+export interface ExternalCodexStatus {
+  available: boolean;
+  connected: boolean;
+  reason: string | null;
+  sharedAvailable?: boolean;
+  associationAvailable?: boolean;
+}
+
+export interface ExternalCodexRow {
+  ref: string;
+  title: string;
+  projectLabel: string | null;
+  updatedAt: string | null;
+  source: string;
+  observedAt: string;
+  sourceVersion: string;
+  capabilities: { history: boolean; continue: boolean };
+}
+
+export interface ExternalCodexDirectory {
+  items: ExternalCodexRow[];
+  nextCursor: string | null;
+}
+
+export interface ExternalCodexHistoryItem {
+  id: string;
+  kind: "user" | "assistant" | "command" | "files";
+  text: string;
+  truncated?: boolean;
+}
+
+export type ExternalCodexControlMode = "available" | "controlled" | "shared" | "read-only";
+
+export interface ExternalCodexHistory {
+  session: ExternalCodexRow;
+  items: ExternalCodexHistoryItem[];
+  observedAt: string;
+  nextCursor: string | null;
+  incomplete: boolean;
+  reason: string | null;
+  control: ExternalCodexControlMode;
+}
+
+export type ExternalCodexAction = "continue" | "shared" | "return-to-codex";
+
+export interface ExternalCodexTransition {
+  commandId: string;
+  sourceVersion?: string;
+}
+
+export interface ExternalCodexTransitionReceipt {
+  commandId: string;
+  status: "completed" | "failed" | "unknown";
+  state?: "attached" | "released" | "shared" | "detached" | "failed" | "unknown";
+  code?: string;
+  message?: string;
+}
+
+export interface ExternalCodexWorkLink {
+  issueId: string;
+  channelId: string;
+  threadId?: string | null;
+  messageId?: string;
+}
+
+export interface ExternalCodexAssociation {
+  agentId?: string;
+  sessionId?: string;
+  work?: ExternalCodexWorkLink;
+  summary?: string;
+  stale?: boolean;
+  linkedAt: string;
+}
+
+export interface ExternalCodexAssociationInput {
+  commandId: string;
+  sourceVersion: string;
+  agentId?: string;
+  work?: ExternalCodexWorkLink;
+  summary?: string;
+}
+
+export interface CodexShareProgress {
+  commandId: string;
+  workVersion: string;
+  text: string;
+}
+
+export interface CodexWorkSubmissionPreview {
+  work: { id: string; number: number; title: string; version: string };
+  current: { taskId: string; revision: number; state: string; requestedChanges?: string } | null;
+  delivery: { id: string; branch?: string | null; head?: string | null; digest?: string | null; files?: string[]; verified?: boolean | null } | null;
+  canSubmit: boolean;
+  reason?: string;
+}
+
+export interface CodexWorkSubmissionInput {
+  commandId: string;
+  workVersion: string;
+  expectedTaskId: string | null;
+  expectedRevision: number | null;
+  deliveryId: string;
+  summary: string;
+}
+
+export interface CodexWorkSubmissionReceipt {
+  issueId: string;
+  issueNumber: number;
+  taskId: string;
+  revision: number;
+  state: ChannelMessageTaskDispatch["state"];
 }
 
 export interface PersonalCodexModelChoice {
@@ -1781,6 +2067,12 @@ export type PreviewMeta = Record<string, unknown>;
 
 export type AuthorType = "person" | "agent";
 
+export interface PersonRequestIntent {
+  personId: string;
+  kind: "help" | "decision";
+  workRef?: string;
+}
+
 export interface ChannelMember {
   type: AuthorType;
   id: string;
@@ -1810,6 +2102,8 @@ export interface Message {
   longWork?: WorkView;
   /** Client only: an optimistic message waiting for the server, or one that failed to send. */
   local?: "pending" | "failed";
+  /** Client only: the opt-in request payload reserved with an unsent post. */
+  personRequests?: PersonRequestIntent[];
   /** Client only, on a `failed` one the server refused: why (`sendFailureText`). */
   sendFailure?: { status: number; code: string; message: string; params?: Record<string, unknown> };
   createdAt: string;
@@ -2689,6 +2983,9 @@ export interface ProposalSettingLine {
 
 export interface Proposal {
   id: string;
+  /** Members can track their request without reading private workspace snapshots. */
+  contentHidden?: boolean;
+  channelSource?: { channelId: string; threadId: string; messageId: string };
   /** The agent it changes; empty for the org context. */
   agentId: string;
   /** The agent that proposed it (older servers leave it out: `agentId`). */
@@ -2752,6 +3049,8 @@ export interface OrgSettings {
   name: string;
   /** Shared with every agent of the organization (start of every prompt). */
   context: string;
+  /** Owner opt-in for the channel board and channel agents, including connected harnesses. */
+  shareChannelContext?: boolean;
   /** Key that pays for router and summaries. */
   defaultCredentialId: string | null;
   routerModel: string | null;
@@ -3201,11 +3500,40 @@ export interface ChannelBoardItem {
   issueId?: string;
   issueNumber?: number;
   resultPreview?: string;
+  reviewer?: string;
+  reviewState?: ChannelMessageTaskDispatch["state"];
+  progressRecipientId?: string;
 }
+
+export interface WorkProgressPolicy {
+  enabled: boolean;
+  granted?: boolean;
+  revision: number;
+  expiresAt?: string | null;
+}
+
+export interface WorkProgressResult {
+  message: Message;
+  reply?: Message | null;
+}
+
+export interface ChannelAgreement {
+  messageId: string;
+  threadId: string;
+  scope: "topic" | "channel" | "suggestion";
+  text: string;
+  revision: number;
+}
+
+export type ChannelAgreementDecision = Omit<ChannelAgreement, "scope"> & {
+  scope: "topic" | "channel" | "workspace" | "dismissed";
+};
 
 export interface ChannelBoard {
   items: ChannelBoardItem[];
   hasMore: boolean;
+  context?: { background?: string; memories?: string[] };
+  agreements?: ChannelAgreement[];
 }
 
 export interface ChannelMessageTaskCandidate {
@@ -3224,10 +3552,44 @@ export interface ChannelMessageTaskInput {
 
 export interface ChannelMessageTaskDispatch {
   taskId?: string;
-  state: "todo" | "in_progress" | "done" | "failed" | "canceled";
+  state: ChannelBoardItem["state"];
+  revision?: number;
+  canAccept?: boolean;
+  canRequestChanges?: boolean;
+  canPeerReview?: boolean;
+  managedCodex?: boolean;
+  authorAgentId?: string;
+  requestedChanges?: string;
+  reviewState?: "pending" | "rework_requested" | "accepted";
+  artifact?: ChannelWorkArtifact | null;
+  basisChanged?: boolean;
+  approvedSpec?: { id: string; title: string; version: number; source?: MentionEvidenceSource };
+  peer?: { handle: string; state: ChannelBoardItem["state"]; result?: string };
+  history?: {
+    revision: number;
+    result: string;
+    requestedChanges: string;
+    artifact?: ChannelWorkArtifact | null;
+    peer?: { handle: string; result: string };
+  }[];
   errorCode?: "dispatch_failed";
   result?: string;
 }
+
+export interface ChannelWorkArtifact {
+  project: string;
+  head: string;
+  base: string;
+  digest: string;
+  files?: string[];
+  verified: boolean | null;
+}
+
+export type ChannelWorkDecision = { taskId: string; revision: number } & (
+  | { action: "peer"; agentId: string }
+  | { action: "rework"; note: string }
+  | { action: "accept" }
+);
 
 export interface ChannelMessageTaskResult {
   issue: Issue;
@@ -3649,12 +4011,13 @@ export interface MemoryUpdate {
 }
 
 /** Who a direct message is with. */
-export type DmTarget = { agentId: string; sessionId?: string } | { userId: string };
+export type DmTarget = { agentId: string; sessionId?: string; agentInbox?: true } | { userId: string };
 
 export interface OpenedDm {
   channelId: string;
   dm?: DirectMessage;
   codexSession?: PersonalCodexSessionSummary;
+  agentInbox?: boolean;
 }
 
 /** A direct conversation (`GET …/dms`). */
@@ -5809,12 +6172,23 @@ export interface Mission {
     deliveries: number;
   };
   runningTasks: number;
+  latestStep?: {
+    taskId: string;
+    trigger: string;
+    status: string;
+    createdAt: string;
+    finishedAt: string | null;
+  } | null;
+  pendingNote?: string | null;
   /** Your role in it. */
   role: MissionRole;
   /** You may start work, decide, review, pause and stop. */
   canAct: boolean;
   /** You may change who decides (the owner only). */
   canManage: boolean;
+  canDrive?: boolean;
+  canSaveWiki?: boolean;
+  basis?: SharedWorkBasis;
   /** You may close it: the owner and whoever set the goal (ADR-038 step 7). */
   canClose?: boolean;
   /** You set this goal (a member): you act and close like its owner. */
@@ -6381,6 +6755,10 @@ export type NotificationKind =
   | "issue_comment"
   | "issue_status"
   | "approval"
+  | "mission_decision"
+  | "mission_delivery"
+  | "mission_blocked"
+  | "work_review"
   | "mission_finished"
   | "mission_stopped"
   /** ADR 0053: the agent told people what a routine found. Opens its message (`source.channelId`, `messageId`). */
@@ -6654,6 +7032,10 @@ export interface NotificationSource {
   approvalId?: string;
   questionId?: string;
   missionId?: string;
+  decisionId?: string;
+  deliveryId?: string;
+  taskId?: string;
+  revision?: number;
   routineId?: string;
   /** `skill_update`: the skill. */
   skillId?: string;
@@ -6758,6 +7140,98 @@ export interface RunFailure {
   label?: string;
 }
 
+export type MentionRequestMutation = "follow_up" | "accept" | "decline" | "resolve" | "reopen";
+
+export interface MentionRequestSource {
+  channelId: string;
+  messageId: string;
+  threadId?: string | null;
+  workRef?: string;
+}
+
+export interface MentionRequest {
+  id: string;
+  kind: "mention" | "help" | "decision" | "progress";
+  state: "info" | "pending" | "accepted" | "declined" | "resolved" | "answered";
+  revision: number;
+  allowedActions: (MentionRequestMutation | "reply")[];
+  source: MentionRequestSource;
+  humanReplyId?: string;
+  proxyReplyId?: string;
+}
+
+export type MentionRequestMessage = Pick<Message, "id" | "body" | "author" | "createdAt" | "threadId">;
+export type MentionEvidenceSource = Omit<MentionRequestSource, "workRef">;
+
+export interface ConfirmedAgreement {
+  scope: "channel" | "topic";
+  text: string;
+  revision: number;
+  source: MentionEvidenceSource;
+  createdAt: string;
+}
+
+interface SharedWorkDecision {
+  question: string;
+  chosen: string;
+  source: MentionEvidenceSource;
+  revision: number | string;
+  summary?: string;
+  note?: string;
+}
+
+export interface SharedWorkBasis {
+  version?: string;
+  facts: {
+    agreements?: ConfirmedAgreement[];
+    background?: string;
+    backgroundRevision?: string;
+    memories?: string[];
+    memoryVersions?: { id: string; revision: string }[];
+    decisions?: SharedWorkDecision[];
+    discussionDecisions?: SharedWorkDecision[];
+    deliveryChanges?: { note: string; summary: string; source: MentionEvidenceSource; revision: string };
+    approvedHandoff?: {
+      id: string;
+      version: number;
+      title: string;
+      source: MentionEvidenceSource;
+      goal?: string;
+      outOfScope?: string;
+      acceptance?: string[];
+      body?: string;
+    };
+  };
+  missing?: unknown[];
+  conflicts?: unknown[];
+}
+
+export interface MentionRequestDetail {
+  request: MentionRequest;
+  message: MentionRequestMessage;
+  references: MentionRequestMessage[];
+  canDraft?: boolean;
+  workUnavailable?: boolean;
+  agreements?: ConfirmedAgreement[];
+  basis?: SharedWorkBasis;
+  work?: {
+    id: string;
+    number: number;
+    title: string;
+    status: ChannelBoardItem["state"];
+    assignee?: ChannelMember;
+    updatedAt: string;
+    source: MentionEvidenceSource;
+    submission?: {
+      taskId: string;
+      revision: number;
+      state: ChannelBoardItem["state"];
+      result?: string;
+      peer?: { state: ChannelBoardItem["state"]; result?: string };
+    };
+  };
+}
+
 export interface AppNotification {
   id: string;
   kind: NotificationKind;
@@ -6780,6 +7254,9 @@ export interface AppNotification {
    */
   feedbackable?: boolean;
   feedback?: NotificationFeedback | null;
+  request?: MentionRequest;
+  /** Informational only. The source card checks every action again. */
+  allowedActions?: string[];
 }
 
 /** "Don't notify me about this kind" / "Should have told me sooner". */

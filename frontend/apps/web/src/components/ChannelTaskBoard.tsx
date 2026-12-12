@@ -1,10 +1,12 @@
-import type { ChannelBoardItem } from "@vortoone/client";
+import type { ChannelBoard, ChannelBoardItem } from "@vortoone/client";
 import { formatFullDate, relativeTime } from "@vortoone/client/lib/format";
 import { Button, Chip, type ChipTone, EmptyState, Icon, type IconName } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "@/hooks/useEscClose";
 import { ErrorState, LoadingList } from "./Loading";
 import { SidePanel } from "./SidePanel";
+import { ChannelAgreements } from "./ChannelAgreements";
+import { WorkProgressActions } from "./WorkProgressActions";
 import "./channel-task-board.css";
 import "./threads/threads.css";
 
@@ -29,7 +31,10 @@ type OpenSource = {
 
 export interface ChannelTaskBoardProps extends OpenSource {
   channelName: string;
+  channelId: string;
+  agreements?: ChannelBoard["agreements"];
   items: readonly ChannelBoardItem[] | undefined;
+  context?: ChannelBoard["context"];
   hasMore?: boolean;
   loading?: boolean;
   refreshing?: boolean;
@@ -41,7 +46,10 @@ export interface ChannelTaskBoardProps extends OpenSource {
 /** A read-only view of tasks and runs already associated with this channel. */
 export function ChannelTaskBoard({
   channelName,
+  channelId,
+  agreements,
   items,
+  context,
   hasMore,
   loading,
   refreshing,
@@ -87,6 +95,19 @@ export function ChannelTaskBoard({
         {error && <ErrorState onRetry={onRefresh} />}
         {visibleItems && (
           <>
+            {context && (
+              <details className="channel-task-board__context">
+                <summary>{t("channelBoard.sharedContext")}</summary>
+                {context.background && <p>{context.background}</p>}
+                {context.memories?.length ? (
+                  <ul>{context.memories.map((fact, index) => <li key={index}>{fact}</li>)}</ul>
+                ) : null}
+                <p className="small muted">{t("channelBoard.contextHint")}</p>
+              </details>
+            )}
+            {agreements?.length ? (
+              <ChannelAgreements channelId={channelId} entries={agreements} onOpenMessage={openSource.onOpenMessage} />
+            ) : null}
             <dl className="channel-task-board__counts">
               {GROUPS.map((group) => (
                 <div key={group}>
@@ -104,7 +125,7 @@ export function ChannelTaskBoard({
                 <section className="channel-task-board__group" key={group}>
                   <h3>{t(`channelBoard.group.${group}`)}</h3>
                   <ul className="channel-task-board__list" role="list">
-                    {grouped[group].map((item) => <ChannelTaskRow key={item.id} item={item} {...openSource} />)}
+                    {grouped[group].map((item) => <ChannelTaskRow key={item.id} item={item} channelId={channelId} {...openSource} />)}
                   </ul>
                 </section>
               ))
@@ -117,7 +138,9 @@ export function ChannelTaskBoard({
   );
 }
 
-function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { item: ChannelBoardItem } & OpenSource) {
+function ChannelTaskRow({
+  item, channelId, onOpenThread, onOpenTask, onOpenMessage,
+}: { item: ChannelBoardItem; channelId: string } & OpenSource) {
   const { t, i18n } = useTranslation();
   const { state, title, assigneeName, updatedAt, issueNumber, threadId, messageId, resultPreview } = item;
   const task = issueNumber != null ? {
@@ -138,7 +161,9 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
     <li className="channel-task-board__row" data-state={state}>
       <div className="channel-task-board__row-head">
         <h4>{title}</h4>
-        <Chip icon={status.icon} tone={status.tone}>{t(`channelBoard.status.${state}`)}</Chip>
+        <Chip icon={status.icon} tone={status.tone}>
+          {item.kind === "run" && state === "todo" ? t("channelBoard.queued") : t(`channelBoard.status.${state}`)}
+        </Chip>
       </div>
       <div className="channel-task-board__row-meta">
         <span className="channel-task-board__row-actor">
@@ -153,6 +178,9 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
           </time>
         )}
       </div>
+      {item.reviewer && item.reviewState && (
+        <p className="small muted">{t("channelMessageTask.feedback", { name: item.reviewer })} · {t(`channelBoard.status.${item.reviewState}`)}</p>
+      )}
       {(state === "done" || state === "in_review") && resultPreview && (
         <p className="channel-task-board__result">{resultPreview}</p>
       )}
@@ -170,6 +198,9 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
             </Button>
           ))}
         </div>
+      )}
+      {item.progressRecipientId && (
+        <WorkProgressActions channelId={channelId} item={item} onOpenMessage={onOpenMessage} />
       )}
     </li>
   );

@@ -4,7 +4,7 @@
 - 频道里谁都能写：整段对话按外部内容交给 agent（包在数据边界里，执行时污点态，免确认一律失效）。
 - 回答所有人都看得到：不接私聊历史，所有者叫的也只用团队安全工具（见 agents/staff.execute_staff）。
 - 不给抓网页（网址的查询串就是外传通道），只留搜索。
-- 同一个 agent 在同一个频道里同时只做一件；发回答前再核对 agent 还在、频道没归档。
+- 同一频道内同一个 agent 串行处理不同话题的人类请求。开工和交回前都重查权限。
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ MAX_CALLS = 3
 CONTEXT_MESSAGES = 12
 CONTEXT_CHARS = 3000
 EACH_CHARS = 500
-_MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]{1,31})(?![\w-])")
+_MENTION = re.compile(r"(?<![\w.@\-])@([A-Za-z0-9][A-Za-z0-9_-]{1,31})(?![\w\-]|\.[\w.\-])")
 _BOUNDARY = re.compile(r"</?\s*vortocode_[a-z_]*\s*>", re.IGNORECASE)
 TERMINAL = _TERMINAL = {"done", "failed", "interrupted", "cancelled"}
 log = logging.getLogger(__name__)
@@ -35,6 +35,8 @@ def _clean(text: Any, limit: int) -> str:
 
 
 def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str]:
+    from src.workflow.members.profile_preferences import reserved_person_handle
+
     here = service.agents_here(actor, channel_id)
     main = MAIN_CHANNEL_AGENT in here and actor.is_owner and actor.id == views.owner_id(root)
     found: List[str] = []
@@ -42,9 +44,13 @@ def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str
         if main and handle not in here:
             if handle == views.MAIN_AGENT_HANDLE or (handle.lower() == "vortoone" and "vortoone" not in here):
                 handle = MAIN_CHANNEL_AGENT
-        if handle in here and handle not in found:
+        if handle in here and handle not in found and not reserved_person_handle(root, handle):
             found.append(handle)
     return found[:MAX_CALLS]
+
+
+def is_handoff(row):
+    return ((row.get("meta") or {}).get("specCard") or {}).get("kind") == "handoff"
 
 
 def context_lines(root: str, service, actor, channel_id: str, thread: str | None, *,
@@ -53,14 +59,30 @@ def context_lines(root: str, service, actor, channel_id: str, thread: str | None
     skip：不交给 agent 的消息 id（比如 Mission 里还没被采纳的建议）。"""
     agents = app_channels.channel_agents(root)
     names = {row["id"]: row["name"] for row in service.roster(actor, channel_id, agents=agents)}
-    rows = service.messages(actor, channel_id, thread=thread, before=source["createdAt"] if source else "",
-                            limit=CONTEXT_MESSAGES - 1 if source else CONTEXT_MESSAGES)
+    quoted = source and (source.get("meta") or {}).get("replyTo")
+    if quoted:
+        rows = service.reply_context(actor, channel_id, source["id"], limit=CONTEXT_MESSAGES - 1)
+    else:
+        rows = service.messages(actor, channel_id, thread=thread, before=source["createdAt"] if source else "",
+                                limit=CONTEXT_MESSAGES - 1 if source else CONTEXT_MESSAGES)
+        if source is not None and not thread:
+            # A fresh top-level request keeps intervening discussion, without inheriting
+            # instructions from another request. Explicit quotes use the chain above.
+            here = {handle for handle, agent in agents.items() if agent["id"] in names}
+            for index in range(len(rows) - 1, -1, -1):
+                if any(handle in here for handle in _MENTION.findall(rows[index].get("body") or "")):
+                    rows = rows[index + 1:]
+                    break
+    # Runs receive the latest approved version separately. An older handoff is not ambient chat.
+    rows = [row for row in rows if not is_handoff(row)]
     if source is not None:
         rows.append(source)
+    rows = [row for row in rows if row.get("body") and row["id"] not in skip]
     lines = [f"{_clean(names.get(row['author']['id'], '某人'), 40)}：{_clean(row['body'], EACH_CHARS)}"
-             for row in rows if row.get("body") and row["id"] not in skip]
+             for row in rows]
+    keep_root = bool(rows and (quoted or rows[0]["id"] == thread))
     while lines and sum(len(line) for line in lines) > CONTEXT_CHARS:
-        lines.pop(0)
+        lines.pop(1 if keep_root else 0)
     return lines
 
 
@@ -70,6 +92,7 @@ def clean(text: Any, limit: int) -> str:
 
 def _wiki_recall_for_channel(
     root: str, service, actor, channel_id: str, agent_id: str, query: str,
+    *, approved_page: str | None = None,
 ) -> str:
     """按双重权限交集召回相关 Wiki：公开频道仅召回全员可见页，私密/部门频道须对频道内所有人可见。"""
     from src.workflow.wiki_recall import format_wiki_recall_block, recall_wiki_for_agent
@@ -88,6 +111,7 @@ def _wiki_recall_for_channel(
             owner_id=views.owner_id(root),
             channel_member_ids=channel_members,
             channel_id=channel_id,
+            exclude_page=approved_page,
             max_pages=3,
             max_chars=2400,
             record_read=True,
@@ -99,13 +123,14 @@ def _wiki_recall_for_channel(
 
 def _prompt(
     root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str,
-    *, agent_id: str | None = None,
+    *, agent_id: str | None = None, approved_page: str | None = None,
 ) -> str:
     lines = context_lines(root, service, actor, channel_id, thread if message["threadId"] else None,
                           source=message)
     title = _clean(service.card(actor, channel_id)["name"], 80)
     wiki_block = (
-        _wiki_recall_for_channel(root, service, actor, channel_id, agent_id, str(message.get("body") or ""))
+        _wiki_recall_for_channel(root, service, actor, channel_id, agent_id, str(message.get("body") or ""),
+                                 approved_page=approved_page)
         if agent_id
         else ""
     )
@@ -143,15 +168,29 @@ def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Di
 
 
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
-           *, replayed: bool = False) -> None:
+           *, replayed: bool = False, bindings: Dict[str, Any] | None = None) -> None:
     from src.gateway.audit import append_audit
     from src.workflow.staff.service import assign_channel_mention
     agent = check_can_call(root, service, actor, channel_id, staff)
     owner = views.main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
-    prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"])
     source = {"id": channel_id, "thread": thread, "message": message["id"]}
+    from src.workflow.members.spec_cards import SpecCards
+    spec = SpecCards(service.registry.directory).by_handoff(channel_id, thread)
+    if spec:
+        if is_handoff(message) and message["meta"]["specCard"]["id"] != spec["id"]:
+            raise ValueError("这份交接已过时，请按最新批准的规格继续")
+        source["specId"] = spec["id"]
+    prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"],
+                     approved_page=spec["page"] if spec else None)
+    if reply_to := (message.get("meta") or {}).get("replyTo"):
+        from src.web import app_deliveries
+        delivery_id = app_deliveries._store(root).for_message(channel_id, thread, reply_to)
+        if delivery_id:
+            source["deliveryId"] = delivery_id
+    if bindings and any(source.get(key) != value for key, value in bindings.items()):
+        raise ValueError("原任务绑定的规格或交付已变化，请重新派发")
     author = message.get("author") or {}
     caller_agent = str(author.get("id") or "") if author.get("type") == "agent" else None
 
@@ -282,9 +321,47 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
                 app_main_channel_agent.schedule(root, service, actor, channel_id, message, thread)
             continue
         try:
+            if _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
+                continue
             _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed)
         except (ValueError, Refused, Missing, Damaged, OSError) as error:
             _say(root, channel_id, staff, thread, f"没能接这件事：{error}", f"refused:{message['id']}:{staff}")
+
+
+def _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
+    """Answer a status question using the visible channel Board, without consulting any Codex session."""
+    from src.workflow.staff.codex_session_control import enabled
+    if not enabled():
+        return False
+    from src.workflow.members.team_context import work_status_question
+
+    is_question, number = work_status_question(str(message.get("body") or ""))
+    if not is_question:
+        return False
+    from src.web import app_channel_board
+    from src.workflow.members.registry import Refused
+    from src.workflow.staff.registry import StaffRegistry
+
+    if StaffRegistry(root).member(staff)["engine"] != "codex":
+        return False
+    if not service.can_call_agents(actor, channel_id):
+        raise Refused("你在这个频道里没有叫 agent 办事的权限")
+    rows = app_channel_board.read(root, service, actor, channel_id, limit=100)["items"]
+    candidates = [row for row in rows if row.get("issueId") and (
+        str(row.get("issueNumber")) == number if number else thread in {row.get("threadId"), row.get("messageId")})]
+    labels = {"todo": "待处理", "in_progress": "进行中", "in_review": "等待复核", "done": "已完成",
+              "paused": "已暂停", "failed": "未完成", "canceled": "已取消"}
+    text = "请指定本频道可查看的工作编号。"
+    if len(candidates) == 1:
+        row = candidates[0]
+        text = f"#{row['issueNumber']} {_clean(row['title'], 120)} · {labels.get(row['state'], '请查看工作卡')}"
+
+    def authorize(state):
+        service._find(state, actor, channel_id, archived=False, joined=True, permission="talk_to_agents")
+
+    _say(root, channel_id, staff, thread, text, f"work-status:{message['id']}:{staff}",
+         reply_to=message["id"], authorize=authorize)
+    return True
 
 
 def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client: str, *, cards_of=None,
@@ -308,15 +385,30 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     from src.web.app_seat_handover import quota_of
     if quota_of(task) is not None:
         return                                  # 额度用完：换席位或挂起，说明由 app_seat_handover 发
+    from src.workflow.members.registry import Damaged, Missing, Refused
+    from src.workflow.staff.channel_context import ChannelEvidenceChanged, require_current_context
+
     reply_to = authorize = None
     if dispatch.get("channel_mention_by"):
         reply_to = where.get("message")                 # 回答挂在叫它的那条消息下面
-        if task.status == "done":
-            service = app_channels.channels(root)
-
-            def authorize(state):                       # 发起人这期间被收回了权限：结果不发进频道
-                service.check_task_mention(task, state=state)
     if task.status == "done":
+        service = app_channels.channels(root)
+
+        def authorize(state):
+            if dispatch.get("channel_mention_by"):
+                service.check_task_mention(task, state=state)
+            require_current_context(root, task, state=state)
+
+        try:
+            if dispatch.get("channel_mention_by"):
+                service.check_task_mention(task)
+            require_current_context(root, task)
+        except ChannelEvidenceChanged as error:
+            _say(root, where["id"], str(dispatch["member"]), where["thread"], str(error),
+                 f"{task.id}:{task.collaboration.get('round', 1)}:stale-evidence", reply_to=reply_to)
+            return
+        except (Damaged, Missing, Refused, OSError, ValueError):
+            return
         text = str(task.result or "").strip() or "（没有交回内容）"
     elif task.status == "cancelled":
         text = "这件事被停止了。"

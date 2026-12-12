@@ -228,6 +228,56 @@ async function parseResponse<T>(res: Response): Promise<T> {
 
 export type Requester = ReturnType<typeof createRequester>;
 
+/** Fetch SSE with the same credentials as private API reads. The caller owns the connection lifetime. */
+export function createEventRequester(options: TransportOptions = {}) {
+  const t = transport(options);
+  return async function stream<T>(path: string, receive: (event: T) => void, signal: AbortSignal): Promise<void> {
+    const response = await t.fetch(t.base + path, {
+      method: "GET",
+      headers: { ...(t.headers ? await t.headers() : {}), accept: "text/event-stream" },
+      credentials: t.credentials,
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok) await parseResponse<never>(response);
+    if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+      throw new NetworkError(new Error("Event stream unavailable"));
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let data: string[] = [];
+    let dataLength = 0;
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        buffer += decoder.decode(part.value, { stream: true });
+        let newline = buffer.indexOf("\n");
+        while (newline >= 0) {
+          const line = buffer.slice(0, newline).replace(/\r$/, "");
+          buffer = buffer.slice(newline + 1);
+          if (!line && data.length) {
+            receive(JSON.parse(data.join("\n")) as T);
+            data = [];
+            dataLength = 0;
+          } else if (line.startsWith("data:")) {
+            const text = line.slice(5).replace(/^ /, "");
+            dataLength += text.length + 1;
+            if (dataLength > 2_000_000) throw new Error("Event frame exceeds the size limit");
+            data.push(text);
+          }
+          newline = buffer.indexOf("\n");
+        }
+        if (buffer.length > 2_000_000) throw new Error("Event line exceeds the size limit");
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  };
+}
+
 /**
  * Multipart uploads (only the Drive's two file routes accept them) and raw
  * downloads (file previews). Same origin, cookie and headers as the JSON requests.

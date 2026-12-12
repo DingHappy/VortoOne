@@ -149,8 +149,7 @@ import { FeedbackMark } from "./arrival/FeedbackDialog";
 import { HarnessQuotaIndicator } from "./HarnessHubCard";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
-import { desktopMetadata } from "@/lib/desktop-metadata";
-import { isLocalCodexOwner } from "./new-agent/PersonalCodexSessions";
+import { isLocalCodexOwner, PersonalCodexSidebarSessions } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
 import { useAgentMenu, useChannelMenu, usePersonMenu } from "./entity-menus";
@@ -267,8 +266,7 @@ export function Sidebar() {
   const orgId = org.id;
   const personal = isPersonal(org);
   const dir = useDirectory(orgId);
-  const codexSessions = isLocalCodexOwner(org.role) &&
-    (desktopMetadata()?.personalOpenCodeHandoff === true || dir.agents.some((agent) => agent.personalCodex));
+  const codexSessions = isLocalCodexOwner(org.role);
   // No one else is a member (yet, or while the list loads): a personal workspace then lists no people and no #general.
   const alone = !dir.members.some((m) => m.userId !== me.user.id);
   const channels = useChannels(orgId);
@@ -1701,6 +1699,7 @@ function MoreTools({
         ))}
         {codexSessions && (
           <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }}
+            search={{ source: "local" }}
             className="ac-menu__item sidebar__more-item" onClick={() => setOpen(false)}>
             <Icon name="message" />
             <span className="ac-menu__label">{t("personalSessions.title")}</span>
@@ -1725,7 +1724,7 @@ function MoreTools({
       <div className="sidebar__more-active">
         {items.filter((id) => id !== "proposals").map(row)}
         {codexSessions && (
-          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} className="sidebar__item">
+          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ source: "local" }} className="sidebar__item">
             <Icon name="message" />
             <span className="sidebar__item-label">{t("personalSessions.title")}</span>
           </Link>
@@ -1770,6 +1769,11 @@ function AgentRow({
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
+  const hasPersonalSessions = a.personalCodex === true && isLocalCodexOwner(org.role);
+  const [expandedByUser, setExpandedByUser] = useState<boolean>();
+  const currentSession = useRouterState({ select: ({ location }) => hasPersonalSessions &&
+    location.pathname.endsWith(`/dm/agent/${a.id}`) && typeof (location.search as { sessionId?: unknown }).sessionId === "string" });
+  const expanded = expandedByUser ?? currentSession;
   const state = useStreams((st) => agentStateIn(st, a.id));
   const workingIn = useStreams((st) => agentWorkingIn(st, a.id));
   // Its presence from its work and its line (ADR 0084): the badge on its face, both in the row's title (no emoji in
@@ -1839,11 +1843,15 @@ function AgentRow({
     : [a.name, a.role, now ?? word, line?.text].filter(Boolean).join(" · ");
   const roleTag = !locked && !out;
   return (
-    <div className="sidebar__row" data-agent-row={a.id} data-live={live || undefined} data-acts={edits ? 1 : undefined}>
+    <>
+    <div className="sidebar__row" data-agent-row={a.id} data-live={live || undefined}
+      data-acts={edits || hasPersonalSessions ? Number(edits) + Number(hasPersonalSessions) : undefined}>
       <Link
         {...rowMenu}
         to="/org/$orgId/dm/agent/$agentId"
         params={{ orgId: org.id, agentId: a.id }}
+        search={hasPersonalSessions ? { agentInbox: true } : {}}
+        activeOptions={hasPersonalSessions ? { exact: true, includeSearch: true } : undefined}
         className="sidebar__item"
         title={title}
         onMouseEnter={onPrefetch}
@@ -1907,9 +1915,13 @@ function AgentRow({
           )
         )}
       </Link>
-      {edits && (
-        <span className="sidebar__row-acts">
-          <RowAction
+      {(edits || hasPersonalSessions) && (
+        <span className="sidebar__row-acts" data-codex={hasPersonalSessions || undefined}>
+          {hasPersonalSessions && <Button variant="ghost" size="sm" iconOnly
+            icon={expanded ? "chevronDown" : "chevronRight"} className="sidebar__row-menu"
+            aria-label={t("personalCodex.control.agentSessions", { agent: a.name })} aria-expanded={expanded}
+            onClick={() => setExpandedByUser(!expanded)} />}
+          {edits && <RowAction
             icon="cog"
             label={t("shell.sidebarMenu.agentSettings", { name: a.name })}
             onClick={() => {
@@ -1917,10 +1929,12 @@ function AgentRow({
               onOpen();
               void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: a.id } });
             }}
-          />
+          />}
         </span>
       )}
     </div>
+    {hasPersonalSessions && expanded && <PersonalCodexSidebarSessions agentId={a.id} />}
+    </>
   );
 }
 

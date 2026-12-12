@@ -55,6 +55,8 @@ def _bind_claude(team):
 
 
 async def test_the_owner_calls_a_claude_code_specialist_in_a_channel(team, monkeypatch):
+    from src.memory import team_memory
+    team_memory.share(team.root, "product", "优先支持小团队", "owner")
     agent_id = _bind_claude(team)
     sent = []
 
@@ -69,6 +71,7 @@ async def test_the_owner_calls_a_claude_code_specialist_in_a_channel(team, monke
     assert reply["body"] == "我看过了，没问题" and reply["author"] == {"type": "agent", "id": agent_id}
     [(harness, prompt)] = sent
     assert harness == "claude-code"
+    assert prompt.count("优先支持小团队") == 1
     assert "<vortocode_team_roles>" in prompt and "<vortocode_untrusted_memory>" in prompt
     # 频道里的人都看得到它的回答
     assert [row["body"] for row in _agent_replies(team, team.member, posted["id"])] == ["我看过了，没问题"]

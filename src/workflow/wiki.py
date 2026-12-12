@@ -849,9 +849,9 @@ class Wiki:
         self, conn, *, title: str, folder: str, tags: list[str], body: str,
         audience: dict | None = None, provenance: dict | None = None,
         rules: dict[str, Any] | None = None, attachments: dict[str, str] | None = None,
-        aliases: list[str] | None = None,
+        aliases: list[str] | None = None, page_id: str | None = None,
     ) -> dict:
-        page_id = uuid.uuid4().hex
+        page_id = page_id or uuid.uuid4().hex
         page = {"id": page_id, "title": title, "folder": folder, "tags": tags, "body": body,
                 "audience": audience, "locked": False, "pinned": False,
                 "version": 0, "createdAt": _now(), "createdBy": self.reader.author, "deletedAt": None}
@@ -870,14 +870,19 @@ class Wiki:
         self._save(conn, page)
         return page
 
-    def create(self, data: dict) -> dict:
+    def create(self, data: dict, *, mission_delivery_id: str | None = None) -> dict:
         self._require_writer()
         _fields(data, {"title", "folder", "tags", "body", "audience"})
         fields = {"title": _title(data.get("title")), "folder": _folder(data.get("folder", "")),
                   "tags": _tags(data.get("tags", [])), "body": _text(data.get("body"), MAX_BODY, "正文"),
                   "audience": _audience(data.get("audience"), self.reader)}
+        page_id = (uuid.uuid5(uuid.NAMESPACE_URL, "vortoone:mission-delivery:" + mission_delivery_id).hex
+                   if mission_delivery_id else None)
         with self._database(write=True) as conn:
-            return self._detail(conn, self._insert(conn, **fields))
+            if page_id and (existing := conn.execute("SELECT snapshot FROM pages WHERE id = ?", (page_id,)).fetchone()):
+                page = self._page(conn, json.loads(existing["snapshot"])["slug"])
+                return self._detail(conn, page)
+            return self._detail(conn, self._insert(conn, **fields, page_id=page_id))
 
     def import_notes(self, data: dict) -> dict:
         """Import only Markdown values already read by the caller, without fetching resources."""

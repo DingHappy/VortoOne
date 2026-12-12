@@ -33,7 +33,7 @@ import { siteHost } from "@vortoone/client/lib/secret-requests";
 import { isPersonal } from "@vortoone/client/lib/workspace-mode";
 import { Button, ComputerPortrait, GroupHeading, Icon, InfoHint, PresenceBadge, Switch } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { usd } from "@/components/AgentFields";
@@ -42,6 +42,7 @@ import { stepText } from "@/components/browser/BrowserCard";
 import { useAgentComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
 import { PersonalCodexQuota } from "@/components/new-agent/PersonalCodexDialog";
+import { LocalCodexAgentId } from "@/components/new-agent/PersonalCodexWorkspace";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { StatusLine } from "@/components/Presence";
@@ -82,10 +83,9 @@ export function AgentSidebar({ agent, onClose }: { agent: Agent; onClose?: () =>
       ) : (
         seesDetails(agent) && (
           <>
-            {agent.personalCodex && <PersonalCodexQuota agentId={agent.id} placement="sidebar" />}
-            <ComputerSection agent={agent} />
+            {agent.personalCodex ? <CodexWorkspaceSection agent={agent} /> : <ComputerSection agent={agent} />}
             <RoutinesSection agent={agent} />
-            <ThinksSection agent={agent} />
+            {!agent.personalCodex && <ThinksSection agent={agent} />}
             <TasksSection agent={agent} />
           </>
         )
@@ -390,6 +390,40 @@ function RoutineLine({ routine: r }: { routine: Routine }) {
         />
       )}
     </li>
+  );
+}
+
+function CodexWorkspaceSection({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const local = useContext(LocalCodexAgentId) === agent.id;
+  const project = agent.personalCodexProject;
+  if (!local) return null;
+  return (
+    <>
+      <Section title={t("personalCodex.workspace.scope")}>
+        <dl className="dm-side__facts dm-side__codex">
+          <div>
+            <dt>{t("personalCodex.workspace.local")}</dt>
+            <dd>{project ? t("personalCodex.workspace.copy", { project }) : t("personalCodex.chatOnly")}</dd>
+          </div>
+          <div>
+            <dt>{t("personalCodex.model.label")}</dt>
+            <dd>{agent.brain?.model || t("personalCodex.model.default")}</dd>
+          </div>
+          <div>
+            <dt>Codex</dt>
+            <dd>{t("personalCodex.workspace.account")}</dd>
+          </div>
+        </dl>
+        <p className="dm-side__using">
+          {project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
+        </p>
+        {!project && <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "executors" }}
+          className="ac-link small">{t("personalCodex.workspace.register")}</Link>}
+      </Section>
+      <PersonalCodexQuota agentId={agent.id} placement="sidebar" />
+    </>
   );
 }
 

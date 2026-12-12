@@ -16,7 +16,8 @@ from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, TASK_STATE_LOCK
 from src.utils.ids import typed_id
 
 _LOCK = TASK_STATE_LOCK
-_MAX_ROUNDS = 3
+MAX_ROUNDS = 3
+MANAGED_WORK_REVIEW = "managed_codex_work_review"
 _MAX_MESSAGES = 32
 logger = logging.getLogger(__name__)
 
@@ -211,7 +212,7 @@ class CollaborationService:
                 from src.workflow.tasks.model_evidence import observation
                 records = task.collaboration.setdefault("model_observations", [])
                 records.append(observation(task, model_observation))
-                task.collaboration["model_observations"] = records[-_MAX_ROUNDS:]
+                task.collaboration["model_observations"] = records[-MAX_ROUNDS:]
             self._message(task, "submitted" if task.status == "done" else task.status,
                           task.collaboration["assignee"], task.error or task.result)
             return self._save(task)
@@ -223,7 +224,7 @@ class CollaborationService:
         with _LOCK:
             task = self._load(task_id, expected_round)
             dispatch = task.collaboration.get("dispatch", {})
-            if (dispatch.get("source") == "staff" and dispatch.get("delivery") == "review"
+            if (dispatch.get("source") in {"staff", MANAGED_WORK_REVIEW} and dispatch.get("delivery") == "review"
                     and verdict == "accept" and not owner_approved):
                 raise CollaborationConflict("专员的要验收任务必须由主人确认通过")
             desired = "accepted" if verdict == "accept" else "rework_requested"
@@ -240,6 +241,41 @@ class CollaborationService:
             self._message(task, verdict, task.owner_session, note)
             return self._save(task)
 
+    def submit_managed_work_review(self, task_id, title, member_id, where, summary, receipt, *, expected_round):
+        """Save a selected delivery as one completed review revision, without scheduling execution."""
+        with _LOCK:
+            if expected_round is None:
+                if not typed_id(task_id, "task") or self.ledger.load(task_id, strict_io=True) is not None:
+                    raise CollaborationConflict("工作已有交付记录")
+                task = BackgroundTask.new("delegation", _text(title, 4000), tid=task_id,
+                                          owner_session=self.owner_identity())
+                task.collaboration = {
+                    "assignee": member_id, "round": 1, "acceptance": [], "messages": [], "message_seq": 0,
+                    "tainted": True, "task_type": "analysis", "managed_work_reviews": [],
+                    "dispatch": {"source": MANAGED_WORK_REVIEW, "delivery": "review", "member": member_id,
+                                 "channel": where},
+                }
+                self._message(task, "assigned", task.owner_session, title)
+            else:
+                task = self._load(task_id, expected_round)
+                dispatch = task.collaboration["dispatch"]
+                old_source = {key: value for key, value in dispatch["channel"].items() if key != "specId"}
+                new_source = {key: value for key, value in where.items() if key != "specId"}
+                if (dispatch["source"] != MANAGED_WORK_REVIEW or old_source != new_source
+                        or dispatch["member"] != member_id or task.status != "done"
+                        or task.collaboration["review"] != "rework_requested"):
+                    raise CollaborationConflict("只能为已退回且来源未变化的交付提交修订")
+                if expected_round >= MAX_ROUNDS:
+                    raise CollaborationConflict("已达到修订轮次上限")
+                task.collaboration["round"] = expected_round + 1
+                dispatch["channel"] = where
+            record = {**receipt, "revision": task.collaboration["round"], "origin": where}
+            task.collaboration["managed_work_reviews"].append(record)
+            task.status, task.result, task.error = "done", _text(summary, 8000), ""
+            task.collaboration["review"] = "pending"
+            self._message(task, "submitted", task.owner_session, task.result)
+            return self._save(task)
+
     def record_model_progress(self, task_id: str, expected_round: int, metrics: dict) -> BackgroundTask:
         """Keep spent effort when a worker durably yields for an answer."""
         from src.workflow.tasks.model_evidence import observation
@@ -249,7 +285,7 @@ class CollaborationService:
             records = task.collaboration.setdefault("model_observations", [])
             if task.status != "blocked" or any(item["round"] == expected_round for item in records):
                 raise CollaborationConflict("只能记录当前等待回答轮次的一次用量")
-            task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-_MAX_ROUNDS:]
+            task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-MAX_ROUNDS:]
             return self._save(task)
 
     def ask_question(self, task_id: str, expected_round: int, question: str,
@@ -312,7 +348,7 @@ class CollaborationService:
         number = task.collaboration["round"]
         if task.collaboration["review"] == "accepted":
             raise CollaborationConflict("任务已验收；新的工作请创建新任务")
-        if number >= _MAX_ROUNDS:
+        if number >= MAX_ROUNDS:
             raise CollaborationConflict("已达到 3 轮执行上限，请交由用户决策")
         task.collaboration["round"] = number + 1
         task.collaboration["review"] = "not_submitted"

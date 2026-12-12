@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.utils.state_dir import state_dir
+from src.workflow.tasks.tasks import TASK_STATE_LOCK
 
 STAGES = ("todo", "in_progress", "in_review", "done", "canceled")
 PRIORITIES = ("low", "normal", "high")
@@ -91,6 +92,8 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
     state TEXT NOT NULL DEFAULT 'todo',
     submitted INTEGER NOT NULL DEFAULT 0,
     follow_dispatch INTEGER NOT NULL DEFAULT 1,
+    revision INTEGER NOT NULL DEFAULT 1,
+    review_actor_id TEXT,
     PRIMARY KEY (actor_id, client_id)
 );
 """
@@ -98,6 +101,10 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
 
 class BoardError(ValueError):
     """形状不对或引用不存在。"""
+
+
+class WorkChanged(BoardError):
+    """The channel work or its submitted version changed while a decision was pending."""
 
 
 class CriterionChanged(BoardError):
@@ -181,6 +188,15 @@ class Board:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.executescript("BEGIN;" + _SCHEMA + "COMMIT;")
+                task_columns = {col["name"] for col in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+                if not {"revision", "review_actor_id"} <= task_columns:
+                    conn.execute("BEGIN IMMEDIATE")
+                    task_columns = {col["name"] for col in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+                    if "revision" not in task_columns:
+                        conn.execute("ALTER TABLE channel_message_tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+                    if "review_actor_id" not in task_columns:
+                        conn.execute("ALTER TABLE channel_message_tasks ADD COLUMN review_actor_id TEXT")
+                    conn.commit()
                 if write:
                     conn.execute("BEGIN IMMEDIATE")
                 if conn.execute("SELECT count(*) FROM columns").fetchone()[0] == 0:
@@ -208,6 +224,28 @@ class Board:
     def issue(self, issue_id: str) -> Dict[str, Any]:
         with self._db() as conn:
             return self._issue(conn, issue_id)
+
+    @contextmanager
+    def _readonly(self):
+        if self.path.is_symlink():
+            raise BoardError("看板记录不能是符号链接")
+        if not self.path.is_file():
+            yield None
+            return
+        try:
+            with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+                conn.row_factory = sqlite3.Row
+                yield conn
+        except sqlite3.Error as error:
+            raise BoardError("看板记录暂时不可用") from error
+
+    def read_issue(self, issue_id: str) -> Dict[str, Any] | None:
+        """Look up an exact issue without initializing a missing board."""
+        try:
+            with self._readonly() as conn:
+                return self._issue(conn, issue_id) if conn is not None else None
+        except NotFound:
+            return None
 
     def _issue(self, conn: sqlite3.Connection, issue_id: str) -> Dict[str, Any]:
         row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
@@ -367,19 +405,80 @@ class Board:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
 
-    def message_task_progress(self, issue_id, task_id, state):
+    def read_message_task(self, issue_id):
+        """Look up the dispatch receipt without migrating a legacy board."""
+        with self._readonly() as conn:
+            if conn is None or not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                                               " AND name = 'channel_message_tasks'").fetchone():
+                return None
+            row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+            return {"revision": 1, **dict(row)} if row is not None else None
+
+    def waiting_message_tasks(self, *, actor_id=None):
+        """Read all current submissions for the owner or the original initiator."""
+        if self.path.is_symlink():
+            raise BoardError("看板记录不能是符号链接")
+        if not self.path.is_file():
+            return []
+        with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                                " AND name = 'channel_message_tasks'").fetchone():
+                return []
+            task_columns = {column["name"] for column in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+            revision = "j.revision" if "revision" in task_columns else "1"
+            review_actor = "COALESCE(j.review_actor_id, j.actor_id)" if "review_actor_id" in task_columns else "j.actor_id"
+            sql = (f"SELECT i.*, j.actor_id, j.task_id, j.follow_dispatch, {review_actor} AS review_actor_id,"
+                   f" {revision} AS dispatch_revision FROM channel_message_tasks j JOIN issues i ON i.id = j.issue_id"
+                   " WHERE j.follow_dispatch = 1 AND j.state = 'in_review' AND j.task_id IS NOT NULL")
+            if actor_id is not None:
+                sql += f" AND {review_actor} = ?"
+            return [(self._row(row), {"actor_id": row["actor_id"], "task_id": row["task_id"],
+                     "review_actor_id": row["review_actor_id"],
+                     "revision": row["dispatch_revision"], "follow_dispatch": row["follow_dispatch"]})
+                    for row in conn.execute(sql, () if actor_id is None else (actor_id,))]
+
+    @contextmanager
+    def message_task_write(self, issue_id):
+        """Keep the issue and its current review pointer stable through a ledger update."""
+        with self._db(write=True) as conn:
+            issue = self._issue(conn, issue_id)
+            row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+            yield conn, issue, dict(row) if row is not None else None
+
+    def attach_managed_review(self, conn, issue, task_id, revision, actor_id):
+        """Attach an owner-confirmed public revision without altering who created the issue."""
+        issue_id = issue["id"]
+        conn.execute(
+            "INSERT INTO channel_message_tasks(actor_id, client_id, fingerprint, issue_id, task_id, state, "
+            "submitted, follow_dispatch, revision, review_actor_id) VALUES (?, ?, ?, ?, ?, 'in_review', 1, 1, ?, ?) "
+            "ON CONFLICT(issue_id) DO UPDATE SET task_id = excluded.task_id, state = 'in_review', submitted = 1, "
+            "follow_dispatch = 1, revision = excluded.revision, review_actor_id = excluded.review_actor_id",
+            (actor_id, f"managed-review:{issue_id}", task_id, issue_id, task_id, revision, actor_id),
+        )
+        criteria = [{**item, "done": False, "doneBy": None} for item in issue["criteria"]]
+        conn.execute("UPDATE issues SET criteria = ?, status = 'in_review', column_id = ?, updated = ? WHERE id = ?",
+                     (json.dumps(criteria), self._column_for(conn, "in_review"), _now(), issue_id))
+
+    def message_task_progress(self, issue_id, task_id, state, *, revision=1):
         """Record the real run without resetting a later explicit board move or reassignment."""
         with self._db() as conn:
             if not conn.in_transaction:
                 conn.execute("BEGIN IMMEDIATE")
             found = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ? AND task_id = ?",
                                  (issue_id, task_id)).fetchone()
-            if found is None:
+            if found is None or revision < found["revision"]:
                 return
-            conn.execute("UPDATE channel_message_tasks SET state = ?, submitted = 1 WHERE issue_id = ?",
-                         (state, issue_id))
+            conn.execute("UPDATE channel_message_tasks SET state = ?, submitted = 1, revision = ? WHERE issue_id = ?",
+                         (state, revision, issue_id))
             if found["follow_dispatch"]:
-                stage = state if state in STAGES else "todo"
+                if revision > found["revision"]:
+                    criteria = self._issue(conn, issue_id)["criteria"]
+                    for item in criteria:
+                        item["done"] = False
+                        item["doneBy"] = None
+                    conn.execute("UPDATE issues SET criteria = ? WHERE id = ?", (json.dumps(criteria), issue_id))
+                stage = "in_progress" if state == "paused" else state if state in STAGES else "todo"
                 conn.execute("UPDATE issues SET status = ?, column_id = ?, updated = ? WHERE id = ? AND status != ?",
                              (stage, self._column_for(conn, stage), _now(), issue_id, stage))
 
@@ -480,7 +579,7 @@ class Board:
             raise BoardError(f"这些字段这里不能改：{sorted(set(patch) - allowed)}")
         changes: Dict[str, Any] = {}
         events: List[tuple] = []
-        with self._db(write=True) as conn:
+        with TASK_STATE_LOCK, self._db(write=True) as conn:
             current = self._issue(conn, issue_id)
             if "title" in patch:
                 changes["title"] = _text(patch["title"], MAX_TITLE, "标题", required=True)
@@ -544,15 +643,30 @@ class Board:
                 if "columnId" not in patch:
                     changes["column_id"] = self._column_for(conn, stage)
             if stage is not None:
+                if stage == "done" and current["status"] != "done" and conn.execute(
+                    "SELECT 1 FROM channel_message_tasks WHERE issue_id = ? AND task_id IS NOT NULL"
+                    " AND follow_dispatch = 1 AND state != 'done'", (issue_id,)
+                ).fetchone():
+                    raise BoardError("请先在任务详情中验收智能体交回的结果")
                 changes["status"] = stage
                 if stage != current["status"]:
                     events.append(("status_changed", f"moved it to {stage}", {"from": current["status"], "to": stage}))
             if not changes:
                 return current
+            reassigning = "assignee" in patch and patch["assignee"] != current["assignee"]
+            # A rank-only drag also submits the existing column. Keep its review attached.
+            detaching = reassigning or (stage is not None and stage != current["status"])
+            if detaching:
+                managed_review = conn.execute(
+                    "SELECT review_actor_id FROM channel_message_tasks WHERE issue_id = ? "
+                    "AND follow_dispatch = 1 AND review_actor_id IS NOT NULL AND state != 'done'", (issue_id,),
+                ).fetchone()
+                if managed_review and author["id"] != managed_review["review_actor_id"]:
+                    raise BoardError("只有确认交付的所有者能移交待验收的工作")
             changes["updated"] = _now()
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))
-            if stage is not None or ("assignee" in patch and patch["assignee"] != current["assignee"]):
+            if detaching:
                 conn.execute("UPDATE channel_message_tasks SET follow_dispatch = 0 WHERE issue_id = ?", (issue_id,))
             for event, text, params in events:
                 self._event(conn, issue_id, author, event, text,
@@ -570,7 +684,7 @@ class Board:
                       expected_text: Any = None) -> Dict[str, Any]:
         if type(done) is not bool:
             raise BoardError("done 要是布尔值")
-        with self._db(write=True) as conn:
+        with TASK_STATE_LOCK, self._db(write=True) as conn:
             criteria = self._issue(conn, issue_id)["criteria"]
             found = next((item for item in criteria if item["id"] == criterion_id), None)
             if found is None:
@@ -582,7 +696,7 @@ class Board:
             return self._issue(conn, issue_id)
 
     def delete(self, issue_id: str) -> None:
-        with self._db(write=True) as conn:
+        with TASK_STATE_LOCK, self._db(write=True) as conn:
             # An upgraded board may delete its highest legacy number before allocating a new one.
             self._keep_issue_number(conn, self._issue(conn, issue_id)["number"])
             conn.execute("UPDATE issues SET parent_id = NULL WHERE parent_id = ?", (issue_id,))

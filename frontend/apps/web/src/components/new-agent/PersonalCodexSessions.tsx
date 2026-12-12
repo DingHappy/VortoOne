@@ -3,7 +3,7 @@ import { DEFAULT_CODEX_SESSION } from "@vortoone/client/lib/personal-codex-sessi
 import { isLoopback } from "@vortoone/client/lib/server";
 import { Button, Menu, MenuHeading, MenuItem, MenuSeparator } from "@vortoone/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
@@ -18,15 +18,41 @@ export function isLocalCodexOwner(role: string): boolean {
 export function usePersonalCodexSessions(agentId?: string) {
   const { org, me } = useOrg();
   const api = useApi();
-  const queryKey = [...keys.org(org.id), "personal-codex-agent", me.user.id, agentId, "sessions"] as const;
+  const queryKey = keys.codexSessionDirectory(org.id, agentId, me.user.id);
   const query = useQuery({
     queryKey,
     enabled: Boolean(agentId) && isLocalCodexOwner(org.role),
-    queryFn: () => api.agents.personalCodexSessions(org.id, agentId ?? ""),
+    queryFn: () => api.agents.personalCodexSessionDirectory(org.id, agentId ?? ""),
     retry: false,
     refetchInterval: (state) => state.state.status === "error" ? false : 8_000,
   });
   return { query, queryKey };
+}
+
+export function PersonalCodexSidebarSessions({ agentId }: { agentId: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const { query } = usePersonalCodexSessions(agentId);
+  const sessions = query.data?.sessions.filter(({ archived }) => !archived) ?? [];
+  return (
+    <div className="personal-codex-sidebar" aria-label={t("personalCodex.sessions.title")}>
+      {query.isPending && <span className="small muted" role="status">{t("common.loading")}</span>}
+      {query.isError && <Button size="sm" variant="ghost" onClick={() => void query.refetch()}>{t("common.retry")}</Button>}
+      {sessions.map((session) => (
+        <Link key={session.id} className="sidebar__item personal-codex-sidebar__session"
+          to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId }} search={{ sessionId: session.id }}
+          activeOptions={{ exact: true, includeSearch: true }}>
+          <span>{session.title || t("personalCodex.sessions.original")}</span>
+          {session.runtimeStatus ? <small>{t(`personalCodex.control.status.${session.runtimeStatus}`)}</small> :
+            session.running && <small>{t("personalCodex.sessions.running")}</small>}
+        </Link>
+      ))}
+      <Link className="sidebar__item personal-codex-sidebar__session" to="/org/$orgId/codex-sessions"
+        params={{ orgId: org.id }} search={{ agentId, create: true }}>
+        <span>＋ {t("personalCodex.sessions.new")}</span>
+      </Link>
+    </div>
+  );
 }
 
 export function PersonalCodexSessionPicker({ agentId, current, sessions }: {

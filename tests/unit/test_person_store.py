@@ -64,7 +64,9 @@ def test_removed_member_without_personal_space_still_has_phones_and_mentions_pur
     app_mentions.save(
         root,
         Principal(MEMBER, ana.member_id, root),
-        [{"_message": "msg-1", "readAt": "2026-11-30T00:00:00Z", "doneAt": None, "snoozedUntil": None}],
+        [{"id": app_mentions.notice_id("msg-1"), "_message": "msg-1",
+          "readAt": "2026-11-30T00:00:00Z", "doneAt": None, "snoozedUntil": None}],
+        field="readAt",
     )
     assert not person_store.member_space_dir(root, ana.member_id).exists()
     assert devices_directory(root, ana.member_id).exists()

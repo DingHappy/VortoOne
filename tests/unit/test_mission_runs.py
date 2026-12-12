@@ -6,6 +6,7 @@
 import asyncio
 import sqlite3
 from contextlib import closing
+from threading import Event
 
 import pytest
 
@@ -166,11 +167,16 @@ async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
 async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
     mission.seen.release = asyncio.Event()
     mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
+    assert mission.member.patch(mission.base + "/me", json={"handle": "mission-listener"}).status_code == 200
+    text = "@mission-listener 记得看一下客服那边的反馈"
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _until(lambda: _get(mission)["runningTasks"] == 1)
-        sent = await owner.post(mission.route + "/messages", json={"text": "记得看一下客服那边的反馈"})
+        body = {"text": text, "clientId": "owner-feedback"}
+        sent = await owner.post(mission.route + "/messages", json=body)
         assert sent.status_code == 200 and sent.json() == {"delivered": False}     # 正在做：下一步读到
+        retried = await owner.post(mission.route + "/messages", json=body)
+        assert retried.status_code == 200 and retried.json() == sent.json()
         assert (await owner.post(mission.route + "/pause", json={})).status_code == 200
         mission.seen.release.set()
         await _settled(mission, "paused")
@@ -181,7 +187,11 @@ async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
     assert late.status_code == 409 and late.json()["error"]["code"] == "mission.wrong_status"
     texts = [row["body"] for row in mission.owner.get(mission.channel + "/messages",
                                                       params={"threadId": mission.thread}).json()["messages"]]
-    assert "记得看一下客服那边的反馈" in texts and "还在吗" not in texts
+    assert texts.count(text) == 1 and "还在吗" not in texts
+    inbox = mission.member.get(mission.base + "/notifications", params={"filter": "mentions"})
+    assert inbox.status_code == 200, inbox.text
+    [mention] = [item for item in inbox.json()["items"] if item["source"].get("threadId") == mission.thread]
+    assert mention["latest"]["text"] == text and mention["request"]["state"] == "info"
 
 
 async def test_a_forged_boundary_in_the_thread_stays_inside_the_data_marker(mission):
@@ -263,6 +273,141 @@ async def test_restart_launches_the_claimed_next_step_exactly_once(mission, monk
         await app_missions.sweep(mission.root)
         assert {task.id for task in _steps(mission)} == {first.id, next_step["task_id"]}
         assert len(mission.seen.prompts) == 2
+
+
+@pytest.mark.parametrize("action", ["decision", "changes"])
+async def test_restart_preserves_the_next_step_after_a_human_outcome(mission, monkeypatch, action):
+    from src.web.routers.app_api import missions as mission_routes
+    from tests.unit.test_mission_cards import ASK, DELIVER
+
+    class RestartBeforeDispatch(Exception):
+        pass
+
+    async def interrupt_launch(*args, **kwargs):
+        raise RestartBeforeDispatch
+
+    first_tools = [("goal_plan", {"items": PLAN_A}), ASK] if action == "decision" else [
+        ("goal_plan", {"items": PLAN_DONE}), DELIVER,
+    ]
+    mission.script.extend([(first_tools, "请看一下"), ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "做完了")])
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        if action == "decision":
+            await _note(mission, "拍板")
+            [card] = (await owner.get(mission.route + "/decisions")).json()["decisions"]
+            card_path, body = f"/decisions/{card['id']}/choose", {"option": "问卷"}
+        else:
+            await _settled(mission, "awaiting_close")
+            [card] = (await owner.get(mission.route + "/deliveries")).json()
+            card_path, body = f"/deliveries/{card['id']}/changes", {"note": "按周汇总"}
+        [first] = _steps(mission)
+        with monkeypatch.context() as fault:
+            fault.setattr(mission_routes, "_mission_chat_ready", interrupt_launch)
+            with pytest.raises(RestartBeforeDispatch):
+                await owner.post(mission.route + card_path, json=body)
+
+        if action == "decision":
+            [decided] = (await owner.get(mission.route + "/decisions")).json()["decisions"]
+            assert decided["chosen"] == "问卷"
+        else:
+            [decided] = (await owner.get(mission.route + "/deliveries")).json()
+            assert decided["status"] == "changes_requested" and decided["note"] == "按周汇总"
+        store = app_missions.runs(mission.root)
+        steps = store.open_steps(mission.mission["id"])
+        assert len(steps) == 1, "the accepted outcome has no durable continuation"
+        [claimed] = steps
+        assert claimed["launch_ready"] and claimed["trigger"] == action
+        assert TaskLedger(mission.root).load(claimed["task_id"]) is None
+        assert _get(mission)["latestStep"] == {
+            "taskId": claimed["task_id"], "trigger": action, "status": "queued",
+            "createdAt": claimed["created"], "finishedAt": None,
+        }
+
+        await app_missions.sweep(mission.root)
+        await _settled(mission, "awaiting_close")
+        await app_missions.sweep(mission.root)
+        assert {task.id for task in _steps(mission)} == {first.id, claimed["task_id"]}
+        assert len(mission.seen.prompts) == 2
+        assert next(iter(body.values())) in mission.seen.prompts[1]
+        assert _get(mission)["latestStep"]["status"] == "done"
+
+
+async def test_requesting_changes_before_the_publishing_step_settles_still_continues(mission, monkeypatch):
+    from tests.unit.test_mission_cards import DELIVER
+
+    published = Event()
+    finish = Event()
+    post_cards = app_missions.post_cards
+
+    def hold_after_publication(*args):
+        post_cards(*args)
+        published.set()
+        assert finish.wait(10)
+
+    monkeypatch.setattr(app_missions, "post_cards", hold_after_publication)
+    mission.script.extend([([("goal_plan", {"items": PLAN_DONE}), DELIVER], "交付") for _ in range(2)])
+    async with _client(mission) as owner:
+        try:
+            assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+            await _until(published.is_set)
+            [card] = (await owner.get(mission.route + "/deliveries")).json()
+            changed = await owner.post(f"{mission.route}/deliveries/{card['id']}/changes", json={"note": "按周汇总"})
+            assert changed.status_code == 200, changed.text
+            assert len(_steps(mission)) == 1
+        finally:
+            finish.set()
+        await _settled(mission, "awaiting_close")
+        assert len(_steps(mission)) == 2
+        assert "按周汇总" in mission.seen.prompts[1]
+        assert _get(mission)["latestStep"]["trigger"] == "changes"
+
+
+async def test_two_deciders_compete_for_one_continuation(mission):
+    from tests.unit.test_mission_cards import ASK, DELIVER
+    from tests.unit.test_mission_people import _name_decider
+
+    member = _name_decider(mission)
+    mission.script.extend([
+        ([("goal_plan", {"items": PLAN_A}), ASK], "需要拍板"),
+        ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "做完了"),
+    ])
+    async with _client(mission) as owner, _client(mission, member) as decider:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        # The ordinary reply also says 拍板 and can arrive before the decision card.
+        await _note(mission, app_missions._PAUSE_NOTES["waiting"])
+        [card] = (await decider.get(mission.route + "/decisions")).json()["decisions"]
+        path = f"{mission.route}/decisions/{card['id']}/choose"
+        outcomes = await asyncio.gather(owner.post(path, json={"option": "客服"}),
+                                        decider.post(path, json={"option": "问卷"}))
+        assert sorted(response.status_code for response in outcomes) == [200, 409]
+        winner = next(response.json() for response in outcomes if response.status_code == 200)
+        replay = await owner.post(path, json={"option": winner["chosen"]})
+        assert replay.status_code == 200 and replay.json() == winner
+        await _settled(mission, "awaiting_close")
+    assert len(_steps(mission)) == 2 and len(mission.seen.prompts) == 2
+    assert f'"chosen": "{winner["chosen"]}"' in mission.seen.prompts[1]
+
+
+async def test_decision_can_be_taken_when_the_original_agent_cannot_start(mission, monkeypatch):
+    from tests.unit.test_mission_cards import ASK
+
+    def agent_unavailable(*args):
+        raise ValueError("执行端暂时离线")
+
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK], "需要拍板"))
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await _note(mission, app_missions._PAUSE_NOTES["waiting"])
+        monkeypatch.setattr(app_missions, "check_startable", agent_unavailable)
+        [card] = (await owner.get(mission.route + "/decisions")).json()["decisions"]
+        choice = await owner.post(f"{mission.route}/decisions/{card['id']}/choose", json={"option": "问卷"})
+        assert choice.status_code == 200 and choice.json()["chosen"] == "问卷"
+        view = await _settled(mission, "paused")
+        assert view["pending"]["decisions"] == 0
+        assert view["latestStep"]["status"] == "not_started" and view["pendingNote"]
+        await _note(mission, "执行端暂时离线")
+        await app_missions.sweep(mission.root)
+    assert len(_steps(mission)) == 1 and len(mission.seen.prompts) == 1
 
 
 async def test_restart_pauses_an_old_idle_mission_and_respects_a_user_pause(mission):

@@ -54,7 +54,7 @@ def _roster(root: str, service, actor, channel_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
-def _post(grant: TeamGrant, text: str) -> Dict[str, Any]:
+def _post(grant: TeamGrant, text: str, *, authorize=None) -> Dict[str, Any]:
     from src.gateway.audit import append_audit
     from src.web import app_channels
     from src.workflow.members.registry import Damaged, Missing, Refused
@@ -65,7 +65,7 @@ def _post(grant: TeamGrant, text: str) -> Dict[str, Any]:
     try:
         message = app_channels.channels(grant.root).post_as_agent(
             grant.channel_id, grant.staff, agent_id, body, thread=grant.thread or None,
-            client=f"team-tool:{grant.task_id}:{grant.posts}")
+            client=f"team-tool:{grant.task_id}:{grant.posts}", authorize=authorize)
     except (Missing, Damaged, Refused, OSError, ValueError) as error:
         return _fail(f"没有发出去：{error}")
     append_audit(grant.root, {"category": "decision", "decision": "allowed", "decision_source": "agent",
@@ -132,10 +132,36 @@ async def handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str,
 def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     from src.web import app_channel_agents, app_channels
     from src.workflow.members.registry import Damaged, Missing, Refused
+    from src.workflow.members.team_context import read_context
+    from src.workflow.staff.channel_context import context_actor, require_current_context
+    from src.workflow.tasks.tasks import TaskLedger
+
     service = app_channels.channels(grant.root)
     actor = _actor(grant)
     agent_id = views.member_agent_id(grant.root, grant.staff)
     try:
+        task = TaskLedger(grant.root).load(grant.task_id, strict_io=True)
+
+        def authorize(state):
+            if not service.can_call_agents(actor, grant.channel_id):
+                raise Refused("发起人已经不能在这个频道里叫智能体办事")
+            if task is not None:
+                dispatch = task.collaboration["dispatch"]
+                where = dispatch["channel"]
+                if (dispatch["member"], where["id"], where["thread"]) != (grant.staff, grant.channel_id, grant.thread):
+                    raise Refused("当前工具与原任务的范围不匹配")
+                original = context_actor(grant.root, task)
+                if (actor.kind, actor.id) != (original.kind, original.id):
+                    raise Refused("任务的发起身份已变化")
+                if dispatch.get("channel_mention_by"):
+                    service.check_task_mention(task, state=state)
+                require_current_context(grant.root, task, state=state)
+            if grant.spec_id or grant.delivery_id:
+                bound = {"id": grant.channel_id, "thread": grant.thread,
+                         "specId": grant.spec_id, "deliveryId": grant.delivery_id}
+                read_context(grant.root, actor, bound, full_spec=False, state=state)
+
+        authorize(None)
         if name == "team_roles":
             from src.web.app_team_cards import channel_block
             return _ok(channel_block(grant.root, service, actor, grant.channel_id, agent_id))
@@ -146,10 +172,16 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
                        + "\n".join(lines) + "\n</vortocode_untrusted_memory>")
         if name in ("read_spec", "draft_spec", "submit_spec", "request_spec_change"):
             from src.web import app_specs
-            return app_specs.team_tool(grant, name, args)
+            result = app_specs.team_tool(grant, name, args, authorize=authorize)
+            if name == "read_spec" and not result["isError"]:
+                authorize(None)
+            return result
         if name in ("read_delivery", "report_verdict"):
             from src.web import app_verdicts
-            return app_verdicts.team_tool(grant, name, args)
+            result = app_verdicts.team_tool(grant, name, args, authorize=authorize)
+            if name == "read_delivery" and not result["isError"]:
+                authorize(None)
+            return result
         if name in ("read_discussion", "report_critique", "submit_memo"):
             from src.web import app_discussions
             return app_discussions.team_tool(grant, name, args)
@@ -157,7 +189,7 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             return _goal_tool(grant, name, args)
         rows = _roster(grant.root, service, actor, grant.channel_id)
         if name == "post":
-            return _post(grant, args["text"])
+            return _post(grant, args["text"], authorize=authorize)
         if name == "hand_off":
             try:
                 handles, notes = _resolve_targets(grant, rows, args["to"])
@@ -170,7 +202,7 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             if acceptance:
                 lines.append("验收标准：")
                 lines.extend(f"- {item}" for item in acceptance)
-            return _post(grant, "\n".join(lines))
+            return _post(grant, "\n".join(lines), authorize=authorize)
         if name == "ask_decision":
             who = _decider(grant, rows)
             lines = [("【请拍板】" + (f"@{who} " if who else "")) + _text(args["question"])]
@@ -178,7 +210,7 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             if options:
                 lines.append("可选的做法：")
                 lines.extend(f"{index}. {item}" for index, item in enumerate(options, 1))
-            result = _post(grant, "\n".join(lines))
+            result = _post(grant, "\n".join(lines), authorize=authorize)
             if not result["isError"]:
                 result["text"] += f"已请 {('@' + who) if who else '所有者'} 拍板；拿到答复前不要替人决定。"
             return result

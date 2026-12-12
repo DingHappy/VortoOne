@@ -13,6 +13,7 @@ from src.web import app_members
 from src.workflow.members import member_inbox
 from tests.unit.test_member_agents import OWNER_P, _join, home  # noqa: F401 - pytest fixture
 from tests.unit.test_mobile_push import _key_pair
+from tests.unit.test_team_channels import _create
 
 
 @pytest.fixture
@@ -55,6 +56,26 @@ def test_a_paired_phone_reads_only_its_members_inbox(home, phones_on, phone):
     item = shown.json()["items"][0]["id"]
     assert phone.post("/api/mobile/member/inbox/read", headers=headers, json={"ids": [item]}).status_code == 200
     assert phone.get("/api/mobile/member/inbox", headers=headers).json()["items"][0]["readAt"] is not None
+
+
+def test_paired_phone_read_keeps_the_explicit_request_pending(home, phones_on, phone):
+    ana = _join(home)
+    channel = _create(home, "手机查看", people=[ana.member_id])
+    headers = _pair(home, ana, phone)
+    posted = home["owner"].post(f"{channel}/messages", json={
+        "body": f"@{ana.member_id} 今天能确认吗？",
+        "personRequests": [{"personId": ana.member_id, "kind": "decision"}],
+    })
+    assert posted.status_code == 200, posted.text
+    inbox = "/api/mobile/member/inbox"
+    item, = phone.get(inbox, headers=headers).json()["items"]
+    assert item["source"]["messageId"] == posted.json()["id"] and item["readAt"] is None
+    assert phone.post(f"{inbox}/read", headers=headers, json={"ids": [item["id"]]}).status_code == 200
+    result = phone.get(inbox, headers=headers).json()
+    assert result["items"][0]["readAt"] and result["items"][0]["request"]["state"] == "pending"
+    assert result["counts"]["waiting"] == 1
+    assert ana.post(f"{channel}/leave").status_code == 204
+    assert phone.get(inbox, headers=headers).json()["items"] == []
 
 
 def test_requests_without_a_valid_member_phone_are_refused(home, phones_on, phone):

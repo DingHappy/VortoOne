@@ -59,12 +59,15 @@ import { IssueWorkBlock } from "@/components/BackgroundWork";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
 import { GitHubMark } from "@/components/GitHubMark";
 import { IssueFiles, useIssueFileEntries } from "@/components/IssueFiles";
+import { ChannelWorkReview } from "@/components/ChannelWorkReview";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
 import { IssueWhoSeesDialog, WhoSeesButton } from "@/components/WhoSees";
 import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { usePersonalView } from "@/hooks/usePersonalView";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import {
   columnIdOf,
@@ -326,11 +329,11 @@ export function IssueDetails({
         <TabPanel value="details">
           <WorkBox issue={i} />
           <IssueWorkBlock issue={i} />
+          {i.source.type === "message" && i.channelId && isOpen(i) && isLocalCodexOwner(org.role) && <IssueCodexStart issue={i} />}
           {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
           {i.channelDispatch && (
             <DetailsSection title={t("channelMessageTask.agentProgress")}>
-              <p className="small muted">{t(`channelBoard.status.${i.channelDispatch.state}`)}</p>
-              {i.channelDispatch.result && <p className="issue-channel-result">{i.channelDispatch.result}</p>}
+              <ChannelWorkReview key={`${i.id}-${i.channelDispatch.revision}`} issue={i} run={i.channelDispatch} />
             </DetailsSection>
           )}
           <DetailsSection title={t("issues.description")}>
@@ -358,6 +361,25 @@ export function IssueDetails({
       </Tabs>
     </div>
   );
+}
+
+function IssueCodexStart({ issue }: { issue: Issue }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const agents = useDirectory(org.id).agents.filter((agent) => agent.personalCodex && canTalk(agent));
+  const openAgent = (agentId: string) => void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId },
+    search: { agentInbox: true, workId: issue.id } });
+  const assigned = issue.assignee?.type === "agent" ? agents.find(({ id }) => id === issue.assignee?.id) : undefined;
+  const selected = assigned ?? (agents.length === 1 ? agents[0] : undefined);
+  if (selected) return <Button size="sm" variant="ghost" onClick={() => openAgent(selected.id)}>
+    {t("personalCodex.overview.start", { agent: selected.name })}
+  </Button>;
+  if (!agents.length) return null;
+  const label = t("personalCodex.overview.startWork");
+  return <Menu label={label} trigger={<Button size="sm" variant="ghost" icon="chevronDown">{label}</Button>}>
+    {agents.map((agent) => <MenuItem key={agent.id} icon="agent" onSelect={() => openAgent(agent.id)}>{agent.name}</MenuItem>)}
+  </Menu>;
 }
 
 /** The title, edited in place: Enter, Esc or leaving the field saves it (an empty one keeps the old title). */

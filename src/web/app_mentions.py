@@ -1,35 +1,19 @@
-"""收件箱的「@我」（ADR-032 第 2 步补完）：团队频道里别人 @ 了你的那些消息，以及别人发给你还没读的私聊。
-
-- 只认登记过的用户名，按整词匹配 ``@用户名``：用户名在家里唯一（``profile_preferences`` 的登记），
-  所以不是按名字相似去猜；用户名前后是字母、数字、``_``、``-``、``.`` 的不算（``me@x.com`` 不是 @me）。
-- ``@所有人`` 这类群体提及（各语言的词与界面 ``everyone.ts`` 一致）也算，但只在发的人持有「提及所有人」
-  权限时才算：没有这个权限的人打 ``@所有人``，不会出现在任何人的「@我」里。
-- 成员之间的私聊：有他没读的消息就出一条（界面把私聊算在「@我」里）；读了私聊就不再出现。
-- 只看他此刻已加入、没归档的频道（频道自己的 ``search`` 定的范围），离开频道就不再出现。
-- 自己发的不算；只看最近 ``DAYS`` 天、最多 ``LIMIT`` 条。
-- 已读：在收件箱里标过，或者他在那个频道里读到过这条之后（频道的读到位置）。
-  完成、推迟按人存一小份状态：``<家的状态目录>/members/inbox/<人>.mentions.json``，只有消息 id 和时间。
-"""
+"""Project persistent team-channel requests, legacy mentions and unread direct messages."""
 from __future__ import annotations
 
-import re
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.web import app_views as views
-from src.workflow.members import inbox_events
+from src.workflow.members import inbox_events, person_mentions
 from src.workflow.members import person_store as store
 from src.workflow.members.registry import is_member_id
 
 DAYS = 14
 LIMIT = 50
 SCAN = 200            # 一次最多看最近这么多条带 @ 的消息，再在代码里按整词筛
-# 与 frontend/packages/i18n/src/everyone.ts 的 EVERYONE_WORD 一致：任何语言的词对任何人都有效
-EVERYONE_WORDS = ("everyone", "todos", "tous", "alle", "tutti", "iedereen", "全員", "모두", "所有人", "semua",
-                  "herkes", "wszyscy", "все")
-MENTION_EVERYONE = "chat.mention_everyone"
 _STATUS_FIELDS = ("readAt", "doneAt", "snoozedUntil")
 _LOCK = threading.Lock()
 
@@ -55,11 +39,6 @@ def handle_of(root: str, who) -> Optional[str]:
     return (profile_preferences(root).get(who.id) or {}).get("handle") or ("owner" if who.is_owner else who.id)
 
 
-def _token(*words: str) -> re.Pattern[str]:
-    alternatives = "|".join(re.escape(word) for word in words)
-    return re.compile(r"(?<![\w.\-])@(?:" + alternatives + r")(?![\w\-])", re.IGNORECASE)
-
-
 def _may_mention_everyone(root: str):
     """发消息的人有没有「提及所有人」权限：所有者有；成员按他现在的身份组算。读不出登记就当没有。"""
     from src.agents import identity_groups as rules
@@ -75,7 +54,7 @@ def _may_mention_everyone(root: str):
         if person == owner:
             return True
         member = state["members"].get(person)
-        return member is not None and rules.has(MENTION_EVERYONE, member.get("groups") or [], posts)
+        return member is not None and rules.has(person_mentions.MENTION_EVERYONE, member.get("groups") or [], posts)
     return allowed
 
 
@@ -128,17 +107,27 @@ def items(root: str, who) -> List[Dict[str, Any]]:
     if person is None or handle is None:
         return []
     service = app_channels.channels(root)
-    since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
+    since = (person_mentions.clock() - timedelta(days=DAYS)).isoformat()
     try:
-        hits = service.search(who, "@", after=since, limit=SCAN)
+        hits = service.search(who, "@", after=since, limit=SCAN, legacy_mentions=True)
+        _, durable = service.person_mentions.snapshot(who, since, LIMIT)
         read_up_to = {row["id"]: row.get("lastReadAt") for row in service.list(who)}
         dms = app_channels.person_dms(root).list(who)
     except Exception as error:  # noqa: BLE001 —— 频道读不出来：整块报不可用，不当成没人 @ 你
         raise MentionsUnavailable("团队频道暂时读不出来") from error
-    direct, everyone = _token(handle), _token(*EVERYONE_WORDS)
+    direct = person_mentions.token(handle)
     may_mention_everyone = _may_mention_everyone(root)
     with _LOCK:
         status = _read_status(root, person)
+    persistent = {}
+    for request, author, body, title, stamp, read, done, snoozed, waiting in durable:
+        source = {key: value for key, value in request["source"].items() if key != "workRef"}
+        notice = notice_id(source["messageId"])
+        persistent[notice] = {"id": notice, "kind": "mention", "waiting": waiting, "actors": [author],
+                              "count": 1, "source": source, "request": request,
+                              "latest": {"text": " ".join(body.split())[:200], "title": title},
+                              "readAt": read, "doneAt": done, "snoozedUntil": snoozed,
+                              "createdAt": stamp, "updatedAt": stamp}
     rows = []
     for hit in hits:
         message = hit["message"]
@@ -146,8 +135,9 @@ def items(root: str, who) -> List[Dict[str, Any]]:
         body = str(message.get("body") or "")
         if author == {"type": "person", "id": who.id}:
             continue
-        group = author.get("type") == "person" and everyone.search(body) and may_mention_everyone(author.get("id"))
-        if not direct.search(body) and not group:
+        group = (author.get("type") == "person" and person_mentions.GROUP_TOKEN.search(body)
+                 and may_mention_everyone(author.get("id")))
+        if notice_id(message["id"]) in persistent or not (group or hit["legacyDirect"] and direct.search(body)):
             continue
         stamp = str(message.get("createdAt") or "")
         seen = read_up_to.get(message["channelId"])
@@ -178,24 +168,29 @@ def items(root: str, who) -> List[Dict[str, Any]]:
                      "readAt": mark.get("readAt"), "doneAt": mark.get("doneAt"),
                      "snoozedUntil": mark.get("snoozedUntil"), "createdAt": stamp, "updatedAt": stamp,
                      "_message": last["id"]})
-    return rows
+    return list(persistent.values()) + rows
 
 
 def public(item: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in item.items() if not key.startswith("_")}
 
 
-def save(root: str, who, changed: List[Dict[str, Any]]) -> None:
-    """把这几条「@我」的已读/完成/推迟存下来（按人一份，只留最近的）。"""
+def save(root: str, who, changed: List[Dict[str, Any]], field: str, *, state=None):
+    """Save a single personal status field for durable notices and older reminders."""
     person = _person(who)
     if person is None or not changed:
-        return
-    with _LOCK:
-        data = _read_status(root, person)
-        for item in changed:
-            data[item["_message"]] = {field: item[field] for field in _STATUS_FIELDS}
-        if len(data) > LIMIT * 4:
-            data = dict(list(data.items())[-LIMIT * 4:])
-        _write_status(root, person, data)
-    if who is not None and who.is_member and is_member_id(who.id):
-        inbox_events.notify_member(root, who.id)
+        return {}
+    from src.web import app_channels
+    durable = [item for item in changed if item.get("request")]
+    legacy = [item for item in changed if not item.get("request")]
+    saved = app_channels.channels(root).person_mentions.status(who, durable, field=field, state=state) if durable else {}
+    if legacy:
+        with _LOCK:
+            data = _read_status(root, person)
+            for item in legacy:
+                data[item["_message"]] = {name: item[name] for name in _STATUS_FIELDS}
+            if len(data) > LIMIT * 4:
+                data = dict(list(data.items())[-LIMIT * 4:])
+            _write_status(root, person, data)
+    inbox_events.notify_member(root, who.id)
+    return {**saved, **{item["id"]: item for item in legacy}}

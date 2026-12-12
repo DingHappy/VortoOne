@@ -64,6 +64,12 @@ import type {
   AppConsentDecision,
   AppNotification,
   NotificationFeedback,
+  MentionRequest,
+  MentionRequestDetail,
+  MentionRequestMutation,
+  PersonRequestIntent,
+  WorkProgressPolicy,
+  WorkProgressResult,
   Approval,
   ApprovalCoverInput,
   ApprovalCovers,
@@ -91,9 +97,12 @@ import type {
   CalendarRange,
   Channel,
   ChannelBoard,
+  ChannelAgreement,
+  ChannelAgreementDecision,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskInput,
   ChannelMessageTaskResult,
+  ChannelWorkDecision,
   ChannelCard,
   ChannelCategory,
   ChannelInput,
@@ -237,6 +246,29 @@ import type {
   PersonalCodexModelChoice,
   PersonalCodexSession,
   PersonalCodexSessionSummary,
+  CodexCommand,
+  CodexControlScope,
+  CodexAgentOverview,
+  CodexCommandReceipt,
+  CodexEventBatch,
+  CodexRuntime,
+  CodexSessionDirectory,
+  CodexSessionHistory,
+  CodexSessionScope,
+  ExternalCodexAction,
+  ExternalCodexAssociation,
+  ExternalCodexAssociationInput,
+  ExternalCodexDirectory,
+  ExternalCodexHistory,
+  ExternalCodexSessionScope,
+  ExternalCodexStatus,
+  ExternalCodexTransition,
+  ExternalCodexTransitionReceipt,
+  CodexShareProgress,
+  CodexWorkSubmissionInput,
+  CodexWorkSubmissionPreview,
+  CodexWorkSubmissionReceipt,
+  NewCodexSessionOptions,
   PersonalCodexStatus,
   PersonalOpenCodeSession,
   PersonalOpenCodeStatus,
@@ -390,6 +422,17 @@ export interface OpenedWorkspace {
 }
 
 export interface ApiClient {
+  personalCodexExternal: {
+    status(orgId: string, signal?: AbortSignal): Promise<ExternalCodexStatus>;
+    connect(orgId: string): Promise<ExternalCodexStatus>;
+    disconnect(orgId: string): Promise<ExternalCodexStatus>;
+    sessions(orgId: string, filter?: { cursor?: string; project?: string; signal?: AbortSignal }): Promise<ExternalCodexDirectory>;
+    history(scope: ExternalCodexSessionScope, cursor?: string, signal?: AbortSignal): Promise<ExternalCodexHistory>;
+    transition(scope: ExternalCodexSessionScope, action: ExternalCodexAction, input: ExternalCodexTransition): Promise<ExternalCodexTransitionReceipt>;
+    association(scope: ExternalCodexSessionScope, signal?: AbortSignal): Promise<{ association: ExternalCodexAssociation | null }>;
+    link(scope: ExternalCodexSessionScope, input: ExternalCodexAssociationInput): Promise<{ association: ExternalCodexAssociation }>;
+    unlink(scope: ExternalCodexSessionScope, commandId: string): Promise<{ association: null }>;
+  };
   personalOpenCode: {
     status(orgId: string): Promise<PersonalOpenCodeStatus>;
     sessions(orgId: string): Promise<PersonalOpenCodeSession[]>;
@@ -690,15 +733,33 @@ export interface ApiClient {
      */
     setLines(orgId: string, changes: AgentLineChange[]): Promise<{ previous: AgentLineChange[] }>;
     create(orgId: string, input: AgentInput): Promise<Agent>;
-    personalCodexStatus(orgId: string): Promise<PersonalCodexStatus>;
+    personalCodexStatus(orgId: string, refresh?: boolean): Promise<PersonalCodexStatus>;
     createPersonalCodex(orgId: string, input: PersonalCodexAgentInput): Promise<Agent>;
     personalCodexSession(orgId: string, agentId: string, sessionId?: string): Promise<PersonalCodexSession>;
     personalCodexSessions(orgId: string, agentId: string): Promise<PersonalCodexSessionSummary[]>;
-    createPersonalCodexSession(orgId: string, agentId: string, title: string): Promise<PersonalCodexSessionSummary>;
+    personalCodexSessionDirectory(orgId: string, agentId: string): Promise<CodexSessionDirectory>;
+    createPersonalCodexSession(
+      orgId: string, agentId: string, title: string, options?: NewCodexSessionOptions,
+    ): Promise<PersonalCodexSessionSummary>;
     updatePersonalCodexSession(
       orgId: string, agentId: string, sessionId: string,
-      change: { title: string } | { archived: boolean },
+      change: { title: string } | { archived: boolean } | { managed: true },
     ): Promise<PersonalCodexSessionSummary>;
+    codexRuntime(scope: CodexControlScope): Promise<CodexRuntime>;
+    personalCodexAgentOverview(
+      orgId: string, agentId: string, question?: { q: string; clientId: string },
+    ): Promise<CodexAgentOverview>;
+    codexEvents(scope: CodexControlScope, after: number): Promise<CodexEventBatch>;
+    streamCodexEvents(
+      scope: CodexControlScope, after: number, receive: (batch: CodexEventBatch) => void, signal: AbortSignal,
+    ): Promise<void>;
+    codexHistory(scope: CodexControlScope, cursor?: string | number): Promise<CodexSessionHistory>;
+    codexCommand(scope: CodexControlScope, command: CodexCommand): Promise<CodexCommandReceipt>;
+    codexCommandReceipt(scope: CodexControlScope, commandId: string): Promise<CodexCommandReceipt>;
+    shareCodexProgress(scope: CodexSessionScope, progress: CodexShareProgress): Promise<unknown>;
+    codexWorkSubmission(scope: CodexSessionScope): Promise<CodexWorkSubmissionPreview>;
+    submitCodexWork(scope: CodexSessionScope, submission: CodexWorkSubmissionInput): Promise<CodexWorkSubmissionReceipt>;
+    dismissCodexWorkRequest(scope: CodexSessionScope, requestId: string, workVersion: string): Promise<void>;
     personalCodexModel(orgId: string, agentId: string): Promise<PersonalCodexModel>;
     setPersonalCodexModel(orgId: string, agentId: string, choice: PersonalCodexModelChoice): Promise<PersonalCodexModel>;
     personalCodexUsage(orgId: string, agentId: string): Promise<PersonalCodexUsage>;
@@ -864,6 +925,19 @@ export interface ApiClient {
     channels(orgId: string): Promise<Channel[]>;
     /** Recent work associated with this channel and visible to the current viewer. */
     board(orgId: string, channelId: string, signal?: AbortSignal): Promise<ChannelBoard>;
+    askWorkProgress(
+      orgId: string, channelId: string, workRef: string,
+      input: { personId: string; clientId: string }, expectedAuthorId: string,
+    ): Promise<WorkProgressResult>;
+    workProgressPolicy(orgId: string, channelId: string, workRef: string): Promise<WorkProgressPolicy>;
+    setWorkProgressPolicy(
+      orgId: string, channelId: string, workRef: string,
+      input: { enabled: boolean; expectedRevision: number; days?: number }, expectedAuthorId: string,
+    ): Promise<WorkProgressPolicy>;
+    messageAgreement(orgId: string, channelId: string, messageId: string): Promise<ChannelAgreement>;
+    decideAgreement(orgId: string, channelId: string, input: ChannelAgreementDecision): Promise<{
+      revision?: number; proposalId?: string;
+    }>;
     messageTaskCandidates(
       orgId: string,
       channelId: string,
@@ -929,7 +1003,7 @@ export interface ApiClient {
     messages(
       orgId: string,
       channelId: string,
-      options?: { threadId?: string; before?: string; limit?: number },
+      options?: { threadId?: string; before?: string; limit?: number; anchor?: string; signal?: AbortSignal },
     ): Promise<Message[]>;
     post(
       orgId: string,
@@ -938,8 +1012,11 @@ export interface ApiClient {
         body: string;
         threadId?: string | null;
         clientId?: string;
+        /** An explicit dispatch to an agent's managed Session must still belong to the observed owner epoch. */
+        expectedControlEpoch?: number;
         /** Quote reply: the message this one answers (the server stores `meta.replyTo`). */
         replyTo?: string;
+        personRequests?: PersonRequestIntent[];
         /** Uploaded files (artifact ids): the server stores `meta.artifacts`. */
         attachments?: string[];
         /** Sent from the thread panel ("Responder"), with `threadId`: the thread gets `openedByReplyAt`. */
@@ -1350,6 +1427,7 @@ export interface ApiClient {
     comment(orgId: string, id: string, text: string, attachmentIds?: string[]): Promise<IssueActivity>;
     /** "Pedir à Ada para implementar": assigns the agent and starts its work in the task's conversation. */
     askAgent(orgId: string, id: string, agentId: string): Promise<Issue>;
+    reviewChannelWork(orgId: string, id: string, decision: ChannelWorkDecision): Promise<Issue>;
     /** The task's conversation (made on first use): the thread the chat's routes read and post to (ADR 0145). */
     conversation(orgId: string, id: string): Promise<IssueConversationRef>;
     /** The board's columns, board order: by stage, then position. */
@@ -1573,6 +1651,13 @@ export interface ApiClient {
     ): Promise<NotificationPage>;
     /** The sidebar badge. */
     count(orgId: string): Promise<NotificationCount>;
+    mentionRequest(orgId: string, id: string, signal?: AbortSignal): Promise<MentionRequestDetail>;
+    prepareMentionReply(orgId: string, id: string, signal?: AbortSignal): Promise<{ draft: string }>;
+    actOnMentionRequest(
+      orgId: string,
+      id: string,
+      input: { action: MentionRequestMutation; expectedRevision: number; clientId: string },
+    ): Promise<MentionRequest>;
     /** "Esperando você": what waits on me, oldest first; `channelId` for one conversation's. */
     waiting(orgId: string, channelId?: string): Promise<WaitingList>;
     read(orgId: string, id: string, read: boolean): Promise<AppNotification>;
