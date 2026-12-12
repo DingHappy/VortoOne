@@ -494,9 +494,10 @@ class MemberRegistry:
 
     def set_permission_row(self, actor: Principal, item: str | None, everyone: int,
                            levels: Mapping[str, int]) -> Dict[str, Any]:
-        """Edit one permission or the computer ladder for all writable groups in a single commit."""
-        if not actor.is_owner:
-            raise Refused("只有所有者能批量改身份组权限")
+        """Edit one permission or the computer ladder for all writable groups in a single commit.
+
+        Needs space.manage_posts (ADR-039). Only groups whose value actually changes are checked against
+        the actor's rank and own permissions, so groups above the actor may stay as they are."""
         if item is not None and (item not in rules.PERMISSIONS or item == ADMIN):
             raise ValueError("没有这个权限项")
         max_level = len(rules.COMPUTER_LEVELS) - 1 if item is None else 1
@@ -506,6 +507,8 @@ class MemberRegistry:
         with self._change() as state:
             owner, held = self._actor(state, actor)
             posts = self._posts(state)
+            if not rules.has("space.manage_posts", held, posts, owner=owner):
+                raise Refused("批量改身份组权限要有「管理身份组」权限")
             for group_id in levels:
                 if group_id not in posts:
                     raise Missing("没有这个身份组")
@@ -517,9 +520,13 @@ class MemberRegistry:
                 level = everyone if group_id == EVERYONE else levels.get(group_id, 0)
                 if item is None:
                     items, computer = None, rules.COMPUTER_LEVELS[level]
+                    if computer == current.computer:
+                        continue
                 else:
                     items = current.items | {item} if level else current.items - {item}
                     computer = None
+                    if items == current.items:
+                        continue
                 changed = self._checked_post_change(state, owner, held, posts, current,
                                                     items=items, computer=computer, act=None)
                 if changed != current:
@@ -730,11 +737,34 @@ class MemberRegistry:
         return {key: item for key, item in state["join_suggestions"].items()
                 if item["expires"] > stamp and item["by"] in state["members"]}
 
-    def join_suggestions(self, actor: Principal) -> Dict[str, Any]:
+    def reviews_joins(self, state: Mapping[str, Any], actor: Principal) -> bool:
+        """能不能处理加入申请（看全部、批准、拒绝）：所有者，或持有「管理成员」（ADR-039）。"""
+        owner, held = self._actor(state, actor)
+        return rules.has("space.manage_members", held, self._posts(state), owner=owner)
+
+    def may_issue(self, state: Mapping[str, Any], actor: Principal, groups: Iterable[str]) -> bool:
+        """这份邀请（带这些身份组）发起人自己能不能发：要有「邀请」，带的身份组都要授予得了。
+
+        邀请链接和邮箱邀请的新链接会交回给操作的人，所以看、续、换链都按这一条：
+        管理员拿不到一条能让人当上比自己还高的身份组的链接。"""
+        try:
+            owner, held = self._actor(state, actor)
+        except Refused:
+            return False
+        try:
+            rules.invite_posts(held, groups, self._posts(state), state["order"], owner=owner)
+        except PermissionError:
+            return False
+        return True
+
+    def join_suggestions(self, actor: Principal, *, everyone: bool = False) -> Dict[str, Any]:
+        """everyone：处理申请的人看全部（要能处理申请）；否则成员只看自己提的。"""
         state = self.snapshot()
         owner, _ = self._actor(state, actor)
+        if everyone and not self.reviews_joins(state, actor):
+            raise Refused("处理加入申请要有「管理成员」权限")
         pending = self._open_join_suggestions(state, _now())
-        if owner:
+        if owner or everyone:
             for item in pending.values():
                 item["suggested_by"] = state["members"][item["by"]]["name"]
             return pending
@@ -772,21 +802,24 @@ class MemberRegistry:
     def close_join_suggestion(self, actor: Principal, suggestion_id: str, *, review: bool = False) -> None:
         with self._change() as state:
             owner, _ = self._actor(state, actor)
-            if owner != review:
-                raise Refused("只有所有者能拒绝建议，成员可撤回自己的建议")
+            if review and not self.reviews_joins(state, actor):
+                raise Refused("拒绝建议要有「管理成员」权限，成员可撤回自己的建议")
+            if not review and owner:
+                raise Refused("所有者处理建议请用拒绝")
             pending = self._open_join_suggestions(state, _now())
             item = pending.get(suggestion_id)
-            if owner and item is None:
+            if review and item is None:
                 raise JoinSuggestionConflict("join.answered", "建议已处理或过期")
-            if item is None or (not owner and item["by"] != actor.id):
+            if item is None or (not review and item["by"] != actor.id):
                 raise Missing("没有这份建议")
             del pending[suggestion_id]
             state["join_suggestions"] = pending
 
     def approve_join_suggestion(self, actor: Principal, suggestion_id: str) -> str:
-        if not actor.is_owner:
-            raise Refused("只有所有者能批准加入建议")
+        """批准成员的推荐：发一份不带身份组的邮箱邀请。要能处理申请，发邀请本身还要有「邀请」。"""
         with self._change() as state:
+            if not self.reviews_joins(state, actor):
+                raise Refused("批准加入建议要有「管理成员」权限")
             moment = _now()
             pending = self._open_join_suggestions(state, moment)
             item = pending.get(suggestion_id)
@@ -870,6 +903,19 @@ class MemberRegistry:
             raise Damaged("邮箱邀请登记无效")
         return invitation, cls._invited_groups(state, invitation)
 
+    def may_rotate(self, state: Mapping[str, Any], actor: Principal, invitation: Mapping[str, Any],
+                   groups: Iterable[str]) -> bool:
+        """能不能为这份邀请换链：所有者；或成员是发出人 / 持有「管理成员」，且这份邀请他自己发得了。"""
+        try:
+            owner, held = self._actor(state, actor)
+        except Refused:
+            return False
+        if owner:
+            return True
+        mine = invitation.get("by") == actor.id
+        return ((mine or rules.has("space.manage_members", held, self._posts(state)))
+                and self.may_issue(state, actor, groups))
+
     @classmethod
     def can_rotate_email_invitation(cls, state: Mapping[str, Any], invitation_id: str, moment: datetime) -> bool:
         """同一份登记快照中，这份邀请是否可更换链接。调用处另核对所有者证明。"""
@@ -880,11 +926,13 @@ class MemberRegistry:
         return True
 
     def rotate_email_invitation(self, actor: Principal, invitation_id: str) -> Tuple[str, str]:
-        """所有者为仍有效的邮箱邀请换令牌。保留原邮箱、有效角色、邀请人和日期。"""
-        if not actor.is_owner:
-            raise Refused("只有所有者能更换邮箱邀请链接")
+        """为仍有效的邮箱邀请换令牌。保留原邮箱、有效角色、邀请人和日期。
+
+        所有者都能换；成员要是自己发的或持有「管理成员」，而且这份邀请他自己发得了（新链接交回给他）。"""
         with self._locked_state() as state:
             invitation, groups = self._rotatable_email_invitation(state, invitation_id, _now())
+            if not self.may_rotate(state, actor, invitation, groups):
+                raise Refused("不能更换这份邮箱邀请的链接")
             token = secrets.token_urlsafe(32)
             invitation.update(digest=_digest(token), groups=groups)
             try:

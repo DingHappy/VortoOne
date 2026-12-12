@@ -42,7 +42,11 @@
 
 ### A1 空间设置与成员（21 个函数）
 
-改为问权限项，第 2 步第 1 批。
+改为问权限项，第 2 步第 1 批。按模块拆成三个 PR：
+
+- **1a 成员与身份组（已做）**：`team_permissions_matrix`、`set_role_permission_row`、`MemberRegistry.set_permission_row`、`preview_role_members`、`member_removal_preview`、`member_phones`、`revoke_member_phone` 改问权限项；新建、改、删、排序身份组和给成员授身份组、移除成员这几条接口登记处本来就按权限项和先后核对，只是路由先把成员挡在外面，这次一并放开。`preview_role_members` 改用 `space.manage_members`（与真正授予时 `may_grant` 的判据一致，不用上表的 `space.manage_posts`）。成员移除别人要 15 分钟内凭密码登录过（P3）；手机桥白名单不含这些接口（P4）。
+- **1b 邀请与加入申请（已做）**：邀请链接（看、开、改、关、续）与换邮箱邀请链接改问 `space.invite`，加入申请（看全部、批准、拒绝）改问 `space.manage_members`；批准就是发邀请，所以还要有 `space.invite`。链接和换出来的新链接会交回给操作的人，所以另加一条：带了他授予不了的身份组的链接与邀请，他看不到、改不了、续不了、换不了，经这种链接来的申请也只留给发得了它的人（判据就是发邀请时的 `invite_posts`）。改、关、续别人开的链接，换别人发的邮箱邀请，要持有 `space.manage_members`。手机桥白名单不含这些接口（P4）。
+- **1c 空间设置**：`_patch_settings`、`_owner_write` 的 Logo 调用方、`_storage_owner`、`feedback_inbox`。远程访问（`get_remote_access` / `update_remote_access`）暴露到公网，先留给所有者，单独再定。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
