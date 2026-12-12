@@ -406,6 +406,9 @@ function GeneralSection() {
   const settings = useSettings(org.id);
   const update = useUpdateSettings(org.id);
   const editable = can(org, "configure");
+  // The context reaches every agent's prompt, the owner's own assistant included; it and the mode stay the owner's
+  // (ADR-039). Others with "configure" keep the name, zone, logo and switches.
+  const ownerEdits = editable && org.role === "owner";
   const personal = isPersonal(org);
   const [name, setName] = useState("");
   const [context, setContext] = useState("");
@@ -453,6 +456,7 @@ function GeneralSection() {
     if (next !== settings.data?.name) save({ name: next });
   };
   const changeContext = (value: string) => {
+    if (!ownerEdits) return;
     setContext(value);
     clearTimeout(contextTimer.current);
     if (overLimit(value, contextLimit)) return;
@@ -460,7 +464,8 @@ function GeneralSection() {
   };
   const flushContext = () => {
     clearTimeout(contextTimer.current);
-    if (settings.data && context !== settings.data.context && !overLimit(context, contextLimit)) save({ context });
+    if (ownerEdits && settings.data && context !== settings.data.context && !overLimit(context, contextLimit))
+      save({ context });
   };
   const addIdea = (label: string) => {
     const value = `${context.replace(/\s*$/, "")}${context.trim() ? "\n\n" : ""}${label}: `;
@@ -574,7 +579,7 @@ function GeneralSection() {
       </div>
       <div className="settings-row__control">
         <span className="settings-row__value">{t(personal ? "settings.mode.personal" : "settings.mode.team")}</span>
-        {editable && (
+        {ownerEdits && (
           <Button size="sm" type="button" onClick={() => setSwitching(true)}>
             {t(personal ? "settings.mode.toTeam" : "settings.mode.toPersonal")}
           </Button>
@@ -614,11 +619,12 @@ function GeneralSection() {
         value={context}
         onChange={(e) => changeContext(e.target.value)}
         onBlur={flushContext}
-        readOnly={!editable}
+        readOnly={!ownerEdits}
         placeholder={t(modeKey(org, "settings.contextPlaceholder"))}
         aria-label={t(modeKey(org, "settings.context"))}
       />
-      {!personal && editable && org.role === "owner" && settings.data?.shareChannelContext !== undefined && (
+      {editable && !ownerEdits && <p className="settings-row__status">{t("settings.contextOwnerOnly")}</p>}
+      {!personal && ownerEdits && settings.data?.shareChannelContext !== undefined && (
         <div className="settings-row ac-actrow">
           <div className="settings-row__text ac-actrow__text">
             <label className="settings-row__label" htmlFor="set-share-channel-context">
@@ -637,7 +643,7 @@ function GeneralSection() {
           />
         </div>
       )}
-      {editable && missing.length > 0 && (
+      {ownerEdits && missing.length > 0 && (
         <div className="settings-ideas">
           <span>{t("settings.contextMissing")}</span>
           {missing.map((label) => (

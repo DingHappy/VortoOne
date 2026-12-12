@@ -26,6 +26,7 @@ from ._common import (
     _invitation_origin,
     _join_codes_on,
     _local_setup,
+    _manager,
     _no_store,
     _pkg,
     _reauth_code_error,
@@ -101,12 +102,12 @@ _FEEDBACK = "/api/app/feedback"
 _FEEDBACK_HEADERS = {"Cache-Control": "no-store"}
 
 
-@router.get(_FEEDBACK)
+@router.get(_FEEDBACK, member=member_auth.ALLOW)
 async def feedback_inbox(request: Request, orgId: str, cursor: int | None = Query(None, ge=1, le=2**63 - 1),
                          limit: int = Query(50, ge=1, le=100)):
     root = _pkg()._root(orgId)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "只有已认证的所有者能查看本地反馈")
+    if _manager(request, root, "space.edit_settings") is None:
+        return _error(403, "owner_proof_required", "查看本地反馈要有「修改空间设置」权限（所有者要已认证的会话）")
     try:
         listing = await asyncio.to_thread(app_feedback.listing, root, cursor, limit)
     except (sqlite3.Error, OSError):

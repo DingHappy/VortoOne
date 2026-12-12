@@ -46,7 +46,7 @@
 
 - **1a 成员与身份组（已做）**：`team_permissions_matrix`、`set_role_permission_row`、`MemberRegistry.set_permission_row`、`preview_role_members`、`member_removal_preview`、`member_phones`、`revoke_member_phone` 改问权限项；新建、改、删、排序身份组和给成员授身份组、移除成员这几条接口登记处本来就按权限项和先后核对，只是路由先把成员挡在外面，这次一并放开。`preview_role_members` 改用 `space.manage_members`（与真正授予时 `may_grant` 的判据一致，不用上表的 `space.manage_posts`）。成员移除别人要 15 分钟内凭密码登录过（P3）；手机桥白名单不含这些接口（P4）。
 - **1b 邀请与加入申请（已做）**：邀请链接（看、开、改、关、续）与换邮箱邀请链接改问 `space.invite`，加入申请（看全部、批准、拒绝）改问 `space.manage_members`；批准就是发邀请，所以还要有 `space.invite`。链接和换出来的新链接会交回给操作的人，所以另加一条：带了他授予不了的身份组的链接与邀请，他看不到、改不了、续不了、换不了，经这种链接来的申请也只留给发得了它的人（判据就是发邀请时的 `invite_posts`）。改、关、续别人开的链接，换别人发的邮箱邀请，要持有 `space.manage_members`。手机桥白名单不含这些接口（P4）。
-- **1c 空间设置**：`_patch_settings`、`_owner_write` 的 Logo 调用方、`_storage_owner`、`feedback_inbox`。远程访问（`get_remote_access` / `update_remote_access`）暴露到公网，先留给所有者，单独再定。
+- **1c 空间设置（已做）**：`_patch_settings`、Logo（原 `_owner_write` 的调用方，`_owner_write` 留给技能 A5 与制品回收站 D）、存储（`_storage_owner` 改名 `_storage_admin`）、`feedback_inbox` 改问 `space.edit_settings`。背景信息、个人 / 团队模式、向频道共享背景仍只有所有者能改：背景信息进每个 agent 的系统提示，包括所有者自己那个能跑命令、写文件的助理，成员写进去会绕过污点追踪。Desktop 对非所有者把这几项显示为只读。手机桥按路径放行、不分方法（空间本身的路径读写同一个地址），所以 `_manager` 里统一拒绝经手机桥来的成员管理动作（P4）。远程访问（`get_remote_access` / `update_remote_access`）暴露到公网，先留给所有者，单独再定。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |

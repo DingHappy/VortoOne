@@ -16,7 +16,7 @@ def test_storage_status_describes_the_disk_without_paths_or_capacity(home):
     assert owner.get("/api/app/organizations/another-home/storage").status_code == 404
 
 
-def test_storage_requires_owner_proof_on_every_route(home, monkeypatch):
+def test_storage_follows_edit_settings_and_owner_proof_on_every_route(home, monkeypatch):
     storage = f"{home['base']}/storage"
     routes = (("GET", ""),)
     configure = _group(home, "配置", ["configure"])
@@ -26,8 +26,10 @@ def test_storage_requires_owner_proof_on_every_route(home, monkeypatch):
     browser = TestClient(home["app"])
     assert browser.post("/api/auth/login", json={"token": TOKEN}).status_code == 200
 
+    plain = _join(home, "plain@example.com")
     for method, tail in routes:
-        assert member.request(method, storage + tail).status_code == 403
+        assert member.request(method, storage + tail).status_code == 200     # ADR-039：持有「修改空间设置」即可
+        assert plain.request(method, storage + tail).status_code == 403
         assert guest.request(method, storage + tail).status_code == 401
         assert browser.request(method, storage + tail, headers={"Origin": "https://other.test"}).status_code == 403
     assert browser.get(storage).status_code == 200
