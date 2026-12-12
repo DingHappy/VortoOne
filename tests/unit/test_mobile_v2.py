@@ -1088,3 +1088,44 @@ def test_p1_team_member_channel_shared_attachments_and_isolation(workspace_env):
 
 
 
+
+
+def test_relay_only_cannot_exchange_platform_email_invite_or_handover(workspace_env, monkeypatch):
+    from src.gateway.relay_channels import approve_member
+    from src.utils.ids import workspace_owner_id
+    from src.web.server import app
+    from src.workflow.members import join_codes
+    from src.workflow.members.channels import TeamChannels
+    from src.workflow.members.one_time import PENDING
+
+    root = workspace_env["root"]
+    owner = Principal(OWNER, workspace_owner_id(root), root)
+    channels = TeamChannels(root, owner.id)
+    private = channels.create(owner, "Private", "", "private", [], [])["id"]
+    email, subject = "relay-only@example.test", "937301"
+    member_id = approve_member(root, subject, email, [private])
+    accounts = MemberAccounts(root)
+    account_id = accounts.account_of(member_id)
+    client = TestClient(app, headers={"Origin": "http://testserver"})
+    sent = []
+    monkeypatch.setattr(join_codes, "enabled", lambda: True)
+    monkeypatch.setattr(join_codes, "CODES", join_codes.JoinCodes(send=lambda *args: sent.append(args)))
+    result = client.post("/api/auth/request-password-reset", json={"email": email})
+    assert result.json() == {"status": True} and not sent
+    code, _ = PENDING.mint("account:" + account_id)
+    assert client.post("/api/mobile/v2/session/owner-token", json={"oneTimeToken": code}).status_code == 401
+    _, invite = channels.registry.invite(owner)
+    for disabled in (False, True):
+        if disabled:
+            assert accounts.unbind_external_identity(member_id)
+        for who, invitation in ((subject, None), ("8245", None), ("8245", invite)):
+            assertion = mint_hs256_assertion(
+                secret="platform-assertion-hmac-secret-0123456789", issuer="https://account.vortotech.com",
+                subject=who, home_id=workspace_env["home_id"], email=email, email_verified=True,
+            )
+            body = {"assertion": assertion}
+            if invitation:
+                body["inviteToken"] = invitation
+            response = client.post("/api/mobile/v2/session/exchange", json=body)
+            assert response.status_code == 403 and "token" not in response.json()
+        assert channels.registry.invitation(invite) is not None

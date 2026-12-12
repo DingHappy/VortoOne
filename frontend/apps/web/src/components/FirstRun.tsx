@@ -199,8 +199,9 @@ export function FirstRunCard({ agent, channelId }: { agent: Agent; channelId: st
   const label = thinks ? firstRunAiLabel(thinks, keyMaker ?? thinks.mark) : null;
   const rows = steps.map((s) => {
     const state = stateOf(s);
-    // People, open: an address to send at once in the row, the dialog behind "Mais opções".
-    const inline = s === "people" && state === "open" && invite !== null && can(org, "invite_people");
+    // Choose the connection before generating a link on a local Mac.
+    const inline =
+      s === "people" && state === "open" && invite !== null && !invite.chooseRoute && can(org, "invite_people");
     const words = firstRunRow(
       t,
       s,

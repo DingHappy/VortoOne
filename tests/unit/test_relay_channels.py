@@ -213,20 +213,25 @@ async def test_member_identity_cannot_fall_back_to_owner(team, action):
                 {"member_id": existing.id, "subject": _SUBJECT}, {"member_id": None, "subject": None}):
         with pytest.raises(ValueError, match="^forbidden$"):
             await dispatch(root, [private], send(private), **bad)
+    subject = _SUBJECT
     if action == "remove":
         channels.registry.remove_member(owner, member_id)
     elif action == "unbind":
         accounts.unbind_external_identity(member_id)
     elif action == "replace":
-        accounts.bind_external_identity(member_id, _ISSUER, "123456")
+        subject = "123456"
+        with pytest.raises(ValueError):
+            accounts.bind_external_identity(member_id, _ISSUER, subject)
+        assert accounts.find_by_external_identity(_ISSUER, _SUBJECT)["member"] == member_id
     elif action == "drop_account":
         accounts.drop_account(accounts.account_of(member_id))
     else:
-        accounts.bind_member(accounts.account_of(member_id), existing.id)
+        with pytest.raises(ValueError):
+            accounts.bind_member(accounts.account_of(member_id), existing.id)
         member_id = existing.id
     for req in ({"op": "channels"}, send(private), {"op": "messages", "channelId": private}):
         with pytest.raises(ValueError, match="^forbidden$"):
-            await dispatch(root, [private], req, member_id=member_id, subject=_SUBJECT)
+            await dispatch(root, [private], req, member_id=member_id, subject=subject)
     assert not channels.messages(owner, private)
 
 
@@ -275,7 +280,7 @@ def test_failed_approval_rolls_back_only_new_records(team, monkeypatch, failure)
     else:
         def fail(*_args):
             raise OSError("sensitive details")
-        monkeypatch.setattr(MemberAccounts, "bind_external_identity", fail)
+        monkeypatch.setattr(MemberAccounts, "bind_member", fail)
     with pytest.raises(ValueError, match="^(forbidden|unavailable)$"):
         approve_member(root, _SUBJECT, _EMAIL, [private])
     after = registry.snapshot()
@@ -316,3 +321,67 @@ async def test_two_devices_from_the_same_account_share_one_local_membership(team
     assert members[0] == members[1]
     actor = Principal(MEMBER, members[0], root)
     assert all(channels.can_read(actor, channel) for channel in [private, other])
+
+
+def test_relay_only_identity_has_no_local_credentials_even_after_unbinding(team):
+    from src.workflow.members.accounts import ReauthenticationRequired, WrongCredentials
+
+    root, _, _, existing, private, _ = team
+    member = approve_member(root, _SUBJECT, _EMAIL, [private])
+    accounts = MemberAccounts(root)
+    key = accounts.account_of(member)
+    assert accounts.get(key)["auth_mode"] == "external_only"
+    assert accounts.get(key)["external_identity"] is None
+    assert "password" not in accounts._load()["accounts"][key]
+    assert approve_member(root, _SUBJECT, _EMAIL, [private]) == member
+    local = accounts.create("legacy@example.test", "Legacy", "Legacy-password")
+    accounts.bind_member(local, existing.id)
+    with pytest.raises(ValueError):
+        accounts.bind_member(local, member)
+    with pytest.raises(WrongCredentials):
+        accounts.sign_in(_EMAIL, "Legacy-password")
+    # Even stale credential fields must not override auth_mode.
+    link, _ = accounts.reset_link(local)
+    _, token = accounts.sign_in("legacy@example.test", "Legacy-password")
+    with accounts._change() as state:
+        state["accounts"][key]["password"] = state["accounts"][local]["password"]
+        state["accounts"][key]["reset"] = state["accounts"][local].pop("reset")
+        next(iter(state["sessions"].values()))["account"] = key
+    assert accounts.session(token) is None
+    with pytest.raises(ReauthenticationRequired):
+        accounts.change_password(key, token, "changed-password")
+    with pytest.raises(LookupError):
+        accounts.reset_password(link, "changed-password")
+    for unbound in (False, True):
+        if unbound:
+            assert accounts.unbind_external_identity(member)
+            assert accounts.find_by_external_identity(_ISSUER, _SUBJECT) is None
+            with pytest.raises(ValueError):
+                accounts.bind_external_identity(member, _ISSUER, _SUBJECT)
+        for method in (accounts.mint_for_claim, accounts.open_session, accounts.reset_link):
+            with pytest.raises(LookupError):
+                method(key)
+        with pytest.raises(WrongCredentials):
+            accounts.sign_in(_EMAIL, "Legacy-password")
+        with pytest.raises(ValueError):
+            accounts.bind_external_identity(existing.id, _ISSUER, _SUBJECT)
+        with pytest.raises(ValueError):
+            accounts.create_external_only("another@example.test", "Other", _ISSUER, _SUBJECT)
+
+
+def test_preexisting_password_member_stays_local_when_accepting_relay(team):
+    root, channels, owner, _, private, _ = team
+    accounts = MemberAccounts(root)
+    account_id = accounts.create(_EMAIL, "Existing", "Legacy-password")
+    _, invite = channels.registry.invite(owner)
+    member_id = channels.registry.accept_invitation(invite, "Existing", email=_EMAIL, account=account_id)
+    accounts.bind_member(account_id, member_id)
+    accounts.bind_external_identity(member_id, _ISSUER, _SUBJECT)
+    before = accounts._load()["accounts"][account_id]
+    assert approve_member(root, _SUBJECT, _EMAIL, [private]) == member_id
+    assert accounts._load()["accounts"][account_id] == before
+    assert accounts.sign_in(_EMAIL, "Legacy-password")[0] == account_id
+    assert accounts.unbind_external_identity(member_id)
+    link, _ = accounts.reset_link(account_id)
+    assert accounts.reset_password(link, "changed-password") == account_id
+    assert accounts.sign_in(_EMAIL, "changed-password")[0] == account_id

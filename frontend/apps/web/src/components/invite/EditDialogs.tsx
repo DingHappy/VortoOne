@@ -93,26 +93,26 @@ export function EditLinkDialog({
       <Locked when={save.isPending}>
         <DialogBody className="invite-dialog">
           <FormStack>
-            {destination && (
+            {destination?.local ? (
+              <LocalInviteNotice />
+            ) : destination && (
               <Field label={t("invites.link")} id="edit-link-url">
                 <div className="invite-linkrow">
                   <Input
                     readOnly
                     value={destination.url}
                     onFocus={(e) => e.currentTarget.select()}
-                    aria-describedby={destination.local ? "edit-invite-link-local" : undefined}
                   />
                   <Button disabled={links.isFetching} onClick={() => copy(link.id, destination.url)}>
                     <SwapLabel
                       icon="copy"
                       altIcon="check"
-                      label={t(destination.local ? "invites.localLink.copy" : "members.copyLink")}
-                      alt={t(destination.local ? "invites.localLink.copied" : "common.copied")}
+                      label={t("members.copyLink")}
+                      alt={t("common.copied")}
                       showAlt={copied === link.id}
                     />
                   </Button>
                 </div>
-                {destination.local && <LocalInviteNotice id="edit-invite-link-local" />}
               </Field>
             )}
             <RoleField choices={choices} id="edit-link-role" />

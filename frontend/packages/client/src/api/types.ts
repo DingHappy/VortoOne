@@ -101,6 +101,8 @@ export interface FeedbackAbout {
 }
 
 export interface AuthConfig {
+  /** This workspace can issue its own invitation URLs on a configured HTTPS origin. */
+  hasPublicInviteOrigin?: boolean;
   socialProviders: { google: boolean; github: boolean; apple?: boolean };
   signupOpen: boolean;
   firstRun: boolean;

@@ -60,14 +60,14 @@ def available_channels(root: str) -> list[dict]:
         raise ValueError("unavailable") from None
 
 
-def approve_member(root: str, subject: str, email: str, allowed: list[str]) -> str:
+def approve_member(root: str, subject: str, email: str, allowed: list[str], *, save_device=None) -> str:
     """Only the local host may grant channel memberships after explicit approval."""
     if not isinstance(allowed, list) or not all(isinstance(key, str) and is_team_channel(key) for key in allowed):
         raise ValueError("forbidden")
     try:
         channels, owner = _owner(root)
         selected = [row["id"] for row in _available(channels, owner) if row["id"] in allowed]
-        return relay_members.approve(channels, owner, subject, email, selected)
+        return relay_members.approve(channels, owner, subject, email, selected, save_device=save_device)
     except (Refused, LookupError, ValueError):
         raise ValueError("forbidden") from None
     except Exception:

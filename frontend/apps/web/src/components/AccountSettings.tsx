@@ -48,6 +48,8 @@ import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
 import { ChatLookSettings } from "@/components/ChatLookSettings";
 import { PrefRow } from "@/components/NoticePrefs";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
+import { localRelay } from "@/components/devices/OfficialRelay";
+import { OFFICIAL_ACCOUNT } from "@/components/devices/official-relay";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
 import { ZoneSelect } from "@/components/ZoneSelect";
@@ -109,6 +111,23 @@ export function AccountSection() {
             status={t("shell.profileHint")}
             onOpen={() => setProfile("name")}
           />
+          {localRelay(org) && (
+            <PrefRow
+              id="official-account"
+              icon="link"
+              label={i18n.language.startsWith("zh") ? "VortoOne 官方账号" : "VortoOne account"}
+              status={i18n.language.startsWith("zh")
+                ? "仅官方中继需要在浏览器登录。本地和直连使用工作空间账号。"
+                : "Sign in through your browser for the official relay. Direct connections use workspace accounts."}
+              control={
+                <Button size="sm" asChild>
+                  <a href={OFFICIAL_ACCOUNT} target="_blank" rel="noopener noreferrer">
+                    {i18n.language.startsWith("zh") ? "登录或查看账号" : "Sign in or view account"}
+                  </a>
+                </Button>
+              }
+            />
+          )}
           <PrefRow
             id="account-email"
             icon="mail"

@@ -55,7 +55,7 @@ import { EditInvitationDialog, EditLinkDialog } from "@/components/invite/EditDi
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { MarkOf } from "@/components/invite/InviteFields";
 import { givesText, State, Who, whenWords } from "@/components/invite/InviteRows";
-import { InviteCopyDialog } from "@/components/invite/LocalInviteNotice";
+import { InviteCopyDialog, LocalInviteAction, UnavailableInviteDialog } from "@/components/invite/LocalInviteNotice";
 import { MembersFull } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
 import { RolesPicker } from "@/components/roles/RolesPicker";
@@ -233,10 +233,10 @@ export function InviteActions() {
   const { org } = useOrg();
   const toast = useToast();
   const invite = useInviteDialog();
-  const links = useInviteLinks(org.id);
+  const links = useInviteLinks(org.id, !invite?.chooseRoute);
   const make = useMakeInviteLink(org.id);
   const [copied, copy] = useCopied();
-  const [copyDialog, setCopyDialog] = useState<{ orgId: string; url: string; local: boolean } | null>(null);
+  const [copyDialog, setCopyDialog] = useState<{ orgId: string; url: string } | null>(null);
   // Nobody joins on a billing hold: the invite dialog says so, and a link would open on a refusal.
   const held = usePlanHold() !== null;
   const copyLink = async () => {
@@ -252,7 +252,7 @@ export function InviteActions() {
     if (!destination) {
       toast.show(t("common.loadFailed"), "error");
     } else {
-      const explain = () => setCopyDialog({ orgId: org.id, ...destination });
+      const explain = () => setCopyDialog({ orgId: org.id, url: destination.url });
       if (destination.local) explain();
       else void copy("link", destination.url, undefined, explain);
     }
@@ -263,7 +263,7 @@ export function InviteActions() {
   };
   return (
     <>
-      {!held && (
+      {!held && !invite?.chooseRoute && (
         <Button loading={links.isFetching || make.isPending} onClick={copyAsked}>
           <SwapLabel
             icon="link"
@@ -279,12 +279,11 @@ export function InviteActions() {
           {t("members.inviteTitle")}
         </Button>
       )}
-      {copyDialog?.orgId === org.id && !held && (
+      {copyDialog?.orgId === org.id && !held && !invite?.chooseRoute && (
         <InviteCopyDialog
           url={copyDialog.url}
-          local={copyDialog.local}
           copied={copied === "dialog"}
-          onCopy={() => void copy("dialog", copyDialog.url)}
+          onCopy={(url) => void copy("dialog", url)}
           onClose={() => setCopyDialog(null)}
         />
       )}
@@ -324,6 +323,8 @@ function WaitingRequests({
   const [reason, setReason] = useState("");
   const reasonLimit = useTextLimit(JOIN_REASON_MAX);
   const [handOff, setHandOff] = useState<{ name: string; url: string } | null>(null);
+  const handOffLink = inviteLinkDestination(handOff?.url, window.location.origin);
+  const handOffUrl = handOffLink && !handOffLink.local ? handOffLink.url : null;
   const [copied, setCopied] = useState(false);
   const [gone, setGone] = useState(false);
   const approveButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -508,8 +509,11 @@ function WaitingRequests({
           </Button>
         </DialogFooter>
       </Dialog>
+      {handOff && !handOffUrl && (
+        <UnavailableInviteDialog local={!!handOffLink?.local} onClose={() => setHandOff(null)} />
+      )}
       <Dialog
-        open={handOff !== null}
+        open={!!handOffUrl}
         onOpenChange={(open) => !open && setHandOff(null)}
         title={t("members.requests.copyTitle", { name: handOff?.name ?? "" })}
         description={t("members.requests.copyText")}
@@ -520,11 +524,11 @@ function WaitingRequests({
           <div className="invite-link__row">
             <Input
               readOnly
-              value={handOff?.url ?? ""}
+              value={handOffUrl ?? ""}
               aria-label={t("members.requests.copyTitle", { name: handOff?.name ?? "" })}
               onFocus={(e) => e.currentTarget.select()}
             />
-            <Button onClick={() => handOff && void copyText(handOff.url, () => setCopied(true))}>
+            <Button onClick={() => handOffUrl && void copyText(handOffUrl, () => setCopied(true))}>
               <SwapLabel
                 icon="copy"
                 altIcon="check"
@@ -627,24 +631,23 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
                 </State>
               </Who>
               <span className="ac-mediarow__end ac-mediarow__end--wrap members-row__acts ac-acts">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!destination}
-                  onClick={() => {
-                    if (!destination) return;
-                    if (destination.local) setCopyId(l.id);
-                    else void copy(l.id, destination.url, undefined, () => setCopyId(l.id));
-                  }}
-                >
-                  <SwapLabel
-                    icon="copy"
-                    altIcon="check"
-                    label={t(destination?.local ? "invites.localLink.copy" : "members.copyLink")}
-                    alt={t(destination?.local ? "invites.localLink.copied" : "common.copied")}
-                    showAlt={copied === l.id}
-                  />
-                </Button>
+                {destination?.local ? (
+                  <LocalInviteAction />
+                ) : destination && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void copy(l.id, destination.url, undefined, () => setCopyId(l.id))}
+                  >
+                    <SwapLabel
+                      icon="copy"
+                      altIcon="check"
+                      label={t("members.copyLink")}
+                      alt={t("common.copied")}
+                      showAlt={copied === l.id}
+                    />
+                  </Button>
+                )}
                 <Menu
                   align="end"
                   label={more}
@@ -684,9 +687,8 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
       {copyId && copyDestination && (
         <InviteCopyDialog
           url={copyDestination.url}
-          local={copyDestination.local}
           copied={copied === copyId}
-          onCopy={() => void copy(copyId, copyDestination.url)}
+          onCopy={(url) => void copy(copyId, url)}
           onClose={() => setCopyId(null)}
         />
       )}
@@ -755,10 +757,14 @@ function RegeneratedLinkDialog({
   const toast = useToast();
   const [copyFailed, setCopyFailed] = useState(false);
   const [copying, setCopying] = useState(false);
+  const destination = inviteLinkDestination(link.url, window.location.origin);
+  if (!destination || destination.local) {
+    return <UnavailableInviteDialog local={!!destination?.local} onClose={onClose} />;
+  }
   const copyLink = async () => {
     setCopying(true);
     try {
-      await navigator.clipboard.writeText(link.url);
+      await navigator.clipboard.writeText(destination.url);
       toast.show(t("members.invitations.copiedNoEmail", { email: link.email }));
       onClose();
     } catch {
@@ -783,7 +789,7 @@ function RegeneratedLinkDialog({
           <Input
             id="regenerated-invite-url"
             readOnly
-            value={link.url}
+            value={destination.url}
             onFocus={(event) => event.currentTarget.select()}
           />
         </Field>
@@ -827,10 +833,17 @@ function EmailInvitations({
   const [regenerated, setRegenerated] = useState<{ email: string; url: string; expiresAt: string } | null>(null);
   const [editing, setEditing] = useState<InvitationWithStatus | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const editDestination = inviteLinkDestination(editing?.url, window.location.origin);
   const rows = invitations.filter((i) => !hidden.has(i.id)).sort(byNewest);
   const shown = useShown(rows);
   const date = (iso: string) => formatShortDate(i18n.language, iso);
-  const words = SENT_WORDS[sendsEmail(useAuthConfig().data) ? "email" : "link"];
+  const config = useAuthConfig().data;
+  const words = SENT_WORDS[sendsEmail(config) ? "email" : "link"];
+  // Email invitations may only retain a digest. Check the future destination before invalidating the old link.
+  const needsAddress = config?.hasPublicInviteOrigin !== true &&
+    inviteLinkDestination("/invite/", window.location.origin)?.local === true;
+  const localOnly = (inv: InvitationWithStatus) => needsAddress ||
+    inviteLinkDestination(inv.url, window.location.origin)?.local === true;
 
   const unhide = (id: string) =>
     setHidden((prev) => {
@@ -858,11 +871,13 @@ function EmailInvitations({
     });
   };
   /** Sends it again with the same link (ADR 0090), or a lasting one for an invitation sent before links lasted. */
-  const sendAgain = (inv: InvitationWithStatus, renewing: boolean) =>
+  const sendAgain = (inv: InvitationWithStatus, renewing: boolean) => {
+    if (localOnly(inv)) return;
     resend.mutate(inv.id, {
       onSuccess: (res) => {
         setResent((prev) => ({ ...prev, [inv.id]: res.expiresAt }));
-        if (inv.canRegenerateLink) {
+        const destination = inviteLinkDestination(res.url, window.location.origin);
+        if (inv.canRegenerateLink || (res.url && (!destination || destination.local))) {
           setRegenerated({ email: inv.email, url: res.url, expiresAt: res.expiresAt });
           resend.reset();
           return;
@@ -872,6 +887,7 @@ function EmailInvitations({
       },
       onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
     });
+  };
 
   if (rows.length === 0 && !loading) return null;
   return (
@@ -903,7 +919,10 @@ function EmailInvitations({
             .filter(Boolean)
             .join(" · ");
           const sending = resend.isPending && resend.variables === inv.id;
+          const destination = inviteLinkDestination(inv.url, window.location.origin);
           const legacyResend = inv.canRegenerateLink === undefined;
+          const blocked = localOnly(inv);
+          const canResend = !blocked && legacyResend && (!inv.url || destination);
           return (
             // biome-ignore lint/a11y/useSemanticElements: a row of the list, named for whom it invites
             <div
@@ -937,7 +956,8 @@ function EmailInvitations({
               <span className="ac-mediarow__end ac-mediarow__end--wrap members-row__acts ac-acts">
                 {off ? (
                   <>
-                    {legacyResend && (
+                    {blocked && <LocalInviteAction />}
+                    {canResend && (
                       <Button size="sm" icon="refresh" loading={sending} onClick={() => sendAgain(inv, true)}>
                         {t("members.invitations.renew")}
                       </Button>
@@ -948,13 +968,15 @@ function EmailInvitations({
                   </>
                 ) : (
                   <>
-                    {inv.url && (
+                    {blocked ? (
+                      <LocalInviteAction />
+                    ) : destination && (
                       <Button
                         variant="ghost"
                         size="sm"
                         disabled={sending}
                         onClick={() =>
-                          copy(inv.id, inv.url ?? "", t(`members.invitations.${words.copied}`, { email: inv.email }))
+                          copy(inv.id, destination.url, t(`members.invitations.${words.copied}`, { email: inv.email }))
                         }
                       >
                         <SwapLabel
@@ -966,7 +988,7 @@ function EmailInvitations({
                         />
                       </Button>
                     )}
-                    {(legacyResend || inv.canRegenerateLink) && (
+                    {(canResend || (!blocked && inv.canRegenerateLink)) && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1006,7 +1028,7 @@ function EmailInvitations({
                         {t("members.invitations.cancel")}
                       </MenuItem>
                       {/* Sending again keeps a lasting link: one that reached the wrong person stops only here. */}
-                      {inv.url && <MenuNote>{t("members.invitations.linkStays")}</MenuNote>}
+                      {destination && !destination.local && <MenuNote>{t("members.invitations.linkStays")}</MenuNote>}
                     </Menu>
                   </>
                 )}
@@ -1022,7 +1044,11 @@ function EmailInvitations({
           invitation={editing}
           open={editOpen}
           onClose={() => setEditOpen(false)}
-          onRenew={editing.canRegenerateLink === undefined ? () => sendAgain(editing, true) : undefined}
+          onRenew={
+            !localOnly(editing) && editing.canRegenerateLink === undefined && (!editing.url || editDestination)
+              ? () => sendAgain(editing, true)
+              : undefined
+          }
         />
       )}
       {regenerated && (

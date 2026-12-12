@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { inviteLinkDestination } from "../packages/client/src/lib/invite-start";
 
-test("links for localhost spellings and loopback IPv4 or IPv6 use local-copy wording", () => {
+test("links for localhost spellings and loopback IPv4 or IPv6 are identified before display or copy", () => {
   for (const address of [
     "localhost:50700", "localhost.:50700", "site.localhost:50700", "127.9.8.7:50700",
     "[::1]:50700", "[0:0:0:0:0:0:0:1]:50700", "[::ffff:127.0.0.1]:50700", "0.0.0.0:50700", "[::]:50700",

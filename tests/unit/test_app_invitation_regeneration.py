@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import stat
 
+import pytest
 from fastapi.testclient import TestClient
 
 from src.agents.principal import OWNER, Principal
@@ -67,6 +68,43 @@ def test_rotate_returns_new_link_once_and_preserves_identity_and_grants(home):
     assert guest.post(f"{_preview(new)}/accept", json={}).json() == {"orgId": home["org"]}
     assert guest.get(_preview(new)).status_code == 404
     assert owner.post(action, json={}).status_code == 404
+
+
+@pytest.mark.parametrize("host", [
+    "localhost", "team.localhost.", "127.0.0.1:4310", "127.1", "0.0.0.0",
+    "[::1]", "[::]", "[::ffff:127.0.0.1]", "[::ffff:0.0.0.0]",
+])
+def test_local_resend_keeps_original_invitation(home, monkeypatch, host):
+    monkeypatch.delenv("VORTOONE_PUBLIC_URL", raising=False)
+    owner, base = home["owner"], home["base"]
+    email = "recipient@example.com"
+    old = _invite(home, email)
+    action = _action(base, _listed(owner, base)[email]["id"])
+    store = registry.MemberRegistry(home["root"])
+    before = store.snapshot()["invitations"]
+    response = owner.post(action, json={}, headers={"Host": host})
+    assert response.status_code == 409 and response.json()["error"]["code"] == "invite_origin_required"
+    assert response.headers["cache-control"] == "no-store"
+    assert store.snapshot()["invitations"] == before
+    assert owner.get(_preview(old)).status_code == 200
+
+
+@pytest.mark.parametrize("host, configured, expected", [
+    ("127.0.0.1:4310", "https://team.example.org:8443", "https://team.example.org:8443"),
+    ("192.168.1.5:8080", "", "http://192.168.1.5:8080"),
+])
+def test_resend_uses_configured_or_lan_origin(home, monkeypatch, host, configured, expected):
+    monkeypatch.setenv("VORTOONE_PUBLIC_URL", configured)
+    owner, base = home["owner"], home["base"]
+    email = "recipient@example.com"
+    old = _invite(home, email)
+    action = _action(base, _listed(owner, base)[email]["id"])
+    response = owner.post(action, json={}, headers={"Host": host})
+    assert response.status_code == 200
+    url = response.json()["url"]
+    assert url.startswith(expected + "/invite/")
+    assert owner.get(_preview(old)).status_code == 404
+    assert owner.get(_preview(url.rsplit("/", 1)[1])).status_code == 200
 
 
 def test_only_proven_owner_may_rotate_and_receive_the_capability(home, monkeypatch):

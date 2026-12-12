@@ -47,3 +47,23 @@
 .official-relay__device label {
   margin: 6px 0;
 }
+
+.official-relay__group,
+.official-relay__intro {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.official-relay__group h3 {
+  margin: 0;
+  font-size: inherit;
+}
+.official-relay__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.official-relay__links a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

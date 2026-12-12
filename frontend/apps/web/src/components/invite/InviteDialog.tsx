@@ -75,6 +75,9 @@ import {
   rolesToSend,
   useInviteChoices,
 } from "./InviteFields";
+import { localRelay, OfficialRelay } from "@/components/devices/OfficialRelay";
+import { needsInviteRoute, isScopedInvitation } from "@/components/devices/official-relay";
+import { InviteRouteDialog } from "./InviteRouteDialog";
 import { LocalInviteNotice } from "./LocalInviteNotice";
 import "./invite.css";
 
@@ -100,6 +103,7 @@ export interface InviteRequest {
 }
 
 const InviteContext = createContext<{
+  chooseRoute: boolean;
   open: (request?: InviteRequest) => void;
   /**
    * Before something that invites without the dialog (Members' "Copy invitation link"): in a personal workspace, the
@@ -118,6 +122,13 @@ export const useInviteDialog = () => useContext(InviteContext);
  */
 export function InviteDialogProvider({ children }: { children: ReactNode }) {
   const { org } = useOrg();
+  const config = useAuthConfig();
+  const invites = can(org, "invite_people");
+  const held = usePlanHold() !== null;
+  const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
+  const chooseRoute = needsInviteRoute(!!localRelay(org) && invites, config.data?.hasPublicInviteOrigin);
+  const [route, setRoute] = useState<"choose" | "relay" | null>(null);
+  const [intent, setIntent] = useState<InviteRequest>();
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -139,17 +150,43 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
     },
     [personal],
   );
-  const value = useMemo(() => ({ open: (next?: InviteRequest) => ask(() => show(next)), ask }), [ask, show]);
+  const value = useMemo(() => ({
+    chooseRoute,
+    open(next?: InviteRequest) {
+      if (chooseRoute && !held && !full) {
+        setIntent(next);
+        setRoute("choose");
+        return;
+      }
+      ask(() => show(next));
+    },
+    ask,
+  }), [chooseRoute, held, full, ask, show]);
+  useEffect(() => { setRoute(null); setIntent(undefined); }, [org.id]);
   const answered = (go: boolean) => {
     const then = after.current;
     after.current = null;
     setAsking(false);
     if (go) then?.();
   };
-  const invites = can(org, "invite_people");
   return (
     <InviteContext.Provider value={value}>
       {children}
+      {invites && !held && !full && route === "relay" && (
+        <OfficialRelay key={org.id} membersFirst onClose={() => setRoute(null)} />
+      )}
+      {invites && !held && !full && route === "choose" && (
+        <InviteRouteDialog
+          key={org.id}
+          scoped={isScopedInvitation(intent)}
+          onClose={() => setRoute(null)}
+          onRelay={() => setRoute("relay")}
+          onDirect={() => {
+            setRoute(null);
+            ask(() => show(intent));
+          }}
+        />
+      )}
       {request && invites && (
         <InviteDialog key={request.n} request={request} open={open} onClose={() => setOpen(false)} />
       )}
@@ -162,7 +199,8 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
 type Failure = { kind: "offline" } | InviteRefusal;
 
 function InviteDialog({ request, open, onClose }: { request: InviteRequest; open: boolean; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
   const { org, me } = useOrg();
   const toast = useToast();
   const api = useApi();
@@ -175,6 +213,8 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   const byLink = !sendsEmail(useAuthConfig().data);
   const [how, setHow] = useState<"mail" | "link">("mail");
   const mode = byLink ? "link" : how;
+  // LinkForm creates a link on mount. A preselected recipient must never silently lose the email restriction.
+  const confirmLink = byLink && !!request.emails?.length && how !== "link";
   const invitations = useAllInvitations(org.id);
   const channels = useChannels(org.id).data ?? [];
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
@@ -439,6 +479,10 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                 )}
                 {failure?.kind === "offline" && <FieldLine tone="danger">{t("invites.offline")}</FieldLine>}
               </>
+            ) : confirmLink ? (
+              <p role="note">{zh
+                ? "此工作空间未开通邮件邀请。改用普通链接后，任何拿到链接的人都可以申请加入，不再限于指定邮箱。申请仍需批准。"
+                : "Email invitations are unavailable. Anyone with a general link can request access, including people outside the selected addresses. Approval is still required."}</p>
             ) : (
               <LinkForm make={make} choices={choices} fromChannelId={request.channelId} live={open} onGo={goTo} />
             )}
@@ -460,6 +504,13 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                   : ready.length
                     ? t("members.dialog.send", { count: ready.length })
                     : t("members.invite")}
+              </Button>
+            </>
+          ) : confirmLink ? (
+            <>
+              <Button onClick={onClose}>{t("common.cancel")}</Button>
+              <Button variant="primary" disabled={full} onClick={() => setHow("link")}>
+                {zh ? "改用普通邀请链接" : "Use a general invite link"}
               </Button>
             </>
           ) : (
@@ -558,7 +609,7 @@ function LinkForm({
         id="invite-link"
         hint={{ name: t("common.about", { label: linkLabel }), text: t("members.dialog.orLink.text") }}
       >
-        <div className="invite-linkrow">
+        {!local && <div className="invite-linkrow">
           <Input
             readOnly
             value={destination?.url ?? ""}
@@ -572,7 +623,7 @@ function LinkForm({
             loading={make.isPending}
             disabled={shown ? !destination || links.isFetching : plain}
             onClick={() => {
-              if (shown && destination) copy(shown.id, destination.url);
+              if (shown && destination && !destination.local) copy(shown.id, destination.url);
               else if (!shown) create();
             }}
           >
@@ -585,7 +636,7 @@ function LinkForm({
               ))}
             </span>
           </Button>
-        </div>
+        </div>}
         {error ? (
           <FieldLine tone="danger">{t("invites.linkFailed", { cause: error })}</FieldLine>
         ) : shown && !destination ? (

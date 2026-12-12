@@ -361,3 +361,60 @@ def test_the_mail_password_never_reaches_agent_subprocesses(monkeypatch):
     from src.sandbox.policy import child_env
     monkeypatch.setenv("VORTOONE_SMTP_URL", "smtp+starttls://user:secret@mail.example:587")
     assert "VORTOONE_SMTP_URL" not in child_env()
+
+
+@pytest.mark.parametrize("origin, public", [
+    ("", False), ("https://127.0.0.1:4080", False), ("https://localhost", False),
+    ("https://[::1]", False), ("http://untrusted.example", False),
+    ("https://workspace.example.com:8443/", True),
+])
+def test_invite_route_matches_configured_destination_without_exposing_host(home, monkeypatch, origin, public):
+    monkeypatch.setenv("VORTOONE_PUBLIC_URL", origin)
+    config = _visitor(home).get("/api/app/auth-config").json()
+    assert config["hasPublicInviteOrigin"] is public
+    assert not origin or origin not in json.dumps(config)
+    made = home["owner"].post(home["base"] + "/invite-links", json={}).json()
+    assert made["url"].startswith((origin.rstrip("/") if public else "http://testserver") + "/invite/")
+
+
+@pytest.mark.parametrize("destination", ["https://team.example.org", "https://93.184.216.34:8443"])
+def test_direct_address_invites_use_the_local_workspace_without_relay(home, monkeypatch, destination):
+    from src.gateway.remote_access import RemoteAccessStore
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Direct invitations should not start an official connection")
+
+    monkeypatch.delenv("VORTOONE_PUBLIC_URL", raising=False)
+    monkeypatch.setattr("src.gateway.official_relay.RelayHome._post", unexpected)
+    monkeypatch.delenv("VORTOONE_PLATFORM_HOME_TOKEN", raising=False)
+    monkeypatch.setattr("src.gateway.remote_access.detect_remote_tools", lambda **kw: {})
+    monkeypatch.setattr("src.gateway.platform_client.ThinPlatformClient.heartbeat", unexpected)
+    monkeypatch.setattr("src.gateway.platform_client.ThinPlatformClient.create_invite", unexpected)
+    owner, route = home["owner"], home["base"] + "/invite-links"
+    assert not owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]
+    saved = owner.put(home["base"] + "/remote-access", headers=ORIGIN,
+                      json={"mode": "custom", "publicOrigin": destination, "startTunnel": False})
+    assert saved.status_code == 200
+    assert owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]
+    created = owner.post(route, json={})
+    assert created.status_code == 200 and created.json()["url"].startswith(destination + "/invite/")
+    listed = owner.get(route).json()["links"]
+    assert listed[0]["url"] == created.json()["url"]
+    assert _ask(home, _token(created.json())).json()["status"] == "pending"
+    queue = home["base"] + "/join-requests"
+    row, = owner.get(queue).json()["requests"]
+    grant = owner.post(f"{queue}/{row['id']}/approve", json={}).json()
+    assert grant["url"].startswith(destination + "/invite/")
+    browser = _visitor(home)
+    credentials = {"email": "li@example.com", "password": PASSWORD}
+    token = _token(grant)
+    signup = browser.post("/api/auth/sign-up/email", json={**credentials, "name": "Direct member"},
+                          headers={"x-invitation-token": token})
+    assert signup.status_code == 200
+    assert browser.post(f"/api/app/invitations/{token}/accept", json={}).status_code == 200
+    member = browser.get("/api/app/me").json()["user"]["id"]
+    again = _visitor(home)
+    assert again.post("/api/auth/sign-in/email", json=credentials).status_code == 200
+    assert again.get("/api/app/me").json()["user"]["id"] == member
+    RemoteAccessStore(home["root"]).save(mode="off")
+    assert not owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]
