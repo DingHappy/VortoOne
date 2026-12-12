@@ -14,7 +14,7 @@ const priceFields = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
 export function ModelPricing() {
   const { org } = useOrg();
-  return org.role === "owner" && can(org, "manage_credentials") ? <PricingCard orgId={org.id} /> : null;
+  return can(org, "manage_credentials") ? <PricingCard orgId={org.id} /> : null;
 }
 
 function PricingCard({ orgId }: { orgId: string }) {

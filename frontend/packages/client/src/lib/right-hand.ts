@@ -144,6 +144,9 @@ export async function settleSavedKey(
   key: Credential,
   agent: { id: string; name: string; model?: string | undefined; brain?: string | undefined } | undefined,
   models: readonly Model[],
+  // Only the owner moves everyone's thinking to another key (ADR-039 step 2, batch 4): an admin's key is saved, not made
+  // the workspace's.
+  mayMakeDefault = true,
 ): Promise<SavedKey> {
   if (agent) {
     await agentOnKey(api, orgId, agent, key, models);
@@ -152,6 +155,7 @@ export async function settleSavedKey(
   const [keys, settings] = await Promise.all([api.agents.credentials(orgId), api.orgs.settings(orgId)]);
   const reach = savedKeyReach(key, keys, settings.defaultCredentialId);
   if (reach.kind !== "make") return reach;
+  if (!mayMakeDefault) return { kind: "other", other: reach.other };
   await api.agents.makeDefaultCredential(orgId, key.id);
   return { kind: "made", other: reach.other };
 }

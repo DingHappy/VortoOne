@@ -13524,6 +13524,7 @@ export const ptBR = {
     agentSub: "Por conector e assunto. Por padrão, ações sensíveis pedem aprovação.",
   },
   connectFlow: {
+    ownerPicksTools: "Conectado. O dono do espaço escolhe quais ações dele os agentes podem usar.",
     steps: "Passos",
     step: { "0": "Conectar", "1": "O que faz", "2": "Quem pode usar" },
     connectTitle: "Conectar {{name}}",

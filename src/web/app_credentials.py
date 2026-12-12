@@ -417,6 +417,18 @@ def _used_by(root: str, credential_id: str) -> List[Dict[str, str]]:
     return [{"id": a["id"], "name": a["name"]} for a in views.agents(root) if str(a.get("model") or "").startswith(prefix)]
 
 
+def in_use(root: str, credential_id: str) -> bool:
+    """这把密钥现在有没有人在用：服务配置那一行、默认的（主助理和没单独选的都走它），或者有 agent 的模型写着它。
+
+    ADR-039 第 2 步第 4 批：在用的密钥换 key、改模型、删，会把正在发生的对话（包括所有者私聊里的）
+    送到另一个账号或断掉，只有所有者能做；管理员只管还没人用的。"""
+    if credential_id == SERVER_ID:
+        return True
+    with _LOCK:
+        data = _read(root)
+    return data.get("default") == credential_id or bool(_used_by(root, credential_id))
+
+
 def listing(root: str) -> List[Dict[str, Any]]:
     with _LOCK:
         data = _read(root)

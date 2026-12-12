@@ -412,12 +412,15 @@ function DoneStep({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: 
   const { t } = useTranslation();
   const { org } = useOrg();
   const { save } = useCustomServerAction(org.id);
-  const waiting = item.pending > 0 ? item.server : null;
+  // Which of a custom server's actions agents get, and how, is the owner's (ADR-039 step 2, batch 4): "read" ones run
+  // unasked, in the owner's own assistant too. Who manages connections connects it; the owner then opens it to agents.
+  const picks = org.role === "owner" || !item.server;
+  const waiting = item.pending > 0 && picks ? item.server : null;
   return (
     <ConnectedDone
       text={connectedSummary(t, item)}
       busy={save.isPending}
-      onAdjust={onAdjust}
+      onAdjust={picks ? onAdjust : undefined}
       onClose={onClose}
       primary={
         waiting && (
@@ -442,6 +445,7 @@ function DoneStep({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: 
       }
     >
       {item.toolsError && <Alert>{t("toolReview.unreadable", { reason: item.toolsError })}</Alert>}
+      {!picks && <p className="muted">{t("connectFlow.ownerPicksTools")}</p>}
     </ConnectedDone>
   );
 }
@@ -462,7 +466,8 @@ export function ConnectedDone({
   children?: ReactNode;
   busy?: boolean;
   primary?: ReactNode;
-  onAdjust: () => void;
+  /** Absent where the person can't change what agents get (an admin, on a custom server: the owner decides). */
+  onAdjust?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -473,9 +478,11 @@ export function ConnectedDone({
         {children}
       </DialogBody>
       <DialogFooter bar>
-        <Button disabled={busy} onClick={onAdjust}>
-          {t("connectFlow.done.adjust")}
-        </Button>
+        {onAdjust && (
+          <Button disabled={busy} onClick={onAdjust}>
+            {t("connectFlow.done.adjust")}
+          </Button>
+        )}
         {primary || (
           <Button variant="primary" onClick={onClose}>
             {t("connectFlow.done.ok")}

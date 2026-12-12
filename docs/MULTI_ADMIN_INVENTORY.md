@@ -109,6 +109,13 @@
 | `web/routers/app_api/knowledge.py` | `_connector_call` |  | `computers.manage_connections` | 连接器 |
 | `web/routers/app_api/knowledge.py` | `_credential_call` |  | `computers.manage_credentials` | AI 密钥（P3：要重新验证） |
 
+**已做**：`computers.manage_connections`、`computers.manage_credentials` 从「尚未生效」改为「部分生效」。
+- **AI 密钥与价格**：持有「管凭据」的人能看、能加新的、能试、能改价格；加、换、改模型、删要 15 分钟内凭密码登录过。仍只认所有者：设默认、决策的备用钥匙，以及动一把正在用的密钥（`app_credentials.in_use`：服务配置那一行、默认的、或有 agent 的模型写着它）。理由：换掉正在用的 key 或改默认，会把正在发生的对话（包括所有者私聊）送到另一个账号，对方后台可能看得到请求。加一把新的不会接走任何流量：每把密钥是单独的供应商，没人选它就没人用。
+- **GIF 的 Key**：拆出 `_gif_key_admin`，按「管凭据」放行，改要重新登录。语音的 Key 仍走 `_gif_key_owner`：它决定语音消息送到哪里，包括所有者私聊里的。
+- **自定义连接器**：持有「管连接」的人能看、能接（要重新登录，会存 key）、能刷新、能改名、能断开。哪些工具给 agent、给到什么程度（`PUT …/tools`）仍只认所有者：标成「只读」的工具不经确认就会被调用，包括所有者自己的助理，参数里可能带着他私聊里的内容。管理员接好，所有者再放给 agent。
+- **电脑权限**：`require_agent_screen_level` 已经是推荐写法（所有者恒为最高级，成员按身份组的电脑权限），不用改；`_paired_desktop_status` / `watch_paired_role_desktop` 看的是所有者配对电脑的实时画面，按 V 类处理，不开放。
+- 这些写操作都按第 3 批的方式记进团队审计（`_admin(...)`）。Desktop：非所有者存下的密钥不自动设为默认、不出「给所有人用」，价格卡对「管凭据」开放，接连接器后对非所有者不出「调整 / 继续」，改为说明由所有者来选工具。
+
 ### A5 例行工作与 agent 管理（19 个函数）
 
 第 2 步第 5 批。

@@ -23,11 +23,14 @@ from src.workflow.members.registry import MemberRegistry
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, WikiError
 from ._common import (
+    _admin,
     _body,
     _EMPTY,
     _error,
     _known_agent,
     _manager,
+    _member_may,
+    _member_reauth_refusal,
     _NEEDS_OWNER,
     _no_store,
     _NOT_MEMBER,
@@ -218,14 +221,31 @@ for _path, _payload in _EMPTY.items():
 
 # ── AI 密钥：所有者自己加的模型端点（见 app_credentials）──────────────────────
 
-async def _credential_call(request: Request, org_id: str, action, *, sync: bool = False, read: bool = False):
-    """只有所有者能看（只回末 4 位和地址）；改要带所有者证明。拒绝如实说明，密钥从不回给界面。"""
+async def _credential_call(request: Request, org_id: str, action, *, sync: bool = False, read: bool = False,
+                           sensitive: bool = False, owner_only: bool = False, credential: str | None = None):
+    """AI 密钥与模型价格（ADR-039 第 2 步第 4 批）。只回末 4 位和地址，密钥从不回给界面。
+
+    所有者照旧：看不用证明，改要所有者证明。持有「管凭据」（``computers.manage_credentials``）的成员能看、
+    能加新的、能试、能改价格；``sensitive`` 的改动（加、换、删）要 15 分钟内凭密码登录过（P3）。
+    这些仍只认所有者：``owner_only`` 的（设默认、决策备用钥匙），以及动 ``credential`` 指的一把正在用的密钥
+    （见 ``app_credentials.in_use``）：那会把正在发生的对话送到另一个账号。"""
     from src.web import app_credentials
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "AI 密钥只有所有者能看和改")
-    if not read and not app_staff.owner_proof(request):
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    owner = who.is_owner
+    if owner and not read and not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "改 AI 密钥需要已认证的所有者")
+    if not owner:
+        if owner_only:
+            return _error(403, "forbidden", "这一项只有所有者能改")
+        if not _member_may(request, root, who, "computers.manage_credentials"):
+            return _error(403, "forbidden", "AI 密钥要有「管凭据」权限")
+        if sensitive and (refused := _member_reauth_refusal(request, root, "改 AI 密钥")) is not None:
+            return refused
+        if credential is not None and await asyncio.to_thread(app_credentials.in_use, root, credential):
+            return _error(403, "credential.in_use", "这把 AI 密钥正在用，只有所有者能换、改或删")
     try:
         result = await asyncio.to_thread(action, root) if sync else await action(root)
     except app_credentials.CredentialError as error:
@@ -234,13 +254,13 @@ async def _credential_call(request: Request, org_id: str, action, *, sync: bool 
         else Response(status_code=204)
 
 
-@router.get(_ORG + "/pricing")
+@router.get(_ORG + "/pricing", member=member_auth.ALLOW)
 async def model_pricing(org_id: str, request: Request):
     from src.web import app_pricing
     return await _credential_call(request, org_id, app_pricing.view, sync=True, read=True)
 
 
-@router.get(_ORG + "/pricing/catalog")
+@router.get(_ORG + "/pricing/catalog", member=member_auth.ALLOW)
 async def model_price_catalog(org_id: str, request: Request, q: str = Query("", max_length=160),
                               model: str = Query("", max_length=160)):
     from src.web import app_pricing
@@ -248,41 +268,41 @@ async def model_price_catalog(org_id: str, request: Request, q: str = Query("", 
                                   sync=True, read=True)
 
 
-@router.post(_ORG + "/pricing/catalog/sync")
+@router.post(_ORG + "/pricing/catalog/sync", member=member_auth.ALLOW, route_class_override=_admin("computers.manage_credentials", "credential.updated"))
 async def sync_model_prices(org_id: str, request: Request):
     from src.web import app_pricing
     return await _credential_call(request, org_id, app_pricing.sync)
 
 
-@router.put(_ORG + "/pricing")
+@router.put(_ORG + "/pricing", member=member_auth.ALLOW, route_class_override=_admin("computers.manage_credentials", "credential.updated"))
 async def save_model_price(org_id: str, request: Request):
     from src.web import app_pricing
     body = await _body(request)
     return await _credential_call(request, org_id, lambda root: app_pricing.save(root, body), sync=True)
 
 
-@router.get(_ORG + "/credentials")
+@router.get(_ORG + "/credentials", member=member_auth.ALLOW)
 async def credentials(org_id: str, request: Request):
     from src.web import app_credentials
     return await _credential_call(request, org_id, lambda root: {"credentials": app_credentials.listing(root)},
                                   sync=True, read=True)
 
 
-@router.post(_ORG + "/credentials")
+@router.post(_ORG + "/credentials", member=member_auth.ALLOW, route_class_override=_admin("computers.manage_credentials", "credential.created"))
 async def add_credential(org_id: str, request: Request):
     from src.web import app_credentials
     body = await _body(request)
-    return await _credential_call(request, org_id, lambda root: app_credentials.add(root, body))
+    return await _credential_call(request, org_id, lambda root: app_credentials.add(root, body), sensitive=True)
 
 
-@router.post(_ORG + "/credentials/endpoint-models")
+@router.post(_ORG + "/credentials/endpoint-models", member=member_auth.ALLOW)
 async def credential_endpoint_models(org_id: str, request: Request):
     from src.web import app_credentials
     body = await _body(request)
     return await _credential_call(request, org_id, lambda _root: app_credentials.endpoint_models(body or {}))
 
 
-@router.get(_ORG + "/credentials/decisions-backup")
+@router.get(_ORG + "/credentials/decisions-backup", member=member_auth.ALLOW)
 async def get_decisions_backup(org_id: str, request: Request):
     from src.web import app_credentials
     return await _credential_call(request, org_id, lambda root: {
@@ -295,25 +315,28 @@ async def set_decisions_backup(org_id: str, request: Request):
     from src.web import app_credentials
     body = await _body(request)
     return await _credential_call(request, org_id, lambda root: app_credentials.set_decisions_backup(root, body),
-                                  sync=True)
+                                  sync=True, owner_only=True)
 
 
-@router.put(_ORG + "/credentials/{credential_id}/models")
+@router.put(_ORG + "/credentials/{credential_id}/models", member=member_auth.ALLOW,
+             route_class_override=_admin("computers.manage_credentials", "credential.updated"))
 async def credential_models(org_id: str, credential_id: str, request: Request):
     from src.web import app_credentials
     body = await _body(request)
     return await _credential_call(request, org_id, lambda root: app_credentials.set_models(
-        root, credential_id, (body or {}).get("models")))
+        root, credential_id, (body or {}).get("models")), sensitive=True, credential=credential_id)
 
 
-@router.post(_ORG + "/credentials/{credential_id}/rotate")
+@router.post(_ORG + "/credentials/{credential_id}/rotate", member=member_auth.ALLOW,
+              route_class_override=_admin("computers.manage_credentials", "credential.changed"))
 async def rotate_credential(org_id: str, credential_id: str, request: Request):
     from src.web import app_credentials
     body = await _body(request)
-    return await _credential_call(request, org_id, lambda root: app_credentials.rotate(root, credential_id, body or {}))
+    return await _credential_call(request, org_id, lambda root: app_credentials.rotate(root, credential_id, body or {}),
+                                  sensitive=True, credential=credential_id)
 
 
-@router.post(_ORG + "/credentials/{credential_id}/check")
+@router.post(_ORG + "/credentials/{credential_id}/check", member=member_auth.ALLOW)
 async def check_credential(org_id: str, credential_id: str, request: Request):
     from src.web import app_credentials
     return await _credential_call(request, org_id, lambda root: app_credentials.check(root, credential_id))
@@ -323,36 +346,52 @@ async def check_credential(org_id: str, credential_id: str, request: Request):
 async def default_credential(org_id: str, credential_id: str, request: Request):
     from src.web import app_credentials
     return await _credential_call(request, org_id, lambda root: app_credentials.make_default(root, credential_id),
-                                  sync=True)
+                                  sync=True, owner_only=True)
 
 
-@router.post(_ORG + "/credentials/{credential_id}/remove-copies")
+@router.post(_ORG + "/credentials/{credential_id}/remove-copies", member=member_auth.ALLOW,
+              route_class_override=_admin("computers.manage_credentials", "credential.removed"))
 async def credential_copies(org_id: str, credential_id: str, request: Request):
     from src.web import app_credentials
     return await _credential_call(request, org_id, lambda root: app_credentials.remove_copies(root, credential_id),
-                                  sync=True)
+                                  sync=True, sensitive=True, credential=credential_id)
 
 
-@router.delete(_ORG + "/credentials/{credential_id}", status_code=204)
+@router.delete(_ORG + "/credentials/{credential_id}", status_code=204, member=member_auth.ALLOW,
+                route_class_override=_admin("computers.manage_credentials", "credential.deleted"))
 async def remove_credential(org_id: str, credential_id: str, request: Request, purge: str = "", release: str = ""):
     from src.web import app_credentials
 
     def run(root):
         app_credentials.remove(root, credential_id, purge=purge == "true", release=release == "true")
         return None
-    return await _credential_call(request, org_id, run, sync=True)
+    return await _credential_call(request, org_id, run, sync=True, sensitive=True, credential=credential_id)
 
 
 # ── 连接器：所有者接的自定义 MCP 服务（见 workflow/workbench/custom_connectors）──
 
-async def _connector_call(request: Request, org_id: str, action, *, read: bool = False):
-    """只有所有者：地址和工具能看，改要带所有者证明。"""
+async def _connector_call(request: Request, org_id: str, action, *, read: bool = False, sensitive: bool = False,
+                          owner_only: bool = False):
+    """自定义连接器（ADR-039 第 2 步第 4 批）。所有者照旧：看不用证明，改要所有者证明。
+
+    持有「管连接」（``computers.manage_connections``）的成员能看、能接、能刷新、能改名、能断开；接新的会存一把
+    key，要 15 分钟内凭密码登录过（P3）。哪些工具给 agent、给到什么程度（``owner_only``）仍只认所有者：
+    标成「只读」的工具不经确认就会被调用，包括所有者自己的助理，参数里可能带着他私聊里的内容。"""
     from src.workflow.workbench import custom_connectors
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "连接器只有所有者能看和改")
-    if not read and not app_staff.owner_proof(request):
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    owner = who.is_owner
+    if owner and not read and not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "改连接器需要已认证的所有者")
+    if not owner:
+        if owner_only:
+            return _error(403, "forbidden", "哪些工具给 agent 用，只有所有者能定")
+        if not _member_may(request, root, who, "computers.manage_connections"):
+            return _error(403, "forbidden", "连接器要有「管连接」权限")
+        if sensitive and (refused := _member_reauth_refusal(request, root, "接连接器")) is not None:
+            return refused
     try:
         result = await action(root)
     except custom_connectors.ConnectorError as error:
@@ -361,7 +400,7 @@ async def _connector_call(request: Request, org_id: str, action, *, read: bool =
         else Response(status_code=204)
 
 
-@router.get(_ORG + "/connectors/custom")
+@router.get(_ORG + "/connectors/custom", member=member_auth.ALLOW)
 async def custom_connector_list(org_id: str, request: Request):
     from src.web import app_connectors
     from src.workflow.workbench import custom_connectors
@@ -372,7 +411,7 @@ async def custom_connector_list(org_id: str, request: Request):
     return await _connector_call(request, org_id, run, read=True)
 
 
-@router.post(_ORG + "/connectors/custom")
+@router.post(_ORG + "/connectors/custom", member=member_auth.ALLOW, route_class_override=_admin("computers.manage_connections", "connector.connected"))
 async def custom_connector_connect(org_id: str, request: Request):
     from src.web import app_connectors
     from src.workflow.workbench import custom_connectors
@@ -383,10 +422,11 @@ async def custom_connector_connect(org_id: str, request: Request):
         if "server" in result:
             result = {**result, "server": app_connectors.server(result["server"])}
         return result
-    return await _connector_call(request, org_id, run)
+    return await _connector_call(request, org_id, run, sensitive=True)
 
 
-@router.post(_ORG + "/connectors/custom/{server_id}/refresh")
+@router.post(_ORG + "/connectors/custom/{server_id}/refresh", member=member_auth.ALLOW,
+              route_class_override=_admin("computers.manage_connections", "connector.updated"))
 async def custom_connector_refresh(org_id: str, server_id: str, request: Request):
     from src.web import app_connectors
     from src.workflow.workbench import custom_connectors
@@ -404,20 +444,20 @@ async def custom_connector_tools(org_id: str, server_id: str, request: Request):
 
     async def run(root):
         return app_connectors.server(await asyncio.to_thread(custom_connectors.save_tools, root, server_id, body))
-    return await _connector_call(request, org_id, run)
+    return await _connector_call(request, org_id, run, owner_only=True)
 
 
-@router.delete(_ORG + "/connectors/custom/{server_id}", status_code=204)
-@router.delete(_ORG + "/connectors/{server_id}", status_code=204)
+@router.delete(_ORG + "/connectors/custom/{server_id}", status_code=204, member=member_auth.ALLOW, route_class_override=_admin("computers.manage_connections", "connector.disconnected"))
+@router.delete(_ORG + "/connectors/{server_id}", status_code=204, member=member_auth.ALLOW, route_class_override=_admin("computers.manage_connections", "connector.disconnected"))
 async def connector_disconnect(org_id: str, server_id: str, request: Request):
     from src.workflow.workbench import custom_connectors
 
     async def run(root):
         await asyncio.to_thread(custom_connectors.disconnect, root, server_id)
-    return await _connector_call(request, org_id, run)
+    return await _connector_call(request, org_id, run, sensitive=True)
 
 
-@router.patch(_ORG + "/connectors/{server_id}")
+@router.patch(_ORG + "/connectors/{server_id}", member=member_auth.ALLOW, route_class_override=_admin("computers.manage_connections", "connector.renamed"))
 async def connector_rename(org_id: str, server_id: str, request: Request):
     from src.web import app_connectors
     from src.workflow.workbench import custom_connectors
