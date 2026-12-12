@@ -373,7 +373,8 @@ async def test_two_deciders_compete_for_one_continuation(mission):
     ])
     async with _client(mission) as owner, _client(mission, member) as decider:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
-        await _note(mission, "拍板")
+        # The ordinary reply also says 拍板 and can arrive before the decision card.
+        await _note(mission, app_missions._PAUSE_NOTES["waiting"])
         [card] = (await decider.get(mission.route + "/decisions")).json()["decisions"]
         path = f"{mission.route}/decisions/{card['id']}/choose"
         outcomes = await asyncio.gather(owner.post(path, json={"option": "客服"}),
@@ -396,7 +397,7 @@ async def test_decision_can_be_taken_when_the_original_agent_cannot_start(missio
     mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK], "需要拍板"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
-        await _note(mission, "拍板")
+        await _note(mission, app_missions._PAUSE_NOTES["waiting"])
         monkeypatch.setattr(app_missions, "check_startable", agent_unavailable)
         [card] = (await owner.get(mission.route + "/decisions")).json()["decisions"]
         choice = await owner.post(f"{mission.route}/decisions/{card['id']}/choose", json={"option": "问卷"})
