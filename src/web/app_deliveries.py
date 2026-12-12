@@ -53,6 +53,15 @@ def _project_of(root: str, staff: str) -> str:
     return str((role.get("project_binding") or {}).get("name") or role.get("project") or "")
 
 
+def require_unmanaged_branch(root: str, branch: str) -> None:
+    """A project-level action must never skip a channel review or publish a superseded revision."""
+    from src.workflow.staff.codex_channel_sessions import has_channel_session
+
+    match = re.fullmatch(r"vorto/team-(task-channel-[0-9a-f]{32})-r[0-9]+", branch.strip())
+    if match and has_channel_session(root, match[1]):
+        raise ValueError("该分支由频道任务管理。请回到原话题验收最新版本，再从交付卡推送。")
+
+
 def _review(root: str, card: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], bool]:
     from src.web.app_channel_tasks import delivery_work
     from src.workflow.staff.codex_channel_sessions import has_channel_session

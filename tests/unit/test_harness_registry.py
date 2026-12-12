@@ -805,6 +805,21 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
     assert "推荐合入" in rev_data["review"]
     assert captured_prompts and "检查默认参数兼容性" in captured_prompts[0]
 
+    # The project-level action must go through the channel card for a managed branch.
+    from src.workflow.staff import codex_channel_sessions
+    from src.workflow.staff.service import channel_mention_task_id
+
+    task = channel_mention_task_id("room", "post", "alex")
+    branch = f"vorto/team-{task}-r1"
+    git("branch", branch, "vorto/team-codex-r1")
+    with monkeypatch.context() as patch:
+        patch.setattr(codex_channel_sessions, "has_channel_session", lambda _, key: key == task)
+        for candidate in (branch, " " + branch + " "):
+            blocked = client.post(f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
+                                  headers=owner_h, json={"branch": candidate})
+            assert blocked.status_code == 409, blocked.text
+            assert "交付卡" in blocked.json()["error"]["message"]
+
     # 4. 工作区有未提交改动时拒绝合入（409）
     (repo / "dirty.txt").write_text("uncommitted", encoding="utf-8")
     r_dirty = client.post(
