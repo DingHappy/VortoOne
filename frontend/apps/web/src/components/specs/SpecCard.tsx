@@ -18,6 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
+import { DeliveryAction } from "@/components/DeliveryAction";
 import { ChannelWorkReview } from "@/components/ChannelWorkReview";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { deliveryMessageText, matchedReview, publishableCard, reviewableCard } from "./delivery-review";
@@ -474,19 +475,20 @@ function DeliveryBody({ card, message }: { card: DeliveryCard; message: Message 
       {work && expanded && <DeliveryReview card={card} message={message} number={work.issueNumber} />}
       {publishableCard(card) && (
         <div className="delivery-review__actions">
-          <Button
+          <DeliveryAction
+            orgId={org.id}
+            project={card.project}
+            branch={card.branch}
+            head={card.head}
             variant="primary"
-            icon="check"
-            disabled={publish.isPending}
-            onClick={() =>
-              publish.mutate(undefined, {
-                onSuccess: () => toast.show(zh ? "已推送" : "Pushed"),
+            loading={publish.isPending}
+            onConfirm={(confirmation) =>
+              publish.mutate(confirmation, {
+                onSuccess: (result) => toast.show(t(result.mode === "local_merge" ? "channelMessageTask.merged" : "channelMessageTask.pushed")),
                 onError: (error) => toast.show(errorText(i18n.t, error), "error"),
               })
             }
-          >
-            {zh ? "推送并开 PR" : "Push and open PR"}
-          </Button>
+          />
         </div>
       )}
     </section>

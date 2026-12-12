@@ -85,6 +85,68 @@ def test_only_delivery_branches_are_delivered_and_never_merged_into_the_default_
         hrev.merge_branch_into_current(str(repo), "vorto/team-demo-r1")
 
 
+def test_delivery_confirmation_never_switches_remote_local_or_head(tmp_path):
+    repo, remote = _with_origin(tmp_path)
+    branch = "vorto/team-demo-r1"
+    _git(repo, "switch", "-qc", "work")
+    preview = hrev.delivery_plan(str(repo), branch)
+    assert preview["mode"] == "pull_request" and preview["base"] == "work"
+    assert str(remote) not in str(preview)
+    # Replacing a push destination, losing the remote, or adding one must require a new preview.
+    _git(repo, "remote", "set-url", "--push", "origin", str(tmp_path / "other.git"))
+    with pytest.raises(ValueError, match="重新核对"):
+        hrev.deliver_branch(str(repo), branch, confirmation=preview["confirmation"])
+    _git(repo, "remote", "remove", "origin")
+    with pytest.raises(ValueError, match="重新核对"):
+        hrev.deliver_branch(str(repo), branch, confirmation=preview["confirmation"])
+    local = hrev.delivery_plan(str(repo), branch)
+    assert local["mode"] == "local_merge" and local["base"] == "work"
+    _git(repo, "remote", "add", "origin", str(remote))
+    with pytest.raises(ValueError, match="重新核对"):
+        hrev.deliver_branch(str(repo), branch, confirmation=local["confirmation"])
+    _git(repo, "branch", "-f", branch, "main")
+    with pytest.raises(ValueError, match="重新核对"):
+        hrev.deliver_branch(str(repo), branch, confirmation=preview["confirmation"])
+    assert _git(remote, "branch", "--list", branch).stdout == ""
+    assert "a - b" in (repo / "calc.py").read_text()
+
+
+def test_local_confirmation_expires_when_the_same_base_advances(tmp_path):
+    repo, _ = _with_origin(tmp_path)
+    branch = "vorto/team-demo-r1"
+    _git(repo, "remote", "remove", "origin")
+    _git(repo, "switch", "-qc", "work")
+    local = hrev.delivery_plan(str(repo), branch)
+    _git(repo, "commit", "--allow-empty", "-qm", "base advanced")
+    before = _git(repo, "rev-parse", "HEAD").stdout
+    with pytest.raises(ValueError, match="重新核对"):
+        hrev.deliver_branch(str(repo), branch, confirmation=local["confirmation"])
+    assert _git(repo, "rev-parse", "HEAD").stdout == before
+
+
+def test_multiple_push_destinations_are_never_presented_as_a_single_target(tmp_path):
+    repo, remote = _with_origin(tmp_path)
+    branch = "vorto/team-demo-r1"
+    _git(repo, "remote", "set-url", "--push", "origin", str(remote))
+    plan = hrev.delivery_plan(str(repo), branch)
+    _git(repo, "remote", "set-url", "--push", "--add", "origin", str(tmp_path / "second.git"))
+    with pytest.raises(ValueError, match="多个推送地址") as error:
+        hrev.delivery_plan(str(repo), branch)
+    assert str(tmp_path) not in str(error.value)
+    with pytest.raises(ValueError, match="多个推送地址"):
+        hrev.deliver_branch(str(repo), branch, confirmation=plan["confirmation"])
+    assert _git(remote, "branch", "--list", branch).stdout == ""
+
+
+def test_remote_without_origin_never_silently_merges(tmp_path):
+    repo, _ = _with_origin(tmp_path)
+    _git(repo, "switch", "-qc", "work")
+    _git(repo, "remote", "rename", "origin", "upstream")
+    with pytest.raises(ValueError, match="origin"):
+        hrev.delivery_plan(str(repo), "vorto/team-demo-r1")
+    assert "a - b" in (repo / "calc.py").read_text()
+
+
 def test_github_compare_link_is_built_only_for_github_remotes(tmp_path):
     repo = _repo(tmp_path / "repo")
     _git(repo, "remote", "add", "origin", "git@github.com:example/demo.git")

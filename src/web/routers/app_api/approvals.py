@@ -1414,12 +1414,19 @@ async def channel_codex_receipt(org_id: str, channel_id: str, card_id: str, requ
                                             app_deliveries.codex_session(root, service, actor, channel_id, card_id)))
 
 
+class _PublishDelivery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 @router.post(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/publish")
-async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request):
+async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request,
+                                        body: _PublishDelivery | None = None):
     from src.web import app_deliveries
     root = _pkg()._root(org_id)
     result = await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
-                                  app_deliveries.publish(root, service, actor, channel_id, card_id))
+                                  app_deliveries.publish(root, service, actor, channel_id, card_id,
+                                                         confirmation=body.confirmation if body else None))
     return await _after_spec(request, org_id, channel_id, result)
 
 

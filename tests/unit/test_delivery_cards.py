@@ -182,7 +182,19 @@ async def test_dev_delivers_in_a_topic_continues_there_and_only_the_owner_pushes
         moved = await owner.post(f"{second_url}/publish")
         assert moved.status_code == 409 and "又变了" in moved.text
         git(project, "branch", "-f", latest["branch"], latest["head"])
-        pushed = await owner.post(f"{second_url}/publish")
+        params = {"deliveryBranch": latest["branch"]}
+        preview_url = f"{team.base}/projects/Example/branches"
+        async with _client(team, team.member) as member:
+            assert (await member.get(preview_url, params=params)).status_code == 403
+        preview = await owner.get(preview_url, params=params)
+        assert preview.status_code == 200, preview.text
+        plan = preview.json()
+        assert plan["mode"] == "pull_request" and plan["head"] == latest["head"]
+        assert str(origin) not in preview.text
+        stale = await owner.post(f"{second_url}/publish", json={"confirmation": "0" * 64})
+        assert stale.status_code == 409
+        assert (await owner.get(second_url)).json()["canPublish"]
+        pushed = await owner.post(f"{second_url}/publish", json={"confirmation": plan["confirmation"]})
         assert pushed.status_code == 200, pushed.text
         assert pushed.json()["state"] == "published" and pushed.json()["prUrl"] == "https://example.invalid/pr/1"
         assert (await owner.post(f"{second_url}/publish")).status_code == 409

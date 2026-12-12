@@ -1,10 +1,5 @@
 import type { MergeBranchResult } from "@vortoone/client";
 
-/** 交付按钮的文字：有远端时推送并开 PR，合并留给代码托管平台和 CI。 */
-export function deliverLabel(zh: boolean): string {
-  return zh ? "推送并开 PR" : "Push & open PR";
-}
-
 function ExternalLink({ href, children }: { href: string; children: string }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">

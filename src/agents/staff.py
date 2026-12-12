@@ -241,6 +241,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
     from src.workflow.staff.roles import is_full, personal_codex_role, unattended_role
     personal_codex = member['engine'] == 'codex' and personal_codex_role(role)
     codex_session = None
+    consult = False
     if member['engine'] == 'codex':
         from src.workflow.staff.initiators import require_personal_codex_dispatch
         codex_session = require_personal_codex_dispatch(root, task, member, role)
@@ -252,6 +253,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                 raise ValueError('本次模型不能用于私聊或转交的工作')
             choice = dispatch['channel_codex_override']
             member = {**member, 'model': choice['model'], 'reasoning_effort': choice['effort']}
+        consult = bool(role.get('project_binding') and dispatch.get('channel_expectation') == 'answer')
         from src.workflow.staff.initiators import is_personal_codex_channel_task
         if is_personal_codex_channel_task(task) and not role.get('project_binding'):
             # 团队频道里回答（ADR-038，主人 2026-12-10 定）；绑了项目的走下面的开发路径
@@ -330,7 +332,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
             request = topic.get('issueId') or task.collaboration['dispatch'].get('mission') or topic.get('message')
             spot = (checkpoints.work_key(topic['id'], project['name'], request or task.id, continue_from,
                                          spec=topic.get('specId') or '')
-                    if topic.get('id') else '')
+                    if topic.get('id') and not consult else '')
             from src.agents.team_engines import ENGINE_LABELS
 
             def keep_partial(diff):
@@ -345,12 +347,15 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
             elif personal_codex and topic_base and 'channel_mention_agent' not in task.collaboration['dispatch']:
                 from src.workflow.staff.codex_channel_sessions import ChannelCodexSession
                 channel_session = ChannelCodexSession(root, task, member, role, execution)
+            if consult and channel_session is None:
+                raise ValueError('只读咨询需要有效的频道项目会话')
             done = await execute_development(work, task,
                 {**task.collaboration['dispatch'], 'model': member['model']}, member['engine'], project,
                 bool(supplied) or bool(task.collaboration.get('tainted')), record_delivery=record, check=check,
                 execution_ref=execution.ref, on_snapshot=channel_session.publish if channel_session else execution.publish,
                 execute_backend=partial(run_developer, member['engine'], member['model'],
                                         **({'channel_session': channel_session} if channel_session else {}),
+                                        **({'consult': True} if consult else {}),
                                         **({'personal_codex': True, 'codex_session': codex_session,
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),

@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from pathlib import Path
 import re
@@ -224,12 +226,15 @@ async def run_cross_harness_review(
     }
 
 
-def merge_branch_into_current(repo_root: str, branch: str) -> Dict[str, Any]:
+def merge_branch_into_current(repo_root: str, branch: str, *, expected_base: str = "",
+                              head: str = "") -> Dict[str, Any]:
     """将已审查通过的本地交付分支安全合入当前分支（工作区必须干净；冲突自动回滚）。"""
     target_branch = _validate_branch_name(repo_root, branch)
     current = _current_branch(repo_root)
     if not current:
         raise ValueError("当前仓库处于 detached HEAD，无法直接合入")
+    if expected_base and current != expected_base:
+        raise ValueError("当前分支已切换，请重新核对交付目标")
     if target_branch == current:
         raise ValueError("不能将当前分支合入自身")
     if current in protected_branches(repo_root):
@@ -243,7 +248,7 @@ def merge_branch_into_current(repo_root: str, branch: str) -> Dict[str, Any]:
         repo_root,
         "merge",
         "--no-ff",
-        target_branch,
+        head or target_branch,
         "-m",
         f"Merge branch '{target_branch}' via VortoOne",
         timeout=30,
@@ -269,10 +274,6 @@ def protected_branches(repo_root: str) -> frozenset[str]:
     if head.returncode == 0 and head.stdout.strip().startswith("origin/"):
         names.add(head.stdout.strip()[len("origin/"):])
     return frozenset(names)
-
-
-def _has_origin(repo_root: str) -> bool:
-    return _git(repo_root, "remote", "get-url", "origin").returncode == 0
 
 
 def _github_compare_url(repo_root: str, base: str, branch: str) -> Optional[str]:
@@ -301,24 +302,19 @@ def _open_pull_request(repo_root: str, branch: str, base: str) -> tuple[Optional
         handle.write((body + "\n\n" if body else "") + note + "\n")
         body_file = handle.name
     try:
-        created = _gh(repo_root, "pr", "create", "--base", base, "--head", branch,
-                      "--title", subject[:200], "--body-file", body_file, timeout=120)
+        _gh(repo_root, "pr", "create", "--base", base, "--head", branch,
+            "--title", subject[:200], "--body-file", body_file, timeout=120)
     finally:
         Path(body_file).unlink(missing_ok=True)
     # gh pr create 偶尔返回成功却没建出来：一律以 pr list 的结果为准
     check = _gh(repo_root, "pr", "list", "--head", branch, "--state", "open", "--json", "url", "-q", ".[0].url")
     if check.returncode == 0 and check.stdout.strip().startswith("https://"):
         return check.stdout.strip(), "已开 PR"
-    detail = (created.stderr or created.stdout or check.stderr).strip()[:240]
-    return None, f"已推送分支，但没能自动开 PR：{detail}"
+    return None, "已推送分支，但未确认 PR 已创建，请在代码托管平台查看"
 
 
-def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
-    """把审查过的交付分支交出去。
-
-    有 origin：个人副本按核对后的本地主线开 PR，其他交付沿用仓库当前分支。
-    没有 origin：本地合入当前分支，但不能是默认分支。
-    """
+def delivery_plan(repo_root: str, branch: str) -> Dict[str, str]:
+    """Local-only preview. Bind confirmation to the exact checkout and remote without exposing Git URLs."""
     target_branch = _validate_branch_name(repo_root, branch)
     if not any(target_branch.startswith(prefix) for prefix in _DELIVERY_PREFIXES):
         raise ValueError(f"只交付 {'、'.join(_DELIVERY_PREFIXES)} 开头的交付分支")
@@ -326,18 +322,58 @@ def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
     if target_branch == current:
         raise ValueError("交付分支就是当前分支，请先切回基线分支")
     private_base = _private_delivery_base(repo_root, target_branch)
-    if not _has_origin(repo_root):
+    remotes = _git(repo_root, "remote")
+    if remotes.returncode:
+        raise ValueError("暂时无法核对 Git 远端，请稍后重试")
+    head = _git(repo_root, "rev-parse", "--verify", f"refs/heads/{target_branch}").stdout.strip()
+    if not head:
+        raise ValueError("无法核对交付提交")
+    destination = []
+    if "origin" in remotes.stdout.splitlines():
+        # PR creation may follow the fetch URL even when Git has a separate push URL.
+        for flags in ((), ("--push",)):
+            urls = _git(repo_root, "remote", "get-url", *flags, "--all", "origin")
+            if urls.returncode or not urls.stdout.strip():
+                raise ValueError("无法确认 origin 的推送目标，请检查远端配置")
+            if flags and len(urls.stdout.splitlines()) != 1:
+                raise ValueError("origin 配有多个推送地址，请先确认唯一的推送目标")
+            destination.append(urls.stdout)
+        base = private_base or current or next(iter(sorted(protected_branches(repo_root) - _PROTECTED_BRANCHES)), "main")
+        mode = "pull_request"
+    else:
+        if remotes.stdout.strip():
+            raise ValueError("仓库有其他远端但未配置 origin，请先确认推送目标")
         if private_base and private_base != current:
             raise ValueError("当前分支与个人 Codex 的主线不同，未合入本地分支")
-        merged = merge_branch_into_current(repo_root, target_branch)
+        if not current:
+            raise ValueError("当前仓库处于 detached HEAD，无法直接合入")
+        if current in protected_branches(repo_root):
+            raise ValueError(f"不能在本地合入默认分支 {current}，请切换到非默认分支，或配置 origin 后开 PR")
+        base = current
+        mode = "local_merge"
+    plan = {"mode": mode, "branch": target_branch, "base": base, "head": head}
+    base_head = _git(repo_root, "rev-parse", "--verify", f"refs/heads/{base}").stdout.strip()
+    snapshot = json.dumps([str(repo_root), destination, base_head, plan], sort_keys=True).encode()
+    return {**plan, "confirmation": hashlib.sha256(snapshot).hexdigest()}
+
+
+def deliver_branch(repo_root: str, branch: str, *, confirmation: Optional[str] = None,
+                   expected_head: Optional[str] = None) -> Dict[str, Any]:
+    """Recheck the destination at execution. Legacy clients omit the preview fingerprint."""
+    plan = delivery_plan(repo_root, branch)
+    if expected_head is not None and expected_head != plan["head"]:
+        raise ValueError("交付分支在测试之后又变了，请让开发 agent 重新交付")
+    if confirmation is not None and confirmation != plan["confirmation"]:
+        raise ValueError("交付提交或目标已变化，请重新核对交付方式")
+    target_branch, base, head = plan["branch"], plan["base"], plan["head"]
+    if plan["mode"] == "local_merge":
+        merged = merge_branch_into_current(repo_root, target_branch, expected_base=base, head=head)
         return {**merged, "mode": "local_merge", "branch": target_branch, "base": merged["intoBranch"],
                 "pushed": False, "prUrl": None, "compareUrl": None, "message": "仓库没有远端，已在本地合入"}
-    base = private_base or current or next(iter(sorted(protected_branches(repo_root) - _PROTECTED_BRANCHES)), "main")
-    head = _git(repo_root, "rev-parse", "--short", f"refs/heads/{target_branch}").stdout.strip()
     push = _git(repo_root, *_NO_HOOKS, "push", "--porcelain", "origin",
-                f"refs/heads/{target_branch}:refs/heads/{target_branch}", timeout=120)
+                f"{head}:refs/heads/{target_branch}", timeout=120)
     if push.returncode != 0:
-        raise ValueError(f"推送交付分支失败：{(push.stderr or push.stdout).strip()[:240]}")
+        raise ValueError("推送交付分支失败，请检查 origin 访问权限和分支状态")
     pr_url, message = _open_pull_request(repo_root, target_branch, base)
     return {
         "ok": True,
@@ -351,5 +387,5 @@ def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
         # 旧字段：界面与手机按它们显示
         "mergedBranch": target_branch,
         "intoBranch": base,
-        "commitSha": head,
+        "commitSha": _git(repo_root, "rev-parse", "--short", head).stdout.strip(),
     }
