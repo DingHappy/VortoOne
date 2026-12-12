@@ -68,9 +68,6 @@
  "src/web/app_channel_relays.py::_roster": {
   "is_owner": 1
  },
- "src/web/app_channel_reports.py::_continue.audit": {
-  "is_owner": 1
- },
  "src/web/app_channel_tasks.py::_source": {
   "is_owner": 2
  },
@@ -970,6 +967,9 @@
   "is_owner": 1
  },
  "src/workflow/board/channel_deliveries.py::register_intake": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_reports.py::_continue.audit": {
   "is_owner": 1
  },
  "src/workflow/board/channel_tasks.py::managed_delivery_preview": {

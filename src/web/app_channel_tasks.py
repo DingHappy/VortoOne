@@ -161,7 +161,7 @@ def launch(root, service, actor, issue, submission):
         assignment = "根据任务说明和验收项完成工作。原频道消息只用于理解任务背景。"
         prompt = app_board.handoff_text(current)[:2900] + "\n\n原频道消息：\n" + text[:1000]
         if task_id.startswith("task-report-"):
-            from src.web.app_channel_reports import report_prompt
+            from src.workflow.board.channel_reports import report_prompt
             prompt = report_prompt(service, actor, origin, text)
             assignment = ("按原请求交付一份可供验收的完整文字稿。标明资料来源和统计口径，只用提供的资料，"
                           "缺资料时列出待补项，不编造事实或数字，不对外发送。修订时保留此前要求并返回完整新版。")
