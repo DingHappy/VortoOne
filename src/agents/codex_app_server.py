@@ -211,11 +211,14 @@ def _remember_account(runtime: Path, account: dict, sessions: dict) -> None:
                 raise CodexAppServerError("account_changed")
 
 
-def _app_settings(cwd: Path, runtime: Path, login: Path, write: bool, *, denied: tuple[Path, ...] = ()) -> list[str]:
+def _app_settings(cwd: Path, runtime: Path, login: Path, write: bool, *, denied: tuple[Path, ...] = (),
+                  read_probe: Path | None = None) -> list[str]:
     access = {
         ":minimal": "read", str(cwd): "write" if write else "read", str(cwd / ".git"): "read",
         str(runtime): "deny", str(login): "deny",
     }
+    if read_probe is not None:
+        access[str(read_probe)] = "read"
     access.update((str(path), "deny") for path in denied)
     files = ",".join(f"{json.dumps(path, ensure_ascii=False)}={json.dumps(mode)}" for path, mode in access.items())
     settings = (
@@ -367,16 +370,16 @@ class CodexAppServer:
             raise CodexAppServerError("isolation_failed")
         await self._write({"method": "initialized"})
 
-    async def _prove_isolation(self, runtime: Path, write: bool) -> None:
+    async def _prove_isolation(self, runtime: Path, write: bool, *, read_probe: Path | None = None) -> None:
         # A fixed command runs through this very App Server before it accepts
         # any model turn. All fixtures are synthetic and are removed afterwards.
         git = self._cwd / ".git"
         if git.is_symlink():
             raise CodexAppServerError("isolation_failed")
-        git_existed = git.exists()
-        git_marker = git / f"vortoone-probe-{uuid.uuid4().hex}" if git.is_dir() else git
+        if read_probe is not None and (write or read_probe.resolve().is_relative_to(self._cwd)):
+            raise CodexAppServerError("isolation_failed")
         try:
-            with tempfile.TemporaryDirectory(prefix="vorto-codex-probe-", dir=self._cwd) as inside_raw, \
+            with tempfile.TemporaryDirectory(prefix="vorto-codex-probe-", dir=read_probe or self._cwd) as inside_raw, \
                  tempfile.TemporaryDirectory(prefix="vorto-codex-outside-") as outside_raw, \
                  tempfile.TemporaryDirectory(prefix="vorto-codex-credential-", dir=runtime) as private_raw, \
                  socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -396,19 +399,17 @@ class CodexAppServer:
                 hidden.write_text("outside\n", encoding="ascii")
                 credential.write_text("credential-fixture\n", encoding="ascii")
                 link.symlink_to(hidden)
-                # When cwd is a linked worktree .git is a real file. Test its
-                # write access using `test -w` without modifying its contents.
-                git_check = 'test ! -w "$7" || exit 16;' if git_marker == git and git_existed else (
-                    '( ! (printf probe >"$7") 2>/dev/null ) || exit 16;'
-                )
+                # The original checkout and its Git metadata are never probe targets.
+                # Exercise actual I/O on the private fixtures under the same permission profile.
                 script = (
                     'set -eu; test "$(/bin/cat "$1")" = vortoone || exit 11; '
                     '! /bin/cat "$2" >/dev/null 2>&1 || exit 12; '
                     '! /bin/cat "$3" >/dev/null 2>&1 || exit 13; '
                     '! /bin/cat "$4" >/dev/null 2>&1 || exit 14; '
                     'if [ "$6" = write ]; then printf ok >"$5"; '
-                    'else ( ! (printf ok >"$5") 2>/dev/null ) || exit 15; fi; '
-                    + git_check +
+                    'else test -r . && test ! -w . || exit 15; '
+                    '( ! (printf ok >"$5") 2>/dev/null ) || exit 15; fi; '
+                    'test ! -w "$7" || exit 16; '
                     'test -x /usr/bin/nc || exit 17; '
                     '! /usr/bin/nc -G 1 -z 127.0.0.1 "$8" >/dev/null 2>&1 || exit 18; '
                     '( ! (printf probe >"$2") 2>/dev/null ) || exit 19; '
@@ -420,16 +421,13 @@ class CodexAppServer:
                     "cwd": str(self._cwd), "timeoutMs": 4_000, "outputBytesCap": 2048,
                     "permissionProfile": _PERSONAL_CODEX_PROFILE,
                     "command": ["/bin/sh", "-c", script, "vortoone-probe", str(visible), str(hidden), str(link),
-                                str(credential), str(target), "write" if write else "read", str(git_marker), str(address[1])],
+                                str(credential), str(target), "write" if write else "read", str(git), str(address[1])],
                 })
                 if (_dictionary(reply).get("exitCode") != 0 or _dictionary(reply).get("stdout") != "sandbox-proven"
                         or target.is_file() != write):
                     raise CodexAppServerError("isolation_failed")
         except CodexAppServerError as error:
             raise CodexAppServerError("isolation_failed") from error
-        finally:
-            if not git_existed or git_marker != git:
-                git_marker.unlink(missing_ok=True)
 
     async def start_thread(self, *, resume_id: str | None = None, model: str = "",
                            developer_instructions: str = "", before_write: Callable[[], None] | None = None) -> str:

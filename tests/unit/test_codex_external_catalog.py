@@ -243,3 +243,31 @@ async def test_external_catalog_legacy_page_is_bounded_and_rejects_changed_snaps
     page = await owner.history(ref)
     assert page["incomplete"] and not page["items"] and page["nextCursor"] is None
     assert sum(params.get("includeTurns") is True for _, params in native.calls) == count
+
+
+def test_core_routes_import_without_optional_crypto_and_history_fails_closed(tmp_path):
+    import subprocess
+    import sys
+
+    # Exercise the real route import in a fresh interpreter, before any cached modules.
+    script = """
+import asyncio, os, sys
+sys.modules["cryptography"] = None
+os.environ["VORTOONE_CODEX_EXTERNAL_READ"] = "1"
+from src.web.routers.app_api import router
+from src.workflow.staff import codex_external_catalog as catalog
+history = catalog.ExternalCodexCatalog(sys.argv[1], "owner", "device")
+def no_probe():
+    raise AssertionError("must not inspect the local Codex installation")
+catalog._source_home = no_probe
+assert not asyncio.run(history.status())["available"]
+try:
+    asyncio.run(history.connect())
+except catalog.ExternalCodexError as error:
+    assert error.code == "disabled"
+else:
+    raise AssertionError("history enabled without encryption")
+assert not history._grant.exists()
+"""
+    subprocess.run([sys.executable, "-B", "-c", script, str(tmp_path)], cwd=Path(__file__).resolve().parents[2],
+                   check=True, timeout=30)

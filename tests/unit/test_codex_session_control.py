@@ -218,7 +218,7 @@ async def test_takeover_steers_original_turn_and_fences_alex(home, local_client,
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def test_managed_project_rebuild_and_incremental_delivery(tmp_path, monkeypatch):
+def test_managed_project_rebuild_and_incremental_delivery(tmp_path, monkeypatch, isolated_personal_codex_git):
     from src.agents.worktree import personal_git
     from src.workflow.staff.codex_managed_project import ManagedProject
     from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions

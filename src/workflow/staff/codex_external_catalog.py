@@ -19,9 +19,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESSIV
-
 from src.agents.codex_app_server import (
     _LINE_LIMIT,
     _SUPPORTED_VERSION,
@@ -59,8 +56,24 @@ def _unavailable() -> ExternalCodexError:
     return ExternalCodexError("session_unavailable", "这个本机 Codex 会话当前不可用", status=404)
 
 
+def _token_crypto():
+    # The core server can run without the optional mobile cryptography dependency.
+    try:
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESSIV
+    except ImportError as error:
+        raise ExternalCodexError("unsupported", "当前安装缺少本机历史加密组件") from error
+    return AESSIV, InvalidTag
+
+
 def external_read_enabled() -> bool:
-    return os.environ.get("VORTOONE_CODEX_EXTERNAL_READ", "1") == "1"
+    if os.environ.get("VORTOONE_CODEX_EXTERNAL_READ", "1") != "1":
+        return False
+    try:
+        _token_crypto()
+    except ExternalCodexError:
+        return False
+    return True
 
 
 def _encode(value: Any) -> bytes:
@@ -251,11 +264,13 @@ def _project_label(server: CodexAppServer, value: Any) -> str:
 
 
 def _token(key: bytes, purpose: str, value: Any) -> str:
+    AESSIV, _ = _token_crypto()
     sealed = AESSIV(key).encrypt(_encode(value), [purpose.encode()])
     return base64.urlsafe_b64encode(sealed).decode().rstrip("=")
 
 
 def _open_token(key: bytes, purpose: str, token: str) -> Any:
+    AESSIV, InvalidTag = _token_crypto()
     if not token or len(token) > _TOKEN_LIMIT:
         raise _unavailable()
     try:

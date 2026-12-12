@@ -124,7 +124,8 @@ def test_work_sources_progress_and_private_session_access(codex_home, monkeypatc
     assert old_entry.status_code == 409 and not fixture["pool"].jobs
 
 
-async def test_two_sessions_and_owner_confirmed_project_review(codex_home, monkeypatch, tmp_path):
+async def test_two_sessions_and_owner_confirmed_project_review(
+        codex_home, monkeypatch, tmp_path, isolated_personal_codex_git):
     fixture = codex_home
     root, base, owner, local, pool, service = (fixture[key] for key in ("root", "base", "owner", "local_owner", "pool", "service"))
     monkeypatch.setenv("VORTOONE_CODEX_SESSION_CONTROL", "1")

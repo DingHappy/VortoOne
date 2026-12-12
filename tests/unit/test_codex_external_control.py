@@ -165,3 +165,57 @@ async def test_unknown_original_attach_never_retries_the_writer(original, monkey
     assert (await status.runtime())["status"] == "reconciling"
     assert external.control_mode(root, record) == "controlled"
     assert len(peers) == 1 and not peers[0].alive
+
+
+@pytest.mark.parametrize("failure", [False, True])
+async def test_original_isolation_never_stages_or_cleans_files_in_the_checkout(original, tmp_path, monkeypatch, failure):
+    from pathlib import Path
+    from unittest.mock import AsyncMock, MagicMock
+    from src.agents import codex_app_server as app
+
+    root, record = original
+    cwd = record.cwd
+    git = cwd / ".git"
+    # No real socket, subprocess, account or CLI is needed to inspect the probe.
+    monkeypatch.setattr(app, "socket", MagicMock())
+    monkeypatch.setattr(external, "_select_binary", lambda _: "/test/codex")
+    monkeypatch.setattr(external, "native_account_scope", AsyncMock(return_value=record.account_scope))
+    launch = AsyncMock()
+    monkeypatch.setattr(external.asyncio, "create_subprocess_exec", launch)
+    fixtures = []
+
+    class Probe(app.CodexAppServer):
+        def __init__(self, process, directory, *args):
+            self._cwd = directory
+
+        async def _initialize(self):
+            pass
+
+        async def close(self):
+            pass
+
+        async def _call(self, method, params):
+            if method == "thread/read":
+                return {"thread": {"id": record.native_id, "cwd": str(cwd), "path": str(record.rollout_path),
+                                   "modelProvider": "openai"}}
+            assert method == "command/exec" and params["cwd"] == str(cwd)
+            assert not list(cwd.iterdir())
+            args = params["command"]
+            visible = Path(args[4])
+            fixtures.append(visible)
+            assert not visible.is_relative_to(cwd) and visible.read_text() == "vortoone\n"
+            assert f'"{visible.parent.parent}"="read"' in " ".join(launch.call_args.args)
+            assert args[-3:-1] == ["read", str(git)] and '>"$7"' not in args[2]
+            # Simulate a Git worktree pointer arriving after the initial path check.
+            git.write_text("gitdir: unrelated")
+            return {"exitCode": 15 if failure else 0, "stdout": "sandbox-proven"}
+
+    monkeypatch.setattr(external, "CodexAppServer", Probe)
+    attempt = external._launch_original(root, record, tmp_path / "private", cwd, None, None)
+    if failure:
+        with pytest.raises(CodexAppServerError, match="isolation_failed"):
+            await attempt
+    else:
+        await attempt
+    assert len(fixtures) == 1 and not fixtures[0].exists()
+    assert git.read_text() == "gitdir: unrelated"

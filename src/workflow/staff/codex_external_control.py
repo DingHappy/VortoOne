@@ -6,12 +6,17 @@ import hashlib
 import json
 import os
 import stat
-import tomllib
+import tempfile
 import uuid
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 from src.agents.codex_app_server import (
     _LINE_LIMIT,
@@ -164,6 +169,16 @@ async def _launch_original(root: str, source: ExternalCodexRecord, private_home:
     """A separate stdio client on the exact native home, with a read-only tool profile."""
     _verify_source(root, source)
     _private_directory(private_home)
+    # Keep synthetic fixtures out of the checkout even if TMPDIR points inside it.
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if temp_root.is_relative_to(cwd):
+        raise _read_only()
+    with tempfile.TemporaryDirectory(prefix="vorto-codex-read-", dir=temp_root) as folder:
+        return await _launch_read_only(root, source, private_home, cwd, on_message, on_disconnect, Path(folder))
+
+
+async def _launch_read_only(root: str, source: ExternalCodexRecord, private_home: Path, cwd: Path,
+                            on_message: Callable, on_disconnect: Callable, probe: Path) -> CodexAppServer:
     home = source.source_home
     binary = await asyncio.to_thread(_select_binary, home)
     env = _personal_codex_env(home)
@@ -171,7 +186,7 @@ async def _launch_original(root: str, source: ExternalCodexRecord, private_home:
     # HOME and the tool permissions are private to VortoOne. CODEX_HOME must
     # remain exactly the original path so Codex itself arbitrates its writer lock.
     argv = [binary, "app-server", "--stdio", "--strict-config",
-            *_app_settings(cwd, private_home, home, False, denied=(state_dir(root).resolve(),))]
+            *_app_settings(cwd, private_home, home, False, denied=(state_dir(root).resolve(),), read_probe=probe)]
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=cwd, env=_env_for(binary, env), stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
@@ -184,7 +199,7 @@ async def _launch_original(root: str, source: ExternalCodexRecord, private_home:
         await server._initialize()
         if await native_account_scope(server._call, home) != source.account_scope:
             raise ControlError("account_changed", "本机 Codex 账号已变化")
-        await server._prove_isolation(home, False)
+        await server._prove_isolation(home, False, read_probe=probe)
         _verify_source(root, source)
         result = await server._call("thread/read", {"threadId": source.native_id, "includeTurns": False})
         item = result.get("thread", {}) if isinstance(result, dict) else {}
