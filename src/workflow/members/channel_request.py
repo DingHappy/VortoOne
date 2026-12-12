@@ -33,6 +33,15 @@ _ACTION = re.compile(
     r"|^(?:please +)?(?:add|fix|implement|update|refactor|change|remove|replace|create|save|apply|write (?:an? )?(?:regression |unit )?(?:tests?|files?|scripts?|code))\b", re.I)
 
 
+def requests_addition(body: str, expected: str) -> bool:
+    """Only an explicit change or an additive instruction can hold a pending review."""
+    if expected != "open":
+        return expected == "result"
+    prose = message_request(authored_prose(body))
+    return bool(re.search(r"也(?:请|要|需要|帮我)?(?:补上|补充|加上|一并处理|考虑一下|考虑进去|包含进去)"
+                          r"|\balso\s+(?:include|add|cover)\b", prose, re.I))
+
+
 def authored_prose(body: str) -> str:
     """Examples and Markdown quotes can inform an answer but never request an action."""
     return _EXAMPLES.sub(" ", body)

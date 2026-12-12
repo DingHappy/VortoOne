@@ -215,7 +215,7 @@ def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Di
 
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
            *, replayed: bool = False, bindings: Dict[str, Any] | None = None,
-           codex_override: dict[str, str] | None = None) -> None:
+           continuation: dict | None = None, codex_override: dict[str, str] | None = None) -> None:
     from src.gateway.audit import append_audit
     from src.workflow.staff.service import assign_channel_mention
     agent = check_can_call(root, service, actor, channel_id, staff)
@@ -235,10 +235,30 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     if (not is_handoff(message) and message.get("author") == {"type": "person", "id": actor.id}
             and staff in mention_handles(message["body"])):
         expected = expectation(message["body"])
+        if continuation:
+            if spec or continuation["agent"] != agent["id"]:
+                raise ValueError("补充要求涉及的成员或规格已变化")
+            source.update(continuationOf=continuation["task"], deliveryId=continuation["id"],
+                          additionSet=continuation["additionSet"])
+            expected = "result"
+        elif agent.get("writesCode") and message["threadId"] and not bindings:
+            from src.workflow.board.channel_additions import receive
+            status = receive(root, service, actor, message, staff, agent["id"], expected,
+                             override=codex_override is not None)
+            if status:
+                if status != "replay":
+                    note = {"received": "已收到补充，等当前这轮结束后一起处理。",
+                            "withdrawn": "这条补充已撤回。",
+                            "unavailable": "请直接回复尚未处理的补充。正在执行或已完成的要求无法撤回。"}[status]
+                    _say(root, channel_id, staff, thread, note, f"addition:{message['id']}:{staff}",
+                         reply_to=message["id"])
+                return
+    if continuation and not source.get("continuationOf"):
+        raise ValueError("补充要求的原消息无法核对")
     prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"],
                      approved_page=spec["page"] if spec else None, expected=expected,
                      developer=staff if agent.get("writesCode") else "")
-    if reply_to := (message.get("meta") or {}).get("replyTo"):
+    if not continuation and (reply_to := (message.get("meta") or {}).get("replyTo")):
         from src.web import app_deliveries
         delivery_id = app_deliveries._store(root).for_message(channel_id, thread, reply_to)
         if delivery_id:
@@ -265,8 +285,40 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}),
         **({"channel_expectation": expected} if expected else {}),
         **({"codex_override": {key: codex_override[key] for key in ("model", "effort")}} if codex_override else {}))
-    if assigned and actor.is_owner and not caller_agent and agent.get("writesCode") and expected == "result":
+    if assigned and not continuation and actor.is_owner and not caller_agent and agent.get("writesCode") and expected == "result":
         track_project(root, assigned, service, actor)
+
+
+def resume_additions(root, task_id):
+    """Called on the worker loop only after attaching the preceding delivery."""
+    from src.workflow.board.channel_additions import UNRESOLVED, batch_digest, resume
+    from src.workflow.members.registry import Damaged, Missing, Refused
+
+    service = app_channels.channels(root)
+
+    def launch(actor, channel, thread, staff, original, messages, card):
+        additions = "\n".join(f"{i}. {row['body']}" for i, row in enumerate(messages, 1))
+        request = ("请从刚交付的版本继续处理以下补充。保留原要求和限制，逐项说明本版的处理结果和未解决的问题。"
+                   "不确定的事项先问清楚，不扩大原有权限。\n原始要求（沿用限制，已完成的步骤不要重复执行）\n"
+                   + original + "\n本轮补充\n" + additions)
+        _start(root, service, actor, channel, {**messages[-1], "body": request}, thread, staff,
+               continuation={**card, "additionSet": batch_digest(row["id"] for row in messages)})
+
+    try:
+        return resume(root, service, task_id, launch)
+    except (Damaged, Missing, Refused, OSError, ValueError):
+        log.warning("未能按原工作继续处理频道补充", exc_info=True)
+        try:
+            task = TaskLedger(root).load(task_id, strict_io=True)
+            if task and task.collaboration["dispatch"].get("channel_mention_by"):
+                dispatch = task.collaboration["dispatch"]
+                where = dispatch["channel"]
+                _say(root, where["id"], dispatch["member"], where["thread"], UNRESOLVED,
+                     f"addition-held:{task_id}", reply_to=where["message"],
+                     authorize=lambda state: service.check_task_mention(task, state=state))
+        except (Damaged, Missing, Refused, OSError, ValueError):
+            log.info("无法在原话题提示补充要求待核对", exc_info=True)
+        return True
 
 
 def track_project(root, task, service, actor):
@@ -395,6 +447,11 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
                 app_main_channel_agent.schedule(root, service, actor, channel_id, message, thread)
             continue
         try:
+            if replayed:
+                from src.workflow.members.channel_history import AGENT_AUTHOR
+                author = AGENT_AUTHOR + views.member_agent_id(root, staff)
+                if service.history.has_client_message(channel_id, author, f"refused:{message['id']}:{staff}"):
+                    continue
             if _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
                 continue
             _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed,
@@ -513,6 +570,9 @@ def _deliver(root, task, dispatch, where):
         text = "这件事被停止了。"
     else:
         text = "没能完成：" + (" ".join(str(task.error or "执行中断").split())[:300])
+    if where.get("continuationOf") and task.status != "done":
+        from src.workflow.board.channel_additions import UNRESOLVED
+        text += "\n" + UNRESOLVED
     round_number = (task.collaboration or {}).get("round") or 1
     # 开发 agent 交回了分支：回答带上交付卡（ADR-038 第 3 步）。记卡失败不挡回答本身
     delivery = None

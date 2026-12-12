@@ -160,8 +160,14 @@ def _attempt(root: str, row: Dict[str, Any], *, first: bool, now: Optional[float
         store.remove(row["task"], handled=done)
         _say(root, row, row["staff"], "暂时无法按原授权和绑定版本接手，请核对来源与当前规格后重新派发。", "stale")
         return
+    from src.workflow.board.store import Board
+    pinned = where.get("continuationOf") or Board(root).pending_additions(task.id)
     initiator = (dispatch.get("initiator") or {}).get("id")
     for handle in _candidates(root, service, owner, row, initiator, exclude=(row["staff"],) if first else ()):
+        # A different seat would receive only the anchor message and lose the
+        # authorized batch and its exact project/work binding.
+        if pinned and handle != row["staff"]:
+            continue
         if not _dispatch(root, service, actor, row, handle, message, bindings):
             continue
         store.remove(row["task"], handled=done)

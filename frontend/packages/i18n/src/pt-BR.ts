@@ -1945,6 +1945,7 @@ export const ptBR = {
     binaryChange: "Confira os arquivos binários localmente.",
     modeChanged: "Houve mudanças nas permissões ou nos tipos de arquivo.",
     pendingReview: "Aguardando revisão",
+    pendingAdditions: "Solicitações adicionais pendentes",
     acceptedLocally: "Aceita",
     pendingPush: "Aguardando entrega pelo proprietário",
     pushing: "Entregando",

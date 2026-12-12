@@ -106,6 +106,25 @@ CREATE TABLE IF NOT EXISTS channel_intakes (
     prior_task_id TEXT
 );
 CREATE INDEX IF NOT EXISTS channel_intake_topic ON channel_intakes(channel_id, thread_id, project);
+CREATE TABLE IF NOT EXISTS channel_additions (
+    channel_id TEXT NOT NULL,
+    staff TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    source_task TEXT NOT NULL,
+    source_round INTEGER NOT NULL,
+    awaiting_quota INTEGER NOT NULL DEFAULT 0,
+    next_task TEXT,
+    withdrawn INTEGER NOT NULL DEFAULT 0,
+    applied_revision INTEGER,
+    PRIMARY KEY (channel_id, staff, message_id)
+);
+CREATE INDEX IF NOT EXISTS additions_source ON channel_additions(source_task, sequence);
+CREATE INDEX IF NOT EXISTS additions_issue ON channel_additions(issue_id) WHERE applied_revision IS NULL AND withdrawn = 0;
+CREATE INDEX IF NOT EXISTS additions_next ON channel_additions(next_task) WHERE next_task IS NOT NULL;
 CREATE TABLE IF NOT EXISTS channel_delivery_reviews (
     delivery_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,
@@ -488,7 +507,140 @@ class Board:
             if row and json.loads(row["audience"]) == {"mode": "people", "userIds": [], "channelId": channel_id}:
                 return {"issueId": row["id"], "issueNumber": row["number"], "title": row["title"], "state": row["state"]}
 
-    def begin_intake(self, execution_id, author, body, source, project, predecessor):
+    @contextmanager
+    def _read_additions(self):
+        """Old boards may have reviews but no additions. Polling must not migrate them."""
+        with self._readonly() as conn:
+            exists = conn is not None and conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'channel_additions'").fetchone()
+            yield conn if exists else None
+
+    def has_addition(self, channel, staff, message_id):
+        """Keep the receipt after delivery or deletion so replay never dispatches it again."""
+        with self._read_additions() as conn:
+            return conn is not None and conn.execute(
+                "SELECT 1 FROM channel_additions WHERE channel_id = ? AND staff = ? AND message_id = ?",
+                (channel, staff, message_id)).fetchone() is not None
+
+    def record_addition(self, *, task_id, number, channel, thread, project, actor_id, agent_id, staff,
+                        message_id, sequence, reply_to, digest, execution_message=None):
+        """Bind a visible message to the exact running intake. Caller verifies the live execution and author."""
+        from src.workflow.board.channel_tasks import _work_scope
+
+        with self._db(write=True) as conn:
+            row = conn.execute(
+                "SELECT i.*, r.scope FROM channel_intakes r JOIN channel_message_tasks j "
+                "ON j.issue_id = r.issue_id AND j.task_id = r.execution_id "
+                "JOIN issues i ON i.id = r.issue_id AND i.channel_id = r.channel_id "
+                "WHERE r.execution_id = ? AND r.channel_id = ? AND r.thread_id = ? AND r.project = ? "
+                "AND j.review_actor_id = ? AND j.follow_dispatch = 1 AND j.state = 'in_progress' "
+                "AND i.status = 'in_progress'", (task_id, channel, thread, project, actor_id)).fetchone()
+            if not row:
+                return False
+            issue = self._row(row)
+            if (issue["assignee"] != {"type": "agent", "id": agent_id} or _work_scope(issue) != row["scope"]
+                    or (reply_to and reply_to not in {issue["source"].get("messageId"), execution_message})):
+                return False
+            if not reply_to and conn.execute(
+                "SELECT 1 FROM channel_intakes r JOIN channel_message_tasks j ON j.issue_id = r.issue_id "
+                "JOIN issues i ON i.id = r.issue_id WHERE r.channel_id = ? AND r.thread_id = ? AND r.project = ? "
+                "AND r.issue_id != ? AND j.follow_dispatch = 1 AND j.state IN ('in_progress', 'in_review') LIMIT 1",
+                (channel, thread, project, issue["id"])).fetchone():
+                return False
+            return conn.execute(
+                "INSERT INTO channel_additions(channel_id, staff, message_id, sequence, digest, actor_id, issue_id, "
+                "source_task, source_round) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(channel_id, staff, message_id) DO NOTHING",
+                (channel, staff, message_id, sequence, digest, actor_id, issue["id"], task_id, number)).rowcount == 1
+
+    def additions_pending(self, issue_id):
+        with self._read_additions() as conn:
+            return conn is not None and conn.execute(
+                "SELECT 1 FROM channel_additions WHERE issue_id = ? AND applied_revision IS NULL AND withdrawn = 0 LIMIT 1",
+                (issue_id,)).fetchone() is not None
+
+    def pending_addition_tasks(self):
+        with self._read_additions() as conn:
+            if conn is None:
+                return []
+            return [row[0] for row in conn.execute(
+                "SELECT DISTINCT a.source_task FROM channel_additions a JOIN channel_delivery_reviews d "
+                "ON d.execution_id = a.source_task AND d.execution_round = a.source_round AND d.issue_id = a.issue_id "
+                "JOIN issues i ON i.id = a.issue_id WHERE a.applied_revision IS NULL AND a.withdrawn = 0")]
+
+    @staticmethod
+    def _pending_additions(conn, task_id):
+        return [dict(row) for row in conn.execute(
+            "SELECT a.*, d.delivery_id, d.revision FROM channel_additions a LEFT JOIN channel_delivery_reviews d "
+            "ON d.execution_id = a.source_task AND d.execution_round = a.source_round AND d.issue_id = a.issue_id "
+            "WHERE a.source_task = ? AND a.applied_revision IS NULL AND a.withdrawn = 0 ORDER BY a.sequence", (task_id,))]
+
+    def pending_additions(self, task_id):
+        with self._read_additions() as conn:
+            return self._pending_additions(conn, task_id) if conn is not None else []
+
+    def reserve_additions(self, task_id, message_ids, next_task, card, revision):
+        """Claim the exact observed batch and replace its pending review in one transaction."""
+        from src.workflow.board.channel_tasks import _work_scope
+
+        with self._db(write=True) as conn:
+            rows = self._pending_additions(conn, task_id)
+            if (not rows or [r["message_id"] for r in rows] != list(message_ids) or card["task"] != task_id
+                    or card["state"] != "open" or not next_task or next_task == task_id):
+                raise WorkChanged("补充要求或前序交付已变化")
+            first = rows[0]
+            if any(r["delivery_id"] != card["id"] or r["revision"] != revision or r["source_round"] != card["round"]
+                   or r["staff"] != card["staff"] or r["channel_id"] != card["channel"]
+                   or r["actor_id"] != first["actor_id"] or r["next_task"] != first["next_task"] for r in rows):
+                raise WorkChanged("补充要求与原工作不一致")
+            row = conn.execute(
+                "SELECT i.*, r.scope, j.task_id, j.state FROM channel_delivery_reviews d "
+                "JOIN channel_intakes r ON r.execution_id = d.execution_id AND r.issue_id = d.issue_id "
+                "JOIN channel_message_tasks j ON j.issue_id = d.issue_id AND j.revision = d.revision "
+                "JOIN issues i ON i.id = d.issue_id AND i.channel_id = d.channel_id "
+                "WHERE d.delivery_id = ? AND d.channel_id = ? AND d.thread_id = ? AND d.project = ? AND d.branch = ? "
+                "AND j.review_actor_id = ? AND j.follow_dispatch = 1",
+                (card["id"], card["channel"], card["thread"], card["project"], card["branch"], first["actor_id"])
+            ).fetchone()
+            if (not row or row["scope"] != _work_scope(self._row(row))
+                    or json.loads(row["assignee"] or "null") != {"type": "agent", "id": card["agent"]}):
+                raise WorkChanged("前序工作已变化，请核对补充要求")
+            if first["next_task"]:
+                if (first["next_task"] == next_task == row["task_id"] and row["status"] == row["state"] == "in_progress"
+                        and conn.execute("SELECT 1 FROM channel_intakes WHERE execution_id = ? AND issue_id = ? "
+                                         "AND scope = ?", (next_task, row["id"], row["scope"])).fetchone()):
+                    return
+                raise WorkChanged("这批要求已有执行记录")
+            if (row["state"] != "in_review" or row["status"] != "in_review"
+                    or conn.execute("SELECT 1 FROM channel_intakes WHERE execution_id = ?", (next_task,)).fetchone()):
+                raise WorkChanged("原工作已不在等待验收")
+            conn.execute("INSERT INTO channel_intakes(execution_id, channel_id, thread_id, project, issue_id, scope, "
+                         "prior_task_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (next_task, card["channel"], card["thread"], card["project"], row["id"], row["scope"],
+                          row["task_id"]))
+            conn.execute("UPDATE channel_additions SET next_task = ? WHERE source_task = ? AND applied_revision IS NULL AND withdrawn = 0",
+                         (next_task, task_id))
+            conn.execute("UPDATE channel_message_tasks SET task_id = ?, state = 'in_progress' WHERE issue_id = ?",
+                         (next_task, row["id"]))
+            self._intake_stage(conn, row["id"], "in_progress")
+
+    def withdraw_addition(self, *, channel, thread, staff, actor_id, message_id):
+        """A claimed input belongs to its running writer until it fails and releases the review."""
+        with self._db(write=True) as conn:
+            return conn.execute(
+                "UPDATE channel_additions AS a SET withdrawn = 1 "
+                "WHERE a.channel_id = ? AND a.staff = ? AND a.actor_id = ? AND a.message_id = ? "
+                "AND a.applied_revision IS NULL AND a.withdrawn = 0 AND EXISTS ("
+                "SELECT 1 FROM channel_intakes r JOIN issues i ON i.id = r.issue_id "
+                "JOIN channel_message_tasks j ON j.issue_id = i.id "
+                "LEFT JOIN channel_intakes n ON n.execution_id = a.next_task AND n.issue_id = i.id "
+                "WHERE r.execution_id = a.source_task AND r.channel_id = a.channel_id AND r.thread_id = ? "
+                "AND i.id = a.issue_id AND j.follow_dispatch = 1 AND j.review_actor_id = a.actor_id "
+                "AND (a.next_task IS NULL OR (j.state = 'in_review' AND j.task_id = n.prior_task_id) "
+                "OR (j.state IN ('failed', 'canceled') AND j.task_id = a.next_task)))",
+                (channel, staff, actor_id, message_id, thread)).rowcount == 1
+
+    def begin_intake(self, execution_id, author, body, source, project, predecessor, *, retry_round=None):
         """Reserve a visible work pointer, never a second execution or a review."""
         from src.workflow.board.channel_tasks import _work_scope
 
@@ -539,6 +691,14 @@ class Board:
                 "ON CONFLICT(issue_id) DO UPDATE SET task_id = excluded.task_id, state = 'in_progress'",
                 (author["id"], "intake:" + execution_id, execution_id, issue["id"], execution_id, author["id"]))
             if saved:
+                # Only the same seat retrying the immediately preceding quota failure
+                # may take outstanding inputs with it. A new execution never inherits them.
+                if retry_round is not None:
+                    conn.execute(
+                        "UPDATE channel_additions SET source_round = ?, awaiting_quota = 0 "
+                        "WHERE issue_id = ? AND source_task = ? AND source_round = ? AND actor_id = ? "
+                        "AND awaiting_quota = 1 AND next_task IS NULL AND withdrawn = 0 AND applied_revision IS NULL",
+                        (retry_round, issue["id"], execution_id, retry_round - 1, author["id"]))
                 return
             conn.execute("INSERT INTO channel_intakes(execution_id, channel_id, thread_id, project, issue_id, scope, "
                          "prior_task_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -553,7 +713,7 @@ class Board:
                      (prior_task_id, issue_id))
         self._intake_stage(conn, issue_id, "in_review")
 
-    def finish_intake(self, execution_id, issue_id, *, restore, canceled):
+    def finish_intake(self, execution_id, issue_id, *, restore, canceled, quota_round=None):
         with self._db(write=True) as conn:
             row = conn.execute(
                 "SELECT r.prior_task_id FROM channel_intakes r JOIN channel_message_tasks j "
@@ -562,6 +722,12 @@ class Board:
                 (execution_id, issue_id)).fetchone()
             if not row:
                 return
+            if quota_round is not None and restore and not canceled:
+                conn.execute(
+                    "UPDATE channel_additions SET awaiting_quota = 1 "
+                    "WHERE issue_id = ? AND source_task = ? AND source_round = ? "
+                    "AND next_task IS NULL AND withdrawn = 0 AND applied_revision IS NULL",
+                    (issue_id, execution_id, quota_round))
             if restore and row["prior_task_id"]:
                 self._restore_review(conn, issue_id, row["prior_task_id"])
             else:
@@ -605,6 +771,14 @@ class Board:
             # delivery may replace the execution with a review-only task.
             from src.workflow.board.channel_tasks import _work_scope
             pending = conn.execute("SELECT * FROM channel_intakes WHERE execution_id = ?", (card["task"],)).fetchone()
+            # A reserved continuation has one immutable predecessor. Never fall through to
+            # standalone issue creation if the branch, revision or review pointer changed.
+            reserved = conn.execute(
+                "SELECT a.issue_id, d.delivery_id FROM channel_additions a LEFT JOIN channel_delivery_reviews d "
+                "ON d.execution_id = a.source_task AND d.execution_round = a.source_round AND d.issue_id = a.issue_id "
+                "WHERE a.next_task = ? AND a.applied_revision IS NULL AND a.withdrawn = 0 LIMIT 1", (card["task"],)).fetchone()
+            if reserved and (not pending or not pending["prior_task_id"] or pending["issue_id"] != reserved["issue_id"]):
+                raise WorkChanged("补充要求已失去原工作绑定")
             if pending:
                 job = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?",
                                    (pending["issue_id"],)).fetchone()
@@ -631,6 +805,10 @@ class Board:
                 "WHERE d.channel_id = ? AND d.thread_id = ? AND d.project = ? AND d.branch = ? "
                 "AND j.follow_dispatch = 1 AND j.state = 'in_review' AND j.review_actor_id = ? AND i.status = 'in_review'",
                 (card["channel"], card["thread"], card["project"], card["continues"], author["id"])).fetchall()
+            if reserved and (len(prior) != 1 or prior[0]["delivery_id"] != reserved["delivery_id"]
+                             or prior[0]["task_id"] != pending["prior_task_id"]
+                             or json.loads(prior[0]["assignee"] or "null") != body["assignee"]):
+                raise WorkChanged("补充要求所依据的交付已变化")
             if len(prior) == 1 and json.loads(prior[0]["assignee"] or "null") == body["assignee"]:
                 previous = dict(prior[0])
                 issue = self._issue(conn, previous["issue_id"])
@@ -652,6 +830,8 @@ class Board:
             "thread_id, project, branch, issue_id, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (card["id"], summary, card["task"], card["round"], card["channel"], card["thread"], card["project"],
              card["branch"], issue["id"], revision))
+        conn.execute("UPDATE channel_additions SET applied_revision = ? WHERE issue_id = ? AND next_task = ? "
+                     "AND applied_revision IS NULL AND withdrawn = 0", (revision, issue["id"], card["task"]))
 
     def attach_managed_review(self, conn, issue, task_id, revision, actor_id):
         """Attach an owner-confirmed public revision without altering who created the issue."""

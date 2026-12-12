@@ -1,10 +1,18 @@
 import type { DeliveryCard, Issue, Message } from "@vortoone/client";
 
+export function openDeliveryLabel({ work, awaitingReview }: DeliveryCard) {
+  if (work?.pendingAdditions) return "channelMessageTask.pendingAdditions";
+  if (work && !work.current) return "channelMessageTask.replaced";
+  if (work?.accepted) return "channelMessageTask.acceptedLocally";
+  if (!awaitingReview) return "channelMessageTask.pendingPush";
+  return work ? "channelMessageTask.pendingReview" : "channelMessageTask.linkingReview";
+}
+
 /** A card can outlive several revisions in the same topic. Never attach the latest
  * issue's controls to an older card, even for one render during a cache refresh. */
 export function reviewableCard(card: DeliveryCard) {
   return card.state === "open" && !!card.awaitingReview && !!card.work?.current &&
-    !card.work.accepted && card.work.state === "in_review";
+    !card.work.pendingAdditions && !card.work.accepted && card.work.state === "in_review";
 }
 
 export function matchedReview(card: DeliveryCard, channelId: string, issue: Issue) {
@@ -22,7 +30,7 @@ export function matchedReview(card: DeliveryCard, channelId: string, issue: Issu
 /** Non-Codex project deliveries without a review task still follow the server's publish policy. */
 export function publishableCard(card: DeliveryCard) {
   return card.canPublish && card.state === "open" && !card.awaitingReview &&
-    (!card.work || (card.work.current && card.work.accepted));
+    (!card.work || (!card.work.pendingAdditions && card.work.current && card.work.accepted));
 }
 
 /** Existing channel messages append team_delivery.describe() to the agent's

@@ -1133,6 +1133,7 @@ export interface DeliveryCard {
     issueNumber: number;
     revision: number;
     current: boolean;
+    pendingAdditions?: boolean;
     state: ChannelBoardItem["state"];
     accepted: boolean;
   };
@@ -3622,6 +3623,7 @@ export interface ChannelMessageTaskDispatch {
   reviewState?: "pending" | "rework_requested" | "accepted";
   artifact?: ChannelWorkArtifact | null;
   basisChanged?: boolean;
+  pendingAdditions?: boolean;
   approvedSpec?: { id: string; title: string; version: number; source?: MentionEvidenceSource };
   peer?: { handle: string; state: ChannelBoardItem["state"]; result?: string };
   history?: {

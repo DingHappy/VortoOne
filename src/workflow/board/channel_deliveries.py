@@ -11,6 +11,10 @@ from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 
+def channel_review_id(delivery):
+    return "task-channel-review-" + sha256(delivery.encode()).hexdigest()[:24]
+
+
 def _asks_for_change(body):
     return expectation(body) == "result"
 
@@ -75,12 +79,16 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
         channel, thread = where["id"], where["thread"]
         agent = {"type": "agent", "id": agent_id(root, staff)}
         with service.registry.while_actor_current(actor) as current:
-            service.check_task_mention(saved, state=current)
+            if where.get("continuationOf"):
+                service.check_task_mention(saved, state=current, reattaching=True)
+            else:
+                service.check_task_mention(saved, state=current)
             service._find(current, actor, channel, archived=False, joined=True, permission="post")
             with service.history.database() as history:
                 history.execute("BEGIN")
                 source = service.history.find(history, channel, where["message"])
-                if (staff not in mentions(source["body"]) or not _asks_for_change(source["body"])
+                if (staff not in mentions(source["body"])
+                        or (not where.get("continuationOf") and not _asks_for_change(source["body"]))
                         or (source["mission_card"] or "").startswith("spec:handoff:")
                         or channel_threads.read(history, thread).archived_at):
                     return None
@@ -89,8 +97,11 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
                 if where.get("deliveryId") and not predecessor:
                     return None
                 board = Board(root)
+                number = saved.collaboration["round"]
+                retry = number > 1 and any(item.get("kind") == "retried" and item.get("round") == number
+                                           for item in saved.collaboration.get("messages", []))
                 board.begin_intake(saved.id, {"type": "person", "id": actor.id}, _fields(source, agent, project),
-                                   _origin(source), project, predecessor)
+                                   _origin(source), project, predecessor, retry_round=number if retry else None)
                 return board.read_intake(saved.id, channel)
 
 
@@ -110,7 +121,10 @@ def finish_intake(root, task) -> dict | None:
         saved = TaskLedger(root).load(task.id, strict_io=True)
         if saved and saved.status == task.status and saved.collaboration["round"] == task.collaboration["round"]:
             landed = saved.status == "done" and (saved.collaboration.get("delivery") or {}).get("branch")
-            board.finish_intake(task.id, work["issueId"], restore=not landed, canceled=saved.status == "cancelled")
+            quota = saved.collaboration.get("quota")
+            limited = saved.status == "failed" and isinstance(quota, dict) and quota.get("engine") == "codex"
+            board.finish_intake(task.id, work["issueId"], restore=not landed, canceled=saved.status == "cancelled",
+                                quota_round=saved.collaboration["round"] if limited else None)
         return board.read_intake(task.id, channel)
 
 
@@ -129,10 +143,13 @@ def delivery_work(root: str, card_id: str) -> dict | None:
                    and where.get("id") == link["channel_id"] and where.get("issueId") == link["issue_id"]
                    and where.get("actorId") == link["review_actor_id"] == workspace_owner_id(root)
                    and where.get("ownerIdentity") == ensure_home_identity(root))
+    pending = Board(root).additions_pending(link["issue_id"])
+    current = current and not pending
     accepted = current and link["state"] == "done" and task.collaboration.get("review") == "accepted"
     return {"issueId": link["issue_id"], "issueNumber": link["number"], "title": link["title"],
             "revision": link["revision"],
-            "current": current, "state": link["state"], "accepted": accepted}
+            "current": current, "state": link["state"], "accepted": accepted,
+            **({"pendingAdditions": True} if pending else {})}
 
 
 def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions) -> dict | None:
@@ -212,7 +229,7 @@ def _attach_topic_review(root, actor, history, db, source, card, agent):
             if (channel_delivery_id(prior) != previous["delivery_id"] or task_origin(prior) != where
                     or review_revision(prior) != previous["revision"] or prior.collaboration["review"] != "pending"):
                 raise WorkChanged("上次交付已变化，请检查原工作")
-        task_id = "task-channel-review-" + sha256(delivery.encode()).hexdigest()[:24]
+        task_id = channel_review_id(delivery)
         receipt = {"commandId": delivery, "deliveryId": delivery, "channelDeliveryId": delivery,
                    "channelRevision": revision, "evidenceVersion": context["evidenceVersion"],
                    "specVersion": spec.get("version"), "workScope": _work_scope(issue), "artifact": None}

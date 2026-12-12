@@ -433,23 +433,29 @@ def peer_in_progress(peer):
     return bool(peer and peer.status not in _PEER_SETTLED)
 
 
-def require_review_basis(root, actor, task):
+def require_review_basis(root, actor, task, *, for_continuation=False, state=None):
     """A linked review stays on the approved handoff recorded for its submission."""
     from src.workflow.board.store import WorkChanged
     from src.workflow.members.registry import Damaged, Missing
     from src.workflow.members.team_context import read_context
 
     where = task_origin(task)
+    if not for_continuation and channel_delivery_id(task) and Board(root).additions_pending(where["issueId"]):
+        raise WorkChanged("仍有补充要求尚未处理，请回到原话题查看新版")
     if not (where.get("specId") or where.get("message")):
         return None
     try:
-        binding = {**where, "workTaskId": task.id, "workRevision": review_revision(task)}
+        # A reserved continuation temporarily owns the Board pointer. Check the immutable
+        # review receipt against the same evidence even while that pointer is in flight.
+        binding = dict(where)
+        if not for_continuation:
+            binding.update(workTaskId=task.id, workRevision=review_revision(task))
         if delivery_id := channel_delivery_id(task):
             from src.workflow.home_identity import ensure_home_identity
             if where.get("ownerIdentity") != ensure_home_identity(root):
                 raise ValueError("工作区所有者已变化")
             binding["deliveryId"] = delivery_id
-        context = read_context(root, actor, binding, full_spec=False)
+        context = read_context(root, actor, binding, full_spec=False, state=state)
         basis = context["facts"].get("approvedHandoff")
         if is_managed_delivery(task):
             receipt = _current_receipt(task)
