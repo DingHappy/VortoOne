@@ -5,9 +5,130 @@ import re
 from hashlib import sha256
 
 from src.workflow.board.channel_tasks import _current_receipt, _work_scope, channel_delivery_id, review_revision, task_origin
-from src.workflow.board.store import Board, MAX_DESCRIPTION, MAX_TITLE, WorkChanged
+from src.workflow.board.store import Board, MAX_DESCRIPTION, WorkChanged
 from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
+
+
+# This only decides whether to show an early card. Neither scope nor execution
+# permissions come from the text. Ambiguous requests still get a real delivery card.
+_HANDLES = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9_-]*[\s,:，：]*)+")
+_REQUEST = re.compile(
+    r"^(?:(?:请|麻烦|帮我|帮忙|你|再|继续|先|直接)\s*)*"
+    r"(?:(?:在|给|为|把|将|对)[^，。；！？\n]{1,100}?)?"
+    r"(?:修复|修正|修一下|修改|改成|改为|改一下|实现|重构|优化|新增|添加|增加|加一|删除|移除|更新|补齐|补充|补上|补一|完善|编写|写一|调整|接入)"
+    r"|^(?:please +)?(?:add|fix|implement|update|refactor|change|write|remove|replace|create)\s+", re.I)
+_CONSULT = re.compile(r"[?？]|怎么|如何|能否|哪些|吗$|为什么")
+_READ_ONLY = re.compile(
+    r"只(?:分析|讨论|解释|给建议)|(?:仅|只)做分析|(?:先不|不用|不要|别|禁止)(?:动|做|修改|改动?|写)(?:任何)?(?:文件|代码|仓库)"
+    r"|\b(?:read.only|without changing|do not (?:edit|change|modify) (?:any |the )?(?:files|code))\b", re.I)
+
+
+def _asks_for_change(body):
+    request = _HANDLES.sub("", body.strip())
+    # Check the opening request separately. Later constraints may legitimately say
+    # "不要改其他文件" or describe a question that the new regression test must answer.
+    opener = re.split(r"[。，,；;\n]|\.\s", request, maxsplit=1)[0].strip()
+    return bool(_REQUEST.match(request) and not _CONSULT.search(opener) and not _READ_ONLY.search(request))
+
+
+def _fields(source, agent, project):
+    text = source["body"].replace("\0", "").strip()
+    request = _HANDLES.sub("", text).strip()
+    title = re.split(r"[。！；;！？?\n]|\.\s", request, maxsplit=1)[0].strip()
+    title = re.sub(r"^(?:请|麻烦|帮我|帮忙|please\s+)\s*", "", title, flags=re.I)
+    if len(title) > 56:
+        title = title[:55].rstrip() + "…"
+    return {"title": title or project, "description": text[:MAX_DESCRIPTION], "assignee": agent}
+
+
+def _origin(source):
+    return {"type": "message", "channelId": source["channel"], "messageId": source["id"], "threadId": source["thread"]}
+
+
+def intake_work(root: str, task_id: str, channel_id: str) -> dict | None:
+    """The caller must first authorize access to the original channel."""
+    return Board(root).read_intake(task_id, channel_id)
+
+
+def _owner_project(root, saved, actor, *, starting=False):
+    from src.workflow.staff.initiators import require_personal_codex_channel
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.roles import personal_codex_role
+
+    dispatch = saved.collaboration.get("dispatch") or {}
+    where = dispatch.get("channel") or {}
+    if (not actor.is_owner or not where.get("id") or where.get("privateDraft")
+            or "channel_mention_agent" in dispatch or dispatch.get("channel_mention_by") != actor.id):
+        return None
+    registry = StaffRegistry(root)
+    member = registry.member(dispatch["member"])
+    role = registry.role(member["role"], persist_defaults=False)
+    if (member["status"] != "active" or not role["enabled"] or not personal_codex_role(role)
+            or not role.get("project_binding") or dispatch.get("role") != role["id"]):
+        return None
+    if starting and (dispatch.get("member_revision") != member["revision"]
+                     or dispatch.get("role_revision") != role["revision"]):
+        return None
+    require_personal_codex_channel(root, saved, member, role)
+    return where, member["id"], role["project_binding"]["name"]
+
+
+def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict | None:
+    """Mirror an admitted owner request. Never alter the queued task or its evidence."""
+    from src.workflow.members import channel_threads
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    if not actor.is_owner:
+        return None
+    with TASK_STATE_LOCK:
+        saved = TaskLedger(root).load(task if isinstance(task, str) else task.id, strict_io=True)
+        if not saved or saved.kind != "delegation" or saved.status not in {"queued", "running"}:
+            return None
+        binding = _owner_project(root, saved, actor, starting=True)
+        if not binding:
+            return None
+        where, staff, project = binding
+        channel, thread = where["id"], where["thread"]
+        agent = {"type": "agent", "id": agent_id(root, staff)}
+        with service.registry.while_actor_current(actor) as current:
+            service.check_task_mention(saved, state=current)
+            service._find(current, actor, channel, archived=False, joined=True, permission="post")
+            with service.history.database() as history:
+                history.execute("BEGIN")
+                source = service.history.find(history, channel, where["message"])
+                if (staff not in mentions(source["body"]) or not _asks_for_change(source["body"])
+                        or (source["mission_card"] or "").startswith("spec:handoff:")
+                        or channel_threads.read(history, thread).archived_at):
+                    return None
+                predecessor = DeliveryCards(service.registry.directory).latest(
+                    channel, thread, card_id=where.get("deliveryId"), project=project)
+                if where.get("deliveryId") and not predecessor:
+                    return None
+                board = Board(root)
+                board.begin_intake(saved.id, {"type": "person", "id": actor.id}, _fields(source, agent, project),
+                                   _origin(source), project, predecessor)
+                return board.read_intake(saved.id, channel)
+
+
+def finish_intake(root, task) -> dict | None:
+    """Only settle a still-pending pointer. A replay cannot reopen an attached review."""
+    if not task.id.startswith("task-channel-") or task.status not in {"done", "failed", "interrupted", "cancelled"}:
+        return None
+    where = (task.collaboration.get("dispatch") or {}).get("channel") or {}
+    channel = where.get("id")
+    if not channel:
+        return None
+    board = Board(root)
+    work = board.read_intake(task.id, channel)
+    if not work or work["state"] != "in_progress":
+        return work
+    with TASK_STATE_LOCK:
+        saved = TaskLedger(root).load(task.id, strict_io=True)
+        if saved and saved.status == task.status and saved.collaboration["round"] == task.collaboration["round"]:
+            landed = saved.status == "done" and (saved.collaboration.get("delivery") or {}).get("branch")
+            board.finish_intake(task.id, work["issueId"], restore=not landed, canceled=saved.status == "cancelled")
+        return board.read_intake(task.id, channel)
 
 
 def delivery_work(root: str, card_id: str) -> dict | None:
@@ -35,9 +156,6 @@ def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions
     from src.workflow.members import inbox_events
     from src.workflow.members.delivery_cards import DeliveryCards
     from src.workflow.staff.codex_channel_sessions import has_channel_session
-    from src.workflow.staff.initiators import require_personal_codex_channel
-    from src.workflow.staff.registry import StaffRegistry
-    from src.workflow.staff.roles import personal_codex_role
 
     if not has_channel_session(root, task.id):
         return None
@@ -46,33 +164,29 @@ def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions
         if not saved or saved.kind != "delegation" or saved.status != "done":
             return None
         state = saved.collaboration
-        dispatch, delivery = state.get("dispatch") or {}, state.get("delivery") or {}
-        where = dispatch.get("channel") or {}
-        if (not where.get("id") or where.get("privateDraft") or "channel_mention_agent" in dispatch
-                or dispatch.get("channel_mention_by") != actor.id or not delivery.get("head")
-                or not delivery.get("files") or delivery.get("error") or state.get("round") != task.collaboration.get("round")):
+        delivery = state.get("delivery") or {}
+        if (not delivery.get("head") or not delivery.get("files") or delivery.get("error")
+                or state.get("round") != task.collaboration.get("round")):
             return None
-        registry = StaffRegistry(root)
-        member = registry.member(dispatch["member"])
-        role = registry.role(member["role"], persist_defaults=False)
-        if not (member["status"] == "active" and role["enabled"] and personal_codex_role(role) and role.get("project_binding")):
+        binding = _owner_project(root, saved, actor)
+        if not binding:
             return None
-        require_personal_codex_channel(root, saved, member, role)
+        where, staff, project = binding
         with service.registry.while_actor_current(actor) as current:
             service.check_task_mention(saved, state=current)
             service._find(current, actor, where["id"], archived=False, joined=True, permission="post")
             card = DeliveryCards(service.registry.directory).latest(
-                where["id"], where["thread"], card_id=card_id, project=role["project_binding"]["name"])
-            agent = {"type": "agent", "id": agent_id(root, member["id"])}
+                where["id"], where["thread"], card_id=card_id, project=project)
+            agent = {"type": "agent", "id": agent_id(root, staff)}
             if (not card or card["task"] != saved.id or card["round"] != state["round"]
-                    or card["staff"] != member["id"] or card["agent"] != agent["id"]
+                    or card["staff"] != staff or card["agent"] != agent["id"]
                     or any(card[key] != delivery.get(key) for key in ("branch", "head", "continues"))):
                 return None
             with service.history.database() as history:
                 history.execute("BEGIN")
                 source = service.history.find(history, where["id"], where["message"])
                 reply = service.history.find(history, where["id"], card["message"])
-                if (member["id"] not in mentions(source["body"])
+                if (staff not in mentions(source["body"])
                         or (source["mission_card"] or "").startswith("spec:handoff:")
                         or service.history.author(reply["author"]) != agent or reply["reply_to"] != source["id"]
                         or reply["client"] != f"{saved.id}:{state['round']}"):
@@ -90,10 +204,9 @@ def _attach_topic_review(root, actor, history, db, source, card, agent):
 
     board, ledger = Board(root), TaskLedger(root)
     channel, thread, delivery = card["channel"], card["thread"], card["id"]
-    origin = {"type": "message", "channelId": channel, "messageId": source["id"], "threadId": source["thread"]}
-    text = source["body"].replace("\0", "").strip()
-    title = re.sub(r"^@\S+\s*", "", " ".join(text.split()))[:MAX_TITLE] or card["project"]
-    fields = {"title": title, "description": text[:MAX_DESCRIPTION], "assignee": agent}
+    origin = _origin(source)
+    fields = _fields(source, agent, card["project"])
+    title = fields["title"]
     with board.channel_delivery_write(card, {"type": "person", "id": actor.id}, fields, origin) as reserved:
         if not reserved:
             return False

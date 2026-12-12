@@ -826,7 +826,9 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       if (handledEvents.has(event)) return;
       handledEvents.add(event);
       streams.apply(event);
-      if (shouldRefreshChannelRuns(streams.get().streams, event)) {
+      const request = event.type === "message.created" && event.message?.author.type === "person"
+        && channelId.startsWith("ch_") && event.message.mentionedAgentIds?.length;
+      if (request || shouldRefreshChannelRuns(streams.get().streams, event)) {
         void reconcileChannelRuns(api, streams, orgId, channelId);
       }
       applyMembershipEvent(qc, orgId, event);

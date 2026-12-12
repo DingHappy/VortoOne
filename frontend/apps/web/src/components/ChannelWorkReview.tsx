@@ -78,8 +78,14 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
     <div className="issue-channel-review">
       <p className="small muted">
         {revision && <>v{revision} · </>}
-        {t(`channelMessageTask.dispatch.${run.state}`)}
+        {run.projectWork ? t(`projectProgress.${run.projectWork.phase}`) : t(`channelMessageTask.dispatch.${run.state}`)}
       </p>
+      {run.projectWork && issue.source.type === "message" && (
+        <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
+          params={{ orgId: org.id, threadId: issue.source.threadId || issue.source.messageId }}>
+          {t("channelMessageTask.returnToThread")}
+        </Link>
+      )}
       {run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
       {spec && (spec.source?.threadId ? (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"

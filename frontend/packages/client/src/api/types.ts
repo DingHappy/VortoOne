@@ -1116,6 +1116,10 @@ export interface ChannelCodexReceipt {
   patch: string;
   truncated: boolean;
   verified: boolean | null;
+  /** Older servers send only the verification state. */
+  verifyCommand?: string;
+  verifyOutput?: string;
+  files?: string[];
 }
 
 export interface DeliveryCard {
@@ -2342,7 +2346,15 @@ export interface ConsultationConversation {
   messages: Message[];
 }
 
+export interface ChannelProjectWork {
+  issueNumber: number;
+  title: string;
+  phase: "queued" | "preparing" | "working" | "edited" | "checking" | "waiting"
+    | "unknown" | "unchanged" | "stopped" | "quota" | "failed";
+}
+
 export interface ActiveRun {
+  projectWork?: ChannelProjectWork;
   runId: string;
   agentId: string;
   channelId: string;
@@ -3583,6 +3595,7 @@ export interface ChannelMessageTaskInput {
 }
 
 export interface ChannelMessageTaskDispatch {
+  projectWork?: ChannelProjectWork;
   channelDeliveryId?: string;
   taskId?: string;
   state: ChannelBoardItem["state"];

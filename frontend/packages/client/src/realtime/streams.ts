@@ -99,6 +99,7 @@ export const workingSinceOf = (run: Pick<LiveRun, "startedAt" | "workingSince">)
   run.workingSince ?? run.startedAt;
 
 export interface LiveRun {
+  projectWork?: ActiveRun["projectWork"];
   /** When a provisional row was added (for the safety timeout). */
   since?: number;
   /** When this client first saw the run (places the live row by time in the timeline). */
@@ -831,6 +832,7 @@ export function reconcileRuns(
           ...s.runs,
           [a.runId]: {
             ...r,
+            projectWork: a.projectWork,
             ...(a.triggerMessageId ? { triggerMessageId: a.triggerMessageId } : {}),
             ...(startedAt ? { startedAt } : {}),
             ...(workingSince !== undefined ? { workingSince } : {}),
@@ -843,6 +845,7 @@ export function reconcileRuns(
     // Waiting for an approval: the card shows it, not a live row.
     if (a.status === "waiting_approval") continue;
     s = upsert(s, a, {
+      ...(a.projectWork ? { projectWork: a.projectWork } : {}),
       status: "thinking",
       startedAt: startedAt ?? now,
       // A server from before `workingMs` only knows the run's first start.

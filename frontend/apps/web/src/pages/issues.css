@@ -1070,6 +1070,33 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   overflow-wrap: anywhere;
 }
 .issue-codex-delivery p { margin: 0; }
+.issue-codex-checks {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding-block: 8px;
+  border-block: 1px solid var(--line2);
+}
+.issue-codex-checks__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.issue-codex-checks [data-check="passedChecks"] { color: var(--ok); }
+.issue-codex-checks [data-check="failedChecks"] { color: var(--danger); }
+.issue-codex-checks [data-check="noChecks"],
+.issue-codex-checks__warning { color: var(--warn); }
+.issue-codex-checks summary { cursor: pointer; }
+.issue-codex-checks ul,
+.issue-codex-checks__report {
+  margin: 0;
+  max-height: 9em;
+  overflow: auto;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.issue-codex-checks ul { padding-inline-start: 18px; }
 .issue-codex-delivery pre {
   margin: 0;
   overflow: auto;

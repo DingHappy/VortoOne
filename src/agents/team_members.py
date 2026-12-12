@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import re
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -105,9 +107,14 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
     if not repo_root:
         return work.finish(child.id, number, "", error="小组没有登记项目，开发成员无处可改", tainted=tainted)
     runner = run_external or team_engines.run_external
-    base = _previous_branch(child) or (continue_from if number == 1 else "")
-    continuing = bool(continue_from and number == 1 and base == continue_from)
     personal = engine == "codex"
+    # A channel quota retry is another attempt at the same request. Its checkpoint
+    # already includes the inherited topic patch, so never apply both on top of main.
+    retry_topic = bool(personal and topic_base and topic_head and continue_from and number > 1
+                       and dispatch.get("channel_mention_by") and not _previous_branch(child))
+    cumulative = retry_topic and bool(checkpoint.strip())
+    base = _previous_branch(child) or (continue_from if number == 1 or (retry_topic and not cumulative) else "")
+    continuing = retry_topic or bool(continue_from and number == 1 and base == continue_from)
     copy_options = {"codex_session": codex_session} if codex_session is not None else {}
     if topic_base:
         if _previous_branch(child):
@@ -135,11 +142,25 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 prompt += f"本轮项目副本基于提交 {pinned[:12]}，以副本中的实际文件为准。\n"
             if continuing:
                 prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
+            inherited = None
+            if cumulative:
+                if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", topic_head):
+                    raise ValueError("无法核对上一轮交付的提交")
+                previous = await await_thread(personal_git, path, "diff", "--binary", "--no-ext-diff",
+                                              "--no-textconv", f"{topic_head}^", topic_head, "--")
+                inherited = hashlib.sha256(previous.stdout.encode()).digest()
+            elif personal and topic_base and continuing:
+                # The previous patch is applied on the current mainline. Compare that
+                # exact starting point before replaying any new, in-flight checkpoint.
+                from src.agents.worktree import collect_diff
+                inherited = hashlib.sha256((await await_thread(collect_diff, path, personal=True)).encode()).digest()
             if checkpoint.strip():
                 from src.agents.worktree import _apply_diff
                 applied, why = await await_thread(_apply_diff, path, checkpoint, personal=personal)
                 if applied:
                     prompt += "【副本里已经放上这件事之前做到一半的改动（上一位的额度用完了），在它的基础上接着做，不要从头重写】\n"
+                elif cumulative:
+                    raise ValueError("无法在当前主线上恢复上次交付和未完成的改动，请核对后再试")
                 else:
                     logger.info("检查点没能放到新副本上，从头做：%s", str(why)[:200])
             prompt += member_prompt(child)
@@ -170,6 +191,9 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                                                     personal=personal)
                 if diff and pinned_copy and delivery.get("base") != pinned:
                     raise ValueError("执行期间项目副本基线发生变化，未生成交付分支")
+                if inherited is not None and diff and hashlib.sha256(diff.encode()).digest() == inherited:
+                    # Merely loading an old submission must not supersede it with an identical revision.
+                    diff, delivery = "", {"round": number, "files": [], "error": team_delivery.NO_CHANGES}
                 if diff and codex_session is not None and codex_session.delivered(diff):
                     diff, delivery = "", {"round": number, "files": []}
                 if diff:

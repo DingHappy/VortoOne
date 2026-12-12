@@ -116,6 +116,14 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             job = board.message_task(issue["id"])
             dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True)
             if dispatch is not None:
+                if (dispatch.get("taskId") or "").startswith("task-channel-") and not dispatch.get("channelDeliveryId"):
+                    from src.web.app_channel_tasks import project_progress
+                    from src.workflow.tasks.tasks import TaskLedger
+
+                    execution = TaskLedger(board.root).load(dispatch["taskId"], strict_io=True)
+                    progress = project_progress(board.root, execution, channel_id)
+                    if progress and progress["issueNumber"] == issue["number"]:
+                        dispatch["projectWork"] = progress
                 if job["follow_dispatch"] and dispatch["state"] == "in_review" and can_edit(board.root, who):
                     from src.workflow.board.channel_tasks import require_review_basis, review_actor
                     from src.workflow.board.store import WorkChanged

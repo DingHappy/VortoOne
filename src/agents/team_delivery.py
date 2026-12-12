@@ -6,7 +6,7 @@ VortoOne 收集改动、在 OS 沙箱里跑项目的验证配置 → 改动落�
 - worktree 只含被跟踪的文件：**不**按 ``.worktreeinclude`` 复制 ``.env`` 一类本地文件（框架背后的模型能读到
   目录里的一切，密钥不能进去）。返工轮在上一轮的分支内容上继续。
 - 交付只是项目仓库里的一个本地分支：不推送、不开 PR、不合并，由主人审。
-- 验证用 ``worktree.run_tests``（与隔离开发流水线同一道沙箱闸）；项目没有匹配的验证配置就如实写「没跑」。
+- 个人 Codex 频道交付只跑受限的提交快照测试，私聊不自动验证。其他引擎沿用 ``worktree.run_tests``。
 - 这里的 git / 测试都是阻塞调用，调用方放进线程里跑。
 """
 from __future__ import annotations
@@ -212,7 +212,7 @@ def _verify(repo_root: str, path: Any, cmd: List[str], run_tests: Any = None) ->
 
 def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = None,
                   verify: bool = True, personal: Optional[bool] = None) -> tuple[str, Dict[str, Any]]:
-    """Collect and verify a patch before publishing its branch.
+    """Collect the patch. Personal channel checks are deferred until the exact commit exists.
 
     ``personal`` 选宿主侧 Git 的口径（不跑仓库钩子与外部助手）；默认沿用旧约定「不验证即个人路径」。
     双 harness 流程走个人路径但要验证，所以两者要能分开指定。"""
@@ -225,6 +225,10 @@ def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = No
     delivery: Dict[str, Any] = {"round": number, "files": files}
     if personal:
         delivery["base"] = worktree.personal_git(path, "rev-parse", "--verify", "HEAD").stdout.strip()
+    if personal and verify:
+        # Check the actual landed commit and never select executable commands from the project.
+        delivery["_channel_checks"] = True
+        return diff, delivery
     cmd = _verify_command(repo_root, files) if verify else None
     if not verify:
         delivery.update(verified=None, verify_cmd="", verify_output="个人 Codex 交回的改动等待主人检查和运行测试")
@@ -260,6 +264,7 @@ def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id:
     from src.agents import worktree
 
     number = delivery["round"]
+    channel_checks = delivery.pop("_channel_checks", False)
     branch = branch_name(child_id, number)
     if personal:
         message = f"个人 Codex 本地交付\n\nVortoOne 开发交付：team({child_id}): 第 {number} 轮"
@@ -273,7 +278,11 @@ def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id:
         delivery["error"] = f"改动没能落到分支：{landed.get('error')}"
         return
     delivery["branch"] = branch
-    delivery['head'] = _git(repo_root, 'rev-parse', '--verify', f'refs/heads/{branch}').stdout.strip()
+    git = worktree.personal_git if personal else _git
+    delivery['head'] = git(repo_root, 'rev-parse', '--verify', f'refs/heads/{branch}').stdout.strip()
+    if personal and channel_checks:
+        from src.agents.codex_channel_verify import verify_delivery
+        delivery.update(verify_delivery(repo_root, delivery["head"], delivery["base"]))
 
 
 def finish_round(repo_root: str, path: Any, *, child_id: str, number: int, objective: str,

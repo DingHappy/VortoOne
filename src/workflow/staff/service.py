@@ -63,8 +63,9 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
                 raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
         if not audit():
             raise OSError('审计未能保存，没有派出')
-        get_staff_service(root).assign(owner, args, initiator=initiator, channel=channel, task_id=task_id,
-                                       channel_mention_by=requester, channel_mention_agent=caller_agent)
+        return get_staff_service(root).assign(
+            owner, args, initiator=initiator, channel=channel, task_id=task_id,
+            channel_mention_by=requester, channel_mention_agent=caller_agent)
 
 
 class _ActiveBudget:
