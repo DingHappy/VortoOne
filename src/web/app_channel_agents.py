@@ -469,6 +469,17 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
                    card=f"spec:delivery:{delivery['id']}" if delivery else None)
     if delivery and message:
         app_deliveries.attach(root, delivery["id"], message["id"])
+        # Only a new, isolated owner run can create a review. Sweep retries an interrupted
+        # attachment, but cannot turn historical replies or private conversations into work.
+        if dispatch.get("channel_mention_by"):
+            try:
+                from src.web.app_channel_tasks import attach_channel_delivery
+                from src.workflow.staff.codex_channel_sessions import has_channel_session
+
+                if has_channel_session(root, task.id):
+                    attach_channel_delivery(root, task, delivery["id"])
+            except Exception:  # noqa: BLE001
+                log.warning("频道回复已发出，暂未关联验收任务，稍后重试", exc_info=True)
     return message
 
 

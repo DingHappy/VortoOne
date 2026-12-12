@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -118,6 +119,8 @@ class WorkerRun:
     cancel_requested: bool = False
     task_id: str = ""
     identity_scope: str = "process"
+    resolved_model: str = ""
+    resolved_effort: str = ""
 
     @property
     def execution_report(self) -> ExecutionSnapshot:
@@ -863,8 +866,64 @@ def personal_codex_availability(*, refresh: bool = False) -> dict[str, str]:
         return {"status": status}
 
 
+def _local_codex_file(name: str, limit: int, *, max_age: int = 0) -> str:
+    """Read a bounded, owner-controlled regular file. Never expose its contents or diagnostics."""
+    path = codex_home().expanduser() / name
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
+                or (max_age and time.time() - info.st_mtime > max_age)):
+            return ""
+        raw = stream.read(limit + 1)
+    return raw.decode("utf-8") if len(raw) <= limit else ""
+
+
+def personal_codex_default(models: list[PersonalCodexModel] | None = None) -> dict[str, str]:
+    """Only the selected official model and its supported effort may cross the config isolation boundary."""
+    if sys.platform != "darwin" or worker_home() is not None:
+        return {}
+    try:
+        try:
+            import tomllib
+        except ModuleNotFoundError:  # Python 3.10
+            import tomli as tomllib
+        config = tomllib.loads(_local_codex_file("config.toml", 1024 * 1024))
+    except (OSError, ValueError, ModuleNotFoundError, RecursionError):
+        return {}
+    model = config.get("model")
+    if not model or config.get("model_provider", "openai") != "openai" or config.get("profile"):
+        return {}
+    choices = personal_codex_models() if models is None else models
+    selected = next((option for option in choices if option["id"] == model), None)
+    if selected is None:
+        return {}
+    effort = config.get("model_reasoning_effort")
+    return {"model": selected["id"], "effort": effort if effort in selected["efforts"] else ""}
+
+
+def _codex_visible_models(entries: list) -> dict[str, tuple[str, tuple[str, ...], str]]:
+    choices = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("visibility") != "list":
+            continue
+        slug, label = entry.get("slug"), entry.get("display_name")
+        if not isinstance(slug, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", slug):
+            continue
+        valid_label = (isinstance(label, str) and 0 < len(label) <= 120 and label.isprintable()
+                       and not any(ch in label for ch in "/\\"))
+        levels = entry.get("supported_reasoning_levels")
+        efforts = tuple(dict.fromkeys(
+            level["effort"] for level in levels
+            if isinstance(level, dict) and isinstance(level.get("effort"), str)
+            and level["effort"] in _PERSONAL_CODEX_EFFORTS
+        )) if isinstance(levels, list) else ()
+        default = entry.get("default_reasoning_level")
+        choices.setdefault(slug, (label if valid_label else slug, efforts, default if default in efforts else ""))
+    return choices
+
+
 def personal_codex_models() -> list[PersonalCodexModel]:
-    """List the official CLI's bundled model choices without using personal config or auth."""
+    """Prefer the local official catalog, including its visibility rules. Never request a remote refresh."""
     if sys.platform != "darwin" or worker_home() is not None:
         return []
     binary = _personal_codex_binary()
@@ -873,6 +932,16 @@ def personal_codex_models() -> list[PersonalCodexModel]:
     key = _codex_binary_key(binary)
     if key is None:
         return []
+    # Desktop and CLI share CODEX_HOME across versions. A bundled catalog can predate a new model.
+    # Never merge the two lists: a cached hidden model may still be visible in the bundled list.
+    try:
+        local = json.loads(_local_codex_file("models_cache.json", 8 * 1024 * 1024, max_age=86400))
+    except (OSError, ValueError, RecursionError):
+        local = None
+    if isinstance(local, dict) and isinstance(local.get("models"), list) and local["models"]:
+        choices = _codex_visible_models(local["models"])
+        return [{"id": slug, "label": label, "efforts": list(efforts), "defaultEffort": default}
+                for slug, (label, efforts, default) in choices.items()]
     global _personal_codex_cached_models
     with _PERSONAL_CODEX_MODELS_LOCK:
         cached = _personal_codex_cached_models
@@ -892,22 +961,7 @@ def personal_codex_models() -> list[PersonalCodexModel]:
                 return []
             if not isinstance(catalog, dict) or not isinstance(catalog.get("models"), list):
                 return []
-            choices = {}
-            for entry in catalog["models"]:
-                if not isinstance(entry, dict) or entry.get("visibility") != "list":
-                    continue
-                slug, label = entry.get("slug"), entry.get("display_name")
-                if not isinstance(slug, str) or not _MODEL.fullmatch(slug):
-                    continue
-                valid_label = isinstance(label, str) and 0 < len(label) <= 120 and label.isprintable()
-                levels = entry.get("supported_reasoning_levels")
-                efforts = tuple(dict.fromkeys(
-                    level["effort"] for level in levels
-                    if isinstance(level, dict) and isinstance(level.get("effort"), str)
-                    and level["effort"] in _PERSONAL_CODEX_EFFORTS
-                )) if isinstance(levels, list) else ()
-                default = entry.get("default_reasoning_level")
-                choices.setdefault(slug, (label if valid_label else slug, efforts, default if default in efforts else ""))
+            choices = _codex_visible_models(catalog["models"])
             _personal_codex_cached_models = (key, time.monotonic() + 60, choices)
     return [{"id": slug, "label": label, "efforts": list(efforts), "defaultEffort": default}
             for slug, (label, efforts, default) in choices.items()]
@@ -1036,6 +1090,10 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
     try:
         workdir = Path(cwd).resolve(strict=True)
         home = codex_home().expanduser().resolve()
+        if not model:
+            configured = await asyncio.to_thread(personal_codex_default)
+            model = configured.get("model", "")
+            reasoning_effort = reasoning_effort or configured.get("effort", "")
         model_flags = model_args("codex", model)
         if not workdir.is_dir() or workdir.is_relative_to(home) or home.is_relative_to(workdir):
             raise ValueError("工作目录不得包含 Codex 登录目录")
@@ -1043,10 +1101,10 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         run.error, run.failure_code = "本机 Codex 的工作目录或模型无效", "invalid_request"
         publish()
         return run
-    if reasoning_effort and model:
+    if reasoning_effort:
         catalog = await asyncio.to_thread(personal_codex_models)
         selected = next((entry for entry in catalog if entry["id"] == model), None)
-        if selected is not None and reasoning_effort not in selected["efforts"]:
+        if selected is None or reasoning_effort not in selected["efforts"]:
             return refused("本机 Codex 的所选模型不支持该推理强度", "invalid_request")
     config = _personal_codex_permissions(workdir, home, write)
     team_server = ""
@@ -1074,7 +1132,7 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         'features.shell_snapshot=false', 'features.shell_snapshot_v2=false', 'features.skip_host_skill_discovery=true',
         'check_for_update_on_startup=false', 'analytics.enabled=false', 'features.system_proxy_fallback=false',
     )
-    # Ignore personal model/auth overrides; the official client alone handles its existing ChatGPT credentials.
+    # Ignore user config beyond the validated model flags. The CLI alone handles its existing credentials.
     argv = [binary, "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--json",
             "--skip-git-repo-check", "-C", str(workdir), *config, *model_flags]
     for setting in settings:
@@ -1098,6 +1156,7 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         env = _personal_codex_env(home)
         if team_server:
             env[_TEAM_MCP_TOKEN_ENV] = team_mcp[1]      # Codex 的 shell 不继承（shell_environment_policy.inherit="none"）
+        run.resolved_model, run.resolved_effort = model, reasoning_effort
         return await _run_worker_process(run, argv, env, prompt, str(workdir),
                                          system=system, publish=publish, timeout=timeout, on_event=on_event,
                                          private_diagnostics=True,

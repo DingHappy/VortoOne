@@ -1060,6 +1060,26 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   align-items: center;
   gap: 8px;
 }
+.issue-codex-delivery {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.issue-codex-delivery p { margin: 0; }
+.issue-codex-delivery pre {
+  margin: 0;
+  overflow: auto;
+  max-height: min(40vh, 420px);
+  font-size: 12px;
+  padding: 10px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  user-select: text;
+}
 .issue-channel-review__peer {
   border-inline-start: 2px solid var(--muted);
   padding-inline-start: 12px;

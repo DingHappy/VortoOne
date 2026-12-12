@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { useOrg } from "@/components/org-context";
 
 function InvitePeer({ source, author, busy, invite }: {
@@ -59,6 +60,9 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.issues(org.id) });
       if (issue.channelId) {
+        if (run.channelDeliveryId) {
+          void qc.invalidateQueries({ queryKey: keys.deliveryCard(org.id, issue.channelId, run.channelDeliveryId) });
+        }
         void qc.invalidateQueries({ queryKey: keys.channelBoard(org.id, issue.channelId, me.user.id) });
       }
     },
@@ -84,6 +88,11 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
         </Link>
       ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
       {run.result && <p className="issue-channel-result">{run.result}</p>}
+      {run.channelDeliveryId && issue.source.type === "message" && (
+        <ChannelCodexDelivery source={issue.source} cardId={run.channelDeliveryId}
+          agentId={run.authorAgentId ?? (issue.assignee?.type === "agent" ? issue.assignee.id : undefined)}
+          accepted={run.reviewState === "accepted"} />
+      )}
       {run.artifact && <ReviewArtifact artifact={run.artifact} />}
       {run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
         <strong>{t("personalCodex.submission.requestedChanges")}</strong>
@@ -141,14 +150,19 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
           <summary>{t("channelMessageTask.previous", { revision: previous.revision })}</summary>
           <p className="issue-channel-result">{previous.result}</p>
           {previous.artifact && <ReviewArtifact artifact={previous.artifact} />}
+          {previous.channelDeliveryId && issue.source.type === "message" && (
+            <ChannelCodexDelivery source={issue.source} cardId={previous.channelDeliveryId} historical />
+          )}
           {previous.peer && (
             <div className="issue-channel-review__peer">
               <p className="small muted">{t("channelMessageTask.feedback", { name: previous.peer.handle })}</p>
               <p className="issue-channel-result">{previous.peer.result}</p>
             </div>
           )}
-          <p className="small muted">{t("channelMessageTask.changes")}</p>
-          <p className="issue-channel-result">{previous.requestedChanges}</p>
+          {previous.requestedChanges && <>
+            <p className="small muted">{t("channelMessageTask.changes")}</p>
+            <p className="issue-channel-result">{previous.requestedChanges}</p>
+          </>}
         </details>
       ))}
     </div>

@@ -1823,6 +1823,21 @@
     "descriptionPlaceholder": "留空时使用原消息正文。",
     "channelAudience": "频道成员",
     "agentProgress": "智能体进度",
+    "noChecks": "未自动运行测试",
+    "passedChecks": "自动测试通过",
+    "failedChecks": "自动测试未通过",
+    "codexRun": "频道 Codex 会话",
+    "codexReview": "先核对改动。需要修改时，回到原话题再次 @ 该智能体。验收不会推送代码。",
+    "codexAccepted": "任务已验收。可回到原话题查看推送状态。",
+    "returnToThread": "回到原话题",
+    "showRun": "查看会话与代码改动",
+    "hideRun": "收起详情",
+    "nativeRun": "本机 Codex 会话",
+    "defaultModel": "Codex 默认模型",
+    "defaultEffort": "模型默认",
+    "runEffort": "思考强度 {{effort}}",
+    "patch": "本次交付的代码差异",
+    "truncatedPatch": "仅显示前 60,000 个字符，请在本机核对完整提交。",
     "accept": "验收 v{{revision}}",
     "previous": "v{{revision}} · 查看上一版结果和反馈",
     "changes": "退回原因",
@@ -6479,7 +6494,7 @@
       "register": "管理本机项目"
     },
     "setup": {
-      "modelScope": "更改这个智能体的默认模型。保存后，从下一条普通私聊消息起生效。",
+      "modelScope": "保存后用于这个智能体接下来的工作。会话里另选的模型和思考强度优先。",
       "changeModel": "切换 Codex 模型，当前为 {{model}}",
       "unavailableModel": "这个版本的 Codex 没有列出已保存的模型。请重新检测，或选择其他模型。",
       "chat": "讨论方案或分析你发送的文件，不访问本机仓库。",
@@ -6664,13 +6679,13 @@
     "model": {
       "title": "Codex 模型",
       "label": "模型",
-      "default": "Codex CLI 默认模型",
+      "default": "跟随 Codex CLI",
       "unlisted": "{{model}}（当前已保存）",
       "nextTurn": "这个选择适用于之后从 VortoOne 发起的对话。"
     },
     "effort": {
       "label": "思考强度",
-      "default": "Codex CLI 默认",
+      "default": "默认",
       "selectModel": "选择一个具体模型后，即可查看可用的思考强度。",
       "modelDefault": "此模型的默认强度为{{effort}}。",
       "level": {
@@ -6680,7 +6695,8 @@
         "medium": "中",
         "high": "高",
         "xhigh": "极高",
-        "max": "最大"
+        "max": "最大",
+        "ultra": "超高"
       }
     },
     "usage": {

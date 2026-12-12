@@ -336,6 +336,25 @@ class _PersonalCodexCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     handle: str = Field(min_length=2, max_length=32)
     project: str = Field(default="", max_length=100)
+    model: str = Field(default="", max_length=80)
+    effort: str = Field(default="", max_length=12)
+
+
+def _personal_codex_catalog():
+    from src.agents.external_workers import personal_codex_default, personal_codex_models
+
+    models = personal_codex_models()
+    configured = personal_codex_default(models)
+    return {"models": models, **({"cliDefault": configured} if configured else {})}
+
+
+def _check_codex_choice(choice, catalog):
+    model = choice.model or catalog.get("cliDefault", {}).get("model")
+    selected = next((row for row in catalog["models"] if row["id"] == model), None)
+    if choice.model and selected is None:
+        raise ValueError("请选择本机 Codex CLI 提供的模型")
+    if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
+        raise ValueError("请选择该模型支持的推理强度")
 
 
 @router.get(_ORG + "/personal-codex-agent")
@@ -350,7 +369,8 @@ async def personal_codex_availability(org_id: str, request: Request, refresh: bo
         return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
     availability = await asyncio.to_thread(probe, refresh=refresh)
     projects = await asyncio.to_thread(load_resident_projects)
-    return _no_store({**availability, "projects": [project["name"] for project in projects]})
+    catalog = await asyncio.to_thread(_personal_codex_catalog) if availability["status"] == "ready" else {}
+    return _no_store({**availability, **catalog, "projects": [project["name"] for project in projects]})
 
 
 @router.post(_ORG + "/personal-codex-agent")
@@ -367,7 +387,10 @@ async def create_personal_codex_agent(org_id: str, request: Request, body: _Pers
     def run():
         if personal_codex_status() != "ready":
             raise ValueError("请在当前服务所在电脑的官方 Codex 中登录自己的 ChatGPT 账号，再试一次")
-        staff_id = create_personal_codex(root, who, name=body.name, handle=body.handle, project=body.project)
+        if body.model or body.effort:
+            _check_codex_choice(body, _personal_codex_catalog())
+        staff_id = create_personal_codex(root, who, name=body.name, handle=body.handle, project=body.project,
+                                         model=body.model, effort=body.effort)
         return _agent_view(root, staff_id)
 
     return await _lifecycle(request, run)
@@ -774,7 +797,6 @@ class _PersonalCodexModel(BaseModel):
 
 async def _personal_codex_model(org_id: str, agent_id: str, request: Request,
                                choice: _PersonalCodexModel | None = None):
-    from src.agents.external_workers import personal_codex_models
     from src.workflow.staff import agent_lifecycle
 
     root = _pkg()._root(org_id)
@@ -784,19 +806,15 @@ async def _personal_codex_model(org_id: str, agent_id: str, request: Request,
 
     def run():
         member, sessions = _personal_codex_sessions(root, agent_id)
-        models = personal_codex_models()
+        catalog = _personal_codex_catalog()
         if choice is not None:
-            selected = next((row for row in models if row["id"] == choice.model), None)
-            if choice.model and selected is None:
-                raise ValueError("请选择本机 Codex CLI 提供的模型")
-            if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
-                raise ValueError("请选择该模型支持的推理强度")
+            _check_codex_choice(choice, catalog)
             with sessions.reserve_model_update():
                 agent_lifecycle.update(root, who, member["id"],
                                        {"model": choice.model, "reasoning_effort": choice.effort},
                                        personal_codex_model=True)
-            return _no_store({"model": choice.model, "effort": choice.effort, "models": models})
-        return _no_store({"model": member["model"], "effort": member.get("reasoning_effort", ""), "models": models})
+            return _no_store({"model": choice.model, "effort": choice.effort, **catalog})
+        return _no_store({"model": member["model"], "effort": member.get("reasoning_effort", ""), **catalog})
 
     return await _lifecycle(request, run)
 

@@ -274,7 +274,7 @@ async def run_external(engine: str, role: str, model: str, prompt: str, *, timeo
 
 async def run_developer(engine: str, model: str, prompt: str, *, timeout: float, child_id: str,
                         workdir: str, check, execution_ref=None, on_snapshot=None, personal_codex=False,
-                        codex_session=None, reasoning_effort: str = "") -> AcpResult:
+                        codex_session=None, reasoning_effort: str = "", channel_session=None) -> AcpResult:
     """Trusted one-shot binding for registered OpenCode development specialists.
 
     The original ACP assembly still owns config, environment and permission
@@ -285,9 +285,8 @@ async def run_developer(engine: str, model: str, prompt: str, *, timeout: float,
     if engine in CLI_WORKERS:
         return await run_cli_developer(engine, model, prompt, timeout=timeout, child_id=child_id, workdir=workdir,
                                        check=check, execution_ref=execution_ref, on_snapshot=on_snapshot,
-                                       personal_codex=personal_codex,
-                                       **({"codex_session": codex_session, "reasoning_effort": reasoning_effort}
-                                          if codex_session is not None else {}))
+                                       personal_codex=personal_codex, reasoning_effort=reasoning_effort,
+                                       codex_session=codex_session, channel_session=channel_session)
     if engine != 'opencode':
         raise EngineUnavailable('开发成员目前只能由 OpenCode、Claude Code 或 Codex 担任')
     ref = execution_ref if execution_ref is not None else ExecutionRef(
@@ -305,7 +304,7 @@ async def run_developer(engine: str, model: str, prompt: str, *, timeout: float,
 
 async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: float, child_id: str, workdir: str,
                             check=None, execution_ref=None, on_snapshot=None, personal_codex=False,
-                            codex_session=None, reasoning_effort: str = "") -> AcpResult:
+                            codex_session=None, reasoning_effort: str = "", channel_session=None) -> AcpResult:
     """登记的开发 agent 用本机 Claude Code / Codex 跑一轮（主人 2026-11-16 定）。
 
     和 OpenCode 开发成员同一份合同：只在这一轮的一次性项目副本里读写；不执行命令（Claude Code 不给 Bash；
@@ -324,12 +323,19 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
     ref = execution_ref
     if ref is None or ref.backend_id != worker:
         ref = ExecutionRef(worker, process_instance("external-cli"), new_run_id(), task_id=child_id)
+    if channel_session is not None and (
+            not personal_codex or engine != "codex" or codex_session is not None
+            or ref != channel_session.execution.ref or ref.task_id != child_id):
+        raise ValueError("频道 Codex 会话与当前任务不匹配")
     if engine == "codex":
+        persistence = {}
+        if codex_session is not None:
+            persistence = {"persist_session": True, "resume_session_id": codex_session.thread_id()}
+        elif channel_session is not None:
+            persistence = {"persist_session": True}  # Never resume a private or externally modified thread.
         run = await workers.run_personal_codex(prompt, workdir, write=True, system=ROLE_PROMPTS["developer_codex"],
                                                model=model, timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
-                                               reasoning_effort=reasoning_effort,
-                                               **({"persist_session": True, "resume_session_id": codex_session.thread_id()}
-                                                  if codex_session is not None else {}))
+                                               reasoning_effort=reasoning_effort, **persistence)
     else:
         run = await workers.run_worker(worker, prompt, workdir, write=True, system=ROLE_PROMPTS["developer"],
                                        timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
@@ -338,6 +344,8 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
         check()
     if codex_session is not None and run.ok:
         codex_session.remember(run.session_id)
+    if channel_session is not None and (run.ok or run.session_id):
+        channel_session.remember(run.session_id, model=run.resolved_model, effort=run.resolved_effort)
     if run.failure_code == "unavailable":
         raise EngineUnavailable(run.error)
     error = run.error

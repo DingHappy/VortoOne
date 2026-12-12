@@ -281,3 +281,123 @@ async def test_codex_in_the_product_or_test_seat_gets_that_roles_tools(codex, mo
         await _say(owner, team, f"@{handle} 看一下")
         await _until(lambda: [t for t in _tasks(team) if t.status == "done"] or None)
     assert given <= seen["tools"] and not withheld & seen["tools"]
+
+
+async def test_project_channel_has_private_native_receipts_but_never_resumes_private_history(
+        team, project, monkeypatch, isolated_personal_codex_git):
+    import json
+    from pathlib import Path
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+    from src.agents.external_workers import _worker_run
+    from src.utils.state_dir import state_dir
+    from src.workflow.staff import codex_channel_sessions as links
+    from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions
+    from src.workflow.staff.initiators import personal_codex_owner_binding
+    from tests.unit.test_delivery_cards import git
+
+    monkeypatch.setattr("src.agents.external_workers.personal_codex_status", lambda: "ready")
+    monkeypatch.setattr("src.agents.team_delivery._verify_command", lambda *_: None)
+    owner = Principal(OWNER, app_views.owner_id(team.root))
+    handle = create_personal_codex(team.root, owner, name="Alex", handle="codex-topic", project="Example")
+    agent = app_views.member_agent_id(team.root, handle)
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
+    sessions = PersonalCodexSessions(team.root, handle, personal_codex_owner_binding(team.root))
+    private_id = str(uuid4())
+    with sessions.default.reserve():
+        sessions.default.remember(private_id)
+    existing = sessions.list()
+    calls = []
+
+    async def developer(prompt, cwd, *, execution_ref, on_snapshot, **kwargs):
+        native = str(uuid4())
+        run, publish = _worker_run("codex", execution_ref, on_snapshot)
+        run.session_id = native
+        run.resolved_model, run.resolved_effort = "gpt-5.4", "high"
+        run.started = True
+        run.observed_at += 0.001
+        publish()
+        live = links.session_for_task(team.root, execution_ref.task_id)
+        calls.append((execution_ref.task_id, native, kwargs, live))
+        path = Path(cwd, "app.txt")
+        path.write_text(path.read_text() + f"change {len(calls)}\n")
+        run.final_text = "本轮交付"
+        run.exit_code = 0
+        run.observed_at += 0.001
+        publish()
+        return run
+
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", developer)
+
+    async def wait_for_turn(index):
+        def finished():
+            tasks = [task for task in _tasks(team) if task.status in {"done", "failed"}]
+            return tasks if len(tasks) >= index else None
+        tasks = await _until(finished, timeout=30)
+        assert all(task.status == "done" for task in tasks), [(task.status, task.error) for task in tasks]
+        return await _until(lambda: replies() if len(replies()) >= index else None, timeout=30)
+
+    def replies():
+        return _agent_replies(team, team.owner, posted["id"])
+
+    assert not links.has_channel_session(team.root, "legacy")
+    assert links.session_for_task(team.root, "legacy") is None
+    async with _client(team) as client:
+        posted = await _say(client, team, f"@{handle} 写第一行")
+        await wait_for_turn(1)
+        await _say(client, team, f"@{handle} 写第二行", threadId=posted["id"])
+        rows = await wait_for_turn(2)
+    assert len(calls) == 2 and calls[0][1] != calls[1][1]
+    tasks = {task.id: task for task in _tasks(team)}
+    for task_id, native, kwargs, live in calls:
+        assert kwargs["persist_session"] and kwargs.get("resume_session_id") is None and "team_mcp" not in kwargs
+        assert not kwargs["model"] and not kwargs["reasoning_effort"]
+        record = links.session_for_task(team.root, task_id)
+        assert record["model"] == "gpt-5.4"
+        assert live["threadId"] == record["threadId"] == native and native != private_id
+        assert not live["head"] and record["head"] == tasks[task_id].collaboration["delivery"]["head"]
+        assert record["round"] == 1
+        assert record["agent"] == handle and record["thread"] == posted["id"]
+        assert record["project"] == "Example" and record["reasoningEffort"] == "high"
+        assert links.has_channel_session(team.root, task_id)
+        assert native not in json.dumps(tasks[task_id].collaboration) and native not in json.dumps(rows)
+    assert sessions.list() == existing and sessions.default.thread_id() == private_id
+    second = tasks[calls[1][0]].collaboration["delivery"]
+    assert second["continues"] == tasks[calls[0][0]].collaboration["delivery"]["branch"]
+    assert git(project, "show", f"{second['branch']}:app.txt") == "original\nchange 1\nchange 2"
+    card = rows[-1]["meta"]["specCard"]["id"]
+    url = f"{team.channel}/delivery-cards/{card}/codex-session"
+    local = TestClient(team.app, base_url="http://127.0.0.1", client=("127.0.0.1", 49152),
+                       headers={"Authorization": team.owner.headers["Authorization"]})
+    detail = local.get(url)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["threadId"] == calls[1][1] and detail.json()["head"] == second["head"]
+    assert detail.json()["model"] == "gpt-5.4" and detail.json()["reasoningEffort"] == "high"
+    assert "change 2" in detail.json()["patch"] and private_id not in detail.text
+    assert local.get(url, headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 403
+    assert team.member.get(url).status_code in (401, 403, 404)
+    folder = state_dir(team.root) / "staff" / "channel-codex"
+    assert len(list(folder.glob("*/*.json"))) == 2
+    assert all(path.stat().st_mode & 0o077 == 0 for path in folder.rglob("*"))
+    monkeypatch.setattr("src.workflow.staff.initiators.personal_codex_owner_binding", lambda _: {"changed": True})
+    assert links.session_for_task(team.root, calls[0][0]) is None
+    assert links.has_channel_session(team.root, calls[0][0])
+
+
+async def test_personal_codex_effort_reaches_developer_without_private_or_channel_session(tmp_path, monkeypatch):
+    from src.agents import team_engines
+
+    calls = []
+
+    async def invoke(*args, **kwargs):
+        calls.append(kwargs)
+        return WorkerRun("codex", exit_code=0, final_text="ok")
+
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", invoke)
+    await team_engines.run_developer("codex", "gpt-5.4", "调整文案", timeout=60, child_id="task-project",
+                                     workdir=str(tmp_path), check=lambda: None, personal_codex=True,
+                                     reasoning_effort="high")
+    [kwargs] = calls
+    assert kwargs["model"] == "gpt-5.4" and kwargs["reasoning_effort"] == "high"
+    assert "persist_session" not in kwargs and "resume_session_id" not in kwargs

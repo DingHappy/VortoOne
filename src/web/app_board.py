@@ -132,8 +132,9 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                         if basis:
                             dispatch["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source")
                                                         if key in basis}
-                        dispatch["canAccept"] = who.is_owner
-                        dispatch["canRequestChanges"] = who.id == review_actor(job)
+                        channel_delivery = bool(dispatch.get("channelDeliveryId"))
+                        dispatch["canAccept"] = who.is_owner and (not channel_delivery or who.id == review_actor(job))
+                        dispatch["canRequestChanges"] = not channel_delivery and who.id == review_actor(job)
                         if dispatch.get("managedCodex"):
                             dispatch["canPeerReview"] = who.is_owner and who.id == review_actor(job)
                             dispatch["authorAgentId"] = views.member_agent_id(

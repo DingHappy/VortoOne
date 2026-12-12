@@ -365,7 +365,8 @@ class StaffRegistry:
             from src.agents.external_workers import _PERSONAL_CODEX_EFFORTS
             effort = item['reasoning_effort']
             if (item['engine'] != 'codex' or not isinstance(effort, str)
-                    or (effort and (not item.get('model') or effort not in _PERSONAL_CODEX_EFFORTS))):
+                    or (effort and effort not in _PERSONAL_CODEX_EFFORTS)
+                    or (effort and not item.get('model') and not assigned.get('personal_codex_owner'))):
                 raise ValueError('个人 Codex 的推理强度无效')
         from src.workflow.staff.departments import Departments
         department = Departments(self).membership(item['id'])

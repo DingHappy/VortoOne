@@ -329,7 +329,7 @@ export function IssueDetails({
         <TabPanel value="details">
           <WorkBox issue={i} />
           <IssueWorkBlock issue={i} />
-          {i.source.type === "message" && i.channelId && isOpen(i) && isLocalCodexOwner(org.role) && <IssueCodexStart issue={i} />}
+          {i.source.type === "message" && i.channelId && !i.channelDispatch?.channelDeliveryId && isOpen(i) && isLocalCodexOwner(org.role) && <IssueCodexStart issue={i} />}
           {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
           {i.channelDispatch && (
             <DetailsSection title={t("channelMessageTask.agentProgress")}>

@@ -353,7 +353,10 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
         ? zh ? "测试没通过" : "Tests failed"
         : zh ? "没跑测试" : "No tests run";
   const state = {
-    open: zh ? "等所有者推送" : "Waiting for the owner",
+    open: card.awaitingReview
+      ? (card.work ? (zh ? "待验收" : "Awaiting acceptance") : (zh ? "正在关联验收任务" : "Linking review task"))
+      : card.work?.accepted ? (zh ? "已验收，尚未推送" : "Accepted, not pushed")
+      : zh ? "等所有者推送" : "Waiting for the owner",
     publishing: zh ? "正在推送" : "Pushing",
     published: card.mode === "local_merge" ? (zh ? "已在本地合入" : "Merged locally") : zh ? "已推送" : "Pushed",
     superseded: zh ? "已有更新的交付" : "Replaced by a newer delivery",
@@ -436,6 +439,17 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
             `Pushed by ${who}`
           )}
         </p>
+      )}
+      {card.work && (
+        <div className="mi-foot">
+          <Link className="ac-link" to="/org/$orgId/issues/$number"
+            params={{ orgId: org.id, number: String(card.work.issueNumber) }}>
+            {zh ? `任务 #${card.work.issueNumber}` : `Task #${card.work.issueNumber}`}
+            {" · "}{card.work.current && card.awaitingReview
+              ? (zh ? `查看并验收 v${card.work.revision}` : `Review v${card.work.revision}`)
+              : (zh ? "查看任务" : "View task")}
+          </Link>
+        </div>
       )}
       {card.canPublish && (
         <div className="mi-foot" style={{ gap: 8 }}>

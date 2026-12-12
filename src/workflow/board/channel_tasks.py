@@ -31,6 +31,18 @@ def _current_receipt(task):
     return task.collaboration["managed_work_reviews"][-1]
 
 
+def channel_delivery_id(task):
+    return _current_receipt(task).get("channelDeliveryId") if is_managed_delivery(task) else None
+
+
+def review_revision(task):
+    # Each topic delivery has an independent review-only ledger entry. Its task round
+    # remains 1; the Board revision advances along the actual branch lineage.
+    if channel_delivery_id(task):
+        return _current_receipt(task)["channelRevision"]
+    return task.collaboration["round"]
+
+
 def _rework_note(task):
     return next((m["body"] for m in reversed(task.collaboration["messages"])
                  if m["kind"] == "rework" and m["round"] == task.collaboration["round"]), "")
@@ -147,6 +159,16 @@ def dispatch_view(board, issue, *, submission=None, include_result=False, includ
     state = (work_state(task) or job["state"]) if linked else job["state"]
     result = {"taskId": task_id, "state": state}
     managed = linked and is_managed_delivery(task)
+    if managed and (delivery_id := channel_delivery_id(task)):
+        revision = review_revision(task)
+        result.update(channelDeliveryId=delivery_id, revision=revision)
+        if include_result:
+            result.update(result=task.result, reviewState=task.collaboration["review"])
+        if include_history and revision > 1:
+            result["history"] = board.channel_delivery_history(issue_id, revision)
+        if include_binding and where.get("specId"):
+            result["specId"] = where["specId"]
+        return result
     if managed:
         result["managedCodex"] = True
         if job["revision"] != task.collaboration["round"]:
@@ -381,7 +403,7 @@ def sync_message_task(root, task):
             state := work_state(latest)
         ) is not None:
             board = Board(root)
-            revision = latest.collaboration["round"]
+            revision = review_revision(latest)
             if is_managed_delivery(latest):
                 job = board.read_message_task(issue_id)
                 if not job or (job["task_id"], job["revision"]) != (task.id, revision):
@@ -402,7 +424,7 @@ def submitted_task(root, issue_id, channel_id, job, task_id, revision):
     where = task_origin(task)
     if (where.get("issueId") != issue_id or where.get("id") != channel_id
             or where.get("actorId") != review_actor(job) or task.status != "done"
-            or task.collaboration["round"] != revision):
+            or review_revision(task) != revision or (channel_delivery_id(task) and job["revision"] != revision)):
         raise WorkChanged("交付版本已变化，请刷新")
     return task
 
@@ -421,7 +443,12 @@ def require_review_basis(root, actor, task):
     if not (where.get("specId") or where.get("message")):
         return None
     try:
-        binding = {**where, "workTaskId": task.id, "workRevision": task.collaboration["round"]}
+        binding = {**where, "workTaskId": task.id, "workRevision": review_revision(task)}
+        if delivery_id := channel_delivery_id(task):
+            from src.workflow.home_identity import ensure_home_identity
+            if where.get("ownerIdentity") != ensure_home_identity(root):
+                raise ValueError("工作区所有者已变化")
+            binding["deliveryId"] = delivery_id
         context = read_context(root, actor, binding, full_spec=False)
         basis = context["facts"].get("approvedHandoff")
         if is_managed_delivery(task):
@@ -455,6 +482,8 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
         task = submitted_task(root, issue_id, channel_id, job, decision.taskId, version)
         where = task_origin(task)
         managed = is_managed_delivery(task)
+        if channel_delivery_id(task) and (action != "accept" or actor.id != review_actor(job)):
+            raise Refused("请由原所有者验收，修改请在原话题里直接提出")
         if action == "accept":
             if not actor.is_owner:
                 raise Refused("只有所有者可以验收")
@@ -512,7 +541,7 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
             if not audit():
                 raise OSError("验收记录未能保存")
             task = staff_service.collaboration(task.owner_session).review(
-                task.id, version, "accept", "工作区所有者验收通过", owner_approved=True)
+                task.id, task.collaboration["round"], "accept", "工作区所有者验收通过", owner_approved=True)
         elif managed:
             if version >= MAX_ROUNDS or not decision.note.strip():
                 raise ValueError("请核对剩余修订轮次并填写修改意见")

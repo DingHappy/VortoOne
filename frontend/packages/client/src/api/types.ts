@@ -1107,7 +1107,27 @@ export interface SpecCard {
 }
 
 /** 话题里的交付卡（ADR-038 第 3 步第三部分）：开发 agent 交回的分支，加上框架跑的测试结果。 */
+export interface ChannelCodexReceipt {
+  threadId: string;
+  model: string;
+  reasoningEffort: string;
+  head: string;
+  base: string;
+  patch: string;
+  truncated: boolean;
+  verified: boolean | null;
+}
+
 export interface DeliveryCard {
+  work?: {
+    issueId: string;
+    issueNumber: number;
+    revision: number;
+    current: boolean;
+    state: ChannelBoardItem["state"];
+    accepted: boolean;
+  };
+  awaitingReview?: boolean;
   id: string;
   state: "open" | "publishing" | "published" | "superseded";
   project: string;
@@ -1335,6 +1355,8 @@ export interface AgentLookInput {
 
 export interface PersonalCodexStatus {
   version?: string;
+  models?: PersonalCodexModel["models"];
+  cliDefault?: PersonalCodexModelChoice;
   status: "ready" | "missing" | "signed_out" | "unsupported";
   projects: string[];
 }
@@ -1675,6 +1697,7 @@ export interface PersonalCodexModelChoice {
 }
 
 export interface PersonalCodexModel extends PersonalCodexModelChoice {
+  cliDefault?: PersonalCodexModelChoice;
   models: { id: string; label: string; efforts: string[]; defaultEffort?: string }[];
 }
 
@@ -1688,6 +1711,8 @@ export interface PersonalCodexUsage {
 }
 
 export interface PersonalCodexAgentInput {
+  model?: string;
+  effort?: string;
   name: string;
   handle: string;
   project?: string;
@@ -3558,6 +3583,7 @@ export interface ChannelMessageTaskInput {
 }
 
 export interface ChannelMessageTaskDispatch {
+  channelDeliveryId?: string;
   taskId?: string;
   state: ChannelBoardItem["state"];
   revision?: number;
@@ -3576,6 +3602,7 @@ export interface ChannelMessageTaskDispatch {
     revision: number;
     result: string;
     requestedChanges: string;
+    channelDeliveryId?: string;
     artifact?: ChannelWorkArtifact | null;
     peer?: { handle: string; result: string };
   }[];

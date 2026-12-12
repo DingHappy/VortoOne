@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from typing import Any, Dict, Optional, Tuple
 
@@ -52,20 +53,69 @@ def _project_of(root: str, staff: str) -> str:
     return str((role.get("project_binding") or {}).get("name") or role.get("project") or "")
 
 
+def _review(root: str, card: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], bool]:
+    from src.web.app_channel_tasks import delivery_work
+    from src.workflow.staff.codex_channel_sessions import has_channel_session
+
+    if not has_channel_session(root, card["task"]):
+        return None, False
+    work = delivery_work(root, card["id"])
+    return work, not (work and work["current"] and work["accepted"])
+
+
+def codex_session(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
+    """Local owner only. Return the execution receipt and exact delivered patch, never the transcript."""
+    from src.agents.harness_review import codex_delivery_parent
+    from src.agents.team_delivery import branch_diff
+    from src.workflow.members.registry import Missing, Refused
+    from src.workflow.staff.codex_channel_sessions import session_for_task
+    from src.workflow.staff.projects import target
+
+    if not actor.is_owner:
+        raise Refused("只有本机所有者可以查看 Codex 执行详情")
+    service.card(actor, channel_id)
+    card = _store(root).get(card_id)
+    if card["channel"] != channel_id or not card["message"]:
+        raise Missing("没有这张交付卡")
+    receipt = session_for_task(root, card["task"])
+    if not receipt or any(receipt.get(key) != card[field] for key, field in (
+        ("taskId", "task"), ("agent", "staff"), ("channelId", "channel"),
+        ("thread", "thread"), ("project", "project"), ("round", "round"), ("head", "head"),
+    )):
+        raise Missing("这次交付没有可查看的本机 Codex 会话")
+    head = card["head"]
+    if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", head):
+        raise ValueError("交付提交无效")
+    repo = str(target(card["project"])["repo_root"])
+    try:
+        base = codex_delivery_parent(repo, head)
+        if not base:
+            raise ValueError("交付基线无法确认")
+        patch = branch_diff(repo, head, limit=None)
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+        raise ValueError("无法核对本次交付的代码，请检查项目与提交记录") from error
+    limit = 60000
+    return {"threadId": receipt["threadId"], "model": receipt.get("model") or "",
+            "reasoningEffort": receipt.get("reasoningEffort") or "", "head": head, "base": base,
+            "verified": card["verified"], "patch": patch[:limit], "truncated": len(patch) > limit}
+
+
 def view(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
     from src.workflow.members.registry import Missing
     card = _store(root).get(card_id)
     service.card(actor, channel_id)                         # 看得到这个频道
     if card["channel"] != channel_id or card["message"] is None:
         raise Missing("没有这张交付卡")
-    return {"id": card["id"], "state": card["state"], "project": card["project"], "branch": card["branch"],
+    work, blocked = _review(root, card)
+    return {**({"work": work} if work else {}), **({"awaitingReview": True} if blocked else {}),
+            "id": card["id"], "state": card["state"], "project": card["project"], "branch": card["branch"],
             "head": card["head"], "continues": card["continues"], "files": card["files"],
             "verified": card["verified"], "verifyCommand": card["verify_cmd"], "verifyOutput": card["verify_output"],
             "preexistingFailures": card["preexisting"], "flakyTests": card["flaky"], "agentId": card["agent"],
             "threadId": card["thread"], "createdAt": card["created"], "publishedBy": card["published_by"],
             "publishedAt": card["published_at"], "mode": card["mode"], "base": card["base"],
             "prUrl": card["pr_url"], "compareUrl": card["compare_url"],
-            "canPublish": actor.is_owner and card["state"] == "open"}
+            "canPublish": actor.is_owner and card["state"] == "open" and not blocked}
 
 
 def _head(repo_root: str, branch: str) -> str:
@@ -89,6 +139,8 @@ def publish(root: str, service, actor: Principal, channel_id: str,
         raise Missing("没有这张交付卡")
     if not service.card(actor, channel_id)["can"]["post"]:
         raise Refused("你在这个频道里不能发消息")
+    if _review(root, card)[1]:
+        raise Refused("请先在对应任务中验收当前交付版本，再决定是否推送")
     card = store.claim(card_id)
     try:
         repo_root = str(target(card["project"])["repo_root"])

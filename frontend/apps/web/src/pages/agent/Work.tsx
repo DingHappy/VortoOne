@@ -67,6 +67,7 @@ import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { useConnectAi } from "@/components/ConnectAi";
 import { ToolOffWayOut, useToolOneClick } from "@/components/devices/ToolOneClick";
 import { CommandBlock } from "@/components/machine-bits";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { ReconnectThisMacButton, ThisMacButton, useAgentsHere, useIsThisMac, useThisMac } from "@/components/ThisMac";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
@@ -277,7 +278,18 @@ export function WorkCard({
           />
         )}
         {/* On a billing hold an AI comes after the plan: no "Sem IA" or Connect here, as on its chip. */}
-        {noAi && held ? null : noAi ? (
+        {agent.personalCodex && isLocalCodexOwner(org.role) ? (
+          <Cell
+            row
+            icon={<Icon name="brainAgent" size={16} />}
+            label={t("personalCodex.model.title")}
+            value={agent.brain?.model || t("personalCodex.model.default")}
+            sub={t("personalCodex.effort.label")}
+            open={open === "brain"}
+            openLabel={t("personalCodex.model.title")}
+            onOpen={() => onOpen("brain")}
+          />
+        ) : noAi && held ? null : noAi ? (
           <Cell
             row
             icon={<Icon name="plug" size={16} />}

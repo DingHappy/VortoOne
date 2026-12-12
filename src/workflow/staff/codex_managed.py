@@ -30,17 +30,26 @@ def role_for(root, member):
     return StaffRegistry(root).role(member["role"])
 
 
-def validate_turn_model(member, command):
-    model, effort = command.get("model"), command.get("effort")
-    if not model and not effort:
-        return
-    from src.agents.external_workers import personal_codex_models
+def _turn_model(member, command):
+    """A per-turn override is a pair. Never carry a different agent model's effort into it."""
+    from src.agents.external_workers import personal_codex_default, personal_codex_models
 
-    choices = personal_codex_models()
-    default = member.get("model") or ""
-    suitable = [option for option in choices if not (model or default) or option["id"] == (model or default)]
-    if not suitable or (effort and not any(effort in option["efforts"] for option in suitable)):
-        raise controls.ControlError("model_unavailable", "此本机 Codex 不支持所选模型或推理强度", status=422)
+    model = command.get("model", member.get("model", ""))
+    effort = command.get("effort", "" if "model" in command else member.get("reasoning_effort", ""))
+    if not model:
+        configured = personal_codex_default()
+        model = configured.get("model", "")
+        effort = effort or configured.get("effort", "")
+    if effort or command.get("model"):
+        selected = next((entry for entry in personal_codex_models() if entry["id"] == model), None)
+        if selected is None or (effort and effort not in selected["efforts"]):
+            raise controls.ControlError("model_unavailable", "此本机 Codex 不支持所选模型或推理强度", status=422)
+    return model, effort
+
+
+def validate_turn_model(member, command):
+    if command.get("model") or command.get("effort"):
+        _turn_model(member, command)
 
 
 def _work_context(root, actor, where, *, state=None):
@@ -423,6 +432,7 @@ def run_config(root, member, owner, session, *, role=None, direct=False, collect
             initial_context = render_context({**context, "facts": facts})
     return controls.SessionRunConfig(cwd=project.path if project else None, write=bool(project),
                                      model=member.get("model", ""), effort=member.get("reasoning_effort", ""),
+                                     resolve_model=lambda command: _turn_model(member, command),
                                      instructions=instructions, verify=verify, before_start=before_start,
                                      initial_context=initial_context, collect=collect if project else None,
                                      timeout=role["timeout_seconds"], input_context=input_context,
