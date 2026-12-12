@@ -6,7 +6,6 @@ import type {
   Agent,
   AgentQuestion,
   Approval,
-  ChannelCodexOverride,
   ArtifactRef,
   Channel,
   HeldPlace,
@@ -409,7 +408,8 @@ import {
 import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { BarAlsoTyping, BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
-import { addMention, codexMention, withCodexHandle } from "@/chat/codex-mention";
+import { addMention, withCodexHandle } from "@/chat/codex-mention";
+import { ChannelCodexAction, useChannelCodexChoice } from "@/components/ChannelCodexAction";
 import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
 import { ChannelProjectProgress } from "@/components/ChannelProjectProgress";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
@@ -2273,16 +2273,19 @@ function ChannelView({
   const failedAttachment = files.some((f) => f.status === "failed");
   const filesBlockSend = !missionReply && (uploading || failedAttachment);
   const overDraftLimit = draftLength > draftLimit;
-  const [once, setOnce] = useState<ChannelCodexOverride>();
-  const allowsChoice = teamAssistant && isLocalCodexOwner(org.role) && !chrome?.task &&
-    !chrome?.dmAgentId && !chrome?.dmPersonId && !missionReply && !showPersonIntent && !files.length;
-  const target = allowsChoice ? codexMention(draft, channelAgents, channelPeople) : undefined;
-  const scoped = target && once?.agentId === target.id ? once : undefined;
-  useEffect(() => {
-    if (once && once.agentId !== target?.id) setOnce(undefined);
-  }, [target?.id, once]);
+  const codexChoice = useChannelCodexChoice({
+    enabled: teamAssistant && isLocalCodexOwner(org.role) && !chrome?.task &&
+      !chrome?.dmAgentId && !chrome?.dmPersonId && !missionReply,
+    single: !showPersonIntent && !files.length,
+    loadingRoster: members.isLoading || dir.loadingAgents,
+    userId: me.user.id, orgId: org.id, channelId: channel.id, threadId: thread?.id,
+    quoteId: quote?.id, draft, agents: channelAgents, people: channelPeople,
+  });
+  const { target } = codexChoice;
+  const sendLabel = codexChoice.intent === "consult" ? t("projectProgress.sendConsult")
+    : codexChoice.intent === "develop" ? t("projectProgress.sendDevelop") : t("channel.send");
   const showsAssignmentRecommendation =
-    !target &&
+    !target && !codexChoice.shared && !codexChoice.pending &&
     teamChannel &&
     !thread &&
     !chrome?.dmAgentId &&
@@ -2303,6 +2306,7 @@ function ChannelView({
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
     if (reservingSend.current || sendingMission.current || filesBlockSend || countDraft(text) > draftLimit) return;
     if (!text && (missionReply || attached.length === 0)) return;
+    if (codexChoice.blocked || (target && text.trim() !== draft.trim())) return;
     if (personRequest && (!canCreatePersonRequest || !hasIntentMention(text))) return;
     const key = opts?.keyChecked ? null : looksLikeApiKey(text);
     if (key) {
@@ -2341,9 +2345,8 @@ function ChannelView({
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
     // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
     reservingSend.current = true;
-    const recipient = allowsChoice ? codexMention(text, channelAgents, channelPeople) : undefined;
-    send(recipient ? withCodexHandle(text, recipient) : text, thread ? thread.id : null, meta, {
-      ...(scoped && recipient?.id === scoped.agentId && { codexOverride: scoped }),
+    send(target ? withCodexHandle(text, target) : text, thread ? thread.id : null, meta, {
+      ...(codexChoice.override && { codexOverride: codexChoice.override }),
       ...(opts?.interrupt && { steer: "now" }),
       ...(personRequest && { personRequests: [{
         personId: personRequest.personId,
@@ -2353,7 +2356,7 @@ function ChannelView({
       onReserved: () => {
         reservingSend.current = false;
         editor.confirmSend(submitted);
-        setOnce(undefined);
+        codexChoice.reset();
         setMentionTarget(null);
         setQuote((current) => current === submittedQuote ? null : current);
         dropFiles((file) => !submittedFiles.has(file.key));
@@ -2585,7 +2588,8 @@ function ChannelView({
     if (local.threadId) qc.setQueryData<MessageType[]>(keys.thread(org.id, channel.id, local.threadId), without);
   };
   latestActions.current = {
-    insertMention: (handle) => {
+    insertMention: (handle, revision) => {
+      if (revision) codexChoice.prepareRevision(handle, revision);
       setDraft((d) => addMention(d, handle));
       composer.current?.focus();
     },
@@ -2594,6 +2598,7 @@ function ChannelView({
       retry(local);
     },
     editUnsent: (local) => {
+      codexChoice.reset();
       setDraft((current) => joinDrafts(local.body, current));
       if (editor.persist()) discardUnsent(local);
       composer.current?.focus();
@@ -2602,6 +2607,7 @@ function ChannelView({
     resend: (body) => send(body),
     focusComposer: () => composer.current?.focus(),
     fillComposer: (text) => {
+      codexChoice.reset();
       setDraft(text);
       composer.current?.focus();
     },
@@ -2662,7 +2668,7 @@ function ChannelView({
   const actions = useMemo<ChannelActions>(() => {
     const now = () => latestActions.current;
     return {
-      insertMention: (handle) => now().insertMention(handle),
+      insertMention: (handle, revision) => now().insertMention(handle, revision),
       retry: (local) => now().retry(local),
       editUnsent: (local) => now().editUnsent(local),
       discardUnsent: (local) => now().discardUnsent(local),
@@ -3080,7 +3086,7 @@ function ChannelView({
                         ) : (
                           <>
                             <Composer
-                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent || target ? (
+                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent || target || codexChoice.shared ? (
                                 <>
                                   {quote ? (
                                     <QuoteBar
@@ -3102,9 +3108,13 @@ function ChannelView({
                                       text={draft.trim()}
                                     />
                                   ) : undefined}
+                                  {codexChoice.shared && <ChannelCodexAction choice={codexChoice} />}
                                   {target && (
-                                    <PersonalCodexModelButton key={target.id} agent={target}
-                                      message={{ choice: scoped, set: value => setOnce(value && { ...value, agentId: target.id }) }} />
+                                    <div className="codex-action-bar">
+                                      <ChannelCodexAction choice={codexChoice} />
+                                      <PersonalCodexModelButton key={target.id} agent={target}
+                                        message={{ choice: codexChoice.model, set: codexChoice.setModel }} />
+                                    </div>
                                   )}
                                   {mentionTargetOf && showPersonIntent && (
                                     <PersonMentionIntent
@@ -3148,7 +3158,7 @@ function ChannelView({
                               }
                               onFiles={canAttachFiles && !missionReply ? addFiles : undefined}
                               canSendEmpty={!missionReply && attached.length > 0}
-                              sendBlocked={missionPending || filesBlockSend || overDraftLimit || blockedPersonRequest}
+                              sendBlocked={missionPending || filesBlockSend || overDraftLimit || blockedPersonRequest || codexChoice.blocked}
                               notice={
                                 overDraftLimit ? (
                                   <LongDraftNotice
@@ -3191,8 +3201,8 @@ function ChannelView({
                                   ? t("channel.composerDm", { name: chrome.composerTarget })
                                   : t("channel.composerPlaceholder", { channel: channel.name }))
                               }
-                              sendLabel={t("channel.send")}
-                              sendText={t("channel.send")}
+                              sendLabel={sendLabel}
+                              sendText={sendLabel}
                               attachLabel={personalCodexAttachmentAgent ? t("personalCodex.attachments.add") : t("channel.attach")}
                               pills={composerPills}
                               links={{
@@ -3252,6 +3262,7 @@ function ChannelView({
                                 composer.current?.focus();
                               }}
                             />
+                            {codexChoice.pending && <p className="ac-composer__hint" role="status">{t("common.loading")}</p>}
                             {chrome?.composerNote && !chrome.locked && (
                               <p className="ac-composer__hint">{chrome.composerNote}</p>
                             )}

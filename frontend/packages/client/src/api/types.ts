@@ -910,6 +910,8 @@ export interface Agent {
   brain?: AgentBrainLine;
   /** Uses the owner's existing official Codex sign-in on the workspace service computer. */
   personalCodex?: boolean;
+  /** The workspace allows this specialist to edit a registered project copy. */
+  writesCode?: boolean;
   /** Registered project inherited by the owner's local Codex conversations. */
   personalCodexProject?: string;
   /** External AI harness ID when this specialist is backed by a Harness Hub engine. */
@@ -1696,7 +1698,12 @@ export interface CodexWorkSubmissionReceipt {
   state: ChannelMessageTaskDispatch["state"];
 }
 
-export type ChannelCodexOverride = PersonalCodexModelChoice & { agentId: string };
+export type ChannelCodexIntent = "consult" | "develop";
+/** Omit both model fields to keep this agent's own default for the chosen action. */
+export type ChannelCodexOverride = { agentId: string } & (
+  | (PersonalCodexModelChoice & { intent?: ChannelCodexIntent })
+  | { intent: ChannelCodexIntent; model?: never; effort?: never }
+);
 
 export interface PersonalCodexModelChoice {
   /** Empty means Codex chooses its default model. */
@@ -8747,6 +8754,15 @@ export interface CrossReviewResult {
   stat: string;
   review: string;
   error: string | null;
+}
+
+/** Owner-only local preflight. Git locations and credentials stay on the workspace host. */
+export interface DeliveryPlan {
+  mode: "pull_request" | "local_merge";
+  branch: string;
+  base: string;
+  head: string;
+  confirmation: string;
 }
 
 export interface MergeBranchResult {

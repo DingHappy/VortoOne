@@ -2326,7 +2326,8 @@ export function useMergeProjectBranch(orgId: string, projectName: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (branch: string) => api.approvals.mergeProjectBranch(orgId, projectName, branch),
+    mutationFn: ({ branch, confirmation }: { branch: string; confirmation: string }) =>
+      api.approvals.mergeProjectBranch(orgId, projectName, branch, confirmation),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
     },
@@ -3888,7 +3889,7 @@ export function usePublishDelivery(orgId: string, channelId: string, id: string)
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.artifacts.publishDelivery(orgId, channelId, id),
+    mutationFn: (confirmation: string) => api.artifacts.publishDelivery(orgId, channelId, id, confirmation),
     onSuccess: (card) => qc.setQueryData(keys.deliveryCard(orgId, channelId, id), card),
   });
 }

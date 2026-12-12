@@ -7,7 +7,11 @@ import { keys } from "../packages/client/src/api/keys";
 import { outbox } from "../packages/client/src/api/outbox";
 import { flushOutbox, postMessageMutation } from "../packages/client/src/api/queries";
 
-test("an unsent one-off choice survives reconnect and cannot affect the next message", async () => {
+for (const override of [
+  { agentId: "a", model: "gpt-6.3-astra", effort: "high" },
+  { agentId: "a", intent: "consult" },
+  { agentId: "a", intent: "develop", model: "gpt-6.2-sol", effort: "xhigh" },
+] as const) test(`unsent ${"intent" in override ? override.intent : "model"} survives reconnect only for its own message`, async () => {
   const org = "channel-codex";
   const actor = { id: "owner" };
   const me = { user: actor, organizations: [{ id: org, role: "owner" }] };
@@ -28,7 +32,7 @@ test("an unsent one-off choice survives reconnect and cannot affect the next mes
   qc.setQueryData(keys.authConfig, config);
   const mutation = new MutationObserver(qc, postMessageMutation(api, qc, org, "ch_dev", { me: actor, member: false }));
   const input = { body: "@alex fix", clientId: "once-choice", threadId: "t",
-    codexOverride: { agentId: "a", model: "gpt-6.3-astra", effort: "high" } };
+    codexOverride: override };
   try {
     await assert.rejects(mutation.mutate(input), offline);
     await flushOutbox(api, qc, org);

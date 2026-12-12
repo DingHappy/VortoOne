@@ -515,11 +515,15 @@ class StaffService:
             codex_work = {}
             codex_in_channel = (member['engine'] == 'codex' and isinstance(channel, dict) and bool(channel.get('id'))
                                 and not channel.get('privateDraft') and channel_mention_by is not None)
-            if codex_override is not None and (
-                    not codex_in_channel or channel_mention_agent is not None
-                    or not isinstance(codex_override, dict) or set(codex_override) != {'model', 'effort'}
-                    or not all(isinstance(value, str) for value in codex_override.values())):
-                raise ValueError('本次模型只能用于直接发起的个人 Codex 频道任务')
+            if codex_override is not None:
+                if (not codex_in_channel or channel_mention_agent is not None
+                        or not isinstance(codex_override, dict)
+                        or set(codex_override) not in ({'model', 'effort'}, {'intent'}, {'intent', 'model', 'effort'})
+                        or not all(isinstance(value, str) for value in codex_override.values())):
+                    raise ValueError('本次设置只能用于直接发起的个人 Codex 频道任务')
+                if 'intent' in codex_override and (
+                        codex_override['intent'] not in ('consult', 'develop') or not role.get('project_binding')):
+                    raise ValueError('只有绑定项目的个人 Codex 能选择咨询或开发')
             if codex_in_channel:
                 # 个人 Codex 在团队频道里（ADR-038，主人 2026-12-10 定）：只接所有者发起的事，不用私聊会话和附件
                 from src.utils.ids import workspace_owner_id

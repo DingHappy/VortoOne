@@ -842,10 +842,21 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
 
     # 6. 当前在非默认分支上：没有远端时本地合入
     git("checkout", "-b", "develop")
+    path = f"/api/app/organizations/{org_id}/projects/DemoRepo"
+    preview = client.get(path + "/branches", params={"deliveryBranch": "vorto/team-codex-r1"}, headers=owner_h)
+    assert preview.status_code == 200
+    plan = preview.json()
+    assert plan["mode"] == "local_merge" and plan["base"] == "develop"
+    assert "hello {name}" not in (repo / "app.py").read_text(encoding="utf-8")
+    confirmed = {"branch": plan["branch"], "confirmation": plan["confirmation"]}
+    git("checkout", "-b", "another-base")
+    assert client.post(path + "/merge", headers=owner_h, json=confirmed).status_code == 409
+    assert "hello {name}" not in (repo / "app.py").read_text(encoding="utf-8")
+    git("checkout", "develop")
     r_merge = client.post(
         f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
         headers=owner_h,
-        json={"branch": "vorto/team-codex-r1"},
+        json=confirmed,
     )
     assert r_merge.status_code == 200, r_merge.text
     assert r_merge.json()["ok"] is True

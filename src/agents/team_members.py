@@ -108,6 +108,9 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
         return work.finish(child.id, number, "", error="小组没有登记项目，开发成员无处可改", tainted=tainted)
     runner = run_external or team_engines.run_external
     personal = engine == "codex"
+    consult = (dispatch.get("channel_codex_override") or {}).get("intent") == "consult"
+    if consult and (not personal or not topic_base or not execute_backend or on_quota or checkpoint):
+        raise ValueError("无法确认频道只读咨询的执行环境")
     # A channel quota retry is another attempt at the same request. Its checkpoint
     # already includes the inherited topic patch, so never apply both on top of main.
     retry_topic = bool(personal and topic_base and topic_head and continue_from and number > 1
@@ -141,7 +144,8 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                     raise ValueError("话题项目副本与本轮主线起点不符")
                 prompt += f"本轮项目副本基于提交 {pinned[:12]}，以副本中的实际文件为准。\n"
             if continuing:
-                prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
+                action = "仅供查看" if consult else "在它的基础上接着改"
+                prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），{action}】\n"
             inherited = None
             if cumulative:
                 if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", topic_head):
@@ -149,7 +153,7 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 previous = await await_thread(personal_git, path, "diff", "--binary", "--no-ext-diff",
                                               "--no-textconv", f"{topic_head}^", topic_head, "--")
                 inherited = hashlib.sha256(previous.stdout.encode()).digest()
-            elif personal and topic_base and continuing:
+            elif personal and topic_base and continuing and not consult:
                 # The previous patch is applied on the current mainline. Compare that
                 # exact starting point before replaying any new, in-flight checkpoint.
                 from src.agents.worktree import collect_diff
@@ -184,6 +188,10 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 await await_thread(on_quota, partial)
             if check is not None:
                 check()
+            if consult and not result.error:
+                answer = str(result.text or "").strip()
+                return work.finish(child.id, number, answer, tainted=tainted,
+                                   error="" if answer else "Codex 没有返回回答，请重试")
             if not result.error:
                 diff, delivery = await await_thread(team_delivery.collect_round, repo_root, path, number=number,
                                                     run_tests=run_tests,

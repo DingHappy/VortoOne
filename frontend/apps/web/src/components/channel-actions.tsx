@@ -7,7 +7,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 
 /** What rows deeper in the timeline can do with the composer ("Chamar um agente", retry). */
 export interface ChannelActions {
-  insertMention: (handle: string) => void;
+  insertMention: (handle: string, revision?: MessageType) => void;
   retry: (local: MessageType) => void;
   /** A message the server refused for its text: it leaves the list and its text returns to the composer. */
   editUnsent: (local: MessageType) => void;

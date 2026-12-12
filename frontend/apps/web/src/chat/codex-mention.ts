@@ -22,3 +22,13 @@ export function addMention(text: string, handle: string) {
   if (tokenizeBody(text).some(t => t.type === "mention" && t.handle.toLowerCase() === handle.toLowerCase())) return text;
   return `${text}${text && !/\s$/.test(text) ? " " : ""}@${handle} `;
 }
+
+// A second mention can remove the single-recipient controls. Never let this silently
+// send a previously read-only question through the normal multi-agent work route.
+export function projectMentions(text: string, roster: Pick<Agent, keyof Target | "name" | "writesCode">[]) {
+  if (!text.includes("@")) return;
+  const handles = new Set(tokenizeBody(text).flatMap(t => t.type === "mention" ? [t.handle.toLowerCase()] : []));
+  const projects = roster.filter(a => a.personalCodex && a.writesCode && a.canTalk !== false && handles.has(a.handle.toLowerCase()));
+  if (!projects.length) return;
+  return { names: projects.map(a => a.name).join(", "), key: [[...handles].sort(), projects.map(a => a.id).sort()] };
+}

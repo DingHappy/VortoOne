@@ -128,14 +128,8 @@ def view(root: str, service, actor: Principal, channel_id: str, card_id: str) ->
             "canPublish": actor.is_owner and card["state"] == "open" and not blocked}
 
 
-def _head(repo_root: str, branch: str) -> str:
-    result = subprocess.run(["git", "-C", repo_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-                            capture_output=True, text=True, timeout=15)
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
 def publish(root: str, service, actor: Principal, channel_id: str,
-            card_id: str) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], list]:
+            card_id: str, *, confirmation: Optional[str] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], list]:
     """所有者推送并开 PR（没有远端的仓库在本地合入，且不合进默认分支，同双 harness 流程）。"""
     from src.agents.harness_review import deliver_branch
     from src.gateway.audit import append_audit
@@ -154,15 +148,14 @@ def publish(root: str, service, actor: Principal, channel_id: str,
     card = store.claim(card_id)
     try:
         repo_root = str(target(card["project"])["repo_root"])
-        if not card["head"] or _head(repo_root, card["branch"]) != card["head"]:
-            raise ValueError("交付分支在测试之后又变了（或已被删除），不能直接推送；请让开发 agent 重新交付")
-        outcome = deliver_branch(repo_root, card["branch"])
+        outcome = deliver_branch(repo_root, card["branch"], confirmation=confirmation, expected_head=card["head"] or "")
     except Exception:
         store.release(card_id)
         raise
     card = store.published(card_id, person=actor.id, outcome=outcome)
     append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "user",
-                        "operation": "推送交付分支", "operation_kind": "deliver", "channel": channel_id,
+                        "operation": "本地合入交付分支" if card["mode"] == "local_merge" else "推送交付分支",
+                        "operation_kind": "deliver", "channel": channel_id,
                         "card": card_id, "branch": card["branch"], "head": card["head"], "mode": card["mode"],
                         "pr": card["pr_url"], "initiator": actor.id}, durable=True)
     if outcome.get("mode") == "local_merge":

@@ -59,6 +59,7 @@ def _owner_project(root, saved, actor, *, starting=False):
     dispatch = saved.collaboration.get("dispatch") or {}
     where = dispatch.get("channel") or {}
     if (not actor.is_owner or not where.get("id") or where.get("privateDraft")
+            or (dispatch.get("channel_codex_override") or {}).get("intent") == "consult"
             or "channel_mention_agent" in dispatch or dispatch.get("channel_mention_by") != actor.id):
         return None
     registry = StaffRegistry(root)
@@ -97,7 +98,8 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
             with service.history.database() as history:
                 history.execute("BEGIN")
                 source = service.history.find(history, channel, where["message"])
-                if (staff not in mentions(source["body"]) or not _asks_for_change(source["body"])
+                explicit = (saved.collaboration["dispatch"].get("channel_codex_override") or {}).get("intent")
+                if (staff not in mentions(source["body"]) or (explicit != "develop" and not _asks_for_change(source["body"]))
                         or (source["mission_card"] or "").startswith("spec:handoff:")
                         or channel_threads.read(history, thread).archived_at):
                     return None
