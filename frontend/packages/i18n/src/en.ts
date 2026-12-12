@@ -13701,6 +13701,8 @@ export const en = {
     agentSub: "By connector and subject. By default, sensitive actions ask for approval.",
   },
   connectFlow: {
+    /** An admin connected a custom server: the owner chooses which of its actions agents get (ADR-039). */
+    ownerPicksTools: "Connected. The workspace owner chooses which of its actions agents can use.",
     steps: "Steps",
     step: { "0": "Connect", "1": "What it does", "2": "Who can use it" },
     connectTitle: "Connect {{name}}",

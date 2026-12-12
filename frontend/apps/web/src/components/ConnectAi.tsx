@@ -724,7 +724,7 @@ function ConnectAiDialog({
   const settleKey = async (key: Credential) => {
     try {
       const agent = keyAgent && { ...keyAgent, brain: keyAgent.brain?.kind };
-      const outcome = await settleSavedKey(api, org.id, key, agent, models.data?.models ?? []);
+      const outcome = await settleSavedKey(api, org.id, key, agent, models.data?.models ?? [], org.role === "owner");
       setSavedKey({ key, outcome });
       if (keyAgent) {
         void qc.invalidateQueries({ queryKey: keys.agents(org.id) });
@@ -754,7 +754,8 @@ function ConnectAiDialog({
         icon="check"
         live
         action={
-          savedKey.outcome.kind === "other" && (
+          savedKey.outcome.kind === "other" &&
+          org.role === "owner" && (
             <Button loading={makingDefault} disabled={makingDefault} onClick={() => void keyForAll(savedKey.key)}>
               {t("connectAi.key.useForAll")}
             </Button>

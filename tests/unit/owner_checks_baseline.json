@@ -485,6 +485,9 @@
  "src/web/routers/app_api/chat.py::_deliver_voice": {
   "proof": 2
  },
+ "src/web/routers/app_api/chat.py::_gif_key_admin": {
+  "owner_connection": 1
+ },
  "src/web/routers/app_api/chat.py::_gif_key_owner": {
   "is_owner": 1,
   "owner_connection": 1

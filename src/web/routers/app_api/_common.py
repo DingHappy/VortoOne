@@ -212,8 +212,9 @@ def _admin(item: str, action: str) -> type:
 
 def _record_admin_action(request: Request, item: str, action: str, route: str) -> None:
     from src.gateway.audit import append_audit
+    org_id = request.path_params.get("org_id")
     try:
-        root = _pkg()._root(str(request.path_params.get("org_id") or ""))
+        root = _pkg()._root(str(org_id)) if org_id is not None else os.getcwd()   # 不带空间 id 的接口就是这个家
     except _NotThisHome:
         return
     who = _who(request, root)

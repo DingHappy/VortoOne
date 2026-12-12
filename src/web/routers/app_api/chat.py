@@ -25,6 +25,9 @@ from ._common import (
     _ORG,
     _THREAD,
     _PersonalCodexModel,
+    _admin,
+    _manager,
+    _member_reauth_refusal,
     _check_codex_choice,
     _personal_codex_catalog,
     _personal_codex_member,
@@ -1250,16 +1253,33 @@ async def _gif_key_owner(request: Request):
     return root, None
 
 
-@router.get("/api/app/gif-key")
+async def _gif_key_admin(request: Request, *, write: bool = False):
+    """GIPHY 的 Key：持有「管凭据」（``computers.manage_credentials``）的人能看能改（ADR-039 第 2 步第 4 批），
+    成员改之前要 15 分钟内凭密码登录过（P3）。GIF 搜的是大家在选图框里打的词，不碰谁的对话。
+
+    语音的 Key 不在这里：它决定语音消息送到哪里，包括所有者私聊里的，仍只给所有者（``_gif_key_owner``）。"""
+    root = os.getcwd()
+    if not views.owner_connection():
+        return None, _error(403, "forbidden", "管第三方服务的 Key 需要已认证的主人连接")
+    who = _manager(request, root, "computers.manage_credentials")
+    if who is None:
+        return None, _error(403, "forbidden", "管第三方服务的 Key 要有「管凭据」权限")
+    if write and (refused := _member_reauth_refusal(request, root, "改第三方服务的 Key")) is not None:
+        return None, refused
+    return root, None
+
+
+@router.get("/api/app/gif-key", member=member_auth.ALLOW)
 async def gif_key(request: Request):
-    root, refused = await _gif_key_owner(request)
+    root, refused = await _gif_key_admin(request)
     return refused or app_gifs.key_view(root)
 
 
-@router.put("/api/app/gif-key")
+@router.put("/api/app/gif-key", member=member_auth.ALLOW,
+            route_class_override=_admin("computers.manage_credentials", "secret.updated"))
 async def save_gif_key(body: Dict[str, Any], request: Request):
     """先拿这个 Key 向 GIPHY 试一次，能用才存。"""
-    root, refused = await _gif_key_owner(request)
+    root, refused = await _gif_key_admin(request, write=True)
     if refused:
         return refused
     if app_gifs.env_managed():
@@ -1276,9 +1296,10 @@ async def save_gif_key(body: Dict[str, Any], request: Request):
     return app_gifs.key_view(root)
 
 
-@router.delete("/api/app/gif-key")
+@router.delete("/api/app/gif-key", member=member_auth.ALLOW,
+               route_class_override=_admin("computers.manage_credentials", "secret.removed"))
 async def remove_gif_key(request: Request):
-    root, refused = await _gif_key_owner(request)
+    root, refused = await _gif_key_admin(request, write=True)
     if refused:
         return refused
     if app_gifs.env_managed():

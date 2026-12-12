@@ -124,12 +124,13 @@ def permission_keys(root: str, actor: Principal) -> List[str]:
 # 会拦下「用 may() 问了、这里还没删」的情况。
 NOT_ENFORCED: frozenset = frozenset({
     "roles.view_all", "roles.approve", "roles.set_auto_approval",
-    "computers.manage_connections", "computers.manage_credentials",
     "material.upload", "space.manage_billing",
 })
 # 只在一部分接口里生效：修改空间设置管得了名字、时区、开关、Logo、存储、反馈和 Wiki 管理，
 # 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作只在提议例行工作时检查。
-PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines"})
+# 管连接、管凭据（第 2 步第 4 批）：哪些工具给 agent、设默认密钥、动正在用的密钥仍只有所有者能做。
+PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines",
+                                        "computers.manage_connections", "computers.manage_credentials"})
 
 
 def may(root: str, actor: Principal, item: str) -> bool:
