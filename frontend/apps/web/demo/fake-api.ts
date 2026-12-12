@@ -1325,6 +1325,18 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         .map((a) => a.id),
     })),
     areas: structuredClone(PERMISSION_AREAS),
+    // ADR-039: what the server says no route acts on yet (`app_members.NOT_ENFORCED`) or only partly.
+    notEnforced: [
+      "approve_actions",
+      "manage_billing",
+      "manage_connectors",
+      "manage_credentials",
+      "upload_files",
+      "view_all_agents",
+      "view_audit",
+      "view_usage",
+    ],
+    partlyEnforced: ["configure", "manage_routines"],
     colors: ["indigo", "violet", "rose", "amber", "green", "teal", "graphite"],
     icons: ["shield", "code", "wallet", "mail", "bolt", "flag", "book", "chart", "bulb", "globe", "person"],
   });

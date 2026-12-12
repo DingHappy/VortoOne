@@ -45,6 +45,14 @@ def test_a_new_space_lists_the_built_in_groups_in_order(home):
     assert {area["id"] for area in body["areas"]} == {"chat", "agents", "tools", "knowledge", "org"}
 
 
+def test_the_roles_page_learns_which_keys_are_not_enforced_yet(home):
+    """ADR-039 决定 9：界面只承诺服务端兑现得了的，没接上的权限项由服务端点名。"""
+    body = home["client"].get(f"{home['base']}/roles").json()
+    assert "view_audit" in body["notEnforced"] and "approve_actions" in body["notEnforced"]
+    assert body["partlyEnforced"] == ["configure", "manage_routines"]
+    assert "review_memory" not in body["notEnforced"] and "invite_people" not in body["notEnforced"]
+
+
 def test_every_key_the_screen_offers_is_understood(home):
     from src.web import app_members
     offered = {key for area in app_members.AREAS for key in area["keys"]} | {"administrator"}
