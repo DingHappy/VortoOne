@@ -1054,6 +1054,8 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   gap: 10px;
   min-width: 0;
 }
+.issue-channel-review--text > p,
+.issue-channel-review--text > .issue-channel-review__actions > p { margin: 0; }
 .issue-channel-review__actions {
   display: flex;
   flex-wrap: wrap;

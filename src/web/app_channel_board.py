@@ -47,8 +47,9 @@ def _review_hint(board, actor, issue, run):
 
     job = issue["_channel_task"]
     try:
-        # Reading a hint must not initialize a missing workspace identity.
-        if not (state_dir(board.root) / IDENTITY_DIRECTORY / "identity.json").is_file():
+        # Only local Codex reviews require a machine identity. Reading a hint
+        # must not create one, including when a member commissioned a text draft.
+        if run.get("channelDeliveryId") and not (state_dir(board.root) / IDENTITY_DIRECTORY / "identity.json").is_file():
             return None
         options = app_board.review_options(board, issue, actor, job, run, reviewer_only=True)
         if not options or board.read_message_task(issue["id"]) != job:
@@ -147,13 +148,16 @@ def read(root, service, actor, channel_id, *, limit):
             if source.get("type") == "message":
                 original = sources.get(source.get("messageId"))
                 links = {"messageId": original["id"], "threadId": original["thread"]} if original is not None else {}
-            if run and job["follow_dispatch"] and state == "in_review" and run.get("channelDeliveryId"):
+            report = run and job["follow_dispatch"] and run.get("textDelivery")
+            if run and job["follow_dispatch"] and state == "in_review" and (run.get("channelDeliveryId") or report):
                 reviews[issue["id"]] = issue, run
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
                                deliveryRevision=(run["revision"] if state == "in_review" and run
-                                                 and run.get("channelDeliveryId") else None),
+                                                 and (run.get("channelDeliveryId") or report) else None),
+                               textDelivery=True if report else None,
+                               pendingAdditions=True if report and run.get("pendingAdditions") else None,
                                progressRecipientId=(shared_recipient(issue, channel_id) if links.get("messageId")
                                                     and (assignee.get("type"), assignee.get("id")) in people else None),
                                reviewer=peer["handle"] if peer else None, reviewState=peer["state"] if peer else None,

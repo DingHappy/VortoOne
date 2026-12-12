@@ -1955,6 +1955,10 @@ export const ptBR = {
     binaryChange: "Confira os arquivos binários localmente.",
     modeChanged: "Houve mudanças nas permissões ou nos tipos de arquivo.",
     pendingReview: "Aguardando revisão",
+    textReviewScope: "Após a aprovação, os membros do canal poderão ler esta versão. Nada será publicado ou enviado para fora do canal.",
+    textPrivate: "Até a aprovação, só quem fez o pedido e o proprietário do espaço podem ler o rascunho.",
+    textChangeNote: "O que deve mudar neste rascunho?",
+    textSendBack: "Enviar pedido de alteração",
     pendingAdditions: "Solicitações adicionais pendentes",
     acceptedLocally: "Aceita",
     pendingPush: "Aguardando entrega pelo proprietário",
@@ -2120,6 +2124,7 @@ export const ptBR = {
     repliedAt: "Resposta publicada"
   },
   projectProgress: {
+    writing: "Redigindo o rascunho",
     yours: "Aguardando sua revisão · v{{version}}",
     checkRequirements_one: "v{{version}} · Confira {{count}} pedido",
     checkRequirements_other: "v{{version}} · Confira {{count}} pedidos",

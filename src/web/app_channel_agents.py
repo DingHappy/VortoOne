@@ -236,6 +236,12 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     if (not is_handoff(message) and message.get("author") == {"type": "person", "id": actor.id}
             and staff in mention_handles(message["body"])):
         expected = expectation(message["body"])
+        if (not (continuation or spec or bindings or codex_override or agent.get("writesCode")
+                 or agent.get("localSubscription")) and agent.get("joinable")):
+            from src.web import app_channel_reports
+
+            if app_channel_reports.receive(root, service, actor, message, staff, agent["id"], replayed=replayed):
+                return
         if continuation:
             if spec or continuation["agent"] != agent["id"]:
                 raise ValueError("补充要求涉及的成员或规格已变化")
@@ -456,7 +462,11 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
             continue
         try:
             if replayed:
+                from src.web.app_channel_reports import already_routed
                 from src.workflow.members.channel_history import AGENT_AUTHOR
+
+                if already_routed(root, actor, channel_id, message["id"], staff):
+                    continue
                 author = AGENT_AUTHOR + views.member_agent_id(root, staff)
                 if service.history.has_client_message(channel_id, author, f"refused:{message['id']}:{staff}"):
                     continue
@@ -637,7 +647,12 @@ def on_update(root: str, task: Any) -> None:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        loop.create_task(asyncio.to_thread(sync_message_task, root, task))
+        if task.id.startswith("task-report-") and task.status in _TERMINAL:
+            from src.web import app_channel_reports
+
+            loop.create_task(app_channel_reports.complete(root, task.id))
+        else:
+            loop.create_task(asyncio.to_thread(sync_message_task, root, task))
         return
     if not dispatch.get("channel") or dispatch.get("mission") or task.status not in _TERMINAL:
         return                                  # Mission 的一步由 app_missions 交回并接着派下一步

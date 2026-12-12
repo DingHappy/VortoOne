@@ -20,6 +20,9 @@
  "src/web/app_assistant_trust.py::change": {
   "is_owner": 1
  },
+ "src/web/app_board.py::_view": {
+  "is_owner": 1
+ },
  "src/web/app_board.py::ask_agent": {
   "is_owner": 1
  },
@@ -964,6 +967,9 @@
   "is_owner": 1
  },
  "src/workflow/board/channel_deliveries.py::register_intake": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_reports.py::_continue.audit": {
   "is_owner": 1
  },
  "src/workflow/board/channel_tasks.py::managed_delivery_preview": {

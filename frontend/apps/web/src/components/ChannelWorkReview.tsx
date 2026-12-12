@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
-import { requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
+import { canReadTextDraft, reportReviewFeedback, requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
 import { useOrg } from "@/components/org-context";
 import "@/pages/issues.css";
 
@@ -102,6 +102,12 @@ export function ChannelWorkReview({ issue, run, inline }: {
     mutationFn: (input: ChannelWorkDecision) => api.issues.reviewChannelWork(org.id, issue.id, input),
     onSuccess: (next) => {
       qc.setQueryData(keys.issue(org.id, issue.number), next);
+      if (run.textDelivery && issue.source.type === "message") {
+        const { channelId, threadId, messageId } = issue.source;
+        void qc.invalidateQueries({ queryKey: keys.channelThreads(org.id, channelId, "all") });
+        void qc.invalidateQueries({ queryKey: keys.messages(org.id, channelId), exact: true });
+        void qc.invalidateQueries({ queryKey: keys.thread(org.id, channelId, threadId || messageId) });
+      }
       setForm(null);
       setNote("");
     },
@@ -116,7 +122,9 @@ export function ChannelWorkReview({ issue, run, inline }: {
     },
   });
   const { revision, taskId, peer } = run;
-  const target = !run.pendingAdditions && taskId && revision && run.state === "in_review" ? { taskId, revision } : null;
+  const canReadDraft = !run.textDelivery || canReadTextDraft(issue.createdBy, me.user.id, org.role === "owner");
+  const acceptedText = run.textDelivery && run.state === "done";
+  const target = canReadDraft && !run.pendingAdditions && taskId && revision && run.state === "in_review" ? { taskId, revision } : null;
   const reviewing = peer && !["done", "canceled", "failed"].includes(peer.state);
   const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
@@ -128,20 +136,28 @@ export function ChannelWorkReview({ issue, run, inline }: {
       ? requestChangesDraft(t("channelMessageTask.checkDraft"), run.requirementReview.items) : undefined;
     inline?.requestChanges?.(suggestion);
   };
-  const canPeerReview = run.canPeerReview ?? (!run.managedCodex && run.canRequestChanges);
-  return (
-    <div className="issue-channel-review">
+  const canPeerReview = run.canPeerReview ?? (!run.managedCodex && !run.textDelivery && run.canRequestChanges);
+  const feedback = reportReviewFeedback(run, canReadDraft);
+  const status = (
+    <>
       {(!inline || run.pendingAdditions) && <p className="small muted">
         {revision && <>v{revision} · </>}
         {run.pendingAdditions ? t("channelMessageTask.pendingAdditions")
+          : run.textDelivery && run.state === "in_review" ? t("channelMessageTask.pendingReview")
+          : run.textDelivery && run.state === "in_progress" ? t("projectProgress.writing")
           : run.projectWork ? t(`projectProgress.${run.projectWork.phase}`) : t(`channelMessageTask.dispatch.${run.state}`)}
       </p>}
-      {run.projectWork && issue.source.type === "message" && (
+      {(run.projectWork || run.textDelivery) && issue.source.type === "message" && (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
           params={{ orgId: org.id, threadId: issue.source.threadId || issue.source.messageId }}>
           {t("channelMessageTask.returnToThread")}
         </Link>
       )}
+    </>
+  );
+  return (
+    <div className={run.textDelivery ? "issue-channel-review issue-channel-review--text" : "issue-channel-review"}>
+      {run.textDelivery ? <div className="issue-channel-review__actions">{status}</div> : status}
       {!run.pendingAdditions && run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
       {spec && (spec.source?.threadId ? (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
@@ -149,7 +165,13 @@ export function ChannelWorkReview({ issue, run, inline }: {
           {t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}
         </Link>
       ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
-      {run.result && !run.channelDeliveryId && <p className="issue-channel-result">{run.result}</p>}
+      {feedback && (
+        <p className="issue-channel-review__peer small issue-channel-result">
+          <strong>{t("channelMessageTask.requirement.followup")}</strong>{" "}{feedback}
+        </p>
+      )}
+      {!canReadDraft && run.state === "in_review" && <p className="small muted">{t("channelMessageTask.textPrivate")}</p>}
+      {(canReadDraft || acceptedText) && run.result && !run.channelDeliveryId && <p className="issue-channel-result">{run.result}</p>}
       {requirements && issue.source.type === "message" && (
         <RequirementReview threadId={issue.source.threadId || issue.source.messageId} items={requirements} inline={!!inline} />
       )}
@@ -160,11 +182,11 @@ export function ChannelWorkReview({ issue, run, inline }: {
           inline={!!inline} summary={run.result} />
       )}
       {run.artifact && <ReviewArtifact artifact={run.artifact} />}
-      {run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
+      {canReadDraft && run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
         <strong>{t("personalCodex.submission.requestedChanges")}</strong>
         <p className="issue-channel-result">{run.requestedChanges}</p>
       </div>}
-      {peer && (
+      {canReadDraft && peer && (
         <div className="issue-channel-review__peer">
           <p className="small muted">{t("channelMessageTask.feedback", { name: peer.handle })} · {t(`channelBoard.status.${peer.state}`)}</p>
           {peer.result && <p className="issue-channel-result">{peer.result}</p>}
@@ -172,6 +194,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
       )}
       {target && !reviewing && (run.canAccept || run.canRequestChanges || canPeerReview) && (
         <>
+          {run.textDelivery && run.canAccept && <p className="small muted">{t("channelMessageTask.textReviewScope")}</p>}
           {run.canAccept && remaining > 0 && <p className="small muted">{t("channelMessageTask.unchecked", { remaining })}</p>}
           <div className="issue-channel-review__actions">
             {!form && run.canAccept && (
@@ -202,13 +225,15 @@ export function ChannelWorkReview({ issue, run, inline }: {
           )}
           {form === "rework" && (
             <>
-              <Field label={t(run.managedCodex ? "personalCodex.submission.changeNote" : "channelMessageTask.changeNote")}>
+              <Field label={t(run.textDelivery ? "channelMessageTask.textChangeNote"
+                : run.managedCodex ? "personalCodex.submission.changeNote" : "channelMessageTask.changeNote")}>
                 <Textarea rows={3} value={note} maxLength={2000} disabled={busy} onChange={(e) => setNote(e.target.value)} />
               </Field>
               <div className="issue-channel-review__actions">
                 <Button size="sm" variant="primary" disabled={busy || !note.trim()}
                   onClick={() => decision.mutate({ ...target, action: "rework", note: note.trim() })}>
-                  {t(run.managedCodex ? "personalCodex.submission.sendBack" : "channelMessageTask.sendBack")}
+                  {t(run.textDelivery ? "channelMessageTask.textSendBack"
+                    : run.managedCodex ? "personalCodex.submission.sendBack" : "channelMessageTask.sendBack")}
                 </Button>
               </div>
             </>
@@ -216,7 +241,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
         </>
       )}
       {decision.isError && <Alert>{errorText(t, decision.error, i18n.language)}</Alert>}
-      {run.history?.map((previous) => (
+      {canReadDraft && run.history?.map((previous) => (
         <details key={previous.revision}>
           <summary>{t("channelMessageTask.previous", { revision: previous.revision })}</summary>
           <p className="issue-channel-result">{previous.result}</p>
