@@ -89,12 +89,12 @@ def _ask_for_a_look(root: str, service, channel_id: str, thread: str, caller: st
 
 def owner_mentioned(root: str, message: Dict[str, Any]) -> bool:
     """agent 发的这条里 @ 了所有者（成员被 @ 由成员推送巡检负责，见 scheduling/member_push.py）。"""
-    from src.web.app_mentions import _token
     from src.web.app_team_tools import _people_handles
+    from src.workflow.members.person_mentions import token
     if (message.get("author") or {}).get("type") != "agent":
         return False
     handle = _people_handles(root).get(views.owner_id(root))
-    return bool(handle and _token(handle).search(str(message.get("body") or "")))
+    return bool(handle and token(handle).search(str(message.get("body") or "")))
 
 
 def notify_owner(root: str, message: Dict[str, Any]) -> None:

@@ -654,16 +654,15 @@ class Board:
             if not changes:
                 return current
             reassigning = "assignee" in patch and patch["assignee"] != current["assignee"]
-            detaching = stage is not None or reassigning
+            # A rank-only drag also submits the existing column. Keep its review attached.
+            detaching = reassigning or (stage is not None and stage != current["status"])
             if detaching:
                 managed_review = conn.execute(
                     "SELECT review_actor_id FROM channel_message_tasks WHERE issue_id = ? "
                     "AND follow_dispatch = 1 AND review_actor_id IS NOT NULL AND state != 'done'", (issue_id,),
                 ).fetchone()
-                if managed_review:
-                    detaching = reassigning or (stage is not None and stage != current["status"])
-                    if detaching and author["id"] != managed_review["review_actor_id"]:
-                        raise BoardError("只有确认交付的所有者能移交待验收的工作")
+                if managed_review and author["id"] != managed_review["review_actor_id"]:
+                    raise BoardError("只有确认交付的所有者能移交待验收的工作")
             changes["updated"] = _now()
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))

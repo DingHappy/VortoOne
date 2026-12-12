@@ -134,7 +134,19 @@ async def test_member_work_routes_review_to_initiator_and_acceptance_to_owner(ho
     assert owner_item["allowedActions"] == ["accept"]
     assert member_item["allowedActions"] == ["rework"]
     assert waiting(ordinary) == []
-    review = f"{home['base']}/issues/{work['issue']['id']}/review"
+    issue_path = f"{home['base']}/issues/{work['issue']['id']}"
+    card = owner.get(f"{home['base']}/issues/by-number/{work['issue']['number']}").json()
+    # Manual sorting includes the existing column. Neither this nor a same-status
+    # write hands off responsibility or makes an unreviewed delivery complete.
+    for patch in ({"columnId": card["columnId"], "boardRank": 42}, {"status": "in_review"}):
+        updated = ordinary.patch(issue_path, json=patch)
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["boardRank"] == 42
+        assert ordinary.patch(issue_path, json={"status": "done"}).status_code == 400
+        assert waiting(owner) == [owner_item]
+        assert waiting(initiator) == [member_item]
+
+    review = f"{issue_path}/review"
     accept = {"action": "accept", "taskId": task_id, "revision": 1}
     assert initiator.post(review, json=accept).status_code == 403
     assert ordinary.post(review, json={**accept, "action": "rework", "note": "请改"}).status_code == 403
