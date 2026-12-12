@@ -393,7 +393,7 @@ class Routines:
             definition = {key: value for key, value in item.items() if key != 'state'}
             if not append_audit(self.root, {
                 'category': 'decision',
-                'operation': '例行工作的 webhook 地址被调用' if hook is not None else '主人手动运行例行工作',
+                'operation': '例行工作的 webhook 地址被调用' if hook is not None else '手动运行例行工作',
                 'operation_kind': 'execute', 'decision': 'allowed',
                 'decision_source': 'external' if hook is not None else 'user', 'approval_scope': 'once',
                 'approval_source': 'routine_webhook' if hook is not None else 'routine_manual',

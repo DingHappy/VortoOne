@@ -655,10 +655,6 @@
  "src/web/routers/app_api/realtime.py::app_socket.team_session_valid": {
   "proof": 1
  },
- "src/web/routers/app_api/resources.py::_hook_call": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/resources.py::_notification_preferences": {
   "is_owner": 2,
   "proof": 1
@@ -681,6 +677,9 @@
  },
  "src/web/routers/app_api/resources.py::_question_reply.run": {
   "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::_routine_actor": {
+  "proof": 1
  },
  "src/web/routers/app_api/resources.py::_routine_takeover": {
   "is_owner": 1,
@@ -731,13 +730,6 @@
   "is_owner": 1,
   "proof": 1
  },
- "src/web/routers/app_api/resources.py::routine_runs": {
-  "is_owner": 1
- },
- "src/web/routers/app_api/resources.py::run_routine": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/resources.py::share_memory": {
   "is_owner": 1,
   "proof": 1
@@ -745,16 +737,8 @@
  "src/web/routers/app_api/resources.py::skill": {
   "proof": 1
  },
- "src/web/routers/app_api/resources.py::stop_routine": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/resources.py::team_memories": {
   "is_owner": 2
- },
- "src/web/routers/app_api/resources.py::test_routine_hook": {
-  "is_owner": 1,
-  "proof": 1
  },
  "src/web/routers/app_api/workspace.py::_avatar_actor": {
   "is_owner": 1,
