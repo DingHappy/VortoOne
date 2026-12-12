@@ -6,7 +6,7 @@ export const OFFICIAL_REGISTER = "https://account.vortotech.com/register";
 
 // A configured server retains its own invitation and role semantics.
 export function needsInviteRoute(eligibleMacOwner: boolean, publicOrigin: boolean | undefined) {
-  return eligibleMacOwner && publicOrigin === false;
+  return eligibleMacOwner && publicOrigin !== true;
 }
 
 export function isScopedInvitation(request?: {

@@ -186,28 +186,32 @@ def _configured_invitation_origin() -> str:
     from src.gateway.remote_access import active_public_origin
 
     configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip() or active_public_origin(os.getcwd())
-    fallback = ""
     if not re.fullmatch(r"https://[^/?#@\\\s\x00-\x1f\x7f]+/?", configured, flags=re.IGNORECASE):
-        return fallback
+        return ""
+    return _shareable_invitation_origin(configured)
+
+
+def _shareable_invitation_origin(origin: str) -> str:
+    """拒绝回环和未指定地址，保留可通过局域网直连的 HTTP 地址。"""
     try:
-        url = AnyHttpUrl(configured)              # 规范化浏览器接受的 IP、端口和 IDN 表示法
+        url = AnyHttpUrl(origin)  # 规范化浏览器接受的 IP、端口和 IDN 表示法
     except ValueError:
-        return fallback
+        return ""
     if not url.host or not url.port or url.username is not None or url.password is not None:
-        return fallback
+        return ""
     host = url.host.strip("[]").rstrip(".")
     try:
         address = ip_address(host)
     except ValueError:
         if host == "localhost" or host.endswith(".localhost"):
-            return fallback
+            return ""
         if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
-            return fallback
+            return ""
     else:
         if isinstance(address, IPv6Address) and address.ipv4_mapped:
             address = address.ipv4_mapped
         if address.is_loopback or address.is_unspecified:
-            return fallback
+            return ""
     return str(url).rstrip("/")
 
 

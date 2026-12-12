@@ -128,7 +128,7 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
   const chooseRoute = needsInviteRoute(!!localRelay(org) && invites, config.data?.hasPublicInviteOrigin);
   const [route, setRoute] = useState<"choose" | "relay" | null>(null);
-  const intent = useRef<InviteRequest | undefined>(undefined);
+  const [intent, setIntent] = useState<InviteRequest>();
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -154,7 +154,7 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
     chooseRoute,
     open(next?: InviteRequest) {
       if (chooseRoute && !held && !full) {
-        intent.current = next;
+        setIntent(next);
         setRoute("choose");
         return;
       }
@@ -162,7 +162,7 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
     },
     ask,
   }), [chooseRoute, held, full, ask, show]);
-  useEffect(() => { setRoute(null); intent.current = undefined; }, [org.id]);
+  useEffect(() => { setRoute(null); setIntent(undefined); }, [org.id]);
   const answered = (go: boolean) => {
     const then = after.current;
     after.current = null;
@@ -178,13 +178,12 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
       {invites && !held && !full && route === "choose" && (
         <InviteRouteDialog
           key={org.id}
-          scoped={isScopedInvitation(intent.current)}
+          scoped={isScopedInvitation(intent)}
           onClose={() => setRoute(null)}
           onRelay={() => setRoute("relay")}
           onDirect={() => {
-            const next = intent.current;
             setRoute(null);
-            ask(() => show(next));
+            ask(() => show(intent));
           }}
         />
       )}
@@ -200,7 +199,8 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
 type Failure = { kind: "offline" } | InviteRefusal;
 
 function InviteDialog({ request, open, onClose }: { request: InviteRequest; open: boolean; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
   const { org, me } = useOrg();
   const toast = useToast();
   const api = useApi();
@@ -213,6 +213,8 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   const byLink = !sendsEmail(useAuthConfig().data);
   const [how, setHow] = useState<"mail" | "link">("mail");
   const mode = byLink ? "link" : how;
+  // LinkForm creates a link on mount. A preselected recipient must never silently lose the email restriction.
+  const confirmLink = byLink && !!request.emails?.length && how !== "link";
   const invitations = useAllInvitations(org.id);
   const channels = useChannels(org.id).data ?? [];
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
@@ -477,6 +479,10 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                 )}
                 {failure?.kind === "offline" && <FieldLine tone="danger">{t("invites.offline")}</FieldLine>}
               </>
+            ) : confirmLink ? (
+              <p role="note">{zh
+                ? "此工作空间未开通邮件邀请。改用普通链接后，任何拿到链接的人都可以申请加入，不再限于指定邮箱。申请仍需批准。"
+                : "Email invitations are unavailable. Anyone with a general link can request access, including people outside the selected addresses. Approval is still required."}</p>
             ) : (
               <LinkForm make={make} choices={choices} fromChannelId={request.channelId} live={open} onGo={goTo} />
             )}
@@ -498,6 +504,13 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                   : ready.length
                     ? t("members.dialog.send", { count: ready.length })
                     : t("members.invite")}
+              </Button>
+            </>
+          ) : confirmLink ? (
+            <>
+              <Button onClick={onClose}>{t("common.cancel")}</Button>
+              <Button variant="primary" disabled={full} onClick={() => setHow("link")}>
+                {zh ? "改用普通邀请链接" : "Use a general invite link"}
               </Button>
             </>
           ) : (

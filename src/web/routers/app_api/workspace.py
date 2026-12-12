@@ -37,6 +37,7 @@ from ._common import (
     _owner_write,
     _pkg,
     _reauth_code_error,
+    _shareable_invitation_origin,
     _sidebar,
     _waiting_for,
     _who,
@@ -1059,9 +1060,12 @@ async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
         result = _error(403, "forbidden", "只有已认证的所有者能更换邮箱邀请链接")
     elif body:
         result = _error(400, "invalid", "换链只接受空 JSON 对象")
+    elif not (origin := _shareable_invitation_origin(_invitation_origin(request))):
+        # 换链会立即撤销旧令牌，必须先确认新地址能交给其他设备。
+        result = _error(409, "invite_origin_required", "请先配置对方可访问的工作空间地址，原邀请链接仍然有效")
     else:
         result = await _members_call(
-            lambda: app_members.resend_invitation(root, who, invitation_id, _invitation_origin(request)), write=True)
+            lambda: app_members.resend_invitation(root, who, invitation_id, origin), write=True)
         if isinstance(result, dict):
             from src.gateway.platform_client import enrich_invitation_with_platform
 

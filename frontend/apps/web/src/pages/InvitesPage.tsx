@@ -837,7 +837,13 @@ function EmailInvitations({
   const rows = invitations.filter((i) => !hidden.has(i.id)).sort(byNewest);
   const shown = useShown(rows);
   const date = (iso: string) => formatShortDate(i18n.language, iso);
-  const words = SENT_WORDS[sendsEmail(useAuthConfig().data) ? "email" : "link"];
+  const config = useAuthConfig().data;
+  const words = SENT_WORDS[sendsEmail(config) ? "email" : "link"];
+  // Email invitations may only retain a digest. Check the future destination before invalidating the old link.
+  const needsAddress = config?.hasPublicInviteOrigin !== true &&
+    inviteLinkDestination("/invite/", window.location.origin)?.local === true;
+  const localOnly = (inv: InvitationWithStatus) => needsAddress ||
+    inviteLinkDestination(inv.url, window.location.origin)?.local === true;
 
   const unhide = (id: string) =>
     setHidden((prev) => {
@@ -865,7 +871,8 @@ function EmailInvitations({
     });
   };
   /** Sends it again with the same link (ADR 0090), or a lasting one for an invitation sent before links lasted. */
-  const sendAgain = (inv: InvitationWithStatus, renewing: boolean) =>
+  const sendAgain = (inv: InvitationWithStatus, renewing: boolean) => {
+    if (localOnly(inv)) return;
     resend.mutate(inv.id, {
       onSuccess: (res) => {
         setResent((prev) => ({ ...prev, [inv.id]: res.expiresAt }));
@@ -880,6 +887,7 @@ function EmailInvitations({
       },
       onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
     });
+  };
 
   if (rows.length === 0 && !loading) return null;
   return (
@@ -913,7 +921,8 @@ function EmailInvitations({
           const sending = resend.isPending && resend.variables === inv.id;
           const destination = inviteLinkDestination(inv.url, window.location.origin);
           const legacyResend = inv.canRegenerateLink === undefined;
-          const canResend = legacyResend && (!inv.url || (destination && !destination.local));
+          const blocked = localOnly(inv);
+          const canResend = !blocked && legacyResend && (!inv.url || destination);
           return (
             // biome-ignore lint/a11y/useSemanticElements: a row of the list, named for whom it invites
             <div
@@ -947,7 +956,7 @@ function EmailInvitations({
               <span className="ac-mediarow__end ac-mediarow__end--wrap members-row__acts ac-acts">
                 {off ? (
                   <>
-                    {destination?.local && <LocalInviteAction />}
+                    {blocked && <LocalInviteAction />}
                     {canResend && (
                       <Button size="sm" icon="refresh" loading={sending} onClick={() => sendAgain(inv, true)}>
                         {t("members.invitations.renew")}
@@ -959,7 +968,7 @@ function EmailInvitations({
                   </>
                 ) : (
                   <>
-                    {destination?.local ? (
+                    {blocked ? (
                       <LocalInviteAction />
                     ) : destination && (
                       <Button
@@ -979,7 +988,7 @@ function EmailInvitations({
                         />
                       </Button>
                     )}
-                    {(canResend || inv.canRegenerateLink) && (
+                    {(canResend || (!blocked && inv.canRegenerateLink)) && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1036,7 +1045,7 @@ function EmailInvitations({
           open={editOpen}
           onClose={() => setEditOpen(false)}
           onRenew={
-            editing.canRegenerateLink === undefined && (!editing.url || (editDestination && !editDestination.local))
+            !localOnly(editing) && editing.canRegenerateLink === undefined && (!editing.url || editDestination)
               ? () => sendAgain(editing, true)
               : undefined
           }

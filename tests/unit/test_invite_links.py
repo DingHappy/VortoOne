@@ -386,14 +386,35 @@ def test_direct_address_invites_use_the_local_workspace_without_relay(home, monk
 
     monkeypatch.delenv("VORTOONE_PUBLIC_URL", raising=False)
     monkeypatch.setattr("src.gateway.official_relay.RelayHome._post", unexpected)
-    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_root", unexpected)
+    monkeypatch.delenv("VORTOONE_PLATFORM_HOME_TOKEN", raising=False)
+    monkeypatch.setattr("src.gateway.remote_access.detect_remote_tools", lambda **kw: {})
+    monkeypatch.setattr("src.gateway.platform_client.ThinPlatformClient.heartbeat", unexpected)
+    monkeypatch.setattr("src.gateway.platform_client.ThinPlatformClient.create_invite", unexpected)
     owner, route = home["owner"], home["base"] + "/invite-links"
     assert not owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]
-    RemoteAccessStore(home["root"]).save(mode="custom", public_origin=destination)
+    saved = owner.put(home["base"] + "/remote-access", headers=ORIGIN,
+                      json={"mode": "custom", "publicOrigin": destination, "startTunnel": False})
+    assert saved.status_code == 200
     assert owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]
     created = owner.post(route, json={})
     assert created.status_code == 200 and created.json()["url"].startswith(destination + "/invite/")
     listed = owner.get(route).json()["links"]
     assert listed[0]["url"] == created.json()["url"]
+    assert _ask(home, _token(created.json())).json()["status"] == "pending"
+    queue = home["base"] + "/join-requests"
+    row, = owner.get(queue).json()["requests"]
+    grant = owner.post(f"{queue}/{row['id']}/approve", json={}).json()
+    assert grant["url"].startswith(destination + "/invite/")
+    browser = _visitor(home)
+    credentials = {"email": "li@example.com", "password": PASSWORD}
+    token = _token(grant)
+    signup = browser.post("/api/auth/sign-up/email", json={**credentials, "name": "Direct member"},
+                          headers={"x-invitation-token": token})
+    assert signup.status_code == 200
+    assert browser.post(f"/api/app/invitations/{token}/accept", json={}).status_code == 200
+    member = browser.get("/api/app/me").json()["user"]["id"]
+    again = _visitor(home)
+    assert again.post("/api/auth/sign-in/email", json=credentials).status_code == 200
+    assert again.get("/api/app/me").json()["user"]["id"] == member
     RemoteAccessStore(home["root"]).save(mode="off")
     assert not owner.get("/api/app/auth-config").json()["hasPublicInviteOrigin"]

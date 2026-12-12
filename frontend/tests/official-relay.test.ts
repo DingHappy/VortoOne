@@ -103,7 +103,7 @@ test("only local Mac owners without a configured direct origin choose an invitat
   assert.equal(needsInviteRoute(true, false), true);
   assert.equal(needsInviteRoute(false, false), false);
   assert.equal(needsInviteRoute(true, true), false);
-  assert.equal(needsInviteRoute(true, undefined), false);
+  assert.equal(needsInviteRoute(true, undefined), true);
   assert.equal(needsInviteRoute(false, true), false);
   assert.equal(OFFICIAL_ACCOUNT, "https://account.vortotech.com/account");
   assert.equal(OFFICIAL_REGISTER, "https://account.vortotech.com/register");

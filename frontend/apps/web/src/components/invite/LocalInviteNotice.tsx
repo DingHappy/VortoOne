@@ -21,8 +21,8 @@ export function LocalInviteNotice({ id, withTitle = true }: { id?: string; withT
         )}
         {here
           ? (i18n.language.startsWith("zh")
-            ? "普通成员请从「团队 → 邀请成员」重新生成官方链接。若需保留原邀请的角色或指定对象，请先配置对方可访问的工作空间地址。"
-            : "Create a new link in Team → Invite members. To retain roles or named recipients, configure a reachable workspace address first.")
+            ? "请先在「团队 → 邀请成员」填写对方能访问的直连地址，再回来生成链接。也可以另发官方中继邀请，但不会保留原有的定向限制。"
+            : "Set a reachable direct address in Team → Invite members, then return here. A separate relay invitation will not preserve existing restrictions.")
           : t("invites.localLink.server")}
       </SettingNote>
     </div>
