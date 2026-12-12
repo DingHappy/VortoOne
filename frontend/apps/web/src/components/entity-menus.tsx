@@ -11,8 +11,8 @@ import {
 import { errorText } from "@vortoone/client/lib/errors";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { can, leavesChannel, managesChannel } from "@vortoone/client/lib/permissions";
-import { isRightHand } from "@vortoone/client/lib/right-hand";
 import { leaves, removes } from "@vortoone/client/lib/roles";
+import { isSidebarSpecialist } from "@vortoone/client/lib/sidebar-view";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -299,8 +299,7 @@ export function useAgentMenu() {
             },
           ] satisfies MenuEntry[])
         : []),
-      // The right hand has its own row on top of the sidebar.
-      ...(isRightHand(a) ? [] : [pins.entry("agents", a.id)]),
+      ...(isSidebarSpecialist(a) ? [pins.entry("agents", a.id)] : []),
       ...mention(a.handle),
       ...copyHandle(a.handle),
       ...markRead(dm?.channelId, dm?.unread ?? 0),

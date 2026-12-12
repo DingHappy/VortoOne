@@ -16,7 +16,7 @@ import { AudienceChip } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentSetupIntro, useSetupSteps } from "@/components/AgentSetup";
 import { useAgentPanelShown, useOpenAgentPanel } from "@/components/agent-panel-context";
-import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
+import { isCoordinationAssistant, isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { MainHarnessPicker } from "@/components/HarnessHubCard";
 import { ComputerButton } from "@/components/computer/ComputerDialog";
@@ -73,8 +73,9 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
   const person = "userId" in target ? dir.memberById.get(target.userId) : undefined;
   const name = agent?.name ?? person?.name ?? "";
   const rightHand = isRightHand(agent);
+  const coordinator = isCoordinationAssistant(agent);
   // A new agent's setup checklist (ADR 0155 §2) for whoever sets it up: its greeting and the checklist on top.
-  const setup = useSetupSteps(agent).length > 0;
+  const setup = useSetupSteps(coordinator ? undefined : agent).length > 0;
   // Its DM is open, from its row or any other way in: its row's "Novo" goes.
   useEffect(() => {
     if (rightHand) rightHandSeen.mark(rightHandSeenKey(me.user.id, org.id));
@@ -110,7 +111,7 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
   const role = agent ? agent.role || `@${agent.handle}` : "";
   // The right hand (ADR 0137) says what it is and whose permissions it acts with, never an owner, nor a model: each
   // person's DM with it thinks with their own AI, shown with its maker's logo in the side panel's Como pensa.
-  const agentLine = localCodex ? codexWorkspaceLine(t, project) : agent
+  const agentLine = coordinator ? t("coordination.subtitle") : localCodex ? codexWorkspaceLine(t, project) : agent
     ? rightHand
       ? `${t("rightHand.label")} · ${t("rightHand.actsAsYou")}`
       : owner
@@ -225,13 +226,15 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
             ? audienceNotice(t, agent, (uid) => dir.memberById.get(uid)?.name, dir.roleName)
             : undefined,
         lockedAction: agent && !codexSession?.archived && !linkedMessage ? <LetMeTalkButton agent={agent} /> : undefined,
-        emptyText: localCodex
+        emptyText: coordinator ? t("coordination.intro") : localCodex
           ? (project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly"))
           : agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
-        emptyTitle: project
+        emptyTitle: coordinator ? t("coordination.heading") : project
           ? t("personalCodex.workspace.projectTitle", { agent: name, project })
           : agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
-        suggestions: agent?.personalCodex
+        suggestions: coordinator && agent && canTalk(agent)
+          ? [t("coordination.plan"), t("coordination.follow"), t("coordination.decide")]
+          : agent?.personalCodex
           ? (project && !linkedMessage && !codexSession?.archived && canTalk(agent) ? [
               t("personalCodex.workspace.explore"), t("personalCodex.workspace.tests"), t("personalCodex.workspace.review"),
             ] : [])

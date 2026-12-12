@@ -743,7 +743,7 @@ class TeamChannels:
             if agent is not None:                   # 已删掉、调用方不认得的 agent 不列出
                 people.append({"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"],
                                "autoReply": False, "joinedAt": joined_at,
-                               **({"channelJoinable": True} if staff == MAIN_CHANNEL_AGENT else {})})
+                               **({"channelJoinable": True, "assistantKind": "main"} if staff == MAIN_CHANNEL_AGENT else {})})
         return people
 
     def _people(self, state, channel):

@@ -12,6 +12,18 @@ export const ptBR = {
     /** The browser tab's title on every screen that doesn't set its own. */
     tabTitle: "VortoOne · Seu time e seus agentes, na mesma conversa",
   },
+  coordination: {
+    nav: "Assistente principal",
+    subtitle: "Planos e acompanhamento",
+    heading: "O que precisa da sua atenção?",
+    intro: "Posso ajudar a definir prioridades, acompanhar o progresso e preparar decisões. Você também pode falar diretamente com um especialista.",
+    plan: "Me ajude a priorizar as tarefas de hoje",
+    follow: "Como estão as tarefas que pedi?",
+    decide: "O que depende de uma decisão minha?",
+    links: "Meu espaço de trabalho",
+    progress: "Progresso e resultados recentes",
+    schedule: "Conferir tarefas agendadas",
+  },
   common: {
     close: "Fechar",
     joinSentences: "{{a}} {{b}}",

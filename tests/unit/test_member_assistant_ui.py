@@ -56,11 +56,19 @@ def test_each_member_sees_only_their_own_assistant(scripted):
     home = scripted
     ana, lee = _join(home), _join(home, "lee@example.com", "小李")
     base = home["base"]
-    ana_agents = {a["id"] for a in ana.get(f"{base}/agents").json()["agents"]}
-    lee_agents = {a["id"] for a in lee.get(f"{base}/agents").json()["agents"]}
+    ana_agents = {a["id"]: a for a in ana.get(f"{base}/agents").json()["agents"]}
+    lee_agents = {a["id"]: a for a in lee.get(f"{base}/agents").json()["agents"]}
     mine, theirs = assistant.agent_id(home["root"], ana.member_id), assistant.agent_id(home["root"], lee.member_id)
     assert mine in ana_agents and theirs not in ana_agents
     assert theirs in lee_agents and mine not in lee_agents
+    main = home["main"]["id"]
+    assert home["main"]["assistantKind"] == "main" and "assistantKind" not in home["agent"]
+    assert home["owner"].get(f"{base}/agents/{main}").json()["assistantKind"] == "main"
+    for member, agents, own in ((ana, ana_agents, mine), (lee, lee_agents, theirs)):
+        assert main not in agents and member.get(f"{base}/agents/{main}").status_code == 404
+        assert agents[own]["assistantKind"] == "personal" and agents[own]["ownerUserId"] == member.member_id
+        assert member.get(f"{base}/agents/{own}").json()["assistantKind"] == "personal"
+    assert lee.get(f"{base}/agents/{mine}").status_code == 404
     assert {mine, theirs}.isdisjoint(a["id"] for a in home["owner"].get(f"{base}/agents").json()["agents"])
     dm = next(d for d in ana.get(f"{base}/dms").json()["dms"] if d["with"]["id"] == mine)
     assert dm["channelId"] == _own_channel(home, ana)

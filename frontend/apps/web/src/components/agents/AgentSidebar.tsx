@@ -7,6 +7,7 @@ import {
   useBrowserHandoffMutations,
   useDesktopPicture,
   useIssues,
+  useNotificationCount,
   useRoutines,
   useUsage,
 } from "@vortoone/client";
@@ -20,6 +21,7 @@ import {
   surfaceOf,
 } from "@vortoone/client/lib/agent-computer";
 import { seesDetails } from "@vortoone/client/lib/audience";
+import { isCoordinationAssistant } from "@vortoone/client/lib/channel-access";
 import { computerName } from "@vortoone/client/lib/computer";
 import { ErrorBoundary } from "@vortoone/client/lib/error-boundary";
 import { formatPercent, formatUsd, relativeTime } from "@vortoone/client/lib/format";
@@ -83,7 +85,13 @@ export function AgentSidebar({ agent, onClose }: { agent: Agent; onClose?: () =>
       ) : (
         seesDetails(agent) && (
           <>
-            {agent.personalCodex ? <CodexWorkspaceSection agent={agent} /> : <ComputerSection agent={agent} />}
+            {isCoordinationAssistant(agent) ? (
+              <CoordinationSection />
+            ) : agent.personalCodex ? (
+              <CodexWorkspaceSection agent={agent} />
+            ) : (
+              <ComputerSection agent={agent} />
+            )}
             <RoutinesSection agent={agent} />
             {!agent.personalCodex && <ThinksSection agent={agent} />}
             <TasksSection agent={agent} />
@@ -100,6 +108,38 @@ export function AgentSidebar({ agent, onClose }: { agent: Agent; onClose?: () =>
     );
   }
   return <FloatingSide onClose={onClose}>{body}</FloatingSide>;
+}
+
+/** These links use the signed-in person’s own views. No inbox data is sent to an agent. */
+function CoordinationSection() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const badge = useNotificationCount(org.id);
+  const waiting = badge.isSuccess ? badge.data.waiting : undefined;
+  const links = [
+    { to: "/org/$orgId/waiting", icon: "question", label: t("shell.waiting"),
+      detail: waiting ? t("notifications.summaryWaiting", { count: waiting }) : undefined },
+    { to: "/org/$orgId/home", icon: "home", label: t("shell.home"), detail: t("coordination.progress") },
+    { to: "/org/$orgId/routines", icon: "routines", label: t("shell.routines"), detail: t("coordination.schedule") },
+  ] as const;
+  return (
+    <Section title={t("coordination.links")}>
+      <ul className="dm-side__rows">
+        {links.map(({ to, icon, label, detail }) => (
+          <li key={to}>
+            <Link to={to} params={{ orgId: org.id }} className="dm-side__row dm-side__row--link">
+              <span className="dm-side__stage"><Icon name={icon} size={16} /></span>
+              <span className="dm-side__text">
+                <b>{label}</b>
+                {detail && <span>{detail}</span>}
+              </span>
+              <Icon name="chevronRight" size={16} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
 }
 
 function FloatingSide({ onClose, children }: { onClose: () => void; children: ReactNode }) {

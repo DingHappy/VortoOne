@@ -37,6 +37,10 @@ type ChannelAgent = Pick<Agent, "handle" | "channelJoinable">;
 export const isMainChannelAgent = (agent: Pick<Agent, "channelJoinable"> | undefined) =>
   agent?.channelJoinable === true;
 
+/** Only explicit workspace or private assistant markers confer this navigation role. */
+export const isCoordinationAssistant = (agent: Pick<Agent, "channelJoinable" | "assistantKind"> | null | undefined) =>
+  agent != null && (isMainChannelAgent(agent) || agent.assistantKind === "main" || agent.assistantKind === "personal");
+
 export const mainChannelMentionAliases = ["assistant", "VortoOne"] as const;
 
 /** A joined specialist's exact handle takes precedence over a main-assistant alias. */

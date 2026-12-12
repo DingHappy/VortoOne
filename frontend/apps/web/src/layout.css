@@ -800,6 +800,13 @@ html:not([data-pointer]) .consult-pair__row:focus-visible {
   flex-direction: column;
   gap: 2px;
 }
+.sidebar__coordination {
+  flex: none;
+}
+.sidebar:not([data-rail="true"]) .sidebar__coordination {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
 .sidebar__label {
   padding: 0 8px 4px;
   font-size: 12px;
