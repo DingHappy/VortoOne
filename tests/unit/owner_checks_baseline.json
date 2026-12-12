@@ -137,9 +137,6 @@
  "src/web/app_members.py::_standing": {
   "is_owner": 1
  },
- "src/web/app_members.py::all_invitations": {
-  "is_owner": 1
- },
  "src/web/app_members.py::deletion_plan": {
   "is_owner": 2
  },
@@ -771,13 +768,8 @@
  "src/web/routers/app_api/workspace.py::_change_workspace_logo": {
   "proof": 1
  },
- "src/web/routers/app_api/workspace.py::_invite_link_call": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/workspace.py::_join_suggestion_call": {
-  "is_owner": 1,
-  "proof": 1
+  "is_owner": 1
  },
  "src/web/routers/app_api/workspace.py::_owner_cannot_leave": {
   "proof": 1
@@ -894,10 +886,6 @@
   "proof": 1
  },
  "src/web/routers/app_api/workspace.py::replace_member_password": {
-  "is_owner": 1,
-  "proof": 1
- },
- "src/web/routers/app_api/workspace.py::resend_invitation": {
   "is_owner": 1,
   "proof": 1
  },
@@ -1039,12 +1027,6 @@
   "is_owner": 1
  },
  "src/workflow/members/registry.py::MemberRegistry.act_level_on": {
-  "is_owner": 1
- },
- "src/workflow/members/registry.py::MemberRegistry.approve_join_suggestion": {
-  "is_owner": 1
- },
- "src/workflow/members/registry.py::MemberRegistry.rotate_email_invitation": {
   "is_owner": 1
  },
  "src/workflow/members/registry.py::MemberRegistry.share_plan": {
