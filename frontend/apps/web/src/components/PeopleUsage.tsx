@@ -733,7 +733,7 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
                       percent: Math.round(l.percent ?? 0),
                     })}
               </span>
-              {raising === null ? (
+              {org.role !== "owner" ? null : raising === null ? (
                 <span className="pu-limit__acts">
                   <Button size="sm" variant="primary" onClick={() => setRaising(String(l.raiseToUsd ?? l.limitUsd))}>
                     {l.requested && l.raiseToUsd
@@ -906,7 +906,8 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
   const channels = useChannels(org.id);
   const zh = i18n.language.toLowerCase().startsWith("zh");
   const toast = useToast();
-  const editable = can(org, "configure");
+  // Limits are money decisions: only the owner sets them (ADR-039 step 2, batch 2). Who may view usage sees them read-only.
+  const editable = org.role === "owner";
   const [draft, setDraft] = useState<PersonLimits | null>(null);
   useEffect(() => {
     if (limits.data && !draft) setDraft(limits.data);
@@ -977,7 +978,7 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
         {switcher}
       </div>
       <Card className="pu-limits">
-        <Locked when={save.isPending}>
+        <Locked when={save.isPending || !editable}>
           <div className="settings-rows">
             {row(
               hinted("pu-default", t("peopleUsage.limits.default"), t("peopleUsage.limits.defaultHint")),

@@ -80,6 +80,8 @@
 | --- | --- | --- | --- | --- |
 | `web/routers/app_api/resources.py` | `usage_person.read` | GET ORG/usage/people/{user_id} | `space.view_usage` | 看金额 |
 
+**已做**：盘点只数到 `usage_person.read` 一处，其余用量接口共用 `_usage_call` 一道关（原先成员一律进不去）。现在只读的用量页（总览、每周报告、订阅额度、按人、某个人含金额、上限、某个 agent 的用量）改问 `space.view_usage`，`space.view_usage` 从「尚未生效」里拿掉。仍只认所有者的：改上限、答复加额度申请（钱的决定；`space.manage_billing` 怎么用另定），以及某个 agent 排着等额度的事（逐条列出私聊里的运行、能一键停掉，按 V 类处理）。Desktop 对非所有者把上限显示为只读、不出「调高」。这些接口都不在手机桥白名单里，手机上的管理员等第 4 步。
+
 ### A3 审计（1 个函数）
 
 先拆分审计（决定 7），第 2 步第 3 批。

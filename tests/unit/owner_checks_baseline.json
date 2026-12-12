@@ -753,9 +753,6 @@
   "is_owner": 1,
   "proof": 1
  },
- "src/web/routers/app_api/resources.py::usage_person.read": {
-  "is_owner": 1
- },
  "src/web/routers/app_api/workspace.py::_avatar_actor": {
   "is_owner": 1,
   "proof": 1
