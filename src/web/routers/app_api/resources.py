@@ -23,6 +23,7 @@ from ._common import (
     _error,
     _known_agent,
     _listing,
+    _member_may,
     _members_call,
     _origin,
     _owner_write,
@@ -554,19 +555,25 @@ async def dismiss_question(org_id: str, question_id: str, request: Request):
 
 # ── 用量页（主人 2026-11-23 定：按价格折成美元、可给成员设上限）──────────────────────
 
-async def _usage_call(org_id: str, request: Request, action, *, members: bool = False):
-    """所有者（要所有者证明）看全部；members 为真时成员也能进，处理函数只给他自己的。"""
+async def _usage_call(org_id: str, request: Request, action, *, members: bool = False, read: bool = False):
+    """用量接口的共同关卡（ADR-039 第 2 步第 2 批）。
+
+    所有者（要所有者证明）看全部、能改；read 为真时，持有「看用量」（``space.view_usage``）的成员也看全部，
+    含金额；members 为真时，其余成员也能进，处理函数只给他自己的。改上限、答复加额度、停掉排队的事
+    仍只认所有者（read 为假）。处理函数收到 ``(root, who, sees_all)``。"""
     from src.workflow.members.registry import Damaged, Missing, Refused
     root = _pkg()._root(org_id)
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    if who.is_owner and not app_staff.owner_proof(request):
+    owner = who.is_owner
+    if owner and not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "看用量需要已认证的所有者")
-    if who.is_member and not members:
-        return _error(403, "forbidden", "这一页只有所有者能看")
+    sees_all = owner or (read and _member_may(request, root, who, "space.view_usage"))
+    if not sees_all and not members:
+        return _error(403, "forbidden", "这一页要有「看用量」权限")
     try:
-        result = await asyncio.to_thread(action, root, who)
+        result = await asyncio.to_thread(action, root, who, sees_all)
     except Refused as error:
         return _error(403, "forbidden", str(error))
     except (Missing, LookupError) as error:
@@ -581,29 +588,29 @@ async def _usage_call(org_id: str, request: Request, action, *, members: bool = 
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/usage/report")
+@router.get(_ORG + "/usage/report", member=member_auth.ALLOW)
 async def usage_report(org_id: str, request: Request, since: str = Query("", max_length=40)):
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.report(root, since))
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.report(root, since), read=True)
 
 
-@router.get(_ORG + "/usage/weekly")
+@router.get(_ORG + "/usage/weekly", member=member_auth.ALLOW)
 async def usage_weekly(org_id: str, request: Request, week: str = Query("", max_length=10)):
     """每周用量报告（ADR-038 第 5 节第 13 条）：各频道、各角色、各家引擎，频道上限，到点作废的订阅额度。"""
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.weekly(root, week))
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.weekly(root, week), read=True)
 
 
-@router.get(_ORG + "/usage/plans")
+@router.get(_ORG + "/usage/plans", member=member_auth.ALLOW)
 async def usage_plans(org_id: str, request: Request):
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.plans(root))
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.plans(root), read=True)
 
 
-@router.get(_ORG + "/usage/people")
+@router.get(_ORG + "/usage/people", member=member_auth.ALLOW)
 async def usage_people(org_id: str, request: Request, month: str = Query("", max_length=10)):
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.people(root, month))
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.people(root, month), read=True)
 
 
 @router.get(_ORG + "/usage/people/{user_id}", member=member_auth.ALLOW)
@@ -611,27 +618,27 @@ async def usage_person(org_id: str, user_id: str, request: Request, month: str =
     """所有者看任何人（带金额）；成员只看自己（占上限的百分比）。"""
     from src.web import app_usage
 
-    def read(root, who):
-        if who.is_member and who.id != user_id:
+    def read(root, who, sees_all):
+        if not sees_all and who.id != user_id:
             return _error(403, "forbidden", "只能看自己的用量")
-        found = app_usage.person(root, user_id, money=who.is_owner, month=month)
+        found = app_usage.person(root, user_id, money=sees_all, month=month)
         return found if found is not None else _error(404, "not_found", "没有这个人")
 
-    return await _usage_call(org_id, request, read, members=True)
+    return await _usage_call(org_id, request, read, members=True, read=True)
 
 
-@router.get(_ORG + "/usage/limits")
+@router.get(_ORG + "/usage/limits", member=member_auth.ALLOW)
 async def usage_limits(org_id: str, request: Request):
     from src.workflow.members.registry import MemberRegistry
     from src.workflow import usage_month
 
-    def read(root, who):
+    def read(root, who, _all):
         current = usage_month.limits(MemberRegistry(root))
         return {"defaultUsd": current.get("defaultUsd"), "roles": dict(current.get("roles") or {}),
                 "people": dict(current.get("people") or {}), "onLimit": current.get("onLimit", "block"),
                 "warn": bool(current.get("warn", True)), "channels": dict(current.get("channels") or {})}
 
-    return await _usage_call(org_id, request, read)
+    return await _usage_call(org_id, request, read, read=True)
 
 
 @router.put(_ORG + "/usage/limits")
@@ -639,7 +646,7 @@ async def set_usage_limits(org_id: str, body: Dict[str, Any], request: Request):
     from src.workflow.members.registry import MemberRegistry
     from src.workflow import usage_month
 
-    def write(root, who):
+    def write(root, who, _all):
         current = usage_month.set_limits(MemberRegistry(root), who, body)
         return {"defaultUsd": current.get("defaultUsd"), "roles": dict(current.get("roles") or {}),
                 "people": dict(current.get("people") or {}), "onLimit": current.get("onLimit", "block"),
@@ -654,7 +661,7 @@ async def request_more_usage(org_id: str, request: Request):
     from src.workflow.members.registry import MemberRegistry
     from src.workflow import usage_month
 
-    def ask(root, who):
+    def ask(root, who, _all):
         if who.is_owner:
             return _error(409, "usage.owner", "所有者不用申请")
         return {"requestedAt": usage_month.ask_more(MemberRegistry(root), who)}
@@ -671,7 +678,7 @@ class _RaiseLimit(BaseModel):
 async def raise_person_limit(org_id: str, user_id: str, body: _RaiseLimit, request: Request):
     from src.workflow.members.registry import MemberRegistry
     from src.workflow import usage_month
-    return await _usage_call(org_id, request, lambda root, who: (
+    return await _usage_call(org_id, request, lambda root, who, _all: (
         usage_month.answer(MemberRegistry(root), who, user_id, raise_to=body.limitUsd), Response(status_code=204))[1])
 
 
@@ -679,21 +686,22 @@ async def raise_person_limit(org_id: str, user_id: str, body: _RaiseLimit, reque
 async def refuse_more_usage(org_id: str, user_id: str, request: Request):
     from src.workflow.members.registry import MemberRegistry
     from src.workflow import usage_month
-    return await _usage_call(org_id, request, lambda root, who: (
+    return await _usage_call(org_id, request, lambda root, who, _all: (
         usage_month.answer(MemberRegistry(root), who, user_id, raise_to=None), Response(status_code=204))[1])
 
 
-@router.get(_ORG + "/agents/{agent_id}/usage")
+@router.get(_ORG + "/agents/{agent_id}/usage", member=member_auth.ALLOW)
 async def agent_plan_usage(org_id: str, agent_id: str, request: Request):
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.agent_usage(root, agent_id)
-                             or _error(404, "not_found", "没有这个 agent"))
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.agent_usage(root, agent_id)
+                             or _error(404, "not_found", "没有这个 agent"), read=True)
 
 
 @router.get(_ORG + "/agents/{agent_id}/usage-queue")
 async def agent_usage_queue(org_id: str, agent_id: str, request: Request):
     from src.web import app_usage
-    return await _usage_call(org_id, request, lambda root, who: app_usage.usage_queue(root, agent_id)
+    # 排着的事逐条列出私聊里的运行、还能停：属于「所有者看得到全部」，不随「看用量」开放。
+    return await _usage_call(org_id, request, lambda root, who, _all: app_usage.usage_queue(root, agent_id)
                              or _error(404, "not_found", "没有这个 agent"))
 
 
@@ -702,7 +710,7 @@ async def cancel_agent_usage_queue(org_id: str, agent_id: str, request: Request)
     """「都别做了」：在等额度的事全部停下（走主人的停止决定，有审计）。"""
     from src.web import app_usage
     root = _pkg()._root(org_id)
-    found = await _usage_call(org_id, request, lambda root, who: app_usage.usage_queue(root, agent_id)
+    found = await _usage_call(org_id, request, lambda root, who, _all: app_usage.usage_queue(root, agent_id)
                               or _error(404, "not_found", "没有这个 agent"))
     if found.status_code != 200:
         return found
