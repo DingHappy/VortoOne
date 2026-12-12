@@ -28,14 +28,14 @@
 | --- | --- |
 | 服务端判断所有者 | `is_owner` 在 `src/` 下出现 **312 次**，分布在 54 个文件里；ADR-037 写的时候（12-09）是 264 次，三天多了 48 次 |
 | 服务端判断权限项 | `rules.has` / `permissions_of` 只有约 **30 处**，集中在成员登记、频道、私信、提及 |
-| 能授予、但服务端不认的权限项 | `space.view_audit`、`space.view_usage`、`space.edit_settings`、`roles.approve`、`computers.manage_credentials`、`material.review_memory` 等，在 `src/` 里只出现在界面对照表，没有对应的判断。例如审计页 `GET …/audit`（`routers/app_api/resources.py`）只认「已认证的所有者」，`roles.set_auto_approval` 一处都没用到 |
+| 能授予、但服务端不认的权限项 | 9 个：`roles.view_all`、`roles.approve`、`roles.set_auto_approval`（界面上也没有）、`computers.manage_connections`、`computers.manage_credentials`、`material.upload`、`space.view_usage`、`space.view_audit`、`space.manage_billing`，在 `src/` 里只出现在界面对照表。例如审计页 `GET …/audit`（`routers/app_api/resources.py`）只认「已认证的所有者」。另有 2 个只认一部分：`space.edit_settings` 只用在 Wiki 管理，`roles.manage_routines` 只在提议例行工作时检查。见[附表](MULTI_ADMIN_INVENTORY.md)结论第 2 条 |
 | 所有者账号 | 只有一个：`owner.json` 加主人令牌（`workflow/members/owner_account.py`）。回合发起人 `Principal` 只有 owner / member / system 三类（`agents/principal.py`） |
 
 结论：现在把人放进「管理员」身份组，他在界面上看着像管理员，实际上大多数管理接口会拒绝他。这正是 HOME_AND_MEMBERS_DESIGN 第 11 节说的「页面上有入口，不等于服务已经提供」。每做一个新功能都会再多几处 `is_owner`，越往后拆，代价越大。
 
 ### 2.3 312 处所有者判断不是一回事
 
-抽样看下来，至少分四类。第 0 步要把每一处归好类，这里先给定义和例子：
+抽样看下来，至少分四类。第 0 步已经把每一处归好类，另外又分出 E 身份分流和 V 所有者看得到全部两类，见[附表](MULTI_ADMIN_INVENTORY.md)。四类的定义和例子：
 
 | 类 | 含义 | 例子 | 能不能交给管理员 |
 | --- | --- | --- | --- |
@@ -78,7 +78,7 @@
 
 每步单独 PR，按顺序做；路由基线 `tests/integration/server_routes_baseline.json` 不因为迁移而变化。
 
-- **第 0 步 盘点**（只看不改）：把 `src/` 下 312 处 `is_owner` 和 `owner_proof` 的调用逐处归入 A/B/C/D，结果作为本文附表。归不进去的单列出来。
+- **第 0 步 盘点**（只看不改）：已完成（2026-12-12），见[附表](MULTI_ADMIN_INVENTORY.md)。296 个函数里，A 类 78 个、89 处 `is_owner`，约占三成；最多的是 E 身份分流（94 处）和 D 资源的主人（62 处），都不用改。另外分出 V 所有者看得到全部（10 个函数），管理员默认拿不到。
 - **第 1 步 入口与棘轮**：`may()`、AST 棘轮测试、界面「尚未生效」标记。不迁任何接口。
 - **第 2 步 A 类分批迁**，每批的行为测试至少覆盖四种人：所有者、管理员、持有该权限项的成员、不持有的成员：
   1. 空间设置与成员管理（`space.edit_settings`、`space.manage_members`、`space.manage_posts`、`space.invite`）；
@@ -86,7 +86,8 @@
   3. 审计（先做决定 7 的拆分，再开 `space.view_audit`）；
   4. 连接与凭据（`computers.manage_connections`、`computers.manage_credentials`，敏感操作要重新验证）；
   5. 例行工作与 agent 管理（`roles.manage_routines`、`roles.manage_all`）；
-  6. 批准与验收（`roles.approve`，决定 6）。
+  6. 批准与验收（`roles.approve`，决定 6）；推送交付分支要把「管理员批准」和「所有者的电脑执行推送」分开；
+  7. 频道与 Wiki 管理（`chat.manage_channels`、`space.edit_settings`；盘点时补上的一批）。
 - **第 3 步 所有者转让**：`space.transfer`，含转让时主人令牌和所有者个人空间怎么处理、旧所有者变成什么身份组。
 - **第 4 步 手机**：Mobile Gateway v2 白名单里按权限项放行，第一批只读：看成员、用量、团队审计（P4）；现在手机桥只认 `role == "owner"`（`app_staff.owner_proof`），要同步改。
 - **第 5 步 C 类逐项决定**：每项写清放开后的威胁（例如污点回合里管理员发起的事能不能用团队邮箱），单独拍板。
