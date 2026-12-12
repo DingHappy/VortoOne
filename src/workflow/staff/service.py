@@ -25,7 +25,7 @@ def channel_mention_task_id(channel_id, message_id, staff):
 
 
 def assign_channel_mention(root, owner, args, *, initiator, requester, channel, replayed, audit, caller_agent=None,
-                           codex_override=None):
+                           codex_override=None, channel_expectation=None):
     """Deduplicate a channel mention and keep each specialist's channel work serial.
 
     requester：这件事最初的发起人（所有者或成员的 id）。记在任务上，重启后据此重新核对频道权限再恢复排队。
@@ -66,7 +66,8 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
             raise OSError('审计未能保存，没有派出')
         return get_staff_service(root).assign(
             owner, args, initiator=initiator, channel=channel, task_id=task_id,
-            channel_mention_by=requester, channel_mention_agent=caller_agent, codex_override=codex_override)
+            channel_mention_by=requester, channel_mention_agent=caller_agent, codex_override=codex_override,
+            channel_expectation=channel_expectation)
 
 
 class _ActiveBudget:
@@ -435,7 +436,7 @@ class StaffService:
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
                via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
                codex_attachment_only=False, codex_session=None, codex_epoch=None, channel_mention_by=None,
-               channel_mention_agent=None, codex_override=None):
+               channel_mention_agent=None, codex_override=None, channel_expectation=None):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
         via：这件事经哪个 AI 应用发来（``{"kind": "ai_app", "grant", "name"}``，只由 web 层的 /mcp 填）。
@@ -479,6 +480,10 @@ class StaffService:
                 or channel is None or private_draft or mission is not None
                 or (initiator is not None and initiator != channel_mention_by)):
             raise ValueError('频道呼叫必须绑定原消息和任务')
+        if channel_expectation is not None and (
+                channel_mention_by is None or channel_mention_agent is not None
+                or channel_expectation not in ('answer', 'result', 'open')):
+            raise ValueError('频道请求需要绑定原始提及')
         if channel_mention_agent is not None and (channel_mention_by is None or not isinstance(channel_mention_agent, str)
                                                   or not channel_mention_agent):
             raise ValueError('agent 发起的频道呼叫必须绑定原消息和最初的发起人')
@@ -515,15 +520,11 @@ class StaffService:
             codex_work = {}
             codex_in_channel = (member['engine'] == 'codex' and isinstance(channel, dict) and bool(channel.get('id'))
                                 and not channel.get('privateDraft') and channel_mention_by is not None)
-            if codex_override is not None:
-                if (not codex_in_channel or channel_mention_agent is not None
-                        or not isinstance(codex_override, dict)
-                        or set(codex_override) not in ({'model', 'effort'}, {'intent'}, {'intent', 'model', 'effort'})
-                        or not all(isinstance(value, str) for value in codex_override.values())):
-                    raise ValueError('本次设置只能用于直接发起的个人 Codex 频道任务')
-                if 'intent' in codex_override and (
-                        codex_override['intent'] not in ('consult', 'develop') or not role.get('project_binding')):
-                    raise ValueError('只有绑定项目的个人 Codex 能选择咨询或开发')
+            if codex_override is not None and (
+                    not codex_in_channel or channel_mention_agent is not None
+                    or not isinstance(codex_override, dict) or set(codex_override) != {'model', 'effort'}
+                    or not all(isinstance(value, str) for value in codex_override.values())):
+                raise ValueError('本次模型只能用于直接发起的个人 Codex 频道任务')
             if codex_in_channel:
                 # 个人 Codex 在团队频道里（ADR-038，主人 2026-12-10 定）：只接所有者发起的事，不用私聊会话和附件
                 from src.utils.ids import workspace_owner_id
@@ -588,6 +589,7 @@ class StaffService:
                           **({'channel_mention_by': channel_mention_by} if channel_mention_by is not None else {}),
                           **({'channel_mention_agent': channel_mention_agent}
                              if channel_mention_agent is not None else {}),
+                          **({'channel_expectation': channel_expectation} if channel_expectation else {}),
                           **({'channel_codex_override': dict(codex_override)} if codex_override is not None else {}),
                           **({'mission': mission} if mission is not None else {}),
                           **({'personal_codex_owner': codex_owner, 'codex_session': session.id} if session else {}),

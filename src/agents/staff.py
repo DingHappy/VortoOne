@@ -252,11 +252,8 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
             if codex_session is not None or 'channel_mention_agent' in dispatch:
                 raise ValueError('本次模型不能用于私聊或转交的工作')
             choice = dispatch['channel_codex_override']
-            if 'model' in choice:
-                member = {**member, 'model': choice['model'], 'reasoning_effort': choice['effort']}
-            consult = choice.get('intent') == 'consult'
-            if 'intent' in choice and (not role.get('project_binding') or choice['intent'] not in ('consult', 'develop')):
-                raise ValueError('无法确认这条消息的项目和处理方式')
+            member = {**member, 'model': choice['model'], 'reasoning_effort': choice['effort']}
+        consult = bool(role.get('project_binding') and dispatch.get('channel_expectation') == 'answer')
         from src.workflow.staff.initiators import is_personal_codex_channel_task
         if is_personal_codex_channel_task(task) and not role.get('project_binding'):
             # 团队频道里回答（ADR-038，主人 2026-12-10 定）；绑了项目的走下面的开发路径

@@ -368,7 +368,7 @@ function DeliveryReview({ card, message, number }: { card: DeliveryCard; message
   const requestChanges = run.canAccept && inTopic && reply && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
     message.author.type === "agent" && message.author.id === agent.id ? () => {
       reply(message);
-      actions.insertMention(agent.handle, message);
+      actions.insertMention(agent.handle);
     } : undefined;
   return <ChannelWorkReview key={card.id} issue={issue.data} run={run} inline={{ requestChanges }} />;
 }

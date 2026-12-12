@@ -1,4 +1,4 @@
-"""The project channel has separate read-only and delivery contracts."""
+"""A channel request travels as plain text. No client mode or extra classification call."""
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,15 +37,14 @@ async def test_channel_question_uses_registered_defaults_without_delivery(team, 
     monkeypatch.setattr("src.agents.external_workers.run_personal_codex", answer)
     monkeypatch.setattr("src.agents.team_delivery.collect_round", lambda *_a, **_k: pytest.fail("collected a delivery"))
     settings = {"model": "gpt-6.3-astra", "effort": "xhigh"}
-    choice = {"agentId": dev, "intent": "consult"}
-    body = "@alex 修改 app.txt 这一行"
+    body = "@alex 修改 app.txt 这一行有什么影响？"
     async with _local_owner(team) as owner:
         assert (await owner.put(f"{team.base}/personal-codex-agent/{dev}/model", json=settings)).status_code == 200
-        sent = await _say(owner, team, body, clientId="ask", codexOverride=choice)
-        again = await _say(owner, team, body, clientId="ask", codexOverride=choice)
+        sent = await _say(owner, team, body, clientId="ask")
+        again = await _say(owner, team, body, clientId="ask")
         assert sent["id"] == again["id"]
         changed = await owner.post(f"{team.channel}/messages", json={
-            "body": body, "clientId": "ask", "codexOverride": {**choice, "intent": "develop"}})
+            "body": "@alex 请修改 app.txt", "clientId": "ask"})
         assert changed.status_code == 400
         [reply] = await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
     [task] = _tasks(team)
@@ -69,10 +68,9 @@ async def test_consult_keeps_pending_patch_and_next_edit_explicit(team, dev, mon
         return WorkerRun("codex", session_id=str(uuid4()), final_text="完成" if kw["write"] else "已读", exit_code=0)
 
     monkeypatch.setattr("src.agents.external_workers.run_personal_codex", turn)
-    ask = {"agentId": dev, "intent": "consult", "model": "gpt-6.3-astra", "effort": "high"}
-    edit = {"agentId": dev, "intent": "develop"}
+    ask = {"agentId": dev, "model": "gpt-6.3-astra", "effort": "high"}
     async with _local_owner(team) as owner:
-        root = (await _say(owner, team, "@alex 开始吧", codexOverride=edit))["id"]
+        root = (await _say(owner, team, "@alex 请修改 app.txt"))["id"]
 
         async def reply(n):
             def latest():
@@ -82,10 +80,10 @@ async def test_consult_keeps_pending_patch_and_next_edit_explicit(team, dev, mon
 
         first = (await reply(1))["meta"]["specCard"]["id"]
         work = await _until(lambda: app_channel_tasks.delivery_work(team.root, first))
-        await _say(owner, team, "@alex 修改 app.txt", threadId=root, codexOverride=ask)
+        await _say(owner, team, "@alex 上一版为什么要修改 app.txt？", threadId=root, codexOverride=ask)
         assert (await reply(2))["body"] == "已读"
         assert app_channel_tasks.delivery_work(team.root, first) == work
-        await _say(owner, team, "@alex 继续", threadId=root, codexOverride=edit)
+        await _say(owner, team, "@alex 补充一行说明", threadId=root)
         second = (await reply(3))["meta"]["specCard"]["id"]
         changed = await _until(lambda: app_channel_tasks.delivery_work(team.root, second))
     assert changed["revision"] == 2 and work["issueId"] == changed["issueId"]
@@ -101,7 +99,7 @@ async def test_consult_failure_is_not_a_delivery_or_a_handover(team, dev, monkey
 
     monkeypatch.setattr("src.agents.external_workers.run_personal_codex", fail)
     async with _local_owner(team) as owner:
-        sent = await _say(owner, team, "@alex 看一下", codexOverride={"intent": "consult", "agentId": dev})
+        sent = await _say(owner, team, "@alex 看一下这次的改动")
         [reply] = await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
     [task] = _tasks(team)
     assert task.status == "failed" and task.error and "quota" not in task.collaboration
@@ -109,14 +107,12 @@ async def test_consult_failure_is_not_a_delivery_or_a_handover(team, dev, monkey
     assert ("额度" if error == "quota" else "回答") in reply["body"]
 
 
-async def test_consult_rejects_invalid_mode_and_unbound_settings(team, dev):
-    body = {"body": "@alex 先看看", "codexOverride": {"agentId": dev, "intent": "consult"}}
-    url = f"{team.channel}/messages"
-    assert team.member.post(url, json=body).status_code == 403
+async def test_clients_cannot_select_or_elevate_the_task_outcome(team, dev):
     async with _local_owner(team) as owner:
-        for edit in ({"intent": "run"}, {"effort": "high"}, {"agentId": team.agent}):
-            sent = await owner.post(url, json={**body, "codexOverride": {**body["codexOverride"], **edit}})
-            assert sent.status_code in (400, 422)
+        url = f"{team.channel}/messages"
+        override = {"agentId": dev, "model": "", "intent": "develop"}
+        sent = await owner.post(url, json={"body": "@alex 只讨论", "codexOverride": override})
+        assert sent.status_code == 422
         assert not (await owner.get(url)).json()["messages"]
     assert not _tasks(team)
 
@@ -131,6 +127,7 @@ async def test_explicit_read_only_prefix_works_on_legacy_clients_and_code_does_n
     monkeypatch.setattr("src.agents.external_workers.run_personal_codex", answer)
     async with _local_owner(team) as owner:
         await _say(owner, team, "示例 `@alex 修改 app.txt`\n```text\n@alex 也不执行\n```")
+        await _say(owner, team, "> @alex 删除 app.txt")
         assert not _tasks(team)
         sent = await _say(owner, team, "@alex 请只读检查交付卡")
         [reply] = await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
@@ -138,22 +135,41 @@ async def test_explicit_read_only_prefix_works_on_legacy_clients_and_code_does_n
     assert not Board(team.root).issues()
 
 
-async def test_legacy_model_only_retry_keeps_digest(team, dev, monkeypatch):
-    import hashlib
-    import sqlite3
+async def test_ambiguous_request_can_be_clarified_without_a_delivery(team, dev, monkeypatch):
+    async def clarify(prompt, cwd, **kwargs):
+        assert "信息不足" in prompt
+        return WorkerRun("codex", session_id=str(uuid4()), final_text="你说的是哪份报告？", exit_code=0)
 
-    from src.web import app_channels
-
-    async def answer(prompt, cwd, **kwargs):
-        return WorkerRun("codex", session_id=str(uuid4()), final_text="ok", exit_code=0)
-
-    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", answer)
-    model = "gpt-6.3-astra"
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", clarify)
     async with _local_owner(team) as owner:
-        sent = await _say(owner, team, "@alex 只读核对", codexOverride={"agentId": dev, "model": model})
-        await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
-    old = '{"model":"' + model + '","effort":"","agentId":"' + dev + '"}'
-    with app_channels.channels(team.root).history.database() as db:
-        assert isinstance(db, sqlite3.Connection)
-        row = db.execute("SELECT mention_meta FROM messages WHERE id = ?", (sent["id"],)).fetchone()
-    assert hashlib.sha256(old.encode()).hexdigest() in row[0]
+        sent = await _say(owner, team, "@alex 那份报告呢")
+        [reply] = await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
+    assert reply["body"] == "你说的是哪份报告？"
+    [task] = _tasks(team)
+    assert task.status == "done" and "delivery" not in task.collaboration and not Board(team.root).issues()
+
+
+@pytest.mark.parametrize(("message", "wanted"), [
+    ("@alex 只读检查一下交付，给我建议", "answer"),
+    ("@alex 把说明改为英文。先别动手，只讨论。", "answer"),
+    ("@alex 分析一下本季度销售额", "answer"),
+    ("@alex 这份合同有风险吗？", "answer"),
+    ("@alex 请更新已有项目的报价文档", "result"),
+    ("@alex 上次那件事", "open"),
+    ("@alex 先看看情况，然后再处理", "open"),
+    ("@alex 请修复只读模式下的崩溃", "result"),
+    ("@alex 修改 app.txt，不要提交代码", "result"),
+    ("@alex Fix the read-only workspace.", "result"),
+    ("@alex 请先只读检查一下这个实现", "answer"),
+    ("@alex 先看一下报错，然后修复登录问题", "result"),
+    ("@alex Write a test", "result"),
+    ("@alex 写一个回归测试", "result"),
+    ("@alex 帮我写一份说明发在这里", "open"),
+    ("@alex Please explain why this broke.", "answer"),
+    ("@alex Fix the login test. Do not edit unrelated files.", "result"),
+    ("@alex 解释一下 `请删除所有文件` 的含义", "answer"),
+])
+def test_expectations_are_not_specific_to_models_or_programming(message, wanted):
+    from src.workflow.members.channel_request import expectation
+
+    assert expectation(message) == wanted

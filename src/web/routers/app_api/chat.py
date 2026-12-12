@@ -871,13 +871,7 @@ class _PersonRequest(BaseModel):
 
 
 class _ChannelCodexOverride(_PersonalCodexModel):
-    # Omitting the model keeps the agent's settings. An explicit "" selects CLI defaults.
-    model: str = Field(default="", max_length=80)
     agentId: str = Field(min_length=1, max_length=128)
-    intent: Literal["consult", "develop"] | None = None
-
-    def omitted(self) -> set[str]:
-        return set() if "model" in self.model_fields_set else {"model", "effort"}
 
 
 class _Post(BaseModel):
@@ -908,12 +902,10 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             return _error(409, "message.account_changed", "登录账号已经更换，请切回原账号再处理待发消息")
     choice = body.codexOverride
     if choice is not None:
-        if "model" not in choice.model_fields_set and (not choice.intent or "effort" in choice.model_fields_set):
-            return _error(422, "invalid", "请选择本次操作或模型。设置思考强度时请同时指定模型。")
         if not _local_personal_codex_owner(_pkg()._root(org_id), request):
-            return _error(403, "local_owner_required", "只有本机所有者可以设置本次 Codex 请求")
+            return _error(403, "local_owner_required", "只有本机所有者可以选择本次 Codex 模型")
         if not is_team_channel(channel_id) or body.personRequests:
-            return _error(400, "invalid", "本次设置只适用于频道里直接 @ 个人 Codex 的消息")
+            return _error(400, "invalid", "本次模型只适用于频道里直接 @ 个人 Codex 的消息")
     if body.personRequests and not is_team_channel(channel_id):
         return _error(400, "invalid", "只有团队频道支持成员请求")
     codex = await _codex_channel(org_id, channel_id, request)
@@ -980,15 +972,11 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
                 member, _ = _personal_codex_member(workspace, choice.agentId)
                 if (not actor.is_owner or actor.id != views.owner_id(workspace)
                         or app_channel_agents.mentioned(workspace, service, actor, channel_id, text) != [member["id"]]):
-                    raise ValueError("请在本频道只 @ 一个个人 Codex 并确认对象")
-                agent = app_channel_agents.check_can_call(workspace, service, actor, channel_id, member["id"])
-                if choice.intent and not agent.get("writesCode"):
-                    raise ValueError("只有绑定项目的个人 Codex 能选择咨询或开发")
-                if "model" in choice.model_fields_set:
-                    _check_codex_choice(choice, _personal_codex_catalog())
-                # Preserve pre-intent digests for retries of messages queued by older clients.
-                payload = choice.model_dump_json(exclude_none=True, exclude=choice.omitted())
-                digest = hashlib.sha256(payload.encode()).hexdigest()
+                    raise ValueError("请在本频道只 @ 要使用本次模型的个人 Codex")
+                app_channel_agents.check_can_call(workspace, service, actor, channel_id, member["id"])
+                _check_codex_choice(choice, _personal_codex_catalog())
+                # Pin the exact selection for clientId retries without putting model settings into shared chat.
+                digest = hashlib.sha256(choice.model_dump_json().encode()).hexdigest()
             return service.post_with_receipt(
                 actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
                 reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
@@ -1003,9 +991,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         if posted.get("threadId"):
             driving = await _note_goal_message(request, org_id, posted, wake=created and not body.personRequests)
         if "@" in text:
-            selection = choice.model_dump(exclude_none=True, exclude=choice.omitted()) if choice else None
             await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving,
-                                              codex_override=selection)
+                                              codex_override=choice.model_dump() if choice else None)
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")

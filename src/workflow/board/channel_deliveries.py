@@ -6,35 +6,18 @@ from hashlib import sha256
 
 from src.workflow.board.channel_tasks import _current_receipt, _work_scope, channel_delivery_id, review_revision, task_origin
 from src.workflow.board.store import Board, MAX_DESCRIPTION, WorkChanged
+from src.workflow.members.channel_request import expectation, message_request
 from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 
-# This only decides whether to show an early card. Neither scope nor execution
-# permissions come from the text. Ambiguous requests still get a real delivery card.
-_HANDLES = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9_-]*[\s,:，：]*)+")
-_REQUEST = re.compile(
-    r"^(?:(?:请|麻烦|帮我|帮忙|你|再|继续|先|直接)\s*)*"
-    r"(?:(?:在|给|为|把|将|对)[^，。；！？\n]{1,100}?)?"
-    r"(?:修复|修正|修一下|修改|改成|改为|改一下|实现|重构|优化|新增|添加|增加|加一|删除|移除|更新|补齐|补充|补上|补一|完善|编写|写一|调整|接入)"
-    r"|^(?:please +)?(?:add|fix|implement|update|refactor|change|write|remove|replace|create)\s+", re.I)
-_CONSULT = re.compile(r"[?？]|怎么|如何|能否|哪些|吗$|为什么")
-_READ_ONLY = re.compile(
-    r"只(?:分析|讨论|解释|给建议)|(?:仅|只)做分析|(?:先不|不用|不要|别|禁止)(?:动|做|修改|改动?|写)(?:任何)?(?:文件|代码|仓库)"
-    r"|\b(?:read.only|without changing|do not (?:edit|change|modify) (?:any |the )?(?:files|code))\b", re.I)
-
-
 def _asks_for_change(body):
-    request = _HANDLES.sub("", body.strip())
-    # Check the opening request separately. Later constraints may legitimately say
-    # "不要改其他文件" or describe a question that the new regression test must answer.
-    opener = re.split(r"[。，,；;\n]|\.\s", request, maxsplit=1)[0].strip()
-    return bool(_REQUEST.match(request) and not _CONSULT.search(opener) and not _READ_ONLY.search(request))
+    return expectation(body) == "result"
 
 
 def _fields(source, agent, project):
     text = source["body"].replace("\0", "").strip()
-    request = _HANDLES.sub("", text).strip()
+    request = message_request(text)
     title = re.split(r"[。！；;！？?\n]|\.\s", request, maxsplit=1)[0].strip()
     title = re.sub(r"^(?:请|麻烦|帮我|帮忙|please\s+)\s*", "", title, flags=re.I)
     if len(title) > 56:
@@ -58,8 +41,7 @@ def _owner_project(root, saved, actor, *, starting=False):
 
     dispatch = saved.collaboration.get("dispatch") or {}
     where = dispatch.get("channel") or {}
-    if (not actor.is_owner or not where.get("id") or where.get("privateDraft")
-            or (dispatch.get("channel_codex_override") or {}).get("intent") == "consult"
+    if (dispatch.get("channel_expectation") == "answer" or not actor.is_owner or not where.get("id") or where.get("privateDraft")
             or "channel_mention_agent" in dispatch or dispatch.get("channel_mention_by") != actor.id):
         return None
     registry = StaffRegistry(root)
@@ -98,8 +80,7 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
             with service.history.database() as history:
                 history.execute("BEGIN")
                 source = service.history.find(history, channel, where["message"])
-                explicit = (saved.collaboration["dispatch"].get("channel_codex_override") or {}).get("intent")
-                if (staff not in mentions(source["body"]) or (explicit != "develop" and not _asks_for_change(source["body"]))
+                if (staff not in mentions(source["body"]) or not _asks_for_change(source["body"])
                         or (source["mission_card"] or "").startswith("spec:handoff:")
                         or channel_threads.read(history, thread).archived_at):
                     return None

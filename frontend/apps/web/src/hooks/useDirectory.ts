@@ -83,7 +83,6 @@ export function useDirectory(orgId: string) {
       nameColorOf,
       roleName,
       loading: agents.isPending || members.isPending,
-      loadingAgents: agents.isLoading,
     };
-  }, [agents.data, former.data, members.data, roles.data, agents.isPending, agents.isLoading, members.isPending, t]);
+  }, [agents.data, former.data, members.data, roles.data, agents.isPending, members.isPending, t]);
 }
