@@ -18,6 +18,15 @@
 .channel-run[data-phase="blocked"], .channel-run[data-phase="waiting"],
 .channel-run[data-phase="interrupted"] { --progress-color: var(--warn); }
 .channel-run[data-phase="quota"], .channel-run[data-phase="failed"] { --progress-color: var(--danger); }
+.channel-run[data-blocker] { --progress-color: var(--warn); }
+.channel-run__next {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  padding: 0 4px 4px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.channel-run--active .channel-run__next { justify-self: end; }
 .channel-run__agent, .channel-run__summary {
   display: inline-flex;
   gap: 6px;
@@ -58,7 +67,6 @@ button.channel-run__summary:hover { background: var(--sunken); }
   background: var(--sunken);
   border-radius: 8px;
   grid-column: 1 / -1;
-  grid-row: 2;
 }
 .channel-run__events li {
   display: grid;
@@ -68,6 +76,9 @@ button.channel-run__summary:hover { background: var(--sunken); }
   padding: 2px;
   overflow-wrap: anywhere;
 }
+.channel-run__events [data-activity] > span:first-child { color: var(--ink); }
+.channel-run__events [data-activity="active"] > span:first-child { color: var(--agent); }
+.channel-run__events [data-activity="failed"] > span:first-child { color: var(--warn); }
 .channel-run__offset {
   white-space: nowrap;
   min-width: 5em;
@@ -85,11 +96,14 @@ button.channel-run__summary:hover { background: var(--sunken); }
     max-width: 48rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .channel-run--active .channel-run__events:has(li:nth-child(9)) {
+    grid-template-rows: repeat(5, auto);
+  }
 }
 .channel-run--active .stop-run-wrap { grid-area: 1 / 4; }
 @container (max-width: 550px) {
   .channel-run--active { grid-template-columns: auto minmax(0, 1fr) auto; }
   .channel-run--active .channel-run__summary { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
   .channel-run--active .stop-run-wrap { grid-area: 1 / 3 / 3; }
-  .channel-run--active .channel-run__events { grid-row: 3; }
+  .channel-run--active .channel-run__next { justify-self: start; }
 }

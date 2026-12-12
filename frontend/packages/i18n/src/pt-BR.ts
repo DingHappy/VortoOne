@@ -2006,6 +2006,62 @@ export const ptBR = {
     autoContinueHelp: "Depois da entrega de um agente, o canal verifica se há uma próxima etapa. Se houver um agente adequado, ele continua o trabalho e o repasse fica registrado no tópico original.",
   },
   runProgress: {
+    activity: {
+      active: {
+        reading: "Lendo arquivos",
+        searching: "Pesquisando",
+        editing: "Editando arquivos",
+        testing: "Executando verificações",
+        command: "Executando um comando",
+        tool: "Usando uma ferramenta"
+      },
+      completed: {
+        reading: "Leu arquivos",
+        searching: "Concluiu a pesquisa",
+        editing: "Editou arquivos",
+        testing: "Executou verificações",
+        command: "Executou um comando",
+        tool: "Usou uma ferramenta"
+      },
+      failed: {
+        reading: "Erro na última leitura",
+        searching: "Erro na última pesquisa",
+        editing: "Erro na última edição",
+        testing: "Erro na última verificação",
+        command: "Erro no último comando",
+        tool: "Erro na última ferramenta"
+      }
+    },
+    blocker: {
+      approval: "Aguardando aprovação",
+      input: "Aguardando uma resposta",
+      quota: "Limite de uso atingido",
+      login: "É preciso entrar de novo",
+      model: "Modelo indisponível",
+      unavailable: "Executor indisponível",
+      timeout: "Tempo esgotado",
+      busy: "Sessão ocupada",
+      verification: "Falha na verificação da entrega",
+      no_changes: "Nenhum arquivo alterado",
+      context: "O contexto mudou",
+      failed: "A execução falhou",
+      interrupted: "Execução interrompida"
+    },
+    next: {
+      approval: "Quem aprova precisa revisar a ação e o acesso solicitado.",
+      input: "Confira a solicitação para ver quem precisa responder.",
+      quota: "Quando a cota for renovada, confira se a tarefa foi retomada.",
+      login: "O titular da conta precisa entrar de novo no dispositivo do agente.",
+      model: "Peça ao responsável pelo espaço que confira o modelo do agente.",
+      unavailable: "Peça ao responsável pelo espaço que confira o dispositivo e a conexão.",
+      timeout: "Confira o que já foi feito antes de decidir se quer continuar.",
+      busy: "Espere a operação atual terminar antes de enviar outro pedido.",
+      verification: "Revise os resultados e corrija os problemas antes de aceitar.",
+      no_changes: "Veja a resposta no tópico e confirme se ainda precisa de alterações.",
+      context: "Confira os requisitos atuais e o contexto da equipe antes de continuar.",
+      failed: "Revise o pedido e os resultados parciais antes de tentar de novo.",
+      interrupted: "Veja o que já foi feito antes de decidir de onde retomar."
+    },
     waitingOutput: "Aguardando a primeira saída",
     took: "levou {{duration}}",
     queued: "Na fila",

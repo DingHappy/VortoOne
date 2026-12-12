@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { channelProgress, elapsedSeconds, milestones, progressPhase, progressRows, requestTitle } from "../packages/client/src/lib/channel-run-progress";
+import { CHANNEL_BLOCKERS } from "../packages/client/src/api/types";
+import {
+  channelProgress, elapsedSeconds, milestones, progressLabel, progressPhase, progressRows, requestTitle,
+} from "../packages/client/src/lib/channel-run-progress";
 import { emptyStreams, reconcileRuns, runsInChannel } from "../packages/client/src/realtime/streams";
 
 const queuedAt = "2026-12-12T16:00:00.000Z";
@@ -64,4 +67,67 @@ test("a request link avoids repeating the same agent without rewriting other nam
   assert.equal(requestTitle("@alexandra 请核对", "alex"), "@alexandra 请核对");
   assert.equal(requestTitle("@alex", "alex"), "");
   assert.equal(requestTitle("@Sam please check @alex", "alex"), "@Sam please check @alex");
+});
+
+const at = (n: number) => new Date(started + n * 1_000).toISOString();
+
+test("live activity replaces generic waiting without inventing a first output or a successful check", () => {
+  const reading = { kind: "reading", state: "active", at: at(2) };
+  const value = { phase: "running", queuedAt, engineStartedAt: at(1), activities: [reading] };
+  const snapshot = reconcileRuns(emptyStreams, "team", [{ ...run, runProgress: channelProgress(value) }]);
+  const progress = snapshot.runs.consult!.runProgress!;
+  assert.equal(progressLabel(progress), "runProgress.activity.active.reading");
+  assert.equal(progress.firstOutputAt, undefined);
+  const tried = channelProgress({ ...value, activities: [{ kind: "testing", state: "failed", at: at(3) }] })!;
+  assert.equal(progressLabel(tried, "edited"), "runProgress.activity.failed.testing");
+  assert.equal(tried.blocker, undefined);
+  assert.equal(tried.phase, "running");
+  assert.equal(progressLabel(tried, "checking"), "projectProgress.checking");
+  assert.equal(progressLabel({ ...tried, phase: "finishing" }), "runProgress.finishing");
+});
+
+test("only bounded, typed events from this execution enter the public timeline", () => {
+  const value = { phase: "running", queuedAt, engineStartedAt: at(1), blocker: "constructor",
+    activities: [
+      { kind: "reading", state: "completed", at: at(2) },
+      { kind: "command", state: "completed", at: queuedAt },
+      { kind: "constructor", state: "completed", at: at(4) },
+      { kind: "testing", state: "unknown", at: at(5) },
+      { kind: "editing", state: "completed", at: "fake" },
+      { kind: "tool", state: "completed", at: at(6), path: "/private", command: "private", sessionId: "private" },
+    ] };
+  const cleaned = channelProgress(value)!;
+  assert.equal(cleaned.blocker, undefined);
+  assert.deepEqual(cleaned.activities, [{ kind: "tool", state: "completed", at: at(6) }]);
+  assert.equal(JSON.stringify(cleaned).includes("private"), false);
+  assert.equal(channelProgress({ ...value, activities: [null, {}, false, ["raw"]] })?.activities, undefined);
+});
+
+test("a reply keeps observations in chronological order and never reports a live action", () => {
+  const activities = [
+    { kind: "editing", state: "completed", at: at(4) },
+    { kind: "reading", state: "completed", at: at(2) },
+    { kind: "command", state: "active", at: at(5) },
+    { kind: "command", state: "failed", at: at(8) },
+  ];
+  const reply = channelProgress({
+    phase: "replied", activities, queuedAt, firstOutputAt: at(2), engineFinishedAt: at(6), repliedAt: at(7),
+  }, true)!;
+  assert.equal(progressLabel(reply), "runProgress.replied");
+  assert.deepEqual(milestones(reply).map(s => [s.activity?.kind ?? s.key, s.seconds]), [
+    ["queuedAt", undefined], ["firstOutputAt", 2], ["reading", 2], ["editing", 4], ["engineFinishedAt", 6], ["repliedAt", 7],
+  ]);
+});
+
+test("blockers take precedence while present and disappear with the next snapshot", () => {
+  for (const blocker of CHANNEL_BLOCKERS) {
+    const pending = channelProgress({ phase: "blocked", blocker, queuedAt,
+      activities: [{ kind: "reading", state: "active", at: at(2) }] })!;
+    assert.equal(pending.activities, undefined);
+    assert.equal(progressLabel(pending, "edited"), "runProgress.blocker." + blocker);
+    const blocked = reconcileRuns(emptyStreams, "team", [{ ...run, runProgress: pending }]);
+    const next = reconcileRuns(blocked, "team", [run]);
+    assert.equal(next.runs.consult?.runProgress?.blocker, undefined);
+  }
+  assert.equal(progressLabel(channelProgress({ phase: "failed", blocker: "login" }, true)!), "runProgress.blocker.login");
 });

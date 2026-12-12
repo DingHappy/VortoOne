@@ -2114,6 +2114,62 @@ export const en = {
     review: "Review"
   },
   runProgress: {
+    activity: {
+      active: {
+        reading: "Reading files",
+        searching: "Searching",
+        editing: "Editing files",
+        testing: "Running checks",
+        command: "Running a command",
+        tool: "Using a tool"
+      },
+      completed: {
+        reading: "Read files",
+        searching: "Completed a search",
+        editing: "Edited files",
+        testing: "Ran checks",
+        command: "Ran a command",
+        tool: "Used a tool"
+      },
+      failed: {
+        reading: "Last file read failed",
+        searching: "Last search failed",
+        editing: "Last edit failed",
+        testing: "Last check failed",
+        command: "Last command failed",
+        tool: "Last tool call failed"
+      }
+    },
+    blocker: {
+      approval: "Awaiting approval",
+      input: "Waiting for someone to respond",
+      quota: "Usage limit reached",
+      login: "Sign-in required",
+      model: "Model unavailable",
+      unavailable: "Runner unavailable",
+      timeout: "Run timed out",
+      busy: "Session busy",
+      verification: "Delivery checks failed",
+      no_changes: "No file changes",
+      context: "Work context changed",
+      failed: "Run failed",
+      interrupted: "Run interrupted"
+    },
+    next: {
+      approval: "An approver needs to review the action and requested access.",
+      input: "Check the request to see who needs to respond.",
+      quota: "When the limit resets, check whether the task has resumed.",
+      login: "The account holder needs to sign in again on the device running the agent.",
+      model: "Ask the workspace owner to check the agent’s model settings.",
+      unavailable: "Ask the workspace owner to check the host and its connection.",
+      timeout: "Check what finished before deciding whether to continue.",
+      busy: "Let the current operation finish before sending another request.",
+      verification: "Review the checks and resolve any problems before accepting.",
+      no_changes: "Check the reply in the thread and confirm whether edits are still needed.",
+      context: "Review the latest requirements and team context before continuing.",
+      failed: "Review the request and any partial results before retrying.",
+      interrupted: "Check completed work before deciding where to resume."
+    },
     waitingOutput: "Waiting for first output",
     took: "took {{duration}}",
     queued: "Queued",
