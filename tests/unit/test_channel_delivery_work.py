@@ -311,3 +311,37 @@ async def test_channel_quota_resume_reopens_only_the_original_work(team, alex, m
         assert board.message_task(issue["id"])["state"] == "in_progress"
         await _until(lambda: board.issue(issue["id"])["status"] == "in_review", timeout=30)
         assert len(board.issues()) == 1 and len(alex.calls) == 1
+
+
+async def test_quota_recovery_preserves_the_previous_revision_and_checkpoint(team, alex, project, monkeypatch):
+    import time
+
+    from src.agents import team_engines
+    from src.web import app_seat_handover
+    from tests.unit.test_delivery_cards import git
+    from tests.unit.test_seat_handover import _recovered, _waits
+
+    developer = team_engines.run_developer
+    board = Board(team.root)
+
+    async def limited(*args, workdir, **kwargs):
+        path = Path(workdir, "app.txt")
+        path.write_text(path.read_text() + "partial\n")
+        return SimpleNamespace(text="", networked=False, error="usage limit reached", rate_limited=True)
+
+    async with _client(team) as owner:
+        first, _, card = await _deliver(owner, team, "请修改 app.txt")
+        v1 = await _until(lambda: app_channel_tasks.delivery_work(team.root, card))
+        monkeypatch.setattr(team_engines, "run_developer", limited)
+        await _say(owner, team, "@alex 请再添加一行", threadId=first["id"])
+        await _until(lambda: _waits(team).next_at(), timeout=30)
+        assert app_channel_tasks.delivery_work(team.root, card)["current"]
+        monkeypatch.setattr(team_engines, "run_developer", developer)
+        _recovered(team)
+        app_seat_handover.wake(team.root, now=time.time() + 4000)
+        assert board.issue(v1["issueId"])["status"] == "in_progress"
+        await _until(lambda: board.issue(v1["issueId"])["status"] == "in_review", timeout=30)
+        assert len(board.issues()) == 1 and board.message_task(v1["issueId"])["revision"] == 2
+        row = next(t for t in _tasks(team) if t.collaboration["round"] == 2)
+        head = row.collaboration["delivery"]["head"]
+        assert git(project, "show", f"{head}:app.txt") == "original\nround 1\npartial\nround 2"
