@@ -12,6 +12,18 @@ export const en = {
     /** The browser tab's title on every screen that doesn't set its own. */
     tabTitle: "VortoOne · Your team and your agents, in the same conversation",
   },
+  coordination: {
+    nav: "Main assistant",
+    subtitle: "Plans and follow-ups",
+    heading: "What needs your attention?",
+    intro: "I can help you set priorities, track progress and prepare decisions. You can also work directly with a specialist.",
+    plan: "Help me prioritize today’s tasks",
+    follow: "What’s the latest on the work I requested?",
+    decide: "Which decisions need my input?",
+    links: "My workspace",
+    progress: "Progress and recent results",
+    schedule: "Check scheduled work",
+  },
   common: {
     close: "Close",
     joinSentences: "{{a}} {{b}}",

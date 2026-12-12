@@ -146,7 +146,7 @@ def _personal_root(root: str, member_id: str) -> str:
 def agent_entry(root: str, member_id: str) -> Dict[str, Any]:
     from src.gateway.main_conversation import main_model_available
     created = views._iso(os.stat(_personal_root(root, member_id)).st_mtime)
-    return {"id": agent_id(root, member_id), "name": NAME, "handle": HANDLE, "role": "私人助理",
+    return {"id": agent_id(root, member_id), "name": NAME, "handle": HANDLE, "role": "私人助理", "assistantKind": "personal",
             "instructions": "", "model": "", "ownerUserId": member_id,
             "hasCredential": views.model_connected() or main_model_available(root), "createdAt": created,
             "audienceMode": "people", "canTalk": True, "seesDetails": True, "channelJoinable": False,

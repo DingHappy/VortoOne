@@ -861,6 +861,8 @@ export interface ForeignMailbox {
 
 export interface Agent {
   id: string;
+  /** Assistant identity for display only. Absent for specialists and older servers. */
+  assistantKind?: "main" | "personal";
   name: string;
   handle: string;
   /** Character limit for messages in this agent's direct conversation, when it differs from the server default. */
@@ -1024,6 +1026,7 @@ export interface AgentGroup {
 /** An agent on the team screen: what it can do. What it does comes from its instructions (`Agent`). */
 export interface TeamAgent {
   id: string;
+  assistantKind?: Agent["assistantKind"];
   name: string;
   handle: string;
   role: string;
@@ -3369,6 +3372,7 @@ export interface AgentChannel {
 
 export interface AgentDetail {
   id: string;
+  assistantKind?: Agent["assistantKind"];
   name: string;
   handle: string;
   role: string;
@@ -3461,6 +3465,7 @@ export interface UsageReport {
 
 export interface RosterMember {
   type: AuthorType;
+  assistantKind?: "main";
   id: string;
   name: string;
   handle: string | null;

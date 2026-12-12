@@ -1,7 +1,6 @@
 import { useAgentGroups, useChannels, useDms, useSetSidebarView, useSidebarView } from "@vortoone/client";
 import { hiddenAgentIds } from "@vortoone/client/lib/audience";
-import { isRightHand } from "@vortoone/client/lib/right-hand";
-import { dayOnePins, type PinKind, pinsOf, togglePin } from "@vortoone/client/lib/sidebar-view";
+import { dayOnePins, isSidebarSpecialist, type PinKind, pinsOf, togglePin } from "@vortoone/client/lib/sidebar-view";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -23,19 +22,14 @@ export function useSidebarPins() {
   const groups = useAgentGroups(org.id).data;
   const channels = useChannels(org.id).data;
   const hidden = hiddenAgentIds(org, dir.agents);
-  const listed = dir.agents.filter((a) => !hidden.has(a.id));
+  const listed = dir.agents.filter((a) => !hidden.has(a.id) && isSidebarSpecialist(a));
   const lastActive = new Map<string, string>();
   for (const d of dms ?? [])
     if (d.with.type === "agent" && d.lastMessage) lastActive.set(d.with.id, d.lastMessage.createdAt);
-  const dayOne = dayOnePins(
-    listed.filter((a) => !isRightHand(a)),
-    me.user.id,
-    lastActive,
-    groups,
-  );
+  const dayOne = dayOnePins(listed, me.user.id, lastActive, groups);
   // A pin of something no longer in these lists holds no place.
   const known = {
-    agents: listed.map((a) => a.id),
+    agents: dir.agents.length ? listed.map((a) => a.id) : undefined,
     channels: channels?.filter((c) => c.isMember).map((c) => c.id),
     people: dir.members.map((m) => m.userId),
   };

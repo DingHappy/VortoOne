@@ -46,6 +46,7 @@ import {
   hiddenAgentIds,
   listsAllAgents,
 } from "@vortoone/client/lib/audience";
+import { isCoordinationAssistant } from "@vortoone/client/lib/channel-access";
 import { workspaceNotes } from "@vortoone/client/lib/deletion";
 import { ErrorBoundary } from "@vortoone/client/lib/error-boundary";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -63,7 +64,7 @@ import { recentDms } from "@vortoone/client/lib/recent";
 import { isRightHand, rightHandSeenKey } from "@vortoone/client/lib/right-hand";
 import { SERVER_PLACE_ICON } from "@vortoone/client/lib/server";
 import { inSidebarList, sidebarItemOrder, sidebarPlace } from "@vortoone/client/lib/sidebar-items";
-import { AGENT_SORTS, sortAgents, splitPinned } from "@vortoone/client/lib/sidebar-view";
+import { AGENT_SORTS, isSidebarAssistant, isSidebarSpecialist, sortAgents, splitPinned } from "@vortoone/client/lib/sidebar-view";
 import { badgeCount, looksUnread } from "@vortoone/client/lib/unread";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -380,7 +381,8 @@ export function Sidebar() {
   // …and the unread and latest ones as soon as the workspace opens.
   usePrefetchRecent(orgId);
   // The right hand (ADR 0137): the first row of VORTOONE; outside its audience, none.
-  const rightHand = dir.agents.find((a) => isRightHand(a) && a.canTalk !== false);
+  const assistant = dir.agents.find((a) => isSidebarAssistant(a, org.role));
+  const rightHand = dir.agents.find((a) => isRightHand(a) && !isCoordinationAssistant(a) && canTalk(a));
   const dmOf = new Map((dms.data ?? []).map((d) => [d.with.id, d]));
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
   // New agent: one dialog for every way in (ADR 0164); outside the shell (a test's page), the full form.
@@ -432,7 +434,7 @@ export function Sidebar() {
   // VORTOONE (ADR 0083 and its addendum): the agents that talk to me (who manages agents may list the rest), the ones in
   // no group, then each group of agents, each with my pinned ones on top and the rest in my order.
   const manages = can(org, "manage_agents");
-  const team = dir.agents.filter((a) => !isRightHand(a));
+  const team = dir.agents.filter(isSidebarSpecialist);
   const shownAgents = team.filter((a) => (manages && view.showAllAgents) || canTalk(a));
   const groups = useAgentGroups(orgId).data ?? [];
   const byGroup = agentSections(shownAgents, groups, (a) => a.id);
@@ -904,6 +906,13 @@ export function Sidebar() {
           </>
         )}
       </div>
+
+      {assistant && (
+        <div className={cx("sidebar__group sidebar__coordination", personal && "sidebar__agents-plain")}>
+          <span className="sidebar__label">{t("coordination.nav")}</span>
+          {agentRow(assistant)}
+        </div>
+      )}
 
       {/* Space, not lines, between the tools, the channels, the agents and the people. A right click on the space
           between the rows (not on a row or a header, which have their own) opens the sidebar's menu; a link with no
@@ -1821,6 +1830,7 @@ function AgentRow({
       : undefined;
   // Under the name, one line of one height: its work (waiting on me, working, a wait, in line), why it is out, a return
   // it set, who it talks to when that is limited, else its role (the agent's fixed label) as a tag.
+  const coordinating = isCoordinationAssistant(a);
   const under =
     out ??
     (locked
@@ -1829,7 +1839,7 @@ function AgentRow({
         : names[0]
           ? t("sidebarAgents.talksOnly", { name: names[0] })
           : chip
-      : a.role);
+      : coordinating ? t("coordination.subtitle") : a.role);
   // Its title: who it is over what it does, whole ("Ajudando a Ada · #vendas · 22 min", "Retorno às 00:32 · #vendas").
   const place =
     (work?.forAgentId || work?.state === "later") && work.channelId
@@ -1841,7 +1851,7 @@ function AgentRow({
   const title = doingTitle
     ? `${[a.name, a.role].filter(Boolean).join(" · ")}\n${doingTitle}`
     : [a.name, a.role, now ?? word, line?.text].filter(Boolean).join(" · ");
-  const roleTag = !locked && !out;
+  const roleTag = !locked && !out && !coordinating;
   return (
     <>
     <div className="sidebar__row" data-agent-row={a.id} data-live={live || undefined}
@@ -2475,10 +2485,10 @@ function WorkspaceMenu({ summary }: { summary: string | null }) {
           <>
             {summary}
             {/* The agents the summary counts: the right hand isn't one of them, so no face beside "0 agents". */}
-            {dir.agents.some((a) => !isRightHand(a)) && (
+            {dir.agents.some(isSidebarSpecialist) && (
               <span className="sidebar__menu-crew">
                 {dir.agents
-                  .filter((a) => !isRightHand(a))
+                  .filter(isSidebarSpecialist)
                   .slice(0, 4)
                   .map((a) => (
                     <AgentAvatar key={a.id} agent={a} name={a.name} size="xs" />

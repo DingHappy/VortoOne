@@ -1,5 +1,16 @@
-import type { Agent, AgentGroup, SidebarPins, SidebarView } from "../api/types";
+import type { Agent, AgentGroup, Role, SidebarPins, SidebarView } from "../api/types";
 import { groupOf } from "./agent-groups";
+import { isCoordinationAssistant } from "./channel-access";
+import { isRightHand } from "./right-hand";
+
+type SidebarAgent = Pick<Agent, "channelJoinable" | "assistantKind" | "builtin" | "canTalk">;
+
+/** The owner coordinates through the workspace assistant. A member only sees their private one. */
+export const isSidebarAssistant = (agent: SidebarAgent, role: Role) =>
+  agent.canTalk !== false && isCoordinationAssistant(agent) &&
+  (role === "owner" ? agent.assistantKind !== "personal" : agent.assistantKind === "personal");
+
+export const isSidebarSpecialist = (agent: SidebarAgent) => !isCoordinationAssistant(agent) && !isRightHand(agent);
 
 /** At most this many pinned rows on top of each section (`SIDEBAR_PIN_LIMIT`, packages/engine/src/sidebar-items.ts). */
 export const SIDEBAR_PIN_LIMIT = 5;
@@ -34,7 +45,8 @@ export function dayOnePins(
 /**
  * What shows pinned: the saved pins, or on day one only `dayOne` agents. With `known` (the ids each list holds), a pin
  * of something gone (a deleted agent, a channel I left) is left out: it never shows, so no one could take it off, and
- * it would hold one of the five places for good. A list not loaded yet (missing or empty) keeps its pins.
+ * it would hold one of the five places for good. A missing list keeps its pins. An explicit empty agent list can mean
+ * only the fixed assistant is present, so its old pin must still be dropped.
  */
 export function pinsOf(
   view: SidebarView,
@@ -44,7 +56,8 @@ export function pinsOf(
   const pins = view.pins ?? { ...NO_PINS, agents: [...dayOne] };
   const kept = (kind: PinKind) => {
     const ids = known[kind];
-    return ids?.length ? pins[kind].filter((id) => ids.includes(id)) : pins[kind];
+    if (!ids || (!ids.length && kind !== "agents")) return pins[kind];
+    return pins[kind].filter((id) => ids.includes(id));
   };
   return { agents: kept("agents"), channels: kept("channels"), people: kept("people") };
 }

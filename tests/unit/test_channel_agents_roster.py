@@ -74,7 +74,7 @@ def test_the_owner_enrolls_the_main_assistant_without_exposing_private_metadata(
     assert owner.post(f"{channel}/members", json={"agentId": main}).status_code == 204
     [row] = [m for m in _roster(member, channel) if m["type"] == "agent"]
     assert (row["id"], row["name"], row["handle"]) == (main, "VortoOne", "assistant")
-    assert row["autoReply"] is False and row["channelJoinable"] is True
+    assert row["autoReply"] is False and row["channelJoinable"] is True and row["assistantKind"] == "main"
     assert "PRIVATE-SOUL-FIXTURE" not in str(row)
     assert all(agent["id"] != main for agent in app_channels.channel_agents(root).values())
     assert app_channels.channel_agents(root, include_main=True)[MAIN_CHANNEL_AGENT]["duties"] == ""

@@ -1,10 +1,11 @@
 import { useAuthConfig, useChannels, useWikiTree } from "@vortoone/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@vortoone/client/lib/agent-edit";
 import { canTalk, listsAgent } from "@vortoone/client/lib/audience";
-import { joinable } from "@vortoone/client/lib/channel-access";
+import { isCoordinationAssistant, joinable } from "@vortoone/client/lib/channel-access";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
 import { can, makesAgents } from "@vortoone/client/lib/permissions";
 import { settingsSectionNameKey } from "@vortoone/client/lib/personal-view";
+import { isSidebarAssistant } from "@vortoone/client/lib/sidebar-view";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Avatar, CommandPalette, Icon, type PaletteItem } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -63,6 +64,10 @@ export function CommandMenu() {
     };
   }, []);
 
+  const agents = useMemo(
+    () => dir.agents.filter((a) => !isCoordinationAssistant(a) || isSidebarAssistant(a, org.role)),
+    [dir.agents, org.role],
+  );
   const goTo = t("palette.goTo");
   const items = useMemo<PaletteItem[]>(() => {
     const orgId = org.id;
@@ -79,14 +84,16 @@ export function CommandMenu() {
         onSelect: () => void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId, channelId: c.id } }),
       });
     }
-    for (const a of dir.agents) {
+    for (const a of agents) {
       if (!listsAgent(org, a)) continue;
       list.push({
         key: `a:${a.id}`,
         group: goTo,
         label: a.name,
         sub: a.role ? t("palette.agentRole", { role: a.role }) : t("palette.agent"),
-        keywords: a.handle,
+        keywords: isCoordinationAssistant(a)
+          ? [a.handle, t("coordination.nav"), t("coordination.subtitle")].join(" ")
+          : a.handle,
         mark: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
         onSelect: () => void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId: a.id } }),
       });
@@ -157,7 +164,7 @@ export function CommandMenu() {
     const tabs = AGENT_TABS.filter(
       (tab) => tab !== "advanced" && (!isPersonal(org) || (PERSONAL_AGENT_TABS as readonly string[]).includes(tab)),
     );
-    for (const a of dir.agents) {
+    for (const a of agents) {
       if (!listsAgent(org, a)) continue;
       const mark = <AgentAvatar agentId={a.id} size="sm" name={a.name} />;
       const keywords = [a.handle, t("palette.agentKeywords")].join(" ");
@@ -301,7 +308,7 @@ export function CommandMenu() {
   }, [
     channels.data,
     wiki.data,
-    dir.agents,
+    agents,
     dir.members,
     me.user.id,
     org,
@@ -315,7 +322,7 @@ export function CommandMenu() {
   ]);
 
   // "Pedir a um agente": the agents I can talk to, with what was typed.
-  const askable = useMemo(() => dir.agents.filter((a) => canTalk(a)), [dir.agents]);
+  const askable = useMemo(() => agents.filter((a) => canTalk(a)), [agents]);
   const extra = useCallback(
     (q: string): PaletteItem[] => {
       const text = q.trim();

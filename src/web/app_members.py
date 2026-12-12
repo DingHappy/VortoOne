@@ -739,7 +739,7 @@ def member_agent_detail(root: str, actor: Principal, agent_id: str) -> Optional[
         return None
     return {**{key: agent[key] for key in ("id", "name", "handle", "role", "instructions", "model",
                                            "ownerUserId", "createdAt", "audienceMode", "canTalk", "seesDetails")},
-            **({"reportsToAgentId": agent["reportsToAgentId"]} if "reportsToAgentId" in agent else {}),
+            **{key: agent[key] for key in ("reportsToAgentId", "assistantKind") if key in agent},
             "appearance": agent.get("appearance"), "credentialId": None, "budgetUsedPercent": 0,
             "tokensThisMonth": 0, "runsThisMonth": 0,
             "failuresThisMonth": 0, "runsByDay": [], "pendingApprovals": 0, "channels": []}
@@ -886,7 +886,7 @@ def team_directory(root: str, actor: Principal, *, activity: bool, main_running:
     return {
         "agents": [
             {**{key: agent[key] for key in ("id", "name", "handle", "role", "ownerUserId", "canTalk", "seesDetails")},
-             **({"reportsToAgentId": agent["reportsToAgentId"]} if "reportsToAgentId" in agent else {}),
+             **{key: agent[key] for key in ("reportsToAgentId", "assistantKind") if key in agent},
              "appearance": agent.get("appearance"), "capabilities": [],
              "busy": main_running if agent["id"] == main else agent["handle"] in running}
             for agent in agents

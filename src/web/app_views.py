@@ -134,7 +134,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
     created = _home_created(root)
     active_harness = harness_override(root)
     rows: List[Dict[str, Any]] = [{
-        "id": main_agent_id(root), "name": profile["name"], "handle": MAIN_AGENT_HANDLE, "role": "主助理",
+        "id": main_agent_id(root), "name": profile["name"], "handle": MAIN_AGENT_HANDLE, "role": "主助理", "assistantKind": "main",
         "instructions": profile.get("soul", ""), "model": model_override(root), "ownerUserId": owner,
         "appearance": appearance(root),
         "hasCredential": model_connected() or main_model_available(root) or bool(active_harness),
@@ -893,7 +893,7 @@ def agent_detail(root: str, agent: Dict[str, Any]) -> Dict[str, Any]:
     return {**{key: agent[key] for key in ("id", "name", "handle", "role", "instructions", "model",
                                            "ownerUserId", "createdAt", "audienceMode", "canTalk",
                                            "seesDetails")},
-            **({"reportsToAgentId": agent["reportsToAgentId"]} if "reportsToAgentId" in agent else {}),
+            **{key: agent[key] for key in ("reportsToAgentId", "assistantKind") if key in agent},
             "appearance": agent.get("appearance"), "credentialId": None,
             "budgetUsedPercent": 0, **agent_activity(root, agent["id"]),
             "pendingApprovals": 0, "channels": []}
