@@ -2092,6 +2092,9 @@ async def merge_project_delivery_branch(
 
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        from src.web.app_deliveries import require_unmanaged_branch
+
+        await asyncio.to_thread(require_unmanaged_branch, root, body.branch)
         return await asyncio.to_thread(deliver_branch, repo_root, body.branch)
     except ValueError as error:
         return _error(409, "merge_rejected", str(error))

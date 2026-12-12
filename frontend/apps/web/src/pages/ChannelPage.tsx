@@ -4762,6 +4762,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   // The mission's end: what was delivered, what to check, Concluir missão / Pedir ajustes.
   const missionDelivery = m.author.type === "agent" && meta.missionDelivery ? m : null;
   const missionCard = Boolean(missionDecision || missionDelivery);
+  const specCard = specCardRef(m.meta);
   // It asked other agents before answering: one row right before the reply, its run's questions (on the run's last
   // message here; a run at work shows them on none until its reply comes, the working line says them) and the ones
   // its `meta.consulted` names.
@@ -5235,10 +5236,12 @@ export const TimelineMessage = memo(function TimelineMessage({
             {question && <QuestionCard question={question} />}
             {secretRequest && <SecretCard request={secretRequest} runId={m.agentRunId} />}
             {browserHandoff && <BrowserHandoffCard handoff={browserHandoff} />}
-            {specCardRef(m.meta) && !m.local && <SpecCardView message={m} />}
+            {specCard && !m.local && <SpecCardView message={m} />}
             {missionDecision && <MissionDecisionCard message={missionDecision} />}
             {missionDelivery && <MissionDeliveryCard message={missionDelivery} />}
-            {m.author.type === "agent" && !m.local && !readOnly && <InlineDeliveryBranchCard body={m.body} />}
+            {m.author.type === "agent" && !m.local && !readOnly && specCard?.kind !== "delivery" && (
+              <InlineDeliveryBranchCard body={m.body} />
+            )}
             {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
             {!m.local && !readOnly && <MessageReactions messageId={m.id} initial={m.reactions} feedback={feedback} />}
             {/* Long work (ADR 0121): how it stands, under the agent's "Vou cuidar disso". */}
