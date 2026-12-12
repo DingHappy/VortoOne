@@ -2148,6 +2148,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       dismissCodexWorkRequest: async () => {
         throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
       },
+      personalCodexMainline: async () => ({}),
       personalCodexStatus: async () => {
         throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
       },

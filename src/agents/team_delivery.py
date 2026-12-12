@@ -44,6 +44,10 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
     if not run_hooks:
         require_personal_git(repo_root)
     ensure_state_gitignore(repo_root)
+    baseline = "HEAD"
+    if codex_session is not None:
+        from src.agents.codex_project_sync import mainline
+        _, baseline = mainline(repo_root)
     name = f"personal-codex-{codex_session.key}" if codex_session is not None else f"team-{child_id}-r{number}"
     path = state_dir(repo_root) / "worktrees" / name
     if codex_session is not None and (path.exists() or path.is_symlink()):
@@ -54,7 +58,7 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
         if (Path(personal_git(path, "rev-parse", "--show-toplevel").stdout.strip()).resolve() != path.resolve()
                 or personal_git(path, *common_dir).stdout != personal_git(repo_root, *common_dir).stdout):
             raise ValueError("个人 Codex 的项目副本已改变，未使用该目录")
-        _refresh_codex_copy(repo_root, path, codex_session)
+        _refresh_codex_copy(repo_root, path, codex_session, baseline)
         return path
     if codex_session is not None and codex_session.thread_id() is not None:
         raise ValueError("个人 Codex 的项目副本已移除。请先恢复副本，再继续原会话")
@@ -63,13 +67,13 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
     path.parent.mkdir(parents=True, exist_ok=True)
     git = _git if run_hooks else personal_git
     checkout = () if run_hooks else ("--no-checkout",)
-    git(repo_root, "worktree", "add", *checkout, "--detach", str(path), "HEAD")
+    git(repo_root, "worktree", "add", *checkout, "--detach", str(path), baseline)
     try:
         if not run_hooks:
             checkout_personal_worktree(path)
         if previous_branch:
             diff_flags = () if run_hooks else ("--no-ext-diff", "--no-textconv")
-            diff = git(repo_root, "diff", "--binary", *diff_flags, f"HEAD...{previous_branch}").stdout
+            diff = git(repo_root, "diff", "--binary", *diff_flags, f"{baseline}...{previous_branch}").stdout
             if diff.strip():
                 if not run_hooks:
                     require_personal_git(path)
@@ -80,26 +84,43 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
     return path
 
 
-def _refresh_codex_copy(repo_root, path, session) -> None:
-    """Honor merged or dropped handoffs. Preserve edits made in Codex outside VortoOne."""
-    from src.agents.worktree import collect_diff, personal_git
+def _refresh_codex_copy(repo_root, path, session, target: str) -> None:
+    """A pending handoff stays on its original base. Never stage files during the preflight."""
+    from src.agents.codex_project_sync import advance, included, matching_snapshot
+    from src.agents.worktree import personal_git
 
+    old = personal_git(path, "rev-parse", "--verify", "HEAD").stdout.strip()
+    if personal_git(path, "symbolic-ref", "-q", "HEAD", check=False).returncode != 1:
+        raise ValueError("个人 Codex 的项目副本已切换分支，请先核对")
     record = session.delivery()
     if not record:
+        advance(path, old, target)
         return
-    branch, delivered_head = record["branch"], record["head"]
-    current = personal_git(repo_root, "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
-    if current.returncode == 0 and current.stdout.strip() != delivered_head:
+    branch, head = record.get("branch"), record.get("head")
+    if (not isinstance(branch, str) or not re.fullmatch(r"vorto/team-[a-zA-Z0-9_-]+-r[0-9]+", branch)
+            or not isinstance(head, str) or not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", head)):
+        raise ValueError("个人 Codex 的交付记录无效")
+    ref = personal_git(repo_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False)
+    if ref.returncode not in (0, 1) or ref.stderr or (not ref.returncode and ref.stdout.strip() != head):
         raise ValueError("个人 Codex 的交付分支已更新，请先在 Codex 核对项目副本")
-    included = personal_git(repo_root, "merge-base", "--is-ancestor", delivered_head, "HEAD", check=False)
-    if current.returncode == 0 and included.returncode != 0:
+    accepted = included(repo_root, head, target)
+    if not accepted and old == target and not ref.returncode:
         return
-    detached = personal_git(path, "symbolic-ref", "-q", "HEAD", check=False).returncode == 1
-    if not detached or not session.delivered(collect_diff(path, personal=True)):
-        raise ValueError("项目交付已合并或移除，副本还保留改动，请先在 Codex 核对")
-    latest = personal_git(repo_root, "rev-parse", "HEAD").stdout.strip()
-    personal_git(path, "reset", "--merge", latest)
-    session.forget_delivery()
+    staged = personal_git(path, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv").stdout
+    if not session.delivered(staged):
+        raise ValueError("项目副本还保留改动，未同步主线，请先在 Codex 核对")
+    # Older releases sometimes applied the patch to a different checkout. The original
+    # copy can still be identified exactly by its complete tree in the new mainline.
+    same_tree = accepted and not personal_git(
+        path, "diff", "--quiet", "--cached", "--no-ext-diff", "--no-textconv", head, "--", check=False
+    ).returncode
+    snapshot = head if same_tree else matching_snapshot(path, old, target)
+    if snapshot is None:
+        if ref.returncode:
+            raise ValueError("交付分支已移除且无法确认合入主线，已保留项目副本")
+        return
+    if advance(path, old, target, staged_head=snapshot):
+        session.forget_delivery()
 
 
 def continuable(repo_root: str, branch: str) -> bool:
@@ -191,6 +212,8 @@ def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = No
         return "", {"round": number, "files": [], **({"error": "成员没有改动任何文件"} if verify else {})}
     files = list(dict.fromkeys(worktree.diff_paths(diff)))
     delivery: Dict[str, Any] = {"round": number, "files": files}
+    if personal:
+        delivery["base"] = worktree.personal_git(path, "rev-parse", "--verify", "HEAD").stdout.strip()
     cmd = _verify_command(repo_root, files) if verify else None
     if not verify:
         delivery.update(verified=None, verify_cmd="", verify_output="个人 Codex 交回的改动等待主人检查和运行测试")
@@ -232,7 +255,7 @@ def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id:
     else:
         message = delivery_commit_message(child_id, number, objective)
     landed = worktree.apply_diff_to_branch(repo_root, branch, diff, message,
-                                           **({"run_hooks": False} if personal else {}))
+                                           **({"run_hooks": False, "base": delivery["base"]} if personal else {}))
     if not landed.get("ok"):
         delivery["error"] = f"改动没能落到分支：{landed.get('error')}"
         return
@@ -268,6 +291,7 @@ def describe(delivery: Dict[str, Any], project: str) -> str:
     verified = delivery.get("verified")
     status = "通过" if verified is True else "没通过" if verified is False else "没跑"
     lines = [f"【交付】分支 {delivery.get('branch')}（{project} 仓库的本地分支，未推送、未合并）",
+             *([f"副本起点 {delivery['base'][:12]}"] if delivery.get("base") else []),
              *([f"提交 {delivery['head']}"] if delivery.get("head") else []),
              *([f"接着上一件的分支 {delivery['continues']} 改的：这个分支里也有那一件的改动，合这一个就够了；"
                 "不要那一件的话，先删掉那个分支再交代"] if delivery.get("continues") else []),

@@ -28,6 +28,7 @@ from ._common import (
     _current_profile,
     _error,
     _invitation_origin,
+    _local_personal_codex_owner,
     _local_setup,
     _local_setup_enabled,
     _members_call,
@@ -1928,8 +1929,9 @@ async def list_project_delivery_branches(
     project_name: str,
     request: Request,
     response: Response,
+    mainlineOnly: bool = False,
 ):
-    """列出已登记 Git 项目的本地分支（优先置顶 VortoOne / Codex 交付分支）。"""
+    """列出已登记 Git 项目的分支，或仅向本机所有者提供个人 Codex 的本地主线名。"""
     from src.agents.harness_review import list_project_branches
 
     root = _pkg()._root(org_id)
@@ -1937,6 +1939,21 @@ async def list_project_delivery_branches(
     response.headers["Cache-Control"] = "no-store"
     if not who.is_owner or not app_staff.owner_proof(request):
         return _error(403, "forbidden", "只有已认证的所有者能查看项目分支")
+    if mainlineOnly:
+        if not _local_personal_codex_owner(root, request):
+            return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+        def preview():
+            from subprocess import SubprocessError
+            from src.agents.codex_project_sync import mainline
+
+            try:
+                branch, _ = mainline(_resolve_registered_project_root(project_name))
+            except (OSError, ValueError, SubprocessError):
+                return {}  # Never substitute the checked-out branch or expose Git diagnostics.
+            return {"mainline": branch}
+
+        return await asyncio.to_thread(preview)
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
         return await asyncio.to_thread(list_project_branches, repo_root)

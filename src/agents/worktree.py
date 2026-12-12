@@ -276,7 +276,8 @@ def remove_worktree(repo_root, path, *, personal: bool = False) -> None:
     forget_worktree_binding(str(repo_root), path.name)
 
 
-def apply_diff_to_branch(repo_root, branch: str, diff: str, message: str, *, run_hooks: bool = True) -> dict:
+def apply_diff_to_branch(repo_root, branch: str, diff: str, message: str, *, run_hooks: bool = True,
+                         base: str = "HEAD") -> dict:
     """把 diff 应用到一个**新分支**并提交——用一次性 worktree，绝不碰主工作区/当前分支/main。
 
     返回 {ok, branch, error}。失败（apply/commit 出错）则删掉刚建的空分支，不留残留。
@@ -289,7 +290,7 @@ def apply_diff_to_branch(repo_root, branch: str, diff: str, message: str, *, run
         remove_worktree(repo_root, path, personal=not run_hooks)
     git = _git if run_hooks else personal_git
     checkout = () if run_hooks else ("--no-checkout",)
-    add = git(repo_root, "worktree", "add", *checkout, "-b", branch, str(path), "HEAD", check=False)
+    add = git(repo_root, "worktree", "add", *checkout, "-b", branch, str(path), base, check=False)
     if add.returncode != 0:
         return {"ok": False, "branch": branch, "error": (add.stderr or "worktree add 失败").strip()[:300]}
     ok = False
