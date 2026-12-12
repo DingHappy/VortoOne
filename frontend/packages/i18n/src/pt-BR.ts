@@ -6909,7 +6909,9 @@ export const ptBR = {
       tests: "Descobrir como rodar os testes",
       review: "Revisar o código e sugerir uma correção prioritária",
       available: "Trabalhos visíveis",
-      progress: "Confira o progresso aqui. Abra ou crie uma sessão para começar a desenvolver.",
+      develop: "Programar",
+      open: "Abrir sessão",
+      progress: "Consulte o progresso aqui. Para editar o código, abra uma sessão acima.",
       register: "Gerenciar projetos locais"
     },
     setup: {

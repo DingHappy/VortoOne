@@ -6956,7 +6956,9 @@ export const en = {
       tests: "Find out how to run the tests",
       review: "Review the code and suggest one fix to prioritize",
       available: "Visible work",
-      progress: "Check progress here. Open or create a session to start development.",
+      develop: "Start coding",
+      open: "Open session",
+      progress: "Ask about progress here. To edit code, open a session above.",
       register: "Manage local projects"
     },
     setup: {
