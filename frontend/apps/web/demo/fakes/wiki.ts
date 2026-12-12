@@ -350,6 +350,36 @@ export function createFakeWiki(ctx: MockContext, log: (method: string, ...args: 
         recentAudits: [],
       };
     },
+    embeddingSettings: async (orgId) => {
+      log("wiki.embeddingSettings", orgId);
+      return {
+        enabled: false,
+        provider: "ollama",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        model: "bge-m3",
+        credentialId: null,
+        autoIndex: true,
+      };
+    },
+    saveEmbeddingSettings: async (orgId, input) => {
+      log("wiki.saveEmbeddingSettings", orgId, input);
+      return {
+        enabled: Boolean(input.enabled),
+        provider: input.provider ?? "ollama",
+        baseUrl: input.baseUrl ?? "http://127.0.0.1:11434/v1",
+        model: input.model ?? "bge-m3",
+        credentialId: input.credentialId ?? null,
+        autoIndex: input.autoIndex ?? true,
+      };
+    },
+    ollamaModels: async (orgId, baseUrl) => {
+      log("wiki.ollamaModels", orgId, baseUrl);
+      return { reachable: false, baseUrl: baseUrl ?? "http://127.0.0.1:11434/v1", models: [], error: null };
+    },
+    rebuildIndex: async (orgId) => {
+      log("wiki.rebuildIndex", orgId);
+      return { indexed: 0, skipped: 0, failed: 0, totalChunks: 0, model: null };
+    },
     import: async (orgId, input) => {
       log("wiki.import", orgId, input);
       const list = await store(orgId);

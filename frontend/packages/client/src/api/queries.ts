@@ -200,6 +200,7 @@ import type {
   WifiPairing,
   WikiBulkFailed,
   WikiBulkTarget,
+  WikiEmbeddingSettings,
   WikiPage,
   WikiPageInput,
   WikiProjectImportInput,
@@ -5122,6 +5123,36 @@ export const useTeamPermissionsMatrix = (orgId: string, enabled = true) => {
     staleTime: 30_000,
   });
 };
+
+export const useWikiEmbeddingSettings = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["orgs", orgId, "wiki", "embedding-settings"] as const,
+    queryFn: () => api.wiki.embeddingSettings(orgId),
+    enabled,
+    staleTime: 30_000,
+  });
+};
+
+export function useSaveWikiEmbeddingSettings(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (input: Partial<WikiEmbeddingSettings>) => api.wiki.saveEmbeddingSettings(orgId, input),
+    onSuccess: (saved) => {
+      qc.setQueryData(["orgs", orgId, "wiki", "embedding-settings"], saved);
+    },
+  });
+}
+
+export function useRebuildWikiIndex(orgId: string) {
+  const api = useApi();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: () => api.wiki.rebuildIndex(orgId),
+  });
+}
 
 export function useWikiAction(orgId: string) {
   const api = useApi();

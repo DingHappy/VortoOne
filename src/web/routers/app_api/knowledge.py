@@ -755,9 +755,117 @@ async def wiki_reads(org_id: str, request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.top_reads())
 
 
+def _resolve_wiki_credential(root: str, credential_id: str) -> tuple[str, str] | None:
+    from src.web import app_credentials
+
+    try:
+        rows = app_credentials._read(root).get("credentials", [])
+    except Exception:  # noqa: BLE001
+        return None
+    for row in rows:
+        if row.get("id") == credential_id:
+            base = str(row.get("baseUrl") or row.get("base_url") or "").strip()
+            key = str(row.get("key") or row.get("secret") or "").strip()
+            if base:
+                return base, key
+    return None
+
+
 @router.get(_WIKI + "/search", member=member_auth.ALLOW)
-async def search_wiki(org_id: str, request: Request, q: str = ""):
-    return await _wiki_call(request, org_id, lambda wiki: wiki.search(q))
+async def search_wiki(org_id: str, request: Request, q: str = "", fulltext: bool = False):
+    if not fulltext:
+        return await _wiki_call(request, org_id, lambda wiki: wiki.search(q))
+
+    def run(wiki):
+        from src.workflow.wiki_embeddings import embed_texts, resolve_embedding_target
+
+        query_embedding = None
+        emb_model = None
+        if q.strip():
+            target = resolve_embedding_target(wiki.root, credential_resolver=_resolve_wiki_credential)
+            if target is not None:
+                base_url, api_key, model = target
+                try:
+                    vecs = embed_texts(base_url, api_key, model, [q.strip()], timeout=4.0)
+                    if vecs:
+                        query_embedding = vecs[0]
+                        emb_model = model
+                except Exception:  # noqa: BLE001 —— 无缝降级为纯 FTS5
+                    query_embedding = None
+                    emb_model = None
+        return wiki.search_fulltext(q, query_embedding=query_embedding, embedding_model=emb_model)
+
+    return await _wiki_call(request, org_id, run)
+
+
+@router.get(_WIKI + "/embedding-settings")
+async def get_wiki_embedding_settings(org_id: str, request: Request):
+    from src.workflow.wiki_embeddings import load_embedding_settings
+
+    def run(wiki):
+        if not wiki.reader.actor.is_owner:
+            raise WikiError(403, "forbidden", "只有所有者能查看 Wiki 语义向量配置")
+        return load_embedding_settings(wiki.root)
+
+    return await _wiki_call(request, org_id, run)
+
+
+@router.put(_WIKI + "/embedding-settings")
+async def save_wiki_embedding_settings_route(org_id: str, body: Dict[str, Any], request: Request):
+    from src.workflow.wiki_embeddings import save_embedding_settings
+
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能修改 Wiki 语义向量配置")
+
+    def run(wiki):
+        if not wiki.reader.actor.is_owner:
+            raise WikiError(403, "forbidden", "只有所有者能修改 Wiki 语义向量配置")
+        try:
+            saved = save_embedding_settings(wiki.root, body)
+        except ValueError as error:
+            raise WikiError(400, "invalid", str(error))
+        from src.gateway.audit import append_audit
+        append_audit(
+            wiki.root,
+            {
+                "category": "wiki_permission",
+                "decision": "allowed",
+                "operation": "更新 Wiki 语义向量配置",
+                "target": f"{saved['provider']}:{saved['model']} ({'on' if saved['enabled'] else 'off'})",
+                "initiator": wiki.reader.actor.id,
+            },
+            durable=True,
+        )
+        return saved
+
+    return await _wiki_call(request, org_id, run)
+
+
+@router.get(_WIKI + "/embedding/ollama-models")
+async def list_wiki_ollama_models(org_id: str, request: Request, baseUrl: str = "http://127.0.0.1:11434"):
+    from src.workflow.wiki_embeddings import probe_ollama_models
+
+    def run(wiki):
+        if not wiki.reader.actor.is_owner:
+            raise WikiError(403, "forbidden", "只有所有者能探测本机 Ollama 模型")
+        return probe_ollama_models(baseUrl)
+
+    return await _wiki_call(request, org_id, run)
+
+
+@router.post(_WIKI + "/index/rebuild")
+async def rebuild_wiki_index(org_id: str, request: Request):
+    from src.workflow.wiki_embeddings import rebuild_wiki_embeddings
+
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能重建 Wiki 索引")
+
+    def run(wiki):
+        if not wiki.reader.actor.is_owner:
+            raise WikiError(403, "forbidden", "只有所有者能重建 Wiki 索引")
+        return rebuild_wiki_embeddings(wiki.root, credential_resolver=_resolve_wiki_credential)
+
+    return await _wiki_call(request, org_id, run)
 
 
 @router.get(_WIKI + "/folder-audience")

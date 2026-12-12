@@ -36,6 +36,7 @@ import { useOrg } from "@/components/org-context";
 import { WikiGraphView } from "@/components/WikiGraph";
 import { ObsidianMark } from "@/components/wiki/ObsidianMark";
 import { WikiAudienceDialog } from "@/components/wiki/WikiAudience";
+import { WikiEmbeddingSettingsDialog } from "@/components/wiki/WikiEmbeddingSettingsDialog";
 import { WikiProjectImportDialog } from "@/components/wiki/WikiProjectImportDialog";
 import { WikiBulkAgentsDialog, WikiBulkDeleteDialog, WikiTrash } from "@/components/wiki/WikiBulk";
 import { useVaultDrop, VaultDropOverlay, WikiImportDialog } from "@/components/wiki/WikiImport";
@@ -611,6 +612,7 @@ function HomeHead({
   const { org } = useOrg();
   const isOwner = !org.deletion && org.role === "owner";
   const [projectImportOpen, setProjectImportOpen] = useState(false);
+  const [embeddingOpen, setEmbeddingOpen] = useState(false);
   return (
     <>
       <PageHeader
@@ -628,9 +630,14 @@ function HomeHead({
             {can(org, "edit_wiki") && !empty && (
               <>
                 {isOwner && (
-                  <Button icon="drive" onClick={() => setProjectImportOpen(true)}>
-                    {zh ? "导入项目文档" : "Import project"}
-                  </Button>
+                  <>
+                    <Button icon="search" onClick={() => setEmbeddingOpen(true)}>
+                      {zh ? "检索设置" : "Search AI"}
+                    </Button>
+                    <Button icon="drive" onClick={() => setProjectImportOpen(true)}>
+                      {zh ? "导入项目文档" : "Import project"}
+                    </Button>
+                  </>
                 )}
                 <Button icon="upload" onClick={onImport}>
                   {t("wiki.import.short")}
@@ -645,6 +652,7 @@ function HomeHead({
         }
       />
       {projectImportOpen && <WikiProjectImportDialog onClose={() => setProjectImportOpen(false)} />}
+      {embeddingOpen && <WikiEmbeddingSettingsDialog onClose={() => setEmbeddingOpen(false)} />}
     </>
   );
 }
