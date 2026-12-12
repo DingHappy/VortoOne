@@ -1,5 +1,6 @@
 import { useAuthConfig, useRemoteAccess, useUpdateRemoteAccess } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
+import { inviteLinkDestination } from "@vortoone/client/lib/invite-start";
 import { Button, Dialog, DialogBody, Input } from "@vortoone/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -62,11 +63,18 @@ function DirectAddress({ onDirect, onSaving }: { onDirect: () => void; onSaving:
     return <p role="alert">{zh ? "已有隧道配置。请先在「设置 → 设备」检查，避免替换现有隧道。"
       : "A tunnel is configured. Check Settings → Devices before replacing it."}</p>;
   }
+  const address = origin.trim();
+  // Parse bare hosts for the local-address hint without changing what gets saved.
+  const bareHost = /^[\da-f.]*:[\da-f.:]*:[\da-f.:]*$/i.test(address) ? `[${address}]` : address;
+  const destination = inviteLinkDestination(address) ??
+    inviteLinkDestination(`https://${bareHost}`);
+  const local = destination?.local === true;
   const save = async () => {
+    if (!address || local) return;
     setError("");
     onSaving(true);
     try {
-      await update.mutateAsync({ mode: "custom", publicOrigin: origin.trim(), startTunnel: false });
+      await update.mutateAsync({ mode: "custom", publicOrigin: address, startTunnel: false });
       const current = await config.refetch();
       if (current.isSuccess && current.data.hasPublicInviteOrigin) onDirect();
       else setError(zh ? "请在「设置 → 设备」核对当前直连地址。" : "Check the direct address in Settings → Devices.");
@@ -80,13 +88,15 @@ function DirectAddress({ onDirect, onSaving }: { onDirect: () => void; onSaving:
     <>
       <Input aria-label={zh ? "工作空间 HTTPS 地址" : "Workspace HTTPS address"}
         placeholder="https://team.example.com" value={origin} disabled={update.isPending}
-        onChange={(e) => setOrigin(e.target.value)} />
+        aria-invalid={local} onChange={(e) => { setOrigin(e.target.value); setError(""); }} />
       <p className="small muted">{zh ? "仅填写由你控制、已能访问此工作空间的 HTTPS 地址，可含端口。保存后将用于后续邀请，不会自动配置网络。"
         : "Use a working HTTPS origin you control, optionally with a port. Saving sets future invite links and does not configure your network."}</p>
       {remote.data.platformLinked && <p className="small muted">{zh ? "此工作空间已单独绑定手机目录，保存时也会更新目录地址。"
         : "The existing mobile directory binding will also be updated."}</p>}
-      {error && <p role="alert">{error}</p>}
-      <Button size="sm" variant="primary" disabled={!origin.trim() || update.isPending} onClick={() => void save()}>
+      {local ? <p role="alert">{zh ? "这个地址只能在本机使用，请填写对方可访问的 HTTPS 地址"
+        : "This address only works on this device. Enter an HTTPS address the other person can reach."}</p>
+        : error && <p role="alert">{error}</p>}
+      <Button size="sm" variant="primary" disabled={!address || local || update.isPending} onClick={() => void save()}>
         {zh ? "保存地址并继续邀请" : "Save and continue"}
       </Button>
     </>
