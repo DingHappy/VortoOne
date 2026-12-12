@@ -11,12 +11,14 @@ import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions"
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 
-export function ChannelCodexDelivery({ source, cardId, agentId, accepted, historical }: {
+export function ChannelCodexDelivery({ source, cardId, agentId, accepted, historical, inline, summary }: {
   source: Extract<Issue["source"], { type: "message" }>;
   cardId: string;
   agentId?: string;
   accepted?: boolean;
   historical?: boolean;
+  inline?: boolean;
+  summary?: string;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -29,20 +31,26 @@ export function ChannelCodexDelivery({ source, cardId, agentId, accepted, histor
   </Link>;
   return (
     <section className="issue-codex-delivery">
-      <strong>{agent && <>{agent.name} · </>}{t("channelMessageTask.codexRun")}</strong>
+      {!inline && <strong>{agent && <>{agent.name} · </>}{t("channelMessageTask.codexRun")}</strong>}
       {!historical && (
-        <p className="small muted">{t(accepted ? "channelMessageTask.codexAccepted" : "channelMessageTask.codexReview")}</p>
+        <p className="small muted">{t(accepted ? "channelMessageTask.codexAccepted" :
+          inline ? "channelMessageTask.reviewScope" : "channelMessageTask.codexReview")}</p>
       )}
       {local
         ? <LocalReceipt key={cardId} channelId={source.channelId} cardId={cardId} historical={historical}
-            threadLink={threadLink} />
-        : threadLink}
+            inline={inline} threadLink={inline ? null : threadLink} />
+        : !inline && threadLink}
+      {!inline && summary && <details className="small">
+        <summary>{t("channelMessageTask.deliveryRef")}</summary>
+        <code dir="ltr">{summary}</code>
+      </details>}
     </section>
   );
 }
 
 // Native identifiers and patches are deliberately absent from every shared board/card payload.
-function LocalReceipt({ channelId, cardId, historical, threadLink }: {
+function LocalReceipt({ channelId, cardId, historical, threadLink, inline }: {
+  inline?: boolean;
   channelId: string;
   cardId: string;
   historical?: boolean;
@@ -65,7 +73,7 @@ function LocalReceipt({ channelId, cardId, historical, threadLink }: {
   return <>
     {visible && run.isPending && <p className="small muted" role="status">{t("common.loading")}</p>}
     {visible && run.isError && <Alert>{errorText(t, run.error, i18n.language)}</Alert>}
-    {visible && data && <ChannelCodexChecks receipt={data} />}
+    {visible && data && <ChannelCodexChecks receipt={data} inline={inline} />}
     <div className="issue-channel-review__actions">
       {(expanded || !visible || data) && <Button size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {t(expanded ? "channelMessageTask.hideRun" : "channelMessageTask.showRun")}

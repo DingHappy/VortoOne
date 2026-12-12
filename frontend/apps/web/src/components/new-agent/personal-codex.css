@@ -1,3 +1,58 @@
+.codex-message-choice {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px 0;
+  gap: 3px;
+}
+.codex-message-choice button,
+.codex-choice-scope button {
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.codex-message-choice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.codex-message-choice button:hover, .codex-message-choice__trigger:focus-visible { background: var(--sunken); }
+.codex-message-choice__trigger strong { color: var(--ink); font-weight: 550; max-width: 9em; }
+.codex-message-choice__trigger span,
+.codex-message-choice__trigger strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.codex-message-choice__trigger small,
+.codex-message-choice__trigger svg,
+.codex-message-choice__reset { flex: none; }
+.codex-message-choice[data-once="true"] .codex-message-choice__trigger {
+  color: var(--agent);
+  background: var(--agent-soft);
+}
+.codex-message-choice__trigger small { font-size: 12px; font-weight: 550; }
+.codex-choice-scope {
+  display: flex;
+  gap: 3px;
+  background: var(--sunken);
+  padding: 3px;
+  border-radius: 10px;
+}
+.codex-choice-scope button { flex: auto; font-size: 14px; overflow-wrap: anywhere; }
+.codex-choice-scope button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: 0 1px 3px var(--line2);
+}
+.codex-choice-scope button:focus-visible, .codex-message-choice button:focus-visible {
+  outline: 2px solid var(--agent);
+}
 .personal-codex-scopes {
   display: grid;
   gap: var(--space-2);

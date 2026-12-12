@@ -6,6 +6,7 @@ import type {
   Agent,
   AgentQuestion,
   Approval,
+  ChannelCodexOverride,
   ArtifactRef,
   Channel,
   HeldPlace,
@@ -355,6 +356,7 @@ import {
   MissionEphemeral,
   MissionLinkCard,
 } from "@/components/missions/MissionCards";
+import { deliveryMessageText } from "@/components/specs/delivery-review";
 import { SpecCardView, specCardRef } from "@/components/specs/SpecCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
@@ -407,6 +409,8 @@ import {
 import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { BarAlsoTyping, BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { addMention, codexMention, withCodexHandle } from "@/chat/codex-mention";
+import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
 import { ChannelProjectProgress } from "@/components/ChannelProjectProgress";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
@@ -2269,7 +2273,16 @@ function ChannelView({
   const failedAttachment = files.some((f) => f.status === "failed");
   const filesBlockSend = !missionReply && (uploading || failedAttachment);
   const overDraftLimit = draftLength > draftLimit;
+  const [once, setOnce] = useState<ChannelCodexOverride>();
+  const allowsChoice = teamAssistant && isLocalCodexOwner(org.role) && !chrome?.task &&
+    !chrome?.dmAgentId && !chrome?.dmPersonId && !missionReply && !showPersonIntent && !files.length;
+  const target = allowsChoice ? codexMention(draft, channelAgents, channelPeople) : undefined;
+  const scoped = target && once?.agentId === target.id ? once : undefined;
+  useEffect(() => {
+    if (once && once.agentId !== target?.id) setOnce(undefined);
+  }, [target?.id, once]);
   const showsAssignmentRecommendation =
+    !target &&
     teamChannel &&
     !thread &&
     !chrome?.dmAgentId &&
@@ -2328,7 +2341,9 @@ function ChannelView({
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
     // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
     reservingSend.current = true;
-    send(text, thread ? thread.id : null, meta, {
+    const recipient = allowsChoice ? codexMention(text, channelAgents, channelPeople) : undefined;
+    send(recipient ? withCodexHandle(text, recipient) : text, thread ? thread.id : null, meta, {
+      ...(scoped && recipient?.id === scoped.agentId && { codexOverride: scoped }),
       ...(opts?.interrupt && { steer: "now" }),
       ...(personRequest && { personRequests: [{
         personId: personRequest.personId,
@@ -2338,6 +2353,7 @@ function ChannelView({
       onReserved: () => {
         reservingSend.current = false;
         editor.confirmSend(submitted);
+        setOnce(undefined);
         setMentionTarget(null);
         setQuote((current) => current === submittedQuote ? null : current);
         dropFiles((file) => !submittedFiles.has(file.key));
@@ -2570,7 +2586,7 @@ function ChannelView({
   };
   latestActions.current = {
     insertMention: (handle) => {
-      setDraft((d) => `${d.trim() ? `${d.trim()} ` : ""}@${handle} `);
+      setDraft((d) => addMention(d, handle));
       composer.current?.focus();
     },
     retry: (local) => {
@@ -3064,7 +3080,7 @@ function ChannelView({
                         ) : (
                           <>
                             <Composer
-                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent ? (
+                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent || target ? (
                                 <>
                                   {quote ? (
                                     <QuoteBar
@@ -3086,6 +3102,10 @@ function ChannelView({
                                       text={draft.trim()}
                                     />
                                   ) : undefined}
+                                  {target && (
+                                    <PersonalCodexModelButton key={target.id} agent={target}
+                                      message={{ choice: scoped, set: value => setOnce(value && { ...value, agentId: target.id }) }} />
+                                  )}
                                   {mentionTargetOf && showPersonIntent && (
                                     <PersonMentionIntent
                                       target={mentionTargetOf}
@@ -4666,7 +4686,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   );
   const said = reminderBody(stopped.body, m.meta);
   // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended).
-  const body = m.longWork ? workAnchorBody(t, said, m.meta, m.longWork) : said;
+  const body = m.longWork ? workAnchorBody(t, said, m.meta, m.longWork) : deliveryMessageText(m, said);
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's pick on a choice card (ADR 0124): one compact line.
   const choiceReply = Boolean(m.meta?.choiceReply);

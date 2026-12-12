@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { useOrg } from "@/components/org-context";
+import "@/pages/issues.css";
 
 function InvitePeer({ source, author, busy, invite }: {
   source: Extract<Issue["source"], { type: "message" }>;
@@ -42,7 +43,11 @@ function InvitePeer({ source, author, busy, invite }: {
   );
 }
 
-export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMessageTaskDispatch }) {
+export function ChannelWorkReview({ issue, run, inline }: {
+  issue: Issue;
+  run: ChannelMessageTaskDispatch;
+  inline?: { requestChanges?: () => void };
+}) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
@@ -76,10 +81,10 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
   const canPeerReview = run.canPeerReview ?? (!run.managedCodex && run.canRequestChanges);
   return (
     <div className="issue-channel-review">
-      <p className="small muted">
+      {!inline && <p className="small muted">
         {revision && <>v{revision} · </>}
         {run.projectWork ? t(`projectProgress.${run.projectWork.phase}`) : t(`channelMessageTask.dispatch.${run.state}`)}
-      </p>
+      </p>}
       {run.projectWork && issue.source.type === "message" && (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
           params={{ orgId: org.id, threadId: issue.source.threadId || issue.source.messageId }}>
@@ -93,11 +98,11 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
           {t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}
         </Link>
       ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
-      {run.result && <p className="issue-channel-result">{run.result}</p>}
+      {run.result && !run.channelDeliveryId && <p className="issue-channel-result">{run.result}</p>}
       {run.channelDeliveryId && issue.source.type === "message" && (
         <ChannelCodexDelivery source={issue.source} cardId={run.channelDeliveryId}
           agentId={run.authorAgentId ?? (issue.assignee?.type === "agent" ? issue.assignee.id : undefined)}
-          accepted={run.reviewState === "accepted"} />
+          accepted={run.reviewState === "accepted"} inline={!!inline} summary={run.result} />
       )}
       {run.artifact && <ReviewArtifact artifact={run.artifact} />}
       {run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
@@ -118,6 +123,11 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
               <Button size="sm" variant="primary" disabled={busy || remaining > 0}
                 onClick={() => decision.mutate({ ...target, action: "accept" })}>
                 {t("channelMessageTask.accept", { revision })}
+              </Button>
+            )}
+            {!form && run.canAccept && inline?.requestChanges && (
+              <Button size="sm" disabled={busy} onClick={inline.requestChanges}>
+                {t("channelMessageTask.requestInThread")}
               </Button>
             )}
             {!form && !peer && canPeerReview && (

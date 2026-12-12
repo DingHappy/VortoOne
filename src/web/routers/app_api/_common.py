@@ -271,7 +271,8 @@ def _member_dm(request: Request, org_id: str, channel_id: str):
 
 
 async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any], *,
-                               replayed: bool = False, skip: Optional[str] = None) -> None:
+                               replayed: bool = False, skip: Optional[str] = None,
+                               codex_override: dict[str, str] | None = None) -> None:
     """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
     留在事件循环线程：派活要把任务登记进执行池。"""
     root = _pkg()._root(org_id)
@@ -281,13 +282,17 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
     try:
         service = app_channels.channels(root)
         handles = app_channel_agents.mentioned(root, service, actor, channel_id, message.get("body") or "")
+        if codex_override:
+            # Never route a pinned request to a different agent if the roster changed after posting.
+            handles = [h for h in handles if views.member_agent_id(root, h) == codex_override["agentId"]]
         if MAIN_CHANNEL_AGENT in handles:
             app_channel_agents.call(root, service, actor, channel_id, message, handles=[MAIN_CHANNEL_AGENT])
         # skip：话题目标正在推进时负责的 agent（它下一步会读到这条，不另派一件）
         staff = [handle for handle in handles if handle not in (MAIN_CHANNEL_AGENT, skip)]
         if staff:
             await _pkg()._dispatch_ready(root)
-            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff, replayed=replayed)
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff, replayed=replayed,
+                                    codex_override=codex_override)
     except Exception:  # noqa: BLE001 —— 消息已存好，叫 agent 失败不能让发消息报错
         logging.getLogger(__name__).warning("频道里叫 agent 失败", exc_info=True)
 
@@ -625,6 +630,29 @@ async def _lifecycle(request: Request, action):
         return _error(422, "invalid", str(error))
     except OSError:
         return _error(409, "unavailable", "agent 登记暂时写不了")
+
+
+class _PersonalCodexModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model: str = Field(max_length=80)
+    effort: str = Field(default="", max_length=12)
+
+
+def _personal_codex_catalog():
+    from src.agents.external_workers import personal_codex_default, personal_codex_models
+
+    models = personal_codex_models()
+    configured = personal_codex_default(models)
+    return {"models": models, **({"cliDefault": configured} if configured else {})}
+
+
+def _check_codex_choice(choice, catalog):
+    model = choice.model or catalog.get("cliDefault", {}).get("model")
+    selected = next((row for row in catalog["models"] if row["id"] == model), None)
+    if choice.model and selected is None:
+        raise ValueError("请选择本机 Codex CLI 提供的模型")
+    if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
+        raise ValueError("请选择该模型支持的推理强度")
 
 
 def _local_personal_codex_owner(root: str, request: HTTPConnection) -> bool:

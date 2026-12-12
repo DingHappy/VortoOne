@@ -107,6 +107,7 @@ def _work_view(context):
     work = context["facts"]["work"]
     return {key: work[key] for key in ("id", "number", "title", "status")} | {
         **work["source"], "threadId": context["target"]["threadId"],
+        "assignee": work.get("assignee"), "updatedAt": work.get("updatedAt"),
         "version": context["version"], "evidenceVersion": context["evidenceVersion"],
     }
 

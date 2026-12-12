@@ -167,7 +167,17 @@ function PersonalCodexUsageSection({ agentId, placement }: { agentId: string; pl
 }
 
 /** Personal Codex takes its model options from the local Codex account. */
-export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+interface MessageModel {
+  choice?: PersonalCodexModelChoice;
+  set: (choice?: PersonalCodexModelChoice) => void;
+}
+
+export function PersonalCodexModelDialog({ agentId, onClose, message }: {
+  agentId: string;
+  onClose: () => void;
+  message?: MessageModel & { name: string };
+}) {
+  const [oneOff, setOneOff] = useState(Boolean(message));
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
@@ -186,13 +196,14 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
   const [picked, setPicked] = useState<PersonalCodexModelChoice>();
   const savedModel = catalog.data?.model ?? "";
   const savedEffort = catalog.data?.effort ?? "";
-  const choice = picked ?? { model: savedModel, effort: savedEffort };
+  const choice = picked ?? message?.choice ?? { model: savedModel, effort: savedEffort };
   const { valid } = codexModelSelection(catalog.data, choice);
   const save = useMutation({
     mutationFn: (choice: PersonalCodexModelChoice) => api.agents.setPersonalCodexModel(org.id, agentId, choice),
     meta: { silent: true },
     retry: false,
     onSuccess: (updated) => {
+      message?.set();
       qc.setQueryData(queryKey, updated);
       for (const queryKey of [
         keys.agents(org.id), keys.agentBrain(org.id, agentId),
@@ -203,8 +214,18 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
       onClose();
     },
   });
+  const changed = choice.model !== savedModel || choice.effort !== savedEffort;
   const canSave = localOwner && ready && !preflight.isFetching && !catalog.isFetching && catalog.isSuccess &&
-    (choice.model !== savedModel || choice.effort !== savedEffort) && valid && !save.isPending;
+    (oneOff ? changed || !!message?.choice : changed) && valid && !save.isPending;
+  const apply = () => {
+    if (!canSave) return;
+    if (message && oneOff) {
+      message.set(changed ? { model: choice.model, effort: choice.effort } : undefined);
+      onClose();
+    } else {
+      save.mutate({ model: choice.model, effort: choice.effort });
+    }
+  };
   const close = () => { if (!save.isPending) onClose(); };
 
   if (!localOwner) return <PersonalCodexConnectionDialog onClose={onClose} />;
@@ -213,9 +234,9 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
       open
       onOpenChange={(open) => { if (!open) close(); }}
       title={t("personalCodex.model.title")}
-      description={t("personalCodex.setup.modelScope")}
+      description={oneOff ? t("projectProgress.scopeHelp") : t("personalCodex.setup.modelScope")}
       closeLabel={t("common.close")}
-      unsaved={save.isPending || canSave}
+      unsaved={save.isPending || (!!picked && canSave)}
       width={450}
     >
       <DialogBody>
@@ -225,7 +246,15 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
           <SettingNote icon="alert" live>{errorText(t, catalog.error, i18n.language)}</SettingNote>
         )}
         {ready && catalog.isSuccess && (
-          <PersonalCodexModelFields catalog={catalog.data} choice={choice} onChange={setPicked} disabled={save.isPending} />
+          <>
+            {message && <div className="codex-choice-scope" role="group" aria-label={t("personalCodex.model.title")}>
+              <button type="button" disabled={save.isPending} aria-pressed={oneOff}
+                onClick={() => setOneOff(true)}>{t("projectProgress.once")}</button>
+              <button type="button" disabled={save.isPending} aria-pressed={!oneOff}
+                onClick={() => setOneOff(false)}>{t("projectProgress.defaults", { name: message.name })}</button>
+            </div>}
+            <PersonalCodexModelFields catalog={catalog.data} choice={choice} onChange={setPicked} disabled={save.isPending} />
+          </>
         )}
         {save.isError && <p role="alert" className="ac-field__error">{errorText(t, save.error, i18n.language)}</p>}
       </DialogBody>
@@ -236,8 +265,8 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
         </Button>
         <Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
         {ready && catalog.isSuccess ? (
-          <Button variant="primary" disabled={!canSave} loading={save.isPending} onClick={() => save.mutate(choice)}>
-            {t("common.save")}
+          <Button variant="primary" disabled={!canSave} loading={save.isPending} onClick={apply}>
+            {oneOff ? t("projectProgress.applyOnce") : message ? t("projectProgress.saveDefault") : t("common.save")}
           </Button>
         ) : null}
       </DialogFooter>
@@ -245,7 +274,7 @@ export function PersonalCodexModelDialog({ agentId, onClose }: { agentId: string
   );
 }
 
-export function PersonalCodexModelButton({ agent }: { agent: Agent }) {
+export function PersonalCodexModelButton({ agent, message }: { agent: Agent; message?: MessageModel }) {
   const { org, me } = useOrg();
   const { t } = useTranslation();
   const api = useApi();
@@ -259,10 +288,29 @@ export function PersonalCodexModelButton({ agent }: { agent: Agent }) {
     retry: false,
   });
   if (!local) return null;
-  const selection = data && codexModelSelection(data, data);
-  const name = selection?.selected?.label || data?.model || agent.brain?.model || t("personalCodex.model.default");
-  const current = [name, data?.effort || selection?.defaultEffort].filter(Boolean).join(" · ");
+  const choice = message?.choice ?? data;
+  const selection = choice && codexModelSelection(data, choice);
+  const name = selection?.selected?.label || choice?.model || (!choice && agent.brain?.model) || t("personalCodex.model.default");
+  const effort = choice?.effort || selection?.defaultEffort;
+  const level = effort && t(`personalCodex.effort.level.${effort}`, { defaultValue: effort });
+  const current = [name, level || (message && t("personalCodex.effort.default"))].filter(Boolean).join(" · ");
   const title = t("personalCodex.setup.changeModel", { model: current });
+  if (message) return (
+    <div className="codex-message-choice" data-once={Boolean(message.choice)}>
+      <button type="button" className="codex-message-choice__trigger" aria-haspopup="dialog" aria-expanded={open}
+        title={message.choice ? t("projectProgress.oneHint") : title} onClick={() => setOpen(true)}>
+        <BrainIcon kind="codex" size={14} />
+        <strong>{agent.name}</strong>
+        <span>{current}</span>
+        {message.choice && <small>{t("projectProgress.once")}</small>}
+        <Icon name="chevronDown" size={14} />
+      </button>
+      {message.choice && <button className="codex-message-choice__reset" type="button"
+        aria-label={t("projectProgress.resetChoice")} title={t("projectProgress.resetChoice")}
+        onClick={() => message.set()}><Icon name="close" size={14} /></button>}
+      {open && <PersonalCodexModelDialog agentId={agent.id} message={{ ...message, name: agent.name }} onClose={() => setOpen(false)} />}
+    </div>
+  );
   return (
     <>
       <button

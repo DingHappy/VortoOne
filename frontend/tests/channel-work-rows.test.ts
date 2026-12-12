@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ChannelBoardItem } from "../packages/client/src/api/types";
+import { channelWorkRows } from "../packages/client/src/lib/channel-work-rows";
+import { addMention, codexMention, withCodexHandle } from "../apps/web/src/chat/codex-mention";
+
+const row = {
+  id: "a", state: "in_review", title: "Cover the progress row", kind: "assignment",
+  issueNumber: 3, deliveryRevision: 2, updatedAt: "2026-12-12", messageId: "m", assigneeName: "Alex",
+} satisfies ChannelBoardItem;
+const active = { issueNumber: 3, title: row.title, agentId: "alex", phase: "working" as const };
+
+test("rework keeps one row and replaces the previous review immediately", () => {
+  assert.deepEqual(channelWorkRows([active], [row]), [active]);
+  assert.deepEqual(channelWorkRows([], [row]), [
+    { issueNumber: 3, phase: "review", revision: 2, title: row.title, assigneeName: "Alex" },
+  ]);
+  for (const state of ["done","canceled","in_progress","paused","todo","failed"] as const) {
+    assert.deepEqual(channelWorkRows([], [{ ...row, state }]), []);
+  }
+  assert.deepEqual(channelWorkRows([], [{ ...row, deliveryRevision: undefined }]), []);
+});
+
+test("topics show only deliveries for their own root or replies", () => {
+  assert.equal(channelWorkRows([], [row], "m").length, 1);
+  assert.equal(channelWorkRows([], [{ ...row, threadId: "t" }], "t").length, 1);
+  assert.equal(channelWorkRows([], [{ ...row, threadId: "t" }], "m").length, 0);
+  assert.equal(channelWorkRows([], [row], "other").length, 0);
+});
+
+const alex = { handle: "alex", id: "agent-alex", personalCodex: true };
+test("the channel picker follows a single unambiguous Codex recipient", () => {
+  for (const text of ["@Alex fix", "fix @alex", "@Alex @alex"]) assert.equal(codexMention(text, [alex], []), alex);
+  for (const text of ["email@alex", "@Alex.Work", "@alex @qa", "`@alex`", ""]){
+    assert.equal(codexMention(text, [alex], []), undefined);
+  }
+  assert.equal(codexMention("@alex", [alex], [{ handle: "alex" }]), undefined);
+  assert.equal(codexMention("@alex", [{ ...alex, canTalk: false }], []), undefined);
+  assert.equal(codexMention("@alex", [{ ...alex, personalCodex: false }], []), undefined);
+  assert.equal(codexMention("@alex", [alex, { ...alex, id: "ambiguous" }], []), undefined);
+});
+test("rework preserves drafts, literal code, addresses and existing mentions", () => {
+  const text = "Review @AlEx and `@Alex`, x@Alex, @Alex.Repo\n```js\n@Alex\n```";
+  assert.equal(withCodexHandle(text, alex), text.replace("@AlEx", "@alex"));
+  assert.equal(addMention(text, "alex"), text);
+  assert.equal(addMention("Please check\n", "alex"), "Please check\n@alex ");
+  assert.equal(addMention("", "alex"), "@alex ");
+});

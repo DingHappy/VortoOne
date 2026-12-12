@@ -67,6 +67,7 @@ import type {
   MentionRequest,
   MentionRequestDetail,
   MentionRequestMutation,
+  ChannelCodexOverride,
   PersonRequestIntent,
   WorkProgressPolicy,
   WorkProgressResult,
@@ -1019,6 +1020,7 @@ export interface ApiClient {
         /** Quote reply: the message this one answers (the server stores `meta.replyTo`). */
         replyTo?: string;
         personRequests?: PersonRequestIntent[];
+        codexOverride?: ChannelCodexOverride;
         /** Uploaded files (artifact ids): the server stores `meta.artifacts`. */
         attachments?: string[];
         /** Sent from the thread panel ("Responder"), with `threadId`: the thread gets `openedByReplyAt`. */

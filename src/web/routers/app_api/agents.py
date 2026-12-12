@@ -21,6 +21,9 @@ from ._common import (
     _AgentChannels,
     _NOT_MEMBER,
     _ORG,
+    _PersonalCodexModel,
+    _check_codex_choice,
+    _personal_codex_catalog,
     _body,
     _channel_agent,
     _channel_member_handle,
@@ -338,23 +341,6 @@ class _PersonalCodexCreate(BaseModel):
     project: str = Field(default="", max_length=100)
     model: str = Field(default="", max_length=80)
     effort: str = Field(default="", max_length=12)
-
-
-def _personal_codex_catalog():
-    from src.agents.external_workers import personal_codex_default, personal_codex_models
-
-    models = personal_codex_models()
-    configured = personal_codex_default(models)
-    return {"models": models, **({"cliDefault": configured} if configured else {})}
-
-
-def _check_codex_choice(choice, catalog):
-    model = choice.model or catalog.get("cliDefault", {}).get("model")
-    selected = next((row for row in catalog["models"] if row["id"] == model), None)
-    if choice.model and selected is None:
-        raise ValueError("请选择本机 Codex CLI 提供的模型")
-    if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
-        raise ValueError("请选择该模型支持的推理强度")
 
 
 @router.get(_ORG + "/personal-codex-agent")
@@ -787,12 +773,6 @@ async def personal_codex_session(org_id: str, agent_id: str, request: Request, s
         return _no_store({"threadId": None if session.managed() else session.thread_id(), "running": running})
 
     return await _lifecycle(request, run)
-
-
-class _PersonalCodexModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    model: str = Field(max_length=80)
-    effort: str = Field(default="", max_length=12)
 
 
 async def _personal_codex_model(org_id: str, agent_id: str, request: Request,

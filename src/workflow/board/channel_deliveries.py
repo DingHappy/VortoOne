@@ -147,7 +147,8 @@ def delivery_work(root: str, card_id: str) -> dict | None:
                    and where.get("actorId") == link["review_actor_id"] == workspace_owner_id(root)
                    and where.get("ownerIdentity") == ensure_home_identity(root))
     accepted = current and link["state"] == "done" and task.collaboration.get("review") == "accepted"
-    return {"issueId": link["issue_id"], "issueNumber": link["number"], "revision": link["revision"],
+    return {"issueId": link["issue_id"], "issueNumber": link["number"], "title": link["title"],
+            "revision": link["revision"],
             "current": current, "state": link["state"], "accepted": accepted}
 
 

@@ -1,0 +1,213 @@
+.codex-focus {
+  container: codex-focus / inline-size;
+  display: grid;
+  gap: var(--space-6);
+  width: min(100%, 54rem);
+  margin: var(--space-3) auto;
+  overflow-wrap: anywhere;
+}
+
+.codex-focus h2,
+.codex-focus p {
+  margin: 0;
+}
+
+.codex-focus__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.codex-focus__toolbar h2 {
+  font-size: 1.25rem;
+  letter-spacing: -.015em;
+}
+
+.codex-focus__toolbar p {
+  margin-block-start: var(--space-1);
+}
+
+.codex-focus__toolbar a {
+  text-decoration: none;
+}
+
+.codex-focus__empty {
+  color: var(--ink-muted);
+  line-height: 1.6;
+}
+
+.codex-focus__group {
+  min-width: 0;
+  --focus-accent: var(--ink-muted);
+}
+
+.codex-focus__group[data-group="attention"] { --focus-accent: var(--warn); }
+.codex-focus__group[data-group="active"] { --focus-accent: var(--agent); }
+.codex-focus__group[data-group="recent"] { --focus-accent: var(--ok); }
+
+.codex-focus__group h2,
+.codex-focus summary,
+.codex-focus__action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.codex-focus__group h2,
+.codex-focus__group > summary {
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+.codex-focus__group h2 > .ac-icon,
+.codex-focus__group[data-group="attention"] .codex-focus__action {
+  color: var(--focus-accent);
+}
+
+.codex-focus__count {
+  color: var(--ink-muted);
+  font-size: .8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-focus ul {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+
+.codex-focus li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  padding: var(--space-1);
+}
+
+.codex-focus li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.codex-focus__link {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 2.5rem;
+  min-width: 0;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  padding: var(--space-2);
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.codex-focus__link + .codex-focus__link,
+.codex-focus__related {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.codex-focus__number,
+.codex-focus__link > .ac-icon {
+  color: var(--ink-muted);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-focus__title {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-size: .9375rem;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.codex-focus__action {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  font-size: .8125rem;
+  font-weight: 550;
+  gap: var(--space-1);
+}
+
+.codex-focus summary {
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  min-height: 2rem;
+}
+
+.codex-focus summary::-webkit-details-marker { display: none; }
+.codex-focus details[open] > summary .ac-icon:last-of-type { transform: rotate(90deg); }
+
+.codex-focus__group details > summary,
+.codex-focus__start.ac-btn {
+  color: var(--ink-muted);
+  font-size: .8125rem;
+  padding-inline: var(--space-2);
+}
+
+.codex-focus__related {
+  order: 1;
+  padding-inline-start: var(--space-3);
+  box-sizing: border-box;
+}
+
+.codex-focus a.codex-focus__link:hover,
+.codex-focus summary:hover {
+  text-decoration: none;
+  background: var(--plate-soft);
+  color: var(--ink);
+}
+
+.codex-focus__link:focus-visible,
+.codex-focus summary:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
+
+@container codex-focus (max-width: 30rem) {
+  .codex-focus__link {
+    flex-basis: 100%;
+  }
+  .codex-focus__start.ac-btn {
+    margin-inline-start: auto;
+  }
+  .codex-focus__related {
+    flex-basis: 55%;
+    order: 0;
+  }
+  .codex-focus__related[open] { flex-basis: 100%; }
+}
+
+.codex-focus-page .codex-control__identity {
+  flex: 1 1 11rem;
+}
+
+.codex-focus-page .codex-control__timeline {
+  padding-inline: var(--space-4);
+}
+
+.codex-focus-page .codex-control__compose {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.codex-focus-page .codex-control__compose > :is(label, span) {
+  grid-column: 1 / -1;
+}
+
+.codex-focus-page .codex-control__compose > button {
+  grid-area: 2 / 2;
+}
+
+.codex-focus-page .codex-control__compose > textarea {
+  grid-area: 2 / 1;
+}

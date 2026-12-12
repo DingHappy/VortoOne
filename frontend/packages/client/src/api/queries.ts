@@ -141,6 +141,7 @@ import type {
   NotificationCount,
   NotificationFeedback,
   MentionRequestMutation,
+  ChannelCodexOverride,
   PersonRequestIntent,
   NotificationEvent,
   NotificationFilter,
@@ -1571,7 +1572,7 @@ export const newClientId = () =>
  * What `chat.post` gets for a message of mine: the quoted message, the files by id and a GIF or a sticker by what
  * names it (ADR 0091), from which the server builds the real meta (it checks them).
  */
-function postBody({ body, clientId, threadId, meta, steer, personRequests }: PostInput) {
+function postBody({ body, clientId, threadId, meta, steer, personRequests, codexOverride }: PostInput) {
   const replyTo = replyOf(meta)?.messageId;
   const attachments = artifactRefs(meta).map((r) => r.id);
   const media = messageMediaOf(meta);
@@ -1585,6 +1586,7 @@ function postBody({ body, clientId, threadId, meta, steer, personRequests }: Pos
     ...(steer ? { steer } : {}),
     ...(media ? { media: postedMedia(media) } : {}),
     ...(personRequests?.length ? { personRequests } : {}),
+    ...(codexOverride && { codexOverride }),
   };
 }
 
@@ -1647,7 +1649,7 @@ export function postMessageMutation(
     // A POST a dead connection holds would keep it "enviando…" for good: past `SEND_ANSWER_MS` it waits in the outbox
     // and goes again with the same `clientId` (written once), unless its copy comes over the socket first.
     mutationFn: (input: PostInput) => answerWithin(api.chat.post(orgId, channelId, postBody(input), options.me.id), SEND_ANSWER_MS),
-    onMutate: ({ body, clientId, threadId, meta, steer, personRequests, onReserved }) => {
+    onMutate: ({ body, clientId, threadId, meta, steer, personRequests, codexOverride, onReserved }) => {
       const local: Message = {
         id: `local-${clientId}`,
         channelId,
@@ -1661,6 +1663,7 @@ export function postMessageMutation(
         local: "pending",
         createdAt: new Date().toISOString(),
         ...(personRequests?.length ? { personRequests } : {}),
+        ...(codexOverride && { codexOverride }),
       };
       // Auth metadata is fetched from this origin on startup and isn't restored from a device snapshot.
       const config = qc.getQueryData<AuthConfig>(keys.authConfig);
@@ -1867,6 +1870,7 @@ interface PostInput {
   /** "Parar e mandar": an agent working here stops its current step and reads it now. */
   steer?: "now";
   personRequests?: PersonRequestIntent[];
+  codexOverride?: ChannelCodexOverride;
   onReserved?: () => void;
 }
 
@@ -1874,6 +1878,7 @@ interface PostInput {
 export interface SendOptions {
   steer?: "now";
   personRequests?: PersonRequestIntent[];
+  codexOverride?: ChannelCodexOverride;
   onReserved?: () => void;
 }
 
@@ -1894,6 +1899,7 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
         threadId,
         meta: meta ? rest : undefined,
         ...(steer ? { steer } : {}),
+        ...(options.codexOverride && { codexOverride: options.codexOverride }),
         ...(options.personRequests?.length ? { personRequests: options.personRequests } : {}),
         onReserved: options.onReserved,
       });
@@ -1905,6 +1911,7 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
         threadId: local.threadId,
         meta: local.meta,
         personRequests: local.personRequests,
+        ...(local.codexOverride && { codexOverride: local.codexOverride }),
       }),
   };
 }
@@ -1948,7 +1955,8 @@ export function flushOutbox(
       const clientId = local.clientId ?? "";
       if (!outbox.claim(clientId)) continue;
       const personRequests = local.personRequests;
-      const input: PostInput = { body: local.body, clientId, threadId: local.threadId, meta: local.meta, personRequests };
+      const input: PostInput = { body: local.body, clientId, threadId: local.threadId, meta: local.meta, personRequests,
+        codexOverride: local.codexOverride };
       try {
         // An interruption made in a previous window may target an unrelated run now.
         const authorized = organization && (personRequests?.length
