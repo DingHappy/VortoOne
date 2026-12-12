@@ -90,13 +90,9 @@ def list_project_branches(repo_root: str) -> Dict[str, Any]:
     return {"currentBranch": current, "branches": rows[:50]}
 
 
-def _private_delivery_base(repo_root: str, branch: str) -> str:
-    """Never let a private DM review or PR silently follow an unrelated checkout."""
-    if not branch.startswith("vorto/team-"):
-        return ""
-    from src.agents.codex_project_sync import mainline
-
-    log = _git(repo_root, "log", "-1", "--format=%P%n%B", f"refs/heads/{branch}", "--")
+def codex_delivery_parent(repo_root: str, ref: str) -> str:
+    """Verify the base recorded by a personal Codex DM or channel delivery."""
+    log = _git(repo_root, "log", "-1", "--format=%P%n%B", ref, "--")
     if log.returncode:
         raise ValueError("无法核对交付分支的起点")
     parent, _, message = log.stdout.partition("\n")
@@ -105,6 +101,18 @@ def _private_delivery_base(repo_root: str, branch: str) -> str:
     if (not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", parent)
             or message.rstrip().splitlines()[-1] != f"VortoOne-Codex-Base: {parent}"):
         raise ValueError("个人 Codex 的交付提交与副本起点不符，请先核对")
+    return parent
+
+
+def _private_delivery_base(repo_root: str, branch: str) -> str:
+    """Never let a personal Codex review or PR silently follow an unrelated checkout."""
+    if not branch.startswith("vorto/team-"):
+        return ""
+    from src.agents.codex_project_sync import mainline
+
+    parent = codex_delivery_parent(repo_root, f"refs/heads/{branch}")
+    if not parent:
+        return ""
     name, target = mainline(repo_root)
     if name == "HEAD":
         name = _current_branch(repo_root)

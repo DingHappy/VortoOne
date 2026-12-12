@@ -305,7 +305,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
         execution = StaffExecution(work, task, CLI_WORKERS.get(member['engine'], member['engine']))
         with codex_session.reserve() if codex_session is not None else nullcontext():
             project = check_project(role)
-            continue_from, lead = '', ''
+            continue_from, lead, topic_base, topic_head = '', '', '', ''
             if _continues_conversation(task) and (codex_session is None or codex_session.thread_id() is None):
                 # A first Codex turn can carry forward existing VortoOne context and the last handoff branch.
                 from src.agents.team_members import continued_branch
@@ -316,7 +316,8 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                 continue_from = continued_branch(root, str(project.get('repo_root') or ''), member['id'], viewer, task.id,
                                                  **scope)
             elif (where := task.collaboration['dispatch'].get('channel') or {}).get('id'):
-                continue_from = _topic_branch(root, project, where)
+                continue_from, topic_base, topic_head = await asyncio.to_thread(
+                    _topic_branch, root, project, where, personal_codex=personal_codex)
             topic = task.collaboration['dispatch'].get('channel') or {}
             request = topic.get('issueId') or task.collaboration['dispatch'].get('mission') or topic.get('message')
             spot = (checkpoints.work_key(topic['id'], project['name'], request or task.id, continue_from,
@@ -341,6 +342,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),
                 continue_from=continue_from, lead=shared + lead + supplied,
+                **({'topic_base': topic_base, 'topic_head': topic_head} if topic_base else {}),
                 **({'checkpoint': checkpoints.load(root, spot), 'on_quota': keep_partial, 'verify': True} if spot else {}),
                 **({'codex_session': codex_session} if codex_session is not None else {}))
             if spot and getattr(done, 'status', '') == 'done':
@@ -527,26 +529,43 @@ def _note_quota(root, work, task, engine, label, *, record=False):
         quota={'engine': engine, 'name': label, 'resumeAt': resume}))
 
 
-def _topic_branch(root, project, where):
-    """Continue only the quoted delivery or an unambiguous branch in this project."""
+def _topic_branch(root, project, where, *, personal_codex=False):
+    """Return the continuation branch and, for personal Codex, immutable mainline and delivery commits."""
+    from src.agents import codex_project_sync
+    from src.agents.worktree import personal_git
     from src.agents import team_delivery
     from src.workflow.members.delivery_cards import DeliveryCards
     from src.workflow.members.registry import Damaged, MemberRegistry
     repo_root = project.get('repo_root')
     if not repo_root:
-        return ''
+        return '', '', ''
+    baseline = codex_project_sync.mainline(repo_root)[1] if personal_codex else ''
+    fresh = ('', baseline, '')
     try:
         card = DeliveryCards(MemberRegistry(root).directory).latest(
             where['id'], where.get('thread'), project=project['name'], card_id=where.get('deliveryId'))
     except (Damaged, ValueError, OSError):
         if where.get('deliveryId'):
             raise
-        return ''
-    if card is None or not team_delivery.continuable(repo_root, card['branch']):
-        if where.get('deliveryId'):
-            raise ValueError('引用的交付已变更或不属于当前项目，请重新选择')
-        return ''
-    return str(card['branch'])
+        return fresh
+    if card and personal_codex:
+        branch, head = card['branch'], card['head']
+        if not branch.startswith('vorto/team-') or not head:
+            raise ValueError('无法核对话题交付的起点')
+        actual = personal_git(repo_root, 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}', check=False)
+        if actual.returncode == 0:
+            if actual.stdout.strip() != head:
+                raise ValueError('交付分支已变化，请重新核对话题里的交付')
+            if codex_project_sync.included(repo_root, head, baseline):
+                return fresh
+            return branch, baseline, head
+        if actual.returncode != 1 or actual.stderr:
+            raise ValueError('无法核对话题交付分支')
+    elif card and team_delivery.continuable(repo_root, card['branch']):
+        return str(card['branch']), '', ''
+    if where.get('deliveryId'):
+        raise ValueError('引用的交付已变更或不属于当前项目，请重新选择')
+    return fresh
 
 
 def _continues_conversation(task):

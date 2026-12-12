@@ -178,3 +178,101 @@ def test_private_review_and_pr_use_main_without_including_unrelated_history(case
     git(repo, "branch", "-f", "main", original)
     with pytest.raises(ValueError, match="已偏离"):
         review.deliver_branch(str(repo), branch)
+
+
+async def test_codex_topic_starts_on_main_and_reviews_only_its_own_diff(case, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from src.agents import harness_review, staff, team_members
+
+    repo, _, _ = case
+    main = commit(repo, "on main", "main-only.txt")
+    git(repo, "switch", "-qc", "unrelated", "main~1")
+    other = commit(repo, "on feature", "feature-only.txt")
+    prompts, receipts, observations = [], [], []
+
+    async def edit(prompt, *, workdir, **kwargs):
+        path = Path(workdir)
+        prompts.append(prompt)
+        observations.append(git(path, "rev-parse", "HEAD"))
+        (path / "app.txt").write_text("topic edit")
+        return SimpleNamespace(text="done", networked=False, error="")
+
+    dispatch = {"source": "staff", "channel": {"id": "ch_team", "thread": "topic"}, "timeout_seconds": 60}
+    child = SimpleNamespace(id="task-codex-topic", prompt="Edit", collaboration={"round": 1, "dispatch": dispatch})
+    monkeypatch.setattr(team_delivery, "_verify_command", lambda *_: None)
+    project = {"repo_root": str(repo), "name": "Example"}
+    branch, base, head = staff._topic_branch(str(repo.parent), project, dispatch["channel"], personal_codex=True)
+    outcome = await team_members.execute_development(
+        SimpleNamespace(finish=lambda *_, **result: result), child, dispatch, "codex", project,
+        False, record_delivery=receipts.append, execute_backend=edit, verify=True,
+        continue_from=branch, topic_base=base, topic_head=head,
+    )
+    assert not outcome.get("error"), outcome
+    assert observations == [main] and main[:12] in prompts[0]
+    [delivery] = receipts
+    assert delivery["base"] == main and git(repo, "rev-parse", delivery["head"] + "^") == main
+    assert git(repo, "rev-parse", "HEAD") == other and git(repo, "rev-parse", "main") == main
+    assert git(repo, "branch", "--show-current") == "unrelated"
+    assert git(repo, "show", f"{delivery['head']}:main-only.txt") == "on main"
+    preview = harness_review.inspect_branch_diff(str(repo), delivery["branch"])
+    assert preview["base"] == "main" and [item["path"] for item in preview["files"]] == ["app.txt"]
+    diff = team_delivery.branch_diff(str(repo), delivery["head"])
+    assert "topic edit" in diff and "main-only.txt" not in diff
+
+
+def test_codex_topic_replays_only_the_pinned_delivery_and_skips_absorbed_changes(case):
+    from src.agents import staff
+    from src.workflow.members.delivery_cards import DeliveryCards
+    from src.workflow.members.registry import MemberRegistry
+
+    repo, _, _ = case
+    root = str(repo.parent / "workspace")
+    main = commit(repo, "new on main", "main.txt")
+    git(repo, "switch", "-qc", "other", "main~1")
+    other = commit(repo, "not for this topic", "other.txt")
+    branch = "vorto/team-task-topic-r1"
+    git(repo, "switch", "-qc", branch)
+    head = commit(repo, "from previous round")
+    git(repo, "switch", "-q", "other")
+    store = DeliveryCards(MemberRegistry(root).directory)
+    card = store.record(task="task-topic", round_number=1, channel="ch_topic", thread="thread",
+                        staff="alex", agent="agent", project="Example", delivery={"branch": branch, "head": head})
+    store.attach(card["id"], "message")
+    project = {"repo_root": str(repo), "name": "Example"}
+    where = {"id": "ch_topic", "thread": "thread"}
+
+    def resolve():
+        return staff._topic_branch(root, project, where, personal_codex=True)
+
+    previous, baseline, pinned = resolve()
+    assert (previous, baseline, pinned) == (branch, main, head)
+    git(repo, "branch", "-f", branch, other)
+    with pytest.raises(ValueError, match="分支已变化"):
+        resolve()
+    path = team_delivery.prepare(str(repo), "task-next", 1, previous, run_hooks=False,
+                                 topic_base=baseline, topic_head=pinned)
+    try:
+        assert git(path, "rev-parse", "HEAD") == main
+        assert (path / "main.txt").read_text() == "new on main"
+        assert (path / "app.txt").read_text() == "from previous round"
+        assert not (path / "other.txt").exists()
+    finally:
+        team_delivery.cleanup(str(repo), path, personal=True)
+    assert git(repo, "rev-parse", "HEAD") == other
+    assert git(repo, "rev-parse", branch) == other
+
+    git(repo, "switch", "-q", "main")
+    git(repo, "branch", "-f", branch, main)
+    git(repo, "switch", "-q", branch)
+    corrected = commit(repo, "next approved round")
+    newer = store.record(task="task-topic", round_number=2, channel="ch_topic", thread="thread",
+                         staff="alex", agent="agent", project="Example", delivery={"branch": branch, "head": corrected})
+    store.attach(newer["id"], "followup")
+    git(repo, "switch", "-q", "main")
+    commit(repo, "new unrelated file", "latest.txt")
+    latest = commit(repo, "next approved round")
+    assert latest != corrected  # Equivalent contents on a different parent, not a fast-forward.
+    git(repo, "switch", "-q", "other")
+    assert resolve() == ("", latest, "")

@@ -14,6 +14,7 @@ from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger, is_private_channel_draft
 
+ASSIGNMENT_PROMPT_LIMIT = 4000
 _BUDGET: ContextVar[object | None] = ContextVar('staff_active_budget', default=None)
 
 
@@ -247,7 +248,7 @@ class StaffService:
     def assignment(self, args):
         if not isinstance(args, dict) or set(args) - {'member', 'prompt', 'acceptance', 'delivery'}:
             raise ValueError('派活只接受任务字段，不允许权限或其它字段')
-        if not isinstance(args.get('prompt'), str) or not args['prompt'].strip() or len(args['prompt']) > 4000:
+        if not isinstance(args.get('prompt'), str) or not args['prompt'].strip() or len(args['prompt']) > ASSIGNMENT_PROMPT_LIMIT:
             raise ValueError('任务原文须为 1～4000 字符')
         acceptance = args.get('acceptance', [])
         if (not isinstance(acceptance, list) or len(acceptance) > 20

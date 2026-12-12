@@ -88,7 +88,8 @@ def _previous_branch(child: Any) -> str:
 async def execute_development(work, child, dispatch, engine, project, tainted, *, record_delivery,
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
                               execute_backend=None, continue_from: str = "", lead: str = "",
-                              codex_session=None, checkpoint: str = "", on_quota=None, verify=None):
+                              codex_session=None, checkpoint: str = "", on_quota=None, verify=None,
+                              topic_base: str = "", topic_head: str = ""):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
@@ -108,6 +109,11 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
     continuing = bool(continue_from and number == 1 and base == continue_from)
     personal = engine == "codex"
     copy_options = {"codex_session": codex_session} if codex_session is not None else {}
+    if topic_base:
+        if _previous_branch(child):
+            topic_head = child.collaboration["delivery"].get("head") or ""
+        copy_options.update(topic_base=topic_base, topic_head=topic_head)
+    pinned_copy = codex_session is not None or bool(topic_base)
     delivery = {}
 
     def save_delivery():
@@ -121,9 +127,11 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
         async with team_delivery.worktree_copy(repo_root, child.id, number, base, personal=personal,
                                                **copy_options) as path:
             prompt = lead
-            if codex_session is not None:
+            if pinned_copy:
                 from src.agents.worktree import personal_git
                 pinned = (await await_thread(personal_git, path, "rev-parse", "--verify", "HEAD")).stdout.strip()
+                if topic_base and pinned != topic_base:
+                    raise ValueError("话题项目副本与本轮主线起点不符")
                 prompt += f"本轮项目副本基于提交 {pinned[:12]}，以副本中的实际文件为准。\n"
             if continuing:
                 prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
@@ -160,7 +168,7 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                                                     run_tests=run_tests,
                                                     verify=(not personal) if verify is None else bool(verify),
                                                     personal=personal)
-                if diff and codex_session is not None and delivery.get("base") != pinned:
+                if diff and pinned_copy and delivery.get("base") != pinned:
                     raise ValueError("执行期间项目副本基线发生变化，未生成交付分支")
                 if diff and codex_session is not None and codex_session.delivered(diff):
                     diff, delivery = "", {"round": number, "files": []}
@@ -169,7 +177,7 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                         check()
                     await await_thread(team_delivery.land_round, repo_root, diff, delivery, child_id=child.id,
                                        objective=child.prompt, personal=personal,
-                                       private_copy=codex_session is not None)
+                                       private_copy=pinned_copy)
                     if codex_session is not None and delivery.get("branch"):
                         codex_session.remember_delivery(diff, delivery)
         if result.error:
