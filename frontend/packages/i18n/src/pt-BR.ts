@@ -6909,7 +6909,9 @@ export const ptBR = {
       tests: "Descobrir como rodar os testes",
       review: "Revisar o código e sugerir uma correção prioritária",
       available: "Trabalhos visíveis",
-      progress: "Confira o progresso aqui. Abra ou crie uma sessão para começar a desenvolver.",
+      develop: "Programar",
+      open: "Abrir sessão",
+      progress: "Consulte o progresso aqui. Para editar o código, abra uma sessão acima.",
       register: "Gerenciar projetos locais"
     },
     setup: {
@@ -6920,6 +6922,10 @@ export const ptBR = {
       develop: "Desenvolver um projeto local",
       copy: "Crie uma cópia do código já commitado. Revise e integre mudanças de uma branch local.",
       choose: "Escolha um projeto para vincular",
+      mainline: "Novas cópias partem da branch local {{branch}}.",
+      head: "Nenhuma branch padrão local foi encontrada. Novas cópias partem do commit atual (HEAD).",
+      mainlineUnknown: "Não foi possível confirmar a base. O Codex vai verificar de novo ao iniciar o trabalho.",
+      preserve: "A sincronização preserva entregas pendentes e alterações não salvas na cópia.",
       empty: "Cadastre um repositório Git e volte aqui para confirmar.",
       bind: "Criar e vincular {{project}}"
     },

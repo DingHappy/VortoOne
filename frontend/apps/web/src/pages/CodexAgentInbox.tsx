@@ -94,7 +94,36 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           onClick={() => void overview.refetch()}>{t("common.retry")}</Button></p>}
         {data && <>
           {workId && (!linkedWork || !canStart) && <p className="small muted" role="status">{t("personalCodex.overview.workUnavailable")}</p>}
-          <div className="codex-overview__cards">
+          <div className="codex-overview__cards codex-overview__sessions">
+            <div className="codex-overview__heading">
+              <h2>{local && data.project
+                ? t("personalCodex.workspace.projectTitle", { agent: agent.name, project: data.project })
+                : t("personalCodex.sessions.title")}</h2>
+              <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
+                + {t("personalCodex.sessions.new")}
+              </Link>
+            </div>
+            {local && <span className="small muted">
+              {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
+            </span>}
+            {data.sessions.filter((session) => !session.archived).map((session) => (
+              <Link key={session.id} className="codex-overview__row codex-overview__session"
+                to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: session.id }}>
+                <span className="codex-overview__session-title">
+                  <strong>{session.title || t("personalCodex.sessions.original")}</strong>
+                  {session.work && <span className="small muted">{session.work.title}</span>}
+                </span>
+                {session.runtimeStatus ? <span className="small muted">{t(`personalCodex.control.status.${session.runtimeStatus}`)}</span> :
+                  session.running && <span className="small muted">{t("personalCodex.sessions.running")}</span>}
+                <span className="ac-btn ac-btn--sm ac-btn--primary">
+                  {local && data.project && !session.managed && !session.running
+                    ? t("personalCodex.workspace.develop") : t("personalCodex.workspace.open")}
+                  <span aria-hidden="true">→</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+          {(data.works.length > 0 || !local || !data.project) && <div className="codex-overview__cards">
             <h2>{t("personalCodex.workspace.available")}</h2>
             {!data.works.length && <p className="small muted">{t("personalCodex.overview.noWork")}</p>}
             {data.works.map((work) => <div className="codex-overview__row" key={work.id}>
@@ -106,24 +135,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
                 {t("personalCodex.overview.start", { agent: agent.name })}
               </Button>}
             </div>)}
-          </div>
-          <div className="codex-overview__cards">
-            <h2>{t("personalCodex.sessions.title")}</h2>
-            {local && <span className="small muted">
-              {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
-            </span>}
-            {data.sessions.filter((session) => !session.archived).map((session) => <div key={session.id} className="codex-overview__row">
-              <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: session.id }}>
-                {session.title || t("personalCodex.sessions.original")}
-              </Link>
-              {session.runtimeStatus ? <span className="small muted">{t(`personalCodex.control.status.${session.runtimeStatus}`)}</span> :
-                session.running && <span className="small muted">{t("personalCodex.sessions.running")}</span>}
-            </div>)}
-            {local && <PersonalCodexModelButton agent={agent} />}
-        <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
-              {t("personalCodex.sessions.new")}
-            </Link>
-          </div>
+          </div>}
         </>}
         {conversation.length > 0 && <div className="codex-overview__questions" role="log">
           {conversation.map(({ id: itemId, question, answer }) => <div key={itemId} className="codex-control__entry">
@@ -145,7 +157,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
               event.currentTarget.form?.requestSubmit();
             }} />
           {response.isError && <span role="alert">{errorText(t, response.error)}</span>}
-          <Button type="submit" variant="primary" size="sm" loading={response.isPending} disabled={!draft.trim() || !overview.isSuccess}>
+          <Button type="submit" variant={local && data.project ? "default" : "primary"} size="sm" loading={response.isPending} disabled={!draft.trim() || !overview.isSuccess}>
             {t("personalCodex.overview.ask")}
           </Button>
         </div>

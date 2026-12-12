@@ -6956,7 +6956,9 @@ export const en = {
       tests: "Find out how to run the tests",
       review: "Review the code and suggest one fix to prioritize",
       available: "Visible work",
-      progress: "Check progress here. Open or create a session to start development.",
+      develop: "Start coding",
+      open: "Open session",
+      progress: "Ask about progress here. To edit code, open a session above.",
       register: "Manage local projects"
     },
     setup: {
@@ -6967,6 +6969,10 @@ export const en = {
       develop: "Develop a local project",
       copy: "Start from a copy of committed code. Review and merge changes from a local branch.",
       choose: "Choose a project to link",
+      mainline: "New copies start from the local branch {{branch}}.",
+      head: "No local default branch was found. New copies start from the current commit (HEAD).",
+      mainlineUnknown: "The starting commit could not be confirmed. Codex will check again when work starts.",
+      preserve: "Sync keeps pending deliveries and unsaved changes in the copy intact.",
       empty: "Register a Git repository first. You’ll return here to confirm.",
       bind: "Create and link {{project}}"
     },

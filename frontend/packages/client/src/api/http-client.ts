@@ -811,6 +811,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       create: (orgId, input) => request<Agent>(`${org(orgId)}/agents`, { json: input }),
       personalCodexStatus: (orgId, refresh) =>
         request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent${refresh ? "?refresh=true" : ""}`),
+      personalCodexMainline: (orgId, project) =>
+        request<{ mainline?: string }>(`${org(orgId)}/projects/${enc(project)}/branches?mainlineOnly=true`),
       createPersonalCodex: (orgId, input) =>
         request<Agent>(`${org(orgId)}/personal-codex-agent`, { json: input }),
       personalCodexSession: (orgId, agentId, sessionId) =>

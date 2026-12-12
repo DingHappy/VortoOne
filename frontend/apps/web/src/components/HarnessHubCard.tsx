@@ -745,7 +745,7 @@ function ProjectDeliveryReviewDialog({
   const [selectedBranch, setSelectedBranch] = useState("");
   const activeBranch = selectedBranch || nonCurrentBranches[0]?.name || "";
 
-  const diffQuery = useProjectDiff(orgId, project.name, activeBranch, currentBranch, Boolean(activeBranch));
+  const diffQuery = useProjectDiff(orgId, project.name, activeBranch, "", Boolean(activeBranch));
   const [reviewerId, setReviewerId] = useState(() => readyHarnesses[0]?.id ?? "");
   const [focus, setFocus] = useState("");
   const [reviewResult, setReviewResult] = useState<CrossReviewResult | null>(null);
@@ -827,7 +827,7 @@ function ProjectDeliveryReviewDialog({
                     wordBreak: "break-word",
                   }}
                 >
-                  {diffQuery.data.diff || (zh ? "（与当前分支无代码差异）" : "(No diff against current branch)")}
+                  {diffQuery.data.diff || (zh ? "（与基线分支无代码差异）" : "(No diff against base branch)")}
                 </pre>
               </div>
             )}
@@ -907,7 +907,6 @@ function ProjectDeliveryReviewDialog({
                 {
                   branch: activeBranch,
                   reviewerHarnessId: reviewerId,
-                  base: currentBranch,
                   focus: focus.trim() || undefined,
                 },
                 { onSuccess: (data) => setReviewResult(data) },

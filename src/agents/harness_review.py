@@ -90,10 +90,34 @@ def list_project_branches(repo_root: str) -> Dict[str, Any]:
     return {"currentBranch": current, "branches": rows[:50]}
 
 
+def _private_delivery_base(repo_root: str, branch: str) -> str:
+    """Never let a private DM review or PR silently follow an unrelated checkout."""
+    if not branch.startswith("vorto/team-"):
+        return ""
+    from src.agents.codex_project_sync import mainline
+
+    log = _git(repo_root, "log", "-1", "--format=%P%n%B", f"refs/heads/{branch}", "--")
+    if log.returncode:
+        raise ValueError("无法核对交付分支的起点")
+    parent, _, message = log.stdout.partition("\n")
+    if not message.startswith("个人 Codex 本地交付\n\n") or "\nVortoOne-Codex-Base:" not in message:
+        return ""
+    if (not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", parent)
+            or message.rstrip().splitlines()[-1] != f"VortoOne-Codex-Base: {parent}"):
+        raise ValueError("个人 Codex 的交付提交与副本起点不符，请先核对")
+    name, target = mainline(repo_root)
+    if name == "HEAD":
+        name = _current_branch(repo_root)
+    if not name or _git(repo_root, "merge-base", "--is-ancestor", parent, target).returncode:
+        raise ValueError("本地主线已偏离交付起点，请先核对副本与目标分支")
+    return _validate_branch_name(repo_root, name)
+
+
 def inspect_branch_diff(repo_root: str, branch: str, *, base: str = "") -> Dict[str, Any]:
     """读取目标分支相对基线分支的变更文件列表、统计与有界 Diff。"""
     target_branch = _validate_branch_name(repo_root, branch)
-    base_branch = _validate_branch_name(repo_root, base) if base.strip() else _current_branch(repo_root)
+    base_branch = (_validate_branch_name(repo_root, base) if base.strip()
+                   else _private_delivery_base(repo_root, target_branch) or _current_branch(repo_root))
     if not base_branch:
         raise ValueError("当前仓库处于 detached HEAD，请显式指定基线分支")
 
@@ -284,7 +308,7 @@ def _open_pull_request(repo_root: str, branch: str, base: str) -> tuple[Optional
 def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
     """把审查过的交付分支交出去。
 
-    有 origin：推送分支并开 PR（基线是仓库当前分支），合并留给代码托管平台和 CI。
+    有 origin：个人副本按核对后的本地主线开 PR，其他交付沿用仓库当前分支。
     没有 origin：本地合入当前分支，但不能是默认分支。
     """
     target_branch = _validate_branch_name(repo_root, branch)
@@ -293,11 +317,14 @@ def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
     current = _current_branch(repo_root)
     if target_branch == current:
         raise ValueError("交付分支就是当前分支，请先切回基线分支")
+    private_base = _private_delivery_base(repo_root, target_branch)
     if not _has_origin(repo_root):
+        if private_base and private_base != current:
+            raise ValueError("当前分支与个人 Codex 的主线不同，未合入本地分支")
         merged = merge_branch_into_current(repo_root, target_branch)
         return {**merged, "mode": "local_merge", "branch": target_branch, "base": merged["intoBranch"],
                 "pushed": False, "prUrl": None, "compareUrl": None, "message": "仓库没有远端，已在本地合入"}
-    base = current or next(iter(sorted(protected_branches(repo_root) - _PROTECTED_BRANCHES)), "main")
+    base = private_base or current or next(iter(sorted(protected_branches(repo_root) - _PROTECTED_BRANCHES)), "main")
     head = _git(repo_root, "rev-parse", "--short", f"refs/heads/{target_branch}").stdout.strip()
     push = _git(repo_root, *_NO_HOOKS, "push", "--porcelain", "origin",
                 f"refs/heads/{target_branch}:refs/heads/{target_branch}", timeout=120)

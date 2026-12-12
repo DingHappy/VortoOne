@@ -260,6 +260,41 @@
   border-radius: var(--radius-md);
 }
 
+.codex-overview__sessions {
+  margin-block: var(--space-4);
+}
+
+.codex-overview__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+a.codex-overview__session {
+  margin-block-start: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  color: inherit;
+  text-decoration: none;
+  background: var(--surface-1);
+}
+
+a.codex-overview__session:hover,
+a.codex-overview__session:focus-visible {
+  background: var(--surface-2);
+  border-color: var(--ink-muted);
+}
+
+.codex-overview__session-title {
+  display: grid;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 620px) {
   .codex-control__bar > .codex-control__actions {
     margin-inline-start: 0;

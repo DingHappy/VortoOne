@@ -6,8 +6,10 @@ import json
 import re
 from pathlib import Path
 
-from src.agents import team_delivery
-from src.agents.worktree import checkout_personal_worktree, collect_diff, personal_git, require_personal_git
+from src.agents import codex_project_sync, team_delivery
+from src.agents.worktree import (
+    _DIFF_ARTIFACT_IGNORES, checkout_personal_worktree, collect_diff, personal_git, require_personal_git,
+)
 from src.utils.paths import is_sensitive_repo_path
 from src.workflow.staff import projects
 
@@ -76,19 +78,70 @@ class ManagedProject:
         if record is None:
             raise ValueError("原项目副本缺少检查点，请先核对文件")
         self._check_copy(record["base"])
-        diff = collect_diff(self.path, personal=True)
+        # collect_diff stages files. A preflight must never overwrite a user's index,
+        # even if the working file happens to match the saved checkpoint.
         self._changed_paths()
-        if _digest(diff) != record["digest"]:
+        flags = ("--no-ext-diff", "--no-textconv")
+        diff = personal_git(self.path, "diff", "--cached", "--binary", *flags).stdout
+        excludes = [f"--exclude={pattern}" for pattern in _DIFF_ARTIFACT_IGNORES]
+        if (_digest(diff) != record["digest"]
+                or personal_git(self.path, "diff", "--quiet", *flags, check=False).returncode
+                or personal_git(self.path, "ls-files", "--others", "--exclude-standard", "-z", *excludes).stdout):
             raise ValueError("副本中有未确认的文件改动，保留现场供核对")
 
+    def _delivery_parent(self, record):
+        # Keep the original receipt for Work review after a sync. Its head stops
+        # being the parent for new deliveries once main has absorbed the changes.
+        delivery = record.get("delivery")
+        if delivery is None:
+            return record["base"]
+        if (not isinstance(delivery, dict)
+                or not all(isinstance(delivery.get(key), str) for key in ("branch", "head", "base"))
+                or not re.fullmatch(r"vorto/team-[a-zA-Z0-9_-]+-r1", delivery["branch"])
+                or not _GIT_ID.fullmatch(delivery["head"]) or not _GIT_ID.fullmatch(delivery["base"])):
+            raise ValueError("最近交付记录无法核对")
+        branch, head = delivery["branch"], delivery["head"]
+        actual = personal_git(self.repo, "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
+        if (actual.returncode or actual.stdout.strip() != head
+                or personal_git(self.repo, "rev-list", "-1", "--parents", head).stdout.split() != [head, delivery["base"]]):
+            raise ValueError("最近交付分支已更新或移除，请先核对")
+        if "absorbedHead" in record:
+            if record["absorbedHead"] != head:
+                raise ValueError("最近交付记录无法核对")
+            return record["base"]
+        return head
+
+    def _sync(self, record):
+        parent = self._delivery_parent(record)
+        base = record["base"]
+        # An interrupted turn (including one that reverts a prior delivery) may
+        # leave a valid checkpoint that is not the last delivered tree.
+        pending = personal_git(self.path, "diff", "--cached", "--quiet", "--no-ext-diff",
+                               "--no-textconv", parent, "--", check=False)
+        if pending.returncode == 1:
+            return
+        pending.check_returncode()
+        _, target = codex_project_sync.mainline(self.repo)
+        staged = parent if parent != base else None
+        if target == base or (staged and not codex_project_sync.included(self.repo, staged, target)):
+            return
+        self._paths_safe(target)
+        if codex_project_sync.advance(self.path, base, target, staged_head=staged):
+            record["base"] = target
+            if staged:
+                record["absorbedHead"] = staged
+            self._save(record, "")
+
     def restore(self):
+        """Prepare a new turn. Reconciliation and collection must stay on the original base."""
         projects.check(self.role)
         require_personal_git(self.repo)
         record = self.record()
-        if record is None:
+        fresh = record is None
+        if fresh:
             if self.session.thread_id() is not None or self.path.exists() or self.path.is_symlink():
                 raise ValueError("原线程的项目副本缺少受检基线，请核对后再继续")
-            base = personal_git(self.repo, "rev-parse", "HEAD").stdout.strip()
+            _, base = codex_project_sync.mainline(self.repo)
             self._paths_safe(base)
             record = {"project": self.role["project_binding"], "base": base}
             self._save(record, "")
@@ -98,12 +151,10 @@ class ManagedProject:
             personal_git(self.repo, "worktree", "add", "--force", "--no-checkout", "--detach", str(self.path), base)
             checkout_personal_worktree(self.path)
             if record["diff"]:
-                personal_git(self.path, "apply", "--whitespace=nowarn", stdin=record["diff"])
+                personal_git(self.path, "apply", "--index", "--whitespace=nowarn", stdin=record["diff"])
         self.verify_checkpoint()
-        if delivery := record.get("delivery"):
-            branch, head = delivery["branch"], delivery["head"]
-            if personal_git(self.repo, "rev-parse", "--verify", f"refs/heads/{branch}", check=False).stdout.strip() != head:
-                raise ValueError("最近交付分支已更新或移除，请先核对")
+        if not fresh:
+            self._sync(record)
 
     def collect(self, result):
         record = self.record()
@@ -114,8 +165,7 @@ class ManagedProject:
         if result["status"] != "completed":
             return {"checkpoint": record["digest"]}
         projects.check(self.role)
-        prior = record.get("delivery") or {}
-        parent = prior.get("head", record["base"])
+        parent = self._delivery_parent(record)
         delta = personal_git(self.path, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", parent).stdout
         if not delta:
             return {"checkpoint": record["digest"]}
@@ -135,6 +185,7 @@ class ManagedProject:
         files = personal_git(self.path, "diff", "--cached", "--name-only", "-z", parent).stdout.rstrip("\0").split("\0")
         delivery = {"round": 1, "branch": branch, "head": head, "base": parent, "digest": _digest(delta), "files": files,
                     "verified": None, "verify_output": "等待所有者检查"}
+        record.pop("absorbedHead", None)
         record["delivery"] = delivery
         self._save(record, diff)
         return {"checkpoint": record["digest"], **delivery}

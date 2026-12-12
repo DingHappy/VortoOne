@@ -74,6 +74,23 @@ def test_personal_delivery_overrides_hooks_fsmonitor_and_signing(project):
         team_delivery.cleanup(str(project), path, personal=True)
 
 
+def test_personal_delivery_commit_excludes_private_chat(project):
+    child_id = "task-codex"
+    number = 1
+    path = team_delivery.prepare(str(project), child_id, number, run_hooks=False)
+    try:
+        (path / "app.txt").write_text("changed\n")
+        saved = team_delivery.finish_round(
+            str(project), path, child_id=child_id, number=number,
+            objective="私聊标题：内部事项\n私聊正文：保密细节", verify=False,
+        )
+        assert not saved.get("error"), saved
+        message = _git(project, "show", "-s", "--format=%B", saved["head"])
+        assert message == "个人 Codex 本地交付\n\nVortoOne 开发交付：team(task-codex): 第 1 轮"
+    finally:
+        team_delivery.cleanup(str(project), path, personal=True)
+
+
 @pytest.mark.parametrize("personal", [False, True])
 def test_binary_addition_and_update_are_preserved_in_the_delivery(project, personal):
     original = b"\0before\xff"

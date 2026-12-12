@@ -311,6 +311,33 @@ export function PersonalCodexModelButton({ agent }: { agent: Agent }) {
   );
 }
 
+function ProjectMainlineNote({ orgId, project }: { orgId: string; project: string }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const api = useApi();
+  const owner = org.id === orgId && org.role === "owner";
+  const preview = useQuery({
+    queryKey: [...keys.org(orgId), "personal-codex-mainline", me.user.id, project],
+    queryFn: () => api.agents.personalCodexMainline(orgId, project),
+    enabled: owner,
+    meta: { quiet: true },
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  if (!owner) return null;
+  if (preview.isFetching) return <SettingNote icon="waiting" live>{t("common.loading")}</SettingNote>;
+  const branch = preview.isSuccess && preview.data.mainline;
+  return (
+    <SettingNote icon={branch ? "info" : "alert"} live>
+      {!branch ? t("personalCodex.setup.mainlineUnknown")
+        : branch === "HEAD" ? t("personalCodex.setup.head") : t("personalCodex.setup.mainline", { branch })}
+      {" "}{t("personalCodex.setup.preserve")}
+    </SettingNote>
+  );
+}
+
 export function PersonalCodexDialog({
   orgId,
   handles,
@@ -417,6 +444,7 @@ export function PersonalCodexDialog({
                       />
                     </Field>
                   )}
+                  {project && validProject && <ProjectMainlineNote orgId={orgId} project={project} />}
                   {!validProject && !preflight.isFetching && (
                     <SettingNote icon="alert" live>{t("personalCodex.projectUnavailable")}</SettingNote>
                   )}

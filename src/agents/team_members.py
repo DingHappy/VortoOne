@@ -121,6 +121,10 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
         async with team_delivery.worktree_copy(repo_root, child.id, number, base, personal=personal,
                                                **copy_options) as path:
             prompt = lead
+            if codex_session is not None:
+                from src.agents.worktree import personal_git
+                pinned = (await await_thread(personal_git, path, "rev-parse", "--verify", "HEAD")).stdout.strip()
+                prompt += f"本轮项目副本基于提交 {pinned[:12]}，以副本中的实际文件为准。\n"
             if continuing:
                 prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
             if checkpoint.strip():
@@ -156,13 +160,16 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                                                     run_tests=run_tests,
                                                     verify=(not personal) if verify is None else bool(verify),
                                                     personal=personal)
+                if diff and codex_session is not None and delivery.get("base") != pinned:
+                    raise ValueError("执行期间项目副本基线发生变化，未生成交付分支")
                 if diff and codex_session is not None and codex_session.delivered(diff):
                     diff, delivery = "", {"round": number, "files": []}
                 if diff:
                     if check is not None:
                         check()
                     await await_thread(team_delivery.land_round, repo_root, diff, delivery, child_id=child.id,
-                                       objective=child.prompt, personal=personal)
+                                       objective=child.prompt, personal=personal,
+                                       private_copy=codex_session is not None)
                     if codex_session is not None and delivery.get("branch"):
                         codex_session.remember_delivery(diff, delivery)
         if result.error:
