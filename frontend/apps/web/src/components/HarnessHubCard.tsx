@@ -37,7 +37,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
-import { DeliveryResultNote, deliverLabel } from "@/components/DeliveryResultNote";
+import { DeliveryAction } from "@/components/DeliveryAction";
+import { DeliveryResultNote } from "@/components/DeliveryResultNote";
 import { useOrg } from "@/components/org-context";
 import { RegisterProjectDialog } from "@/components/RegisterProjectDialog";
 import { useToast } from "@/lib/toast";
@@ -761,8 +762,8 @@ function ProjectDeliveryReviewDialog({
       title={zh ? `交付分支审查 · ${project.name}` : `Delivery Review · ${project.name}`}
       description={
         zh
-          ? `当前分支：${currentBranch}。选择一个交付分支查看 Diff，可让另一个外部 Harness 交叉 Code Review，确认无误后推送并开 PR。`
-          : `Current branch: ${currentBranch}. Inspect a delivery branch diff, run cross-harness code review, then push and open a PR.`
+          ? `当前分支：${currentBranch}。选择一个交付分支查看 Diff，可让另一个外部 Harness 交叉 Code Review，交付前先核对目标分支。`
+          : `Current branch: ${currentBranch}. Inspect a delivery branch diff, run cross-harness code review, then confirm the delivery target.`
       }
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
@@ -917,17 +918,17 @@ function ProjectDeliveryReviewDialog({
           </Button>
         )}
         {activeBranch && (
-          <Button
-            type="button"
+          <DeliveryAction
+            orgId={orgId}
+            project={project.name}
+            branch={activeBranch}
             loading={mergeBranch.isPending}
-            disabled={busy}
-            onClick={() => {
+            disabled={busy || mergeResult?.ok}
+            onConfirm={(confirmation) => {
               setMergeResult(null);
-              mergeBranch.mutate(activeBranch, { onSuccess: (data) => setMergeResult(data) });
+              mergeBranch.mutate({ branch: activeBranch, confirmation }, { onSuccess: setMergeResult });
             }}
-          >
-            {deliverLabel(zh)}
-          </Button>
+          />
         )}
       </DialogFooter>
     </Dialog>

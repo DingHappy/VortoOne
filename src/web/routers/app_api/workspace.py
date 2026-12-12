@@ -1965,6 +1965,7 @@ class _CrossReviewBody(BaseModel):
 
 class _MergeBranchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    confirmation: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     branch: str = Field(min_length=1, max_length=200)
 
 
@@ -1975,9 +1976,10 @@ async def list_project_delivery_branches(
     request: Request,
     response: Response,
     mainlineOnly: bool = False,
+    deliveryBranch: str | None = None,
 ):
     """列出已登记 Git 项目的分支，或仅向本机所有者提供个人 Codex 的本地主线名。"""
-    from src.agents.harness_review import list_project_branches
+    from src.agents.harness_review import delivery_plan, list_project_branches
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -2001,8 +2003,12 @@ async def list_project_delivery_branches(
         return await asyncio.to_thread(preview)
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        if deliveryBranch is not None:
+            return await asyncio.to_thread(delivery_plan, repo_root, deliveryBranch)
         return await asyncio.to_thread(list_project_branches, repo_root)
     except ValueError as error:
+        if deliveryBranch is not None:
+            return _error(409, "delivery_target_unavailable", str(error))
         return _error(404, "project_not_found", str(error))
 
 
@@ -2095,7 +2101,7 @@ async def merge_project_delivery_branch(
         from src.web.app_deliveries import require_unmanaged_branch
 
         await asyncio.to_thread(require_unmanaged_branch, root, body.branch)
-        return await asyncio.to_thread(deliver_branch, repo_root, body.branch)
+        return await asyncio.to_thread(deliver_branch, repo_root, body.branch, confirmation=body.confirmation)
     except ValueError as error:
         return _error(409, "merge_rejected", str(error))
 

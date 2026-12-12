@@ -3540,6 +3540,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (state.harnesses) state.harnesses.mainHarness = mainHarness;
         return { mainHarness };
       },
+      deliveryPlan: async (_orgId, _projectName, branch) => ({
+        mode: "pull_request", branch, base: "main", head: "abc1234".padEnd(40, "0"), confirmation: "0".repeat(64),
+      }),
       projectBranches: async (orgId, projectName) => {
         log("approvals.projectBranches", orgId, projectName);
         return {

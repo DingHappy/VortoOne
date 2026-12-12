@@ -1,0 +1,344 @@
+# ADR-039 附表：所有者判断盘点（第 0 步）
+
+日期：2026-12-12。基线：main `ec430648`。只盘点、不改代码。本文是 [ADR-039 多位管理员](MULTI_ADMIN_ADR.md) 第 5 节第 0 步的结论。
+
+## 怎么数的
+
+- 用 AST 扫 `src/` 下所有 `.is_owner` 属性访问，以及四个所有者证明函数的调用：`owner_proof`、`has_computer_owner_proof`、`has_local_owner_browser_session`、`_require_owner_proof`。按最内层函数归类：同一函数里有几处判断时，按决定它能不能交给管理员的那一处归。
+- 正文里说的「312 处」是 grep 的行数，其中 2 处在注释里；AST 数到的属性访问是 310 处。
+- 归类依据是判断那一行加后面两行（一般是报错文案）。A 类迁移时，每个接口仍要读完整代码再改。
+- **没有统计的**：`views.owner_connection()`（51 处）、`kind == "owner"` / `role == "owner"` 这类直接比较（12 处），以及把 `"owner"` 当作键或身份名的写法。第 1 步做棘轮时一并纳入。
+
+## 汇总
+
+| 类 | 函数 | `is_owner` | 所有者证明调用 | 怎么处理 |
+| --- | ---: | ---: | ---: | --- |
+| A1 空间设置与成员 | 21 | 21 | 14 | 改为问权限项，第 2 步第 1 批 |
+| A2 用量 | 1 | 1 | 0 | 第 2 步第 2 批 |
+| A3 审计 | 1 | 1 | 1 | 先拆分审计（决定 7），第 2 步第 3 批 |
+| A4 连接、凭据与电脑权限 | 6 | 7 | 2 | 敏感操作要重新验证，第 2 步第 4 批 |
+| A5 例行工作与 agent 管理 | 19 | 19 | 17 | 第 2 步第 5 批 |
+| A6 批准、验收与共识 | 22 | 32 | 3 | `roles.approve`，第 2 步第 6 批 |
+| A7 频道与 Wiki 管理 | 8 | 8 | 0 | 原第 2 步没有列，新增第 7 批 |
+| V 所有者看得到全部 | 10 | 10 | 0 | 不随管理员自动开放，逐项决定 |
+| C 所有者发起才放行 | 4 | 5 | 1 | 第一批不放开（P2） |
+| D 资源的主人 | 58 | 62 | 41 | 不交给管理员 |
+| 已按权限项判断 | 12 | 17 | 1 | 所有者恒通过，其余问权限项或办事级别；不用改 |
+| B 认证强度与身份核对 | 52 | 33 | 47 | 不是权限问题；管理员要有同等证明（决定 4） |
+| E 身份分流 | 82 | 94 | 15 | 所有者和成员走各自的存储或流程，事情本身人人能做；不用改 |
+| **合计** | **296** | **310** | **142** | |
+
+## 结论
+
+1. **和「管理员能不能做」有关的只有三成。** A 类一共 78 个函数、89 处 `is_owner`。数量最多的是 E 身份分流（94 处）和 D 资源的主人（62 处），这两类都不用改。第 2 步的工作量比「312 处」看上去小得多。
+2. **更正 ADR-039 第 2.2 节。** 服务端完全不认的权限项是 9 个：`roles.view_all`、`roles.approve`、`roles.set_auto_approval`（界面上也没有）、`computers.manage_connections`、`computers.manage_credentials`、`material.upload`、`space.view_usage`、`space.view_audit`、`space.manage_billing`。只认一部分的有 2 个：`space.edit_settings` 只用在 Wiki 管理（界面键 `configure`）；`roles.manage_routines` 只在提议例行工作时检查，增删改跑仍然只认所有者。`material.review_memory` 已经生效，正文原先把它列为不认，写错了。
+3. **V 类要先定隐私，再谈开放。** 10 个函数让所有者看得到全部：所有看板卡、所有 agent、所有 Wiki 页面，远程 MCP 里还能读任何 agent 的对话。建议管理员默认拿不到这一类。`roles.view_all` 只开放 agent 列表，不开放对话内容。
+4. **A6 最多（32 处），而且有一处涉及凭据。** 批准规格书、验收、退回、确认共识可以直接改问 `roles.approve`。但推送交付分支用的是所有者这台电脑上的 git 凭据：交给管理员时，应该把「点头」和「执行推送」分开，管理员批准，所有者的电脑负责推送。
+5. **已经有可以照着写的例子。** 12 个函数已经是推荐写法（所有者恒通过，其余问权限项或办事级别）。内核里的 `principal.may_approve` 已经按「持有批准权」判断，第 6 批可以直接复用。
+6. **第 2 步漏了一批。** 频道与 Wiki 管理（A7，8 个函数：删频道、拉 agent 进频道、频道自动接力、Wiki 的可见范围与永久删除）原来不在六批里，补为第 7 批。Wiki 的 `WikiReader` 已有 `configure` 标志，可以直接接上。
+7. **两类要在迁移时注意。** `_common.py::_owner_write` 是 Logo、技能、制品回收站共用的关卡，要按调用方拆开再分别归类。`chat.py` 里的运行列表和任务管理器（A5）里，可能混有所有者私聊发起的运行，开放前先核对。
+
+## 明细
+
+### A1 空间设置与成员（21 个函数）
+
+改为问权限项，第 2 步第 1 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/app_members.py` | `all_invitations` |  | `space.invite` | 重新生成邀请链接 |
+| `web/app_members.py` | `join_suggestions` |  | `space.manage_members` |  |
+| `web/routers/app_api/_common.py` | `_owner_write` |  | `space.edit_settings` | 共用关卡：Logo 归 A1、技能归 A5、制品回收站归 D，迁移时按调用方拆开 |
+| `web/routers/app_api/auth.py` | `feedback_inbox` | GET _FEEDBACK | `space.edit_settings` | 本地反馈收件箱 |
+| `web/routers/app_api/knowledge.py` | `team_permissions_matrix` | GET ORG/team/permissions-matrix | `space.manage_posts` |  |
+| `web/routers/app_api/workspace.py` | `_invite_link_call` |  | `space.invite` |  |
+| `web/routers/app_api/workspace.py` | `_join_suggestion_call` |  | `space.manage_members` | 加入建议 |
+| `web/routers/app_api/workspace.py` | `_patch_settings` |  | `space.edit_settings` |  |
+| `web/routers/app_api/workspace.py` | `_storage_owner` |  | `space.edit_settings` | 存储与备份位置 |
+| `web/routers/app_api/workspace.py` | `all_invitations` | GET ORG/invitations/all | `space.invite` |  |
+| `web/routers/app_api/workspace.py` | `get_remote_access` | GET ORG/remote-access | `space.edit_settings` | 远程访问；暴露到公网，敏感 |
+| `web/routers/app_api/workspace.py` | `member_phones` | GET ORG/members/{user_id}/phones | `space.manage_members` | 成员的手机 |
+| `web/routers/app_api/workspace.py` | `member_removal_preview` | GET ORG/members/{user_id}/removal | `space.manage_members` | 移除成员（P3：要重新验证） |
+| `web/routers/app_api/workspace.py` | `preview_role_members` | POST ORG/roles/{role_id}/members/preview | `space.manage_posts` |  |
+| `web/routers/app_api/workspace.py` | `resend_invitation` | POST ORG/invitations/{invitation_id}/resend | `space.invite` |  |
+| `web/routers/app_api/workspace.py` | `revoke_member_phone` | DELETE ORG/members/{user_id}/phones/{device_id} | `space.manage_members` |  |
+| `web/routers/app_api/workspace.py` | `set_role_permission_row` | PUT ORG/permissions/{row} | `space.manage_posts` |  |
+| `web/routers/app_api/workspace.py` | `update_remote_access` | PUT ORG/remote-access | `space.edit_settings` | 远程访问；暴露到公网，敏感 |
+| `workflow/members/registry.py` | `MemberRegistry.approve_join_suggestion` |  | `space.manage_members` |  |
+| `workflow/members/registry.py` | `MemberRegistry.rotate_email_invitation` |  | `space.invite` |  |
+| `workflow/members/registry.py` | `MemberRegistry.set_permission_row` |  | `space.manage_posts` |  |
+
+### A2 用量（1 个函数）
+
+第 2 步第 2 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/routers/app_api/resources.py` | `usage_person.read` | GET ORG/usage/people/{user_id} | `space.view_usage` | 看金额 |
+
+### A3 审计（1 个函数）
+
+先拆分审计（决定 7），第 2 步第 3 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/routers/app_api/resources.py` | `audit` | GET ORG/audit | `space.view_audit` | 先拆团队审计与所有者个人部分（决定 7），导出要重新验证 |
+
+### A4 连接、凭据与电脑权限（6 个函数）
+
+敏感操作要重新验证，第 2 步第 4 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/app_members.py` | `require_agent_screen_level` |  | 电脑权限阶梯 | 所有者恒为最高级 |
+| `web/routers/app_api/agents.py` | `_paired_desktop_status` |  | 电脑权限 all_computers | 看 agent 操作的桌面画面 |
+| `web/routers/app_api/agents.py` | `watch_paired_role_desktop` | WEBSOCKET ORG/agents/{agent_id}/desktop/paired-preview/{run_id} | 电脑权限 all_computers |  |
+| `web/routers/app_api/chat.py` | `_gif_key_owner` |  | `computers.manage_credentials` | 第三方服务 Key |
+| `web/routers/app_api/knowledge.py` | `_connector_call` |  | `computers.manage_connections` | 连接器 |
+| `web/routers/app_api/knowledge.py` | `_credential_call` |  | `computers.manage_credentials` | AI 密钥（P3：要重新验证） |
+
+### A5 例行工作与 agent 管理（19 个函数）
+
+第 2 步第 5 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/routers/app_api/agents.py` | `_team_card_refusal` |  | `roles.manage_all` | 改分工表（ADR-038：人的角色卡由所有者写） |
+| `web/routers/app_api/agents.py` | `_team_cards_view` |  | `roles.manage_all` | 分工表可编辑 |
+| `web/routers/app_api/agents.py` | `agent_brain` | GET ORG/agents/{agent_id}/brain | `roles.manage_all` | 改 agent 的模型 |
+| `web/routers/app_api/chat.py` | `active_runs` | GET ORG/active-runs | `roles.view_all` | 看全家正在跑的 agent；先核对有没有所有者私聊 |
+| `web/routers/app_api/chat.py` | `set_agent_lines` | PUT ORG/agent-lines | `roles.manage_all` | 团队图的汇报关系 |
+| `web/routers/app_api/chat.py` | `stop_reason` | POST ORG/runs/{run_id}/stop-reason | `roles.manage_all` | 停下别人的运行 |
+| `web/routers/app_api/chat.py` | `task_manager` | GET ORG/task-manager | `roles.view_all` | 看全家的运行；先核对有没有所有者私聊 |
+| `web/routers/app_api/chat.py` | `task_manager_steps` | GET ORG/task-manager/{run_id}/steps | `roles.view_all` | 看运行的每一步；先核对有没有所有者私聊 |
+| `web/routers/app_api/resources.py` | `_hook_call` |  | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `_routine_takeover` |  | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `create_routine` | POST ORG/routines | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `decide_routine_proposal` | POST ORG/routines/proposals/{proposal_id}/decision | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `duplicate_routine` | POST ORG/routines/{routine_id}/duplicate | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `import_skill` | POST ORG/skills/import | `roles.manage_all` |  |
+| `web/routers/app_api/resources.py` | `routine_proposal_reviews` | GET ORG/routines/proposals/review | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `routine_runs` | GET ORG/routines/{routine_id}/runs | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `run_routine` | POST ORG/routines/{routine_id}/run | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `stop_routine` | POST ORG/routines/{routine_id}/stop | `roles.manage_routines` |  |
+| `web/routers/app_api/resources.py` | `test_routine_hook` | POST ORG/routines/{routine_id}/hook/test | `roles.manage_routines` |  |
+
+### A6 批准、验收与共识（22 个函数）
+
+`roles.approve`，第 2 步第 6 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/app_board.py` | `_view` |  | `roles.approve` | 看板卡上的退回、验收、同行评审按钮 |
+| `web/app_channel_tasks.py` | `waiting_reviews` |  | `roles.approve` | 等我验收 |
+| `web/app_deliveries.py` | `publish` |  | `roles.approve` | 推送交付分支；用的是本机 git 凭据，迁移时核对 |
+| `web/app_deliveries.py` | `view` |  | `roles.approve` | 交付卡「推送」按钮 |
+| `web/app_discussions.py` | `_may_decide` |  | `roles.approve` | 研讨拍板 |
+| `web/app_proposals.py` | `_row` |  | `roles.approve` | 提议卡「决定」 |
+| `web/app_specs.py` | `_pending_change` |  | `roles.approve` | 处理规格变更 |
+| `web/app_specs.py` | `approve` |  | `roles.approve` | 批准规格书 |
+| `web/app_specs.py` | `reject` |  | `roles.approve` | 退回规格书 |
+| `web/app_specs.py` | `view` |  | `roles.approve` |  |
+| `web/app_specs.py` | `view_change` |  | `roles.approve` |  |
+| `web/app_verdicts.py` | `_pending` |  | `roles.approve` | 验收或退回 |
+| `web/app_verdicts.py` | `view` |  | `roles.approve` |  |
+| `web/routers/app_api/_common.py` | `_waiting_for` |  | `roles.approve` | agent 提议的待批 |
+| `web/routers/app_api/agents.py` | `_agent_proposal_call` |  | `roles.approve` | agent 的提议卡 |
+| `web/routers/app_api/approvals.py` | `_decide_staff_proposal` |  | `roles.approve` |  |
+| `web/routers/app_api/missions.py` | `_proposal_call` |  | `roles.approve` | 团队背景的提议 |
+| `workflow/board/channel_tasks.py` | `review_message_task` |  | `roles.approve` | 验收 |
+| `workflow/members/channel_consensus.py` | `board` |  | `roles.approve` | 待确认的共识 |
+| `workflow/members/channel_consensus.py` | `decide` |  | `roles.approve` | 确认或撤回共识 |
+| `workflow/members/channel_consensus.py` | `for_message` |  | `roles.approve` | 编辑共识 |
+| `workflow/members/mission_drafts.py` | `MissionDrafts._setter_or_owner` |  | `roles.approve` | 设目标的人或所有者 |
+
+### A7 频道与 Wiki 管理（8 个函数）
+
+原第 2 步没有列，新增第 7 批。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/app_board.py` | `delete` |  | `chat.manage_channels` | 删看板卡：建卡人或所有者 |
+| `web/routers/app_api/chat.py` | `create_team_channel.create` | POST ORG/channels | `chat.manage_channels` | 把 agent 放进频道（2026-11-22 定：仅所有者拉人） |
+| `web/routers/app_api/chat.py` | `delete_team_channel.delete` | POST ORG/channels/{channel_id}/delete | `chat.manage_channels` | 删频道 |
+| `workflow/members/channels.py` | `TeamChannels.update` |  | `chat.manage_channels` | 频道自动接力 |
+| `workflow/wiki.py` | `Wiki._change` |  | `space.edit_settings` | 移动页面并收紧可见范围 |
+| `workflow/wiki.py` | `Wiki._require_folder_owner` |  | `space.edit_settings` | Wiki 文件夹可见范围；WikiReader 已有 configure 标志 |
+| `workflow/wiki.py` | `Wiki.narrow_audience` |  | `space.edit_settings` |  |
+| `workflow/wiki.py` | `Wiki.purge` |  | `space.edit_settings` | 永久删除页面 |
+
+### V 所有者看得到全部（10 个函数）
+
+不随管理员自动开放，逐项决定。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `web/app_board.py` | `can_see` |  | `roles.view_all` | 所有者看得到所有看板卡 |
+| `web/app_calendar.py` | `listing` |  | `roles.manage_routines` | 日历上只有所有者看到例行工作 |
+| `web/app_members.py` | `directory_agents` |  | `roles.view_all` |  |
+| `web/app_members.py` | `team_directory` |  | `roles.view_all` | 谁的 agent 在跑 |
+| `web/mcp_server.py` | `_agents` |  | `roles.view_all` | 远程 MCP 里所有者看得到所有 agent |
+| `web/mcp_server.py` | `_status` |  |  | 远程 MCP 里所有者看得到任何 agent 的状态 |
+| `web/mcp_server.py` | `read_conversation` |  |  | 远程 MCP 里所有者能读任何 agent 的对话 |
+| `web/routers/app_api/chat.py` | `_visible_ids` |  | `roles.view_all` | 所有者看得到所有 agent |
+| `web/routers/app_api/chat.py` | `id_ref.resolve` | GET ORG/refs/{ref_id} |  | 所有者能解析任何制品引用 |
+| `web/routers/app_api/workspace.py` | `overview` | GET ORG/overview |  | 所有者看全家概览 |
+
+### C 所有者发起才放行（4 个函数）
+
+第一批不放开（P2）。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `agents/tools/desktop.py` | `build_desktop_tools._handoff` |  |  | 桌面交接只在所有者发起的当前回合 |
+| `web/app_discussions.py` | `_channel_agents` |  |  | 所有者发起时才给团队工具 |
+| `web/routers/app_api/knowledge.py` | `_mail_call` |  |  | 团队邮箱（ADR-029），P2 |
+| `web/routers/app_api/knowledge.py` | `mail_providers` | GET ORG/mail/providers |  | 团队邮箱（ADR-029），P2 |
+
+### D 资源的主人（58 个函数）
+
+不交给管理员。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `agents/staff.py` | `build_staff_member` |  |  | 所有者的家背景是否注入 agent |
+| `web/app_channel_agents.py` | `_start` |  |  | 个人 Codex 本条模型、登记本机项目 |
+| `web/app_channel_agents.py` | `check_can_call` |  |  | 写代码的 agent 在所有者电脑的项目里改 |
+| `web/app_deliveries.py` | `codex_session` |  |  | 本机 Codex 执行详情 |
+| `web/app_main_channel_agent.py` | `_allowed` |  |  | 主助理是所有者的 |
+| `web/app_main_channel_agent.py` | `schedule` |  |  | 主助理是所有者的 |
+| `web/routers/app_api/_common.py` | `_local_personal_codex_owner` |  |  | 本机个人 Codex |
+| `web/routers/app_api/agents.py` | `_screen_status` |  |  | 所有者电脑的屏幕 |
+| `web/routers/app_api/agents.py` | `agent_update.update_main` | PATCH ORG/agents/{agent_id} |  | 主助理 |
+| `web/routers/app_api/agents.py` | `create_personal_codex_agent` | POST ORG/personal-codex-agent |  |  |
+| `web/routers/app_api/agents.py` | `personal_codex_availability` | GET ORG/personal-codex-agent |  |  |
+| `web/routers/app_api/approvals.py` | `_artifact_read` |  |  | 所有者会话里的制品；团队制品要不要开放另议 |
+| `web/routers/app_api/approvals.py` | `_may_access_desktop_uploads` |  |  |  |
+| `web/routers/app_api/approvals.py` | `_message_unavailable` |  |  |  |
+| `web/routers/app_api/approvals.py` | `decide_phone_key_request` | POST ORG/me/phone-keys/{device_id} |  |  |
+| `web/routers/app_api/approvals.py` | `phone_key_requests` | GET ORG/me/phone-keys |  | 所有者自己的手机钥匙 |
+| `web/routers/app_api/approvals.py` | `remove_trusted_phone_key` | DELETE ORG/me/phone-keys/trusted/{code} |  |  |
+| `web/routers/app_api/approvals.py` | `set_agent_skills` | PUT ORG/agents/{agent_id}/skills |  | 主助理的个人技能 |
+| `web/routers/app_api/approvals.py` | `set_approval_cover` | PUT ORG/me/approval-cover |  | 所有者把自己的确认交给别人代批 |
+| `web/routers/app_api/auth.py` | `save_onboarding` | PATCH ORG/onboarding |  | 所有者的首次引导 |
+| `web/routers/app_api/chat.py` | `device_wait` | POST ORG/runs/{run_id}/device-wait |  |  |
+| `web/routers/app_api/chat.py` | `open_dm` | POST ORG/dms |  | 本机个人 Codex 会话 |
+| `web/routers/app_api/chat.py` | `post_message` | POST ORG/channels/{channel_id}/messages |  | 本机个人交接 |
+| `web/routers/app_api/chat.py` | `post_message.post` | POST ORG/channels/{channel_id}/messages |  | 个人 Codex 本条模型 |
+| `web/routers/app_api/chat.py` | `send_voice` | POST ORG/channels/{channel_id}/voice |  | 主助理 |
+| `web/routers/app_api/knowledge.py` | `import_wiki_project_docs.run` | POST WIKI/import-project |  | 本机项目文档 |
+| `web/routers/app_api/knowledge.py` | `preview_wiki_github.plan` | GET WIKI/import/github |  | 用所有者的 GitHub 凭据 |
+| `web/routers/app_api/resources.py` | `notice_feedback` | POST INBOX/{notice_id}/feedback |  | 所有者的提醒 |
+| `web/routers/app_api/resources.py` | `patch_memory` | PATCH ORG/memories/{memory_id} |  | 所有者自己的记忆 |
+| `web/routers/app_api/resources.py` | `share_memory` | POST ORG/memories/{memory_id}/team |  | 把所有者自己的记忆分享到团队 |
+| `web/routers/app_api/workspace.py` | `antigravity_status` | GET ORG/antigravity/status |  | 本机安装与订阅 |
+| `web/routers/app_api/workspace.py` | `connect_antigravity` | POST ORG/antigravity/connect |  |  |
+| `web/routers/app_api/workspace.py` | `create_harness_agent` | POST ORG/harnesses/{harness_id}/agents |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `web/routers/app_api/workspace.py` | `cross_review_project_branch` | POST ORG/projects/{project_name}/cross-review |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `deepseek_harness_status` | GET ORG/deepseek-harness/status |  |  |
+| `web/routers/app_api/workspace.py` | `delete_registered_project` | DELETE ORG/projects/{project_name} |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `get_harness_quotas` | GET ORG/harnesses/quotas |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `web/routers/app_api/workspace.py` | `get_project_branch_diff` | GET ORG/projects/{project_name}/diff |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `list_harnesses` | GET ORG/harnesses |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `web/routers/app_api/workspace.py` | `list_project_delivery_branches` | GET ORG/projects/{project_name}/branches |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `list_registered_projects` | GET ORG/projects |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `merge_project_delivery_branch` | POST ORG/projects/{project_name}/merge |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `pi_status` | GET ORG/pi/status |  |  |
+| `web/routers/app_api/workspace.py` | `register_project` | POST ORG/projects |  | 项目登记在所有者电脑上，用本机仓库 |
+| `web/routers/app_api/workspace.py` | `reset_main_harness_session` | POST ORG/main-harness/reset |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `web/routers/app_api/workspace.py` | `run_harness` | POST ORG/harnesses/{harness_id}/run |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `web/routers/app_api/workspace.py` | `save_deepseek_harness_credential` | POST ORG/deepseek-harness/credential |  |  |
+| `web/routers/app_api/workspace.py` | `save_desktop_setup` | PATCH /desktop-setup |  |  |
+| `web/routers/app_api/workspace.py` | `update_main_harness` | PUT ORG/main-harness |  | 本机 harness 与个人订阅（ADR-038 第 10 条） |
+| `workflow/board/channel_deliveries.py` | `_owner_project` |  |  |  |
+| `workflow/board/channel_deliveries.py` | `register_intake` |  |  |  |
+| `workflow/board/channel_tasks.py` | `managed_delivery_preview` |  |  | 本机 Codex 交付 |
+| `workflow/board/channel_tasks.py` | `submit_managed_delivery` |  |  |  |
+| `workflow/members/mission_drafts.py` | `MissionDrafts._owner` |  |  | 所有者助理起草的任务草案 |
+| `workflow/members/registry.py` | `MemberRegistry.share_plan` |  |  | 所有者的订阅回不回应别人 |
+| `workflow/staff/codex_managed.py` | `_work_context` |  |  |  |
+| `workflow/staff/codex_work_submission.py` | `_scope` |  |  |  |
+| `workflow/wiki.py` | `Wiki.import_notes` |  |  | GitHub 导入与私有 Drive 附件用所有者的凭据 |
+
+### 已按权限项判断（12 个函数）
+
+所有者恒通过，其余问权限项或办事级别；不用改。
+
+| 文件 | 函数 | 接口 | 建议权限项 | 说明 |
+| --- | --- | --- | --- | --- |
+| `agents/principal.py` | `may_approve` |  | holds_approval | 内核已按「持有批准权」判断 |
+| `web/app_board.py` | `can_edit` |  | `material.edit` |  |
+| `web/app_channel_relays.py` | `_roster` |  | 办事级别 |  |
+| `web/app_channel_tasks.py` | `_source` |  | `roles.dispatch` |  |
+| `web/app_members.py` | `_standing` |  | 身份组 |  |
+| `web/app_members.py` | `permission_keys` |  | 全部权限项 | 所有者恒有全部 |
+| `web/routers/ai_apps.py` | `_sees_all` |  | `space.manage_members` |  |
+| `web/routers/app_api/resources.py` | `_patch_team_memory` |  | `material.review_memory` |  |
+| `web/routers/app_api/resources.py` | `team_memories` | GET ORG/team-memories | `material.review_memory` |  |
+| `workflow/members/registry.py` | `MemberRegistry._actor` |  | 身份组 |  |
+| `workflow/members/registry.py` | `MemberRegistry.act_level_on` |  | 办事级别 | 所有者恒为最高级 |
+| `workflow/wiki.py` | `WikiReader.edits` |  | `material.edit` |  |
+
+### B 认证强度与身份核对（52 个函数）
+
+不是权限问题；管理员要有同等证明（决定 4）。按文件列出函数名，作为第 1 步棘轮白名单的底稿。
+
+- `web/app_channel_agents.py`：`_prompt`、`mentioned`
+- `web/app_channel_relays.py`：`_consider`
+- `web/app_channel_tasks.py`：`review`
+- `web/app_views.py`：`local_approval_allowed`
+- `web/routers/app_api/_common.py`：`_lifecycle`、`_team_call`
+- `web/routers/app_api/agents.py`：`agent_member_action_levels`、`agent_member_policy`、`set_agent_member_action_level`
+- `web/routers/app_api/approvals.py`：`_artifact_trash_owner`、`_decide_staff_action`、`answer_message_now`、`end_approval_cover`
+- `web/routers/app_api/auth.py`：`device_sign_out`、`submit_feedback`
+- `web/routers/app_api/chat.py`：`_deliver_voice`、`agent_team_directory`、`cancel_run`、`channel_active_runs`、`channel_messages`、`dms`、`id_ref`
+- `web/routers/app_api/knowledge.py`：`_calendar_call`、`_honest_gate`、`_owner_gate`、`_owner_only`、`_wiki_call`
+- `web/routers/app_api/missions.py`：`_board`、`ask_agent_on_issue`、`list_issues.listing`、`review_channel_issue`
+- `web/routers/app_api/realtime.py`：`app_socket`、`app_socket.team_session_valid`
+- `web/routers/app_api/resources.py`：`_question_reply`、`_usage_call`、`skill`
+- `web/routers/app_api/workspace.py`：`_avatar_actor`、`_change_my_display`、`_change_workspace_logo`、`_owner_cannot_leave`、`account_deletion_plan`、`me`、`set_person_status`、`update_person_profile`、`workspace_unread`
+- `web/routers/computers.py`：`_pairer`、`download_transfer`、`has_computer_owner_proof`
+- `workflow/members/channel_relays.py`：`check_task_access`
+- `workflow/members/channels.py`：`TeamChannels.check_task_mention`
+- `workflow/members/team_context.py`：`read_context`
+
+### E 身份分流（82 个函数）
+
+所有者和成员走各自的存储或流程，事情本身人人能做；不用改。按文件列出函数名，作为第 1 步棘轮白名单的底稿。
+
+- `web/app_assistant_trust.py`：`_place`、`change`
+- `web/app_board.py`：`ask_agent`
+- `web/app_channel_agents.py`：`start_recommendation`
+- `web/app_channel_dispatch.py`：`complete`
+- `web/app_channel_relays.py`：`_launch.start`
+- `web/app_channel_tasks.py`：`launch.start`、`launch.start.audit`、`review.audit`
+- `web/app_covers.py`：`covering`、`covers_for`
+- `web/app_discussions.py`：`decide`、`start`
+- `web/app_issue_chat.py`：`IssueChat._person`
+- `web/app_member_assistant.py`：`draft_mention_reply`
+- `web/app_member_push.py`：`work_alert_allowed`
+- `web/app_member_realtime.py`：`_inbox_page`、`watch_inbox`
+- `web/app_members.py`：`deletion_plan`、`set_person_status`、`update_person_profile`
+- `web/app_mentions.py`：`_person`、`handle_of`
+- `web/app_proposals.py`：`listing`
+- `web/app_review_queue.py`：`_memory_root`
+- `web/app_waiting.py`：`live_approvals`
+- `web/mcp_server.py`：`_staff_id`、`send_to_agent`
+- `web/routers/app_api/_common.py`：`_current_profile`、`_who`
+- `web/routers/app_api/agents.py`：`agent_member_action_levels.run`、`agent_member_policy.run`、`agent_update.run`、`assistant_trust`、`set_agent_member_action_level.run`、`set_assistant_trust`、`set_assistant_trust.run`
+- `web/routers/app_api/approvals.py`：`_decide`、`approval`、`approvals`、`decide_memory_candidate`、`decide_memory_candidate.run`、`end_approval_cover.run`、`memory_candidates`
+- `web/routers/app_api/auth.py`：`change_login_email`、`submit_feedback.save`
+- `web/routers/app_api/chat.py`：`dms.listing`、`voice_audio`、`waiting_on_me`
+- `web/routers/app_api/knowledge.py`：`_vault_call`
+- `web/routers/app_api/missions.py`：`_mission_request`、`ask_about_proposal.ask`
+- `web/routers/app_api/resources.py`：`_notification_preferences`、`_notifications_call`、`_notifications_call.run`、`_question_reply.run`、`request_more_usage.ask`
+- `web/routers/app_api/workspace.py`：`_phone_member`、`_workspace_unread_counts`、`account_deletion_code`、`delete_my_account`、`device_accounts`、`members`、`replace_member_password`、`restore_my_account`、`roles`、`set_work_area`、`settings`、`workspace_details`
+- `workflow/members/channels.py`：`TeamChannels._actor_key`
+- `workflow/members/direct_messages.py`：`DirectMessages._viewer`
+- `workflow/members/invite_links.py`：`InviteLinks.create`
+- `workflow/members/mission_drafts.py`：`MissionDrafts.create`
+- `workflow/members/mission_runs.py`：`MissionCards.waiting`、`MissionRuns.role_of`
+- `workflow/members/person_mention_proxy.py`：`ProgressProxy.publish`
+- `workflow/members/profile_preferences.py`：`save_profile`
+- `workflow/private_calendar.py`：`PrivateCalendar.__init__`
+- `workflow/wiki.py`：`Wiki._detail`、`Wiki._require_destination`、`WikiReader.sees`、`_audience`

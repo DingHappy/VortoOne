@@ -1,0 +1,63 @@
+"""What a channel message asks for, independently of who can act on it.
+
+Only the current author's prose is evidence. These hints never grant a capability.
+An open request is resolved by the assigned agent within its existing authority,
+not by a second routing model. Each adapter checks its own delivery evidence.
+"""
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+Expectation = Literal["answer", "result", "open"]
+
+_HANDLES = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9_-]*[\s,:，：]*)+")
+_EXAMPLES = re.compile(r"```[\s\S]*?```|`[^`\n]+`|^ *>[^\n]*", re.M)
+_RESTRICT = re.compile(
+    r"(?:^|[。；，,！\n])\s*(?:请|先|本次|这次|保持|请先)?\s*(?:只读|read[- ]only\b)"
+    r"|(?:仅|只)(?:做)?(?:分析|讨论|解释|回答|给建议|看看|审阅|评估|查看)"
+    r"|(?:先不|不用|不要|别|禁止|暂不|不)(?:动|做|修改|改动?|写)(?:任何)?(?:文件|代码|仓库|项目|内容|文档|数据)"
+    r"|(?:先不要|先别|暂时不)(?:动手|执行|改动?|操作)(?:[了。！,，\s]|$)"
+    r"|\b(?:without changing|(?:do not|don['’]t|no need to) (?:edit|change|modify|write|implement|touch)"
+    r"(?! (?:any )?(?:other|unrelated))|just (?:discuss|explain|review)|discussion only)\b", re.I)
+_QUESTION = re.compile(r"怎么|如何|能否|哪些|是否|为什么|什么原因|吗$|[?？]"
+                       r"|\b(?:why|how|what|where|when|which|should we)\b", re.I)
+_REPLY = re.compile(
+    r"^(?:(?:先|请|帮我|帮忙|麻烦|你|再|能不能|可以|给我)\s*)*"
+    r"(?:看看|看一下|讲解|解释|分析|评估|讨论|聊聊|对比|比较|审阅|说明|回答|总结|给出建议|查一下|检查一下)"
+    r"|^(?:please +)?(?:explain|discuss|summari[sz]e|compare|review|assess|describe|tell me|look at)\b", re.I)
+_ACTION = re.compile(
+    r"^(?:(?:请|麻烦|帮我|帮忙|你|再|继续|先|直接)\s*)*"
+    r"(?:(?:在|给|为|把|将|对)[^，。；！？\n]{1,100}?)?"
+    r"(?:修复|修正|修一下|修改|改成|改为|改一下|实现|重构|优化|新增|添加|增加|加一|删除|移除|更新|补齐|补充|补上|补一|完善|调整|接入|创建|保存|替换|写入|落实|编写|写第|写一行|写(?:一份|一个|一条|个)?(?:回归|单元|集成)?(?:测试|用例|脚本|文件|代码))"
+    r"|^(?:please +)?(?:add|fix|implement|update|refactor|change|remove|replace|create|save|apply|write (?:an? )?(?:regression |unit )?(?:tests?|files?|scripts?|code))\b", re.I)
+
+
+def authored_prose(body: str) -> str:
+    """Examples and Markdown quotes can inform an answer but never request an action."""
+    return _EXAMPLES.sub(" ", body)
+
+
+def message_request(body: str) -> str:
+    return _HANDLES.sub("", body.strip()).strip()
+
+
+def expectation(body: str) -> Expectation:
+    """Narrow explicit limits first. Keep mixed or underspecified work open."""
+    prose = message_request(authored_prose(body))
+    if _RESTRICT.search(prose):
+        return "answer"
+    first, *rest = re.split(r"[。，,；;\n]|\.\s", prose, maxsplit=1)
+    # A later instruction can turn a discussion into an assignment. A question
+    # about a possible change, on its own, must never be treated as that change.
+    if _QUESTION.search(first.strip()) or _REPLY.match(first):
+        if rest:
+            tail = re.sub(r"^(?:然后|接着|并且|并|and then|then)\s*", "", rest[0].strip(), flags=re.I)
+            if _ACTION.match(tail) and not _QUESTION.search(tail):
+                return "result"
+            if tail.startswith(("处理", "再处理")):
+                return "open"
+        return "answer"
+    if _ACTION.match(prose):
+        return "result"
+    return "open"

@@ -228,6 +228,7 @@ import type {
   HarnessRunResult,
   MainHarnessSessionSummary,
   MergeBranchResult,
+  DeliveryPlan,
   ProjectBranchesResponse,
   ProjectDiffResponse,
   RegisteredProject,
@@ -1229,6 +1230,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             json: { harnessId: harnessId ?? "" },
           },
         ),
+      deliveryPlan: (orgId, projectName, branch) =>
+        request<DeliveryPlan>(`${org(orgId)}/projects/${enc(projectName)}/branches?deliveryBranch=${enc(branch)}`),
       projectBranches: (orgId, projectName) =>
         request<ProjectBranchesResponse>(`${org(orgId)}/projects/${enc(projectName)}/branches`),
       projectDiff: (orgId, projectName, branch, base) => {
@@ -1241,10 +1244,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "POST",
           json: input,
         }),
-      mergeProjectBranch: (orgId, projectName, branch) =>
+      mergeProjectBranch: (orgId, projectName, branch, confirmation) =>
         request<MergeBranchResult>(`${org(orgId)}/projects/${enc(projectName)}/merge`, {
           method: "POST",
-          json: { branch },
+          json: { branch, confirmation },
         }),
       harnessQuotas: (orgId, refresh = false) =>
         request<HarnessQuotasResponse>(
@@ -1572,9 +1575,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ChannelCodexReceipt>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/codex-session`),
       deliveryCard: (orgId, channelId, id) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}`),
-      publishDelivery: (orgId, channelId, id) =>
+      publishDelivery: (orgId, channelId, id, confirmation) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/publish`, {
           method: "POST",
+          json: { confirmation },
         }),
       verdict: (orgId, channelId, id) =>
         request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}`),
