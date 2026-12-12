@@ -197,9 +197,10 @@ async def test_fewer_than_two_drafts_stops_the_discussion(team, monkeypatch):
     async with _client(team) as owner:
         shown = (await _start(owner, team)).json()
         await _state(team, shown["id"], "failed")
+        # The state is persisted before the agent posts its final notice.
+        await _until(lambda: any("【研讨停下了】" in body for body in _thread(team, shown["threadId"])))
     view = team.owner.get(f"{team.channel}/discussions/{shown['id']}").json()
     assert "只有 1 份" in view["reason"]
-    assert any("【研讨停下了】" in body for body in _thread(team, shown["threadId"]))
     assert not any(body.startswith("【研讨·方案") for body in _thread(team, shown["threadId"]))
     assert not [call for call in seen["calls"] if call[0] == "critique"]
 
