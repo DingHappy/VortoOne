@@ -279,6 +279,10 @@
   "is_owner": 1,
   "proof": 1
  },
+ "src/web/routers/app_api/_common.py::_manager": {
+  "is_owner": 1,
+  "proof": 1
+ },
  "src/web/routers/app_api/_common.py::_members_call": {
   "owner_connection": 1
  },
@@ -617,10 +621,6 @@
  "src/web/routers/app_api/knowledge.py::preview_wiki_github.plan": {
   "is_owner": 1
  },
- "src/web/routers/app_api/knowledge.py::team_permissions_matrix": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/missions.py::_board": {
   "is_owner": 1,
   "proof": 1
@@ -873,14 +873,6 @@
   "is_owner": 1,
   "proof": 1
  },
- "src/web/routers/app_api/workspace.py::member_phones": {
-  "is_owner": 1,
-  "proof": 1
- },
- "src/web/routers/app_api/workspace.py::member_removal_preview": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/workspace.py::members": {
   "is_owner": 1
  },
@@ -893,10 +885,6 @@
   "is_owner": 1
  },
  "src/web/routers/app_api/workspace.py::pi_status": {
-  "is_owner": 1,
-  "proof": 1
- },
- "src/web/routers/app_api/workspace.py::preview_role_members": {
   "is_owner": 1,
   "proof": 1
  },
@@ -923,9 +911,7 @@
   "proof": 1
  },
  "src/web/routers/app_api/workspace.py::revoke_member_phone": {
-  "is_owner": 1,
-  "owner_connection": 1,
-  "proof": 1
+  "owner_connection": 1
  },
  "src/web/routers/app_api/workspace.py::roles": {
   "is_owner": 1
@@ -946,10 +932,6 @@
  "src/web/routers/app_api/workspace.py::set_person_status": {
   "is_owner": 1,
   "owner_connection": 1,
-  "proof": 1
- },
- "src/web/routers/app_api/workspace.py::set_role_permission_row": {
-  "is_owner": 1,
   "proof": 1
  },
  "src/web/routers/app_api/workspace.py::set_work_area": {
@@ -1063,9 +1045,6 @@
   "is_owner": 1
  },
  "src/workflow/members/registry.py::MemberRegistry.rotate_email_invitation": {
-  "is_owner": 1
- },
- "src/workflow/members/registry.py::MemberRegistry.set_permission_row": {
   "is_owner": 1
  },
  "src/workflow/members/registry.py::MemberRegistry.share_plan": {

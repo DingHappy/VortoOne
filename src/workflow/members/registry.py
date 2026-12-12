@@ -494,9 +494,10 @@ class MemberRegistry:
 
     def set_permission_row(self, actor: Principal, item: str | None, everyone: int,
                            levels: Mapping[str, int]) -> Dict[str, Any]:
-        """Edit one permission or the computer ladder for all writable groups in a single commit."""
-        if not actor.is_owner:
-            raise Refused("只有所有者能批量改身份组权限")
+        """Edit one permission or the computer ladder for all writable groups in a single commit.
+
+        Needs space.manage_posts (ADR-039). Only groups whose value actually changes are checked against
+        the actor's rank and own permissions, so groups above the actor may stay as they are."""
         if item is not None and (item not in rules.PERMISSIONS or item == ADMIN):
             raise ValueError("没有这个权限项")
         max_level = len(rules.COMPUTER_LEVELS) - 1 if item is None else 1
@@ -506,6 +507,8 @@ class MemberRegistry:
         with self._change() as state:
             owner, held = self._actor(state, actor)
             posts = self._posts(state)
+            if not rules.has("space.manage_posts", held, posts, owner=owner):
+                raise Refused("批量改身份组权限要有「管理身份组」权限")
             for group_id in levels:
                 if group_id not in posts:
                     raise Missing("没有这个身份组")
@@ -517,9 +520,13 @@ class MemberRegistry:
                 level = everyone if group_id == EVERYONE else levels.get(group_id, 0)
                 if item is None:
                     items, computer = None, rules.COMPUTER_LEVELS[level]
+                    if computer == current.computer:
+                        continue
                 else:
                     items = current.items | {item} if level else current.items - {item}
                     computer = None
+                    if items == current.items:
+                        continue
                 changed = self._checked_post_change(state, owner, held, posts, current,
                                                     items=items, computer=computer, act=None)
                 if changed != current:

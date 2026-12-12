@@ -147,6 +147,40 @@ def _who(request: Request, root: str):
 _NOT_MEMBER = "还不是这个空间的成员"
 
 
+def _manager(request: Request, root: str, item: str):
+    """管理类接口按权限项放行（ADR-039 决定 2）：返回发起人，不放行返回 None。
+
+    所有者照旧要主人证明（主人令牌，或登录 Cookie 加同源），证明强度不因本函数降低；
+    成员要在册且身份组持有 ``item``。成员会话的同源检查、「服务配了主人令牌」已由
+    ``member_auth.admit`` 在进处理函数前做过。对哪个成员、哪个身份组能动手，仍由登记处按先后核对。"""
+    who = _who(request, root)
+    if who is None:
+        return None
+    if who.is_owner:
+        return who if app_staff.owner_proof(request) else None
+    return who if app_members.may(root, who, item) else None
+
+
+ADMIN_REAUTH_MINUTES = 15
+
+
+def _member_reauth_refusal(request: Request, root: str, what: str):
+    """ADR-039 P3：成员做敏感管理操作前，这次会话要是 15 分钟内凭密码登录的。
+
+    只管成员会话；所有者的请求本来就要出示主人令牌，不走这里。手机桥过来的成员请求没有登录 Cookie，
+    一律要求先在 Desktop 重新登录（这些接口本来也不在手机桥的白名单里）。"""
+    from datetime import timedelta
+    from src.workflow.members.accounts import MemberAccounts
+    found = getattr(request.state, "member_account", None)
+    if found is None:
+        return None
+    token = request.cookies.get(member_auth.MEMBER_COOKIE, "")
+    if token and MemberAccounts(root).recently_signed_in(
+            found["id"], token, within=timedelta(minutes=ADMIN_REAUTH_MINUTES)):
+        return None
+    return _error(403, "reauth.sign_in", f"{what}前请先用密码重新登录一次，{ADMIN_REAUTH_MINUTES} 分钟内回来操作")
+
+
 async def _members_call(action, *, write: bool = False):
     from src.workflow.members.registry import Damaged, Missing, Refused
     if write and not views.owner_connection():
