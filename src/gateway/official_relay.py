@@ -273,7 +273,7 @@ class RelayHome:
 
     async def _handle(self, client, frame):
         from src.gateway.relay_pairing import Link
-        from src.web import relay_channels
+        from src.gateway import relay_channels
         if frame["type"] == "close":
             self.peers.pop(client, None)
             return
@@ -339,7 +339,7 @@ class RelayHome:
             raise ValueError("too_many_devices")
         member = ""
         if p["kind"] == "member":
-            from src.web.relay_channels import approve_member
+            from src.gateway.relay_channels import approve_member
             member = await asyncio.to_thread(approve_member, self.root, p["subject"], p["email"], self.record["channels"])
             if not member:
                 raise ValueError("invalid_member")

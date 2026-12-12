@@ -9,7 +9,7 @@ import pytest
 
 from src.agents.principal import MEMBER, OWNER, Principal
 from src.utils.ids import workspace_owner_id
-from src.web.relay_channels import approve_member, available_channels, dispatch
+from src.gateway.relay_channels import approve_member, available_channels, dispatch
 from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.channels import TeamChannels
 

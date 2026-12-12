@@ -14,7 +14,7 @@ from uuid import UUID
 from src.agents.principal import OWNER, Principal
 from src.memory.write_policy import redact_secret_like
 from src.utils.ids import workspace_owner_id
-from src.web import relay_members
+from src.gateway import relay_members
 from src.workflow.members import inbox_events
 from src.workflow.members.channels import TeamChannels, is_team_channel
 from src.workflow.members.registry import Missing, Refused

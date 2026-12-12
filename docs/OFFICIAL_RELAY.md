@@ -44,4 +44,4 @@ flowchart LR
 
 移除设备会断开该设备并撤销其重连许可，保留团队成员和频道权限。只撤销某个频道时，在本机移出该成员。需要取消其团队资格时，在成员管理中移除成员。关闭整个连接会清除本机配对授权，重新开启后需要重新配对。
 
-实现入口见 [桌面管理界面](../frontend/apps/web/src/components/devices/OfficialRelay.tsx)、[连接管理](../src/gateway/official_relay.py)、[加密配对](../src/gateway/relay_pairing.py)、[成员绑定](../src/web/relay_members.py) 和 [频道权限](../src/web/relay_channels.py)。
+实现入口见 [桌面管理界面](../frontend/apps/web/src/components/devices/OfficialRelay.tsx)、[连接管理](../src/gateway/official_relay.py)、[加密配对](../src/gateway/relay_pairing.py)、[成员绑定](../src/gateway/relay_members.py) 和 [频道权限](../src/gateway/relay_channels.py)。

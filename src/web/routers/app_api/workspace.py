@@ -1662,7 +1662,7 @@ class _OfficialRelayAction(BaseModel):
 async def _official_relay(org_id: str, request: Request, response: Response,
                           body: _OfficialRelayAction | None = None):
     from src.gateway.official_relay import home
-    from src.web.relay_channels import available_channels
+    from src.gateway.relay_channels import available_channels
     from aiohttp import ClientError
 
     response.headers["Cache-Control"] = "no-store"
