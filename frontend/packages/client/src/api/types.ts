@@ -1124,6 +1124,7 @@ export interface ChannelCodexReceipt {
 
 export interface DeliveryCard {
   work?: {
+    title?: string;
     issueId: string;
     issueNumber: number;
     revision: number;
@@ -1546,6 +1547,8 @@ export interface NewCodexSessionOptions {
 }
 
 export interface CodexOverviewWork {
+  assignee?: Actor | null;
+  updatedAt?: string | null;
   id: string;
   number?: number | string;
   title: string;
@@ -1692,6 +1695,8 @@ export interface CodexWorkSubmissionReceipt {
   revision: number;
   state: ChannelMessageTaskDispatch["state"];
 }
+
+export type ChannelCodexOverride = PersonalCodexModelChoice & { agentId: string };
 
 export interface PersonalCodexModelChoice {
   /** Empty means Codex chooses its default model. */
@@ -2138,6 +2143,8 @@ export interface Message {
   local?: "pending" | "failed";
   /** Client only: the opt-in request payload reserved with an unsent post. */
   personRequests?: PersonRequestIntent[];
+  /** Client only, kept for a retry of the same pending post. */
+  codexOverride?: ChannelCodexOverride;
   /** Client only, on a `failed` one the server refused: why (`sendFailureText`). */
   sendFailure?: { status: number; code: string; message: string; params?: Record<string, unknown> };
   createdAt: string;
@@ -3533,6 +3540,8 @@ export interface ChannelRecommendationDispatch {
 }
 
 export interface ChannelBoardItem {
+  /** Current channel delivery awaiting review, never a previous revision. */
+  deliveryRevision?: number;
   id: string;
   title: string;
   state: "todo" | "in_progress" | "in_review" | "done" | "failed" | "paused" | "canceled";

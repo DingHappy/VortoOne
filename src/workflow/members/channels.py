@@ -911,7 +911,7 @@ class TeamChannels:
         return message
 
     def post_with_receipt(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None,
-                          opened=False, media=None, card=None, person_request=None):
+                          opened=False, media=None, card=None, person_request=None, codex_choice_digest=None):
         from src.workflow.board.store import Board
 
         with self.registry._locked_state() as state:
@@ -924,7 +924,8 @@ class TeamChannels:
             work = board.locked_issues({work_ref}) if work_ref and not replay and board.path.is_file() else nullcontext({})
             with work as issues, self.history.database(write=True) as conn:
                 message, created = self.history.append_in(
-                    conn, channel_id, author, text, client_id, thread, reply_to, opened, media, card)
+                    conn, channel_id, author, text, client_id, thread, reply_to, opened, media, card,
+                    mention_meta={"codexChoiceDigest": codex_choice_digest} if codex_choice_digest else None)
                 recipients = self.person_mentions.record(conn, state, channel, author, message, created,
                                                          person_request, issues.get(work_ref),
                                                          group_allowed=group_allowed)

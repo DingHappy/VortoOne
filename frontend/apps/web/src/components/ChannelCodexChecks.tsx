@@ -19,7 +19,7 @@ function summarizePatch(patch: string) {
   return { additions, deletions, binary, fileRemoved, modeChanged };
 }
 
-export function ChannelCodexChecks({ receipt }: { receipt: ChannelCodexReceipt }) {
+export function ChannelCodexChecks({ receipt, inline }: { receipt: ChannelCodexReceipt; inline?: boolean }) {
   const { t } = useTranslation();
   const { files = [], verified, verifyCommand, verifyOutput, patch, truncated } = receipt;
   const stats = summarizePatch(patch);
@@ -33,8 +33,8 @@ export function ChannelCodexChecks({ receipt }: { receipt: ChannelCodexReceipt }
   return (
     <div className="issue-codex-checks small">
       <div className="issue-codex-checks__row">
-        <strong data-check={status} role="status">{t(`channelMessageTask.${status}`)}</strong>
-        {files.length > 0 && <span>{t("channelMessageTask.filesChanged", { count: files.length })}</span>}
+        {!inline && <strong data-check={status} role="status">{t(`channelMessageTask.${status}`)}</strong>}
+        {!inline && files.length > 0 && <span>{t("channelMessageTask.filesChanged", { count: files.length })}</span>}
         {!truncated && (stats.additions > 0 || stats.deletions > 0) &&
           <code dir="ltr">+{stats.additions} −{stats.deletions}</code>}
       </div>
@@ -43,7 +43,10 @@ export function ChannelCodexChecks({ receipt }: { receipt: ChannelCodexReceipt }
         <summary>{t("channelMessageTask.reviewFiles")}</summary>
         <ul dir="ltr">{files.map(file => <li key={file}><code>{file}</code></li>)}</ul>
       </details>}
-      {verifyCommand && <p>{t("channelMessageTask.checkScope")} <code dir="ltr">{verifyCommand}</code></p>}
+      {!inline && verifyCommand && <details>
+        <summary>{t("channelMessageTask.checkScope")}</summary>
+        <code dir="ltr">{verifyCommand}</code>
+      </details>}
       {verifyOutput && <p className="issue-codex-checks__report muted" dir="auto">{verifyOutput}</p>}
       {warnings.length > 0 && <p className="issue-codex-checks__warning">
         <strong>{t("channelMessageTask.reviewRisks")}</strong> {warnings.join(" ")}

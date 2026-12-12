@@ -201,7 +201,8 @@ def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Di
 
 
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
-           *, replayed: bool = False, bindings: Dict[str, Any] | None = None) -> None:
+           *, replayed: bool = False, bindings: Dict[str, Any] | None = None,
+           codex_override: dict[str, str] | None = None) -> None:
     from src.gateway.audit import append_audit
     from src.workflow.staff.service import assign_channel_mention
     agent = check_can_call(root, service, actor, channel_id, staff)
@@ -226,6 +227,10 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     if bindings and any(source.get(key) != value for key, value in bindings.items()):
         raise ValueError("原任务绑定的规格或交付已变化，请重新派发")
     author = message.get("author") or {}
+    if codex_override is not None and (
+            not actor.is_owner or agent["id"] != codex_override["agentId"] or is_handoff(message)
+            or author != {"type": "person", "id": actor.id} or staff not in _MENTION.findall(message["body"])):
+        raise ValueError("本次模型只能用于本人直接 @ 的个人 Codex")
     caller_agent = str(author.get("id") or "") if author.get("type") == "agent" else None
 
     def audit() -> bool:
@@ -238,7 +243,8 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     assigned = assign_channel_mention(
         root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
         initiator=actor.id if actor.is_member else None, requester=actor.id, channel=source, replayed=replayed,
-        audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}))
+        audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}),
+        **({"codex_override": {key: codex_override[key] for key in ("model", "effort")}} if codex_override else {}))
     if assigned and actor.is_owner and not caller_agent and agent.get("writesCode"):
         track_project(root, assigned, service, actor)
 
@@ -354,7 +360,8 @@ def choices(service, card: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
-         handles: List[str] | None = None, replayed: bool = False) -> None:
+         handles: List[str] | None = None, replayed: bool = False,
+         codex_override: dict[str, str] | None = None) -> None:
     """人刚发的一条：叫到的 agent 各接一件。要在事件循环线程里调用（派活要把任务登记进执行池）。
     接不了的，agent 在话题里说一句为什么，不静默吞掉。"""
     from src.workflow.members.registry import Damaged, Missing, Refused
@@ -370,7 +377,8 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
         try:
             if _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
                 continue
-            _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed)
+            _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed,
+                   codex_override=codex_override)
         except (ValueError, Refused, Missing, Damaged, OSError) as error:
             _say(root, channel_id, staff, thread, f"没能接这件事：{error}", f"refused:{message['id']}:{staff}")
 

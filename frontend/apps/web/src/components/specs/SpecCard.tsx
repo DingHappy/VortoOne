@@ -5,6 +5,7 @@ import {
   useDecideSpecChange,
   useDecideVerdict,
   useDeliveryCard,
+  useIssue,
   usePublishDelivery,
   useSpecCard,
   useSpecChange,
@@ -12,10 +13,15 @@ import {
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
-import { Button, Chip, Field, Select, Skeleton, Textarea } from "@vortoone/ui";
+import { Alert, Button, Chip, Field, Icon, Select, Skeleton, Textarea } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useChannelActions } from "@/components/channel-actions";
+import { ChannelWorkReview } from "@/components/ChannelWorkReview";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { deliveryMessageText, matchedReview, publishableCard, reviewableCard } from "./delivery-review";
+import "./delivery-review.css";
 import { useOrg } from "@/components/org-context";
 import { DiscussionCardView } from "@/components/specs/DiscussionCard";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -41,7 +47,7 @@ export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: str
 export function SpecCardView({ message }: { message: Message }) {
   const ref = specCardRef(message.meta);
   if (ref?.kind === "change") return <SpecChangeView id={ref.id} channelId={message.channelId} />;
-  if (ref?.kind === "delivery") return <DeliveryView id={ref.id} channelId={message.channelId} />;
+  if (ref?.kind === "delivery") return <DeliveryView key={ref.id} id={ref.id} message={message} />;
   if (ref?.kind === "verdict") return <VerdictView id={ref.id} channelId={message.channelId} />;
   if (ref?.kind === "discussion" || ref?.kind === "memo")
     return <DiscussionCardView id={ref.id} channelId={message.channelId} memo={ref.kind === "memo"} />;
@@ -322,44 +328,75 @@ function SpecChangeBody({ change, channelId }: { change: SpecChange; channelId: 
  * 话题里的交付卡（ADR-038 第 3 步第三部分）：开发 agent 交回的分支、改动文件，和框架跑的项目测试结果
  * （不取 agent 自己说的）。只有所有者能推送并开 PR；同一话题里有更新的交付后，旧卡不能再推。
  */
-function DeliveryView({ id, channelId }: { id: string; channelId: string }) {
+function DeliveryView({ id, message }: { id: string; message: Message }) {
+  const { channelId } = message;
   const { org } = useOrg();
   const card = useDeliveryCard(org.id, channelId, id);
   if (!card.data) {
-    return card.isPending ? (
+    if (!card.isPending) {
+      const shown = deliveryMessageText(message, message.body);
+      return shown === message.body ? null : <pre className="delivery-fallback small">{message.body.slice(shown.length).trim()}</pre>;
+    }
+    return (
       <div className="mi-card" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
-    ) : null;
+    );
   }
-  return <DeliveryBody card={card.data} channelId={channelId} />;
+  return <DeliveryBody card={card.data} message={message} />;
 }
 
-const SHOWN_FILES = 8;
+/** Only read the task on expansion. The card alone never grants a review action. */
+function DeliveryReview({ card, message, number }: { card: DeliveryCard; message: Message; number: number }) {
+  const { org } = useOrg();
+  const { t, i18n } = useTranslation();
+  const actions = useChannelActions();
+  const issue = useIssue(org.id, number);
+  if (issue.isPending) return <span role="status" className="small muted">{t("common.loading")}</span>;
+  if (issue.isError) return <>
+    <Alert>{errorText(t, issue.error, i18n.language)}</Alert>
+    <Button size="sm" disabled={issue.isFetching} onClick={() => void issue.refetch()}>{t("common.retry")}</Button>
+  </>;
+  const run = matchedReview(card, message.channelId, issue.data);
+  if (!run) return <p className="small muted" role="status">{t("channelMessageTask.reviewChanged")}</p>;
+  // A channel Codex revision starts with a new @reply in the original thread.
+  // Never send from this button, move a draft across topics, or invoke the generic rework API.
+  const agent = actions?.channelAgents.find(a => a.id === card.agentId);
+  const reply = actions?.reply;
+  const inTopic = message.threadId === card.threadId && !actions?.openThread;
+  const requestChanges = run.canAccept && inTopic && reply && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
+    message.author.type === "agent" && message.author.id === agent.id ? () => {
+      reply(message);
+      actions.insertMention(agent.handle);
+    } : undefined;
+  return <ChannelWorkReview key={card.id} issue={issue.data} run={run} inline={{ requestChanges }} />;
+}
 
-function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: string }) {
-  const { i18n } = useTranslation();
+function DeliveryBody({ card, message }: { card: DeliveryCard; message: Message }) {
+  const { t, i18n } = useTranslation();
   const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const toast = useToast();
-  const publish = usePublishDelivery(org.id, channelId, card.id);
-  const [showOutput, setShowOutput] = useState(false);
+  const publish = usePublishDelivery(org.id, message.channelId, card.id);
+  const [showReview, setShowReview] = useState(false);
+  const { work } = card;
+  const canReview = org.role === "owner" && reviewableCard(card);
+  const shown = deliveryMessageText(message, message.body);
+  const receipt = message.body.slice(shown.length).trim();
+  const expanded = canReview && showReview;
+  const author = dir.anyAgent(card.agentId)?.name;
   const who = card.publishedBy ? (dir.memberById.get(card.publishedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
-  const tests =
-    card.verified === true
-      ? zh ? "测试通过" : "Tests passed"
-      : card.verified === false
-        ? zh ? "测试没通过" : "Tests failed"
-        : zh ? "没跑测试" : "No tests run";
+  const tests = card.verified === true ? "passedChecks" : card.verified === false ? "failedChecks" : "noChecks";
   const state = {
-    open: card.awaitingReview
-      ? (card.work ? (zh ? "待验收" : "Awaiting acceptance") : (zh ? "正在关联验收任务" : "Linking review task"))
-      : card.work?.accepted ? (zh ? "已验收，尚未推送" : "Accepted, not pushed")
-      : zh ? "等所有者推送" : "Waiting for the owner",
-    publishing: zh ? "正在推送" : "Pushing",
-    published: card.mode === "local_merge" ? (zh ? "已在本地合入" : "Merged locally") : zh ? "已推送" : "Pushed",
-    superseded: zh ? "已有更新的交付" : "Replaced by a newer delivery",
+    open: work && !work.current ? t("channelMessageTask.replaced")
+      : work?.accepted ? t("channelMessageTask.acceptedLocally")
+      : card.awaitingReview
+        ? (work ? t("channelMessageTask.pendingReview") : t("channelMessageTask.linkingReview"))
+        : t("channelMessageTask.pendingPush"),
+    publishing: t("channelMessageTask.pushing"),
+    published: t(card.mode === "local_merge" ? "channelMessageTask.merged" : "channelMessageTask.pushed"),
+    superseded: t("channelMessageTask.replaced"),
   }[card.state];
   const extra = [
     card.preexistingFailures
@@ -374,50 +411,32 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
       : "",
   ].filter(Boolean);
   return (
-    <div className="mi-card">
-      <div className="mi-tags">
-        <Chip icon={card.state === "published" ? "check" : card.state === "open" ? "clock" : "document"}>{state}</Chip>
-        <Chip icon={card.verified === true ? "check" : card.verified === false ? "close" : "document"}>{tests}</Chip>
+    <section className="mi-card delivery-review">
+      <div className="delivery-review__byline small muted">
+        {work && <span>#{work.issueNumber} · v{work.revision}</span>}
+        {author && <span>{author}</span>}
+        <strong data-pending={canReview || undefined}>{state}</strong>
       </div>
-      <div className="mi-q">
-        <h3>
-          <code>{card.branch}</code>
-        </h3>
+      <h3>{work?.title || card.project}</h3>
+      <div className="delivery-review__summary small">
+        <span data-check={tests}>
+          <Icon name={card.verified === true ? "check" : card.verified === false ? "close" : "document"} size={14} />
+          {t(`channelMessageTask.${tests}`)}
+        </span>
+        <span className="muted">{t("channelMessageTask.filesChanged", { count: card.files.length })}</span>
       </div>
-      <p className="small muted" style={{ margin: "4px 0" }}>
-        {zh
-          ? `${card.project} · 提交 ${card.head.slice(0, 10)} · 改了 ${card.files.length} 个文件`
-          : `${card.project} · commit ${card.head.slice(0, 10)} · ${card.files.length} files changed`}
-      </p>
-      <ul className="small" style={{ margin: "0 0 8px", paddingInlineStart: 20 }}>
-        {card.files.slice(0, SHOWN_FILES).map((file) => (
-          <li key={file}>
-            <code>{file}</code>
-          </li>
-        ))}
-        {card.files.length > SHOWN_FILES && (
-          <li className="muted">{zh ? `还有 ${card.files.length - SHOWN_FILES} 个` : `and ${card.files.length - SHOWN_FILES} more`}</li>
-        )}
-      </ul>
-      {card.verifyCommand && (
-        <p className="small muted" style={{ margin: "0 0 4px" }}>
-          {zh ? "框架跑的：" : "Run by VortoOne: "}
-          <code>{card.verifyCommand}</code>
-          {extra.length > 0 && `（${extra.join("；")}）`}
-        </p>
-      )}
-      {card.verifyOutput && (
-        <>
-          <Button variant="ghost" size="sm" onClick={() => setShowOutput((v) => !v)}>
-            {showOutput ? (zh ? "收起测试输出" : "Hide test output") : zh ? "看测试输出" : "Show test output"}
-          </Button>
-          {showOutput && (
-            <pre className="small" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>
-              {card.verifyOutput}
-            </pre>
-          )}
-        </>
-      )}
+      {extra.length > 0 && <p className="small muted">{extra.join(" · ")}</p>}
+      <details className="delivery-review__details small">
+        <summary>{t("channelMessageTask.deliveryDetails")}</summary>
+        {receipt ? <pre dir="auto" tabIndex={0}>{receipt}</pre> : <>
+          <p>{card.project} · <code dir="ltr">{card.branch}</code> · <code>{card.head.slice(0, 10)}</code></p>
+          {card.verifyCommand && <p>{t("channelMessageTask.checkScope")} <code dir="ltr">{card.verifyCommand}</code></p>}
+        </>}
+        {(!receipt || card.files.length > 20) && card.files.length > 0 && <ul dir="ltr">
+          {card.files.map((file) => <li key={file}><code>{file}</code></li>)}
+        </ul>}
+        {card.verifyOutput && !receipt.includes(card.verifyOutput) && <pre dir="auto" tabIndex={0}>{card.verifyOutput}</pre>}
+      </details>
       {card.state === "published" && (
         <p className="small muted">
           {card.prUrl ? (
@@ -440,19 +459,21 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
           )}
         </p>
       )}
-      {card.work && (
-        <div className="mi-foot">
-          <Link className="ac-link" to="/org/$orgId/issues/$number"
-            params={{ orgId: org.id, number: String(card.work.issueNumber) }}>
-            {zh ? `任务 #${card.work.issueNumber}` : `Task #${card.work.issueNumber}`}
-            {" · "}{card.work.current && card.awaitingReview
-              ? (zh ? `查看并验收 v${card.work.revision}` : `Review v${card.work.revision}`)
-              : (zh ? "查看任务" : "View task")}
+      {work && (
+        <div className="delivery-review__actions">
+          {canReview && <Button size="sm" variant={expanded ? "ghost" : "default"} aria-expanded={!!expanded}
+            onClick={() => setShowReview(!expanded)}>
+            {t(expanded ? "channelMessageTask.hideRun" : "channelMessageTask.reviewHere")}
+          </Button>}
+          <Link className="ac-link small" to="/org/$orgId/issues/$number"
+            params={{ orgId: org.id, number: String(work.issueNumber) }}>
+            {t("channelBoard.openTask")} #{work.issueNumber}
           </Link>
         </div>
       )}
-      {card.canPublish && (
-        <div className="mi-foot" style={{ gap: 8 }}>
+      {work && expanded && <DeliveryReview card={card} message={message} number={work.issueNumber} />}
+      {publishableCard(card) && (
+        <div className="delivery-review__actions">
           <Button
             variant="primary"
             icon="check"
@@ -468,7 +489,7 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import sqlite3
 from typing import Annotated, Any, Dict, Literal
@@ -23,6 +24,10 @@ from ._common import (
     _NOT_MEMBER,
     _ORG,
     _THREAD,
+    _PersonalCodexModel,
+    _check_codex_choice,
+    _personal_codex_catalog,
+    _personal_codex_member,
     _as_member,
     _channel_agent,
     _channel_member_handle,
@@ -865,6 +870,10 @@ class _PersonRequest(BaseModel):
     workRef: str | None = Field(default=None, min_length=1, max_length=120)
 
 
+class _ChannelCodexOverride(_PersonalCodexModel):
+    agentId: str = Field(min_length=1, max_length=128)
+
+
 class _Post(BaseModel):
     model_config = ConfigDict(extra="allow")
     body: str = ""
@@ -874,6 +883,7 @@ class _Post(BaseModel):
     openThread: bool = False
     personRequests: list[_PersonRequest] = Field(default_factory=list, max_length=1)
     expectedControlEpoch: int | None = Field(default=None, strict=True, ge=0, le=2**53 - 1)
+    codexOverride: _ChannelCodexOverride | None = None
 
 
 def _over_message_limit(length: int, limit: int) -> JSONResponse:
@@ -890,6 +900,12 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         caller = _who(request, _pkg()._root(org_id))
         if caller is None or caller.id != expected_author:
             return _error(409, "message.account_changed", "登录账号已经更换，请切回原账号再处理待发消息")
+    choice = body.codexOverride
+    if choice is not None:
+        if not _local_personal_codex_owner(_pkg()._root(org_id), request):
+            return _error(403, "local_owner_required", "只有本机所有者可以选择本次 Codex 模型")
+        if not is_team_channel(channel_id) or body.personRequests:
+            return _error(400, "invalid", "本次模型只适用于频道里直接 @ 个人 Codex 的消息")
     if body.personRequests and not is_team_channel(channel_id):
         return _error(400, "invalid", "只有团队频道支持成员请求")
     codex = await _codex_channel(org_id, channel_id, request)
@@ -949,10 +965,25 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             media = await _gif_for_message(org_id, wanted_media)
             if isinstance(media, JSONResponse):
                 return media
-        receipt = await _team_call(request, org_id, lambda service, actor: service.post_with_receipt(
-            actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
-            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
-            person_request=body.personRequests[0].model_dump(exclude_none=True) if body.personRequests else None))
+        def post(service, actor):
+            digest = None
+            if choice is not None:
+                workspace = _pkg()._root(org_id)
+                member, _ = _personal_codex_member(workspace, choice.agentId)
+                if (not actor.is_owner or actor.id != views.owner_id(workspace)
+                        or app_channel_agents.mentioned(workspace, service, actor, channel_id, text) != [member["id"]]):
+                    raise ValueError("请在本频道只 @ 要使用本次模型的个人 Codex")
+                app_channel_agents.check_can_call(workspace, service, actor, channel_id, member["id"])
+                _check_codex_choice(choice, _personal_codex_catalog())
+                # Pin the exact selection for clientId retries without putting model settings into shared chat.
+                digest = hashlib.sha256(choice.model_dump_json().encode()).hexdigest()
+            return service.post_with_receipt(
+                actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
+                reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
+                codex_choice_digest=digest,
+                person_request=body.personRequests[0].model_dump(exclude_none=True) if body.personRequests else None)
+
+        receipt = await _team_call(request, org_id, post)
         if not isinstance(receipt, tuple):
             return receipt
         posted, created = receipt
@@ -960,7 +991,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         if posted.get("threadId"):
             driving = await _note_goal_message(request, org_id, posted, wake=created and not body.personRequests)
         if "@" in text:
-            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving)
+            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving,
+                                              codex_override=choice.model_dump() if choice else None)
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")

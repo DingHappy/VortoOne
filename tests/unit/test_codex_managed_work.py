@@ -91,6 +91,8 @@ def test_work_sources_progress_and_private_session_access(codex_home, monkeypatc
     assert asked.status_code == 200, asked.text
     assert {row["id"] for row in asked.json()["works"]} == {refund["id"], login["id"]}
     assert all(issue["title"] in asked.json()["answer"] for issue in (refund, login))
+    for item in asked.json()["works"]:
+        assert item["updatedAt"] and "assignee" in item
     assert len(local.post(f"{repo}/overview", json=question).json()["conversation"]) == 1
     assert local.get(f"{repo}/overview").json()["conversation"][0]["question"] == question["q"]
     inbox = local.post(f"{base}/dms", json={"agentId": agent, "agentInbox": True}).json()

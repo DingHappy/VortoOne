@@ -1,0 +1,88 @@
+.mi-card.delivery-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 15px 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.delivery-review :is(h3, p) {
+  margin: 0;
+}
+.delivery-review h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.delivery-review__byline,
+.delivery-review__summary,
+.delivery-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.delivery-review__byline strong {
+  margin-inline-start: auto;
+  font-weight: 550;
+}
+.delivery-review__byline [data-pending] { color: var(--warn); }
+.delivery-review__summary [data-check] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+}
+.delivery-review__summary [data-check="passedChecks"] { color: var(--ok); }
+.delivery-review__summary [data-check="failedChecks"] { color: var(--danger); }
+.delivery-review__details summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+  padding-block: 3px;
+}
+.delivery-review__details summary:hover { color: inherit; }
+.delivery-review__details > :is(ul, pre, p) {
+  user-select: text;
+  margin: 6px 0 0;
+}
+.delivery-review__details > :is(ul, pre) {
+  max-height: min(28vh, 200px);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.delivery-review__details ul { padding-inline-start: 18px; }
+.delivery-review__actions {
+  border-top: 1px solid var(--line2);
+  padding-top: 10px;
+}
+.delivery-review .issue-codex-delivery {
+  padding: 0;
+  border: none;
+}
+.delivery-review .issue-codex-checks {
+  padding: 0;
+  border: none;
+}
+.delivery-review .issue-codex-checks__row:empty { display: none; }
+.delivery-review .issue-channel-review,
+.delivery-review .issue-codex-delivery,
+.delivery-review .issue-codex-checks {
+  grid-template-columns: minmax(0, 1fr);
+}
+.delivery-review :is(button, .ac-link) {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+.delivery-review .ac-link {
+  display: inline-flex;
+  align-items: center;
+}
+.delivery-fallback {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}

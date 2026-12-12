@@ -74,6 +74,66 @@ async def test_the_owner_calls_codex_and_it_answers_in_the_topic_without_private
     assert not {"personal_codex_owner", "codex_session", "codex_attachments", "initiator"} & set(dispatch)
 
 
+def _local_owner(team):
+    import httpx
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=team.app), base_url="http://127.0.0.1",
+                             headers={"Authorization": team.owner.headers["Authorization"]})
+
+
+def _catalog(monkeypatch):
+    monkeypatch.setattr("src.agents.external_workers.personal_codex_models", lambda: [
+        {"id": "gpt-6.3-astra", "label": "Example", "efforts": ["high", "xhigh"], "defaultEffort": "high"}])
+    monkeypatch.setattr("src.agents.external_workers.personal_codex_default", lambda models: {})
+
+
+async def test_one_message_codex_choice_is_private_idempotent_and_does_not_change_the_default(codex, monkeypatch):
+    import json
+    team, handle, agent, runs, _reply = codex
+    _catalog(monkeypatch)
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
+    choice = {"agentId": agent, "model": "gpt-6.3-astra", "effort": "xhigh"}
+    text = f"@{handle} 看第一份方案"
+    url = f"{team.channel}/messages"
+    original = team.service.registry.member(handle)
+    async with _local_owner(team) as owner:
+        posted = await _say(owner, team, text, clientId="first", codexOverride=choice)
+        again = await _say(owner, team, text, clientId="first", codexOverride=choice)
+        assert posted["id"] == again["id"]
+        for extra in ({}, {"codexOverride": {**choice, "effort": "high"}}):
+            assert (await owner.post(url, json={"body": text, "clientId": "first", **extra})).status_code == 400
+        # Independent requests to the same agent queue separately, even if posted back to back.
+        await _say(owner, team, f"@{handle} 看另一份方案", clientId="second")
+        await _until(lambda: len([t for t in _tasks(team) if t.status == "done"]) == 2)
+    assert [(r["model"], r["reasoning_effort"]) for r in runs] == [
+        (choice["model"], "xhigh"), (original["model"], original.get("reasoning_effort", ""))]
+    assert team.service.registry.member(handle) == original
+    for response in [json.dumps(posted), team.member.get(url).text, team.member.get(f"{team.channel}/active-runs").text,
+                     team.member.get(f"{team.channel}/board").text, runs[0]["prompt"]]:
+        assert not any(key in response for key in ("codexChoiceDigest", "codexOverride", "gpt-6.3-astra", "xhigh"))
+
+
+async def test_one_message_choice_requires_local_owner_and_exactly_one_matching_codex(codex, monkeypatch):
+    team, handle, agent, runs, _reply = codex
+    _catalog(monkeypatch)
+    url = f"{team.channel}/messages"
+    choice = {"agentId": agent, "model": "gpt-6.3-astra", "effort": "high"}
+    body = {"body": f"@{handle} 请核对", "codexOverride": choice}
+    async with _local_owner(team) as owner:
+        assert (await owner.post(url, json=body)).status_code == 400  # not in this channel
+        assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
+        assert team.member.post(url, json=body).status_code == 403
+        assert team.owner.post(url, json=body).status_code == 403  # non-loopback
+        assert (await owner.post(url, headers={"X-Forwarded-For": "127.0.0.1"}, json=body)).status_code == 403
+        for edit in ({"body": "没有提及"}, {"body": "@helper 请核对"}, {"body": f"@helper @{handle} 请核对"},
+                     {"codexOverride": {**choice, "agentId": team.agent}},
+                     {"codexOverride": {**choice, "model": "missing"}},
+                     {"codexOverride": {**choice, "effort": "low"}}):
+            assert (await owner.post(url, json={**body, **edit})).status_code == 400
+        assert (await owner.post(url, json={**body, "codexOverride": {**choice, "extra": 1}})).status_code == 422
+        assert not (await owner.get(url)).json()["messages"]
+    assert not runs and not _tasks(team)
+
+
 async def test_a_member_cannot_call_personal_codex_in_a_channel(codex):
     team, handle, agent, runs, _reply = codex
     assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
@@ -345,8 +405,10 @@ async def test_project_channel_has_private_native_receipts_but_never_resumes_pri
 
     assert not links.has_channel_session(team.root, "legacy")
     assert links.session_for_task(team.root, "legacy") is None
-    async with _client(team) as client:
-        posted = await _say(client, team, f"@{handle} 写第一行")
+    _catalog(monkeypatch)
+    async with _local_owner(team) as client:
+        posted = await _say(client, team, f"@{handle} 写第一行",
+                            codexOverride={"agentId": agent, "model": "gpt-6.3-astra", "effort": "xhigh"})
         await wait_for_turn(1)
         await _say(client, team, f"@{handle} 写第二行", threadId=posted["id"])
         rows = await wait_for_turn(2)
@@ -354,7 +416,11 @@ async def test_project_channel_has_private_native_receipts_but_never_resumes_pri
     tasks = {task.id: task for task in _tasks(team)}
     for task_id, native, kwargs, live in calls:
         assert kwargs["persist_session"] and kwargs.get("resume_session_id") is None and "team_mcp" not in kwargs
-        assert not kwargs["model"] and not kwargs["reasoning_effort"]
+        if task_id == calls[0][0]:
+            assert (kwargs["model"], kwargs["reasoning_effort"]) == ("gpt-6.3-astra", "xhigh")
+            assert (live["model"], live["reasoningEffort"]) == ("gpt-6.3-astra", "xhigh")
+        else:
+            assert not kwargs["model"] and not kwargs["reasoning_effort"]
         record = links.session_for_task(team.root, task_id)
         assert record["model"] == "gpt-5.4"
         assert live["threadId"] == record["threadId"] == native and native != private_id

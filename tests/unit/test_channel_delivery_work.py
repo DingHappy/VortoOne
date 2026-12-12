@@ -62,6 +62,7 @@ async def test_channel_delivery_owner_review_is_versioned_and_never_executes_aga
         detail = f"{team.base}/issues/by-number/{work['issueNumber']}"
         issue = (await owner.get(detail)).json()
         assert issue["assignee"] == {"type": "agent", "id": alex.agent}
+        assert work["title"] == issue["title"]
         assert issue["audience"] == {"mode": "people", "userIds": [], "channelId": team.channel_id}
         assert issue["source"]["messageId"] == first["id"]
         dispatch = issue["channelDispatch"]
@@ -88,10 +89,12 @@ async def test_channel_delivery_owner_review_is_versioned_and_never_executes_aga
         assert pending["source"]["revision"] == 2 and pending["allowedActions"] == ["accept"]
         [listed] = (await owner.get(f"{team.channel}/board")).json()["items"]
         assert listed["issueId"] == work["issueId"] and listed["state"] == "in_review"
+        assert listed["deliveryRevision"] == 2
         for _ in range(2):
             accepted = await owner.post(f"{url}/review", json={**decision, "taskId": second["taskId"], "revision": 2})
             assert accepted.status_code == 200 and accepted.json()["status"] == "done", accepted.text
         assert app_channel_tasks.delivery_work(team.root, next_card)["accepted"]
+        assert "deliveryRevision" not in (await owner.get(f"{team.channel}/board")).json()["items"][0]
         assert (await owner.get(f"{team.channel}/delivery-cards/{next_card}")).json()["canPublish"]
         assert not (await owner.get(delivery_url)).json()["canPublish"]
         assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]

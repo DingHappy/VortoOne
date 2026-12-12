@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keys, type LiveRun, runsInChannel } from "@vortoone/client";
 import { channelProjectRows } from "@vortoone/client/lib/channel-project-progress";
+import { channelWorkRows } from "@vortoone/client/lib/channel-work-rows";
 import { Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,18 @@ export function ChannelProjectProgress({ channel, thread }: { channel: string; t
   const runs = useStreams(s => runsInChannel(s, channel).filter(r => !!r.projectWork), sameRuns);
   const rows = channelProjectRows(runs, channel, thread);
   const active = rows.length > 0;
+  const [expanded, setExpanded] = useState(false);
+  const board = useQuery({
+    queryKey: keys.channelBoard(org.id, channel, me.user.id),
+    queryFn: ({ signal }) => api.chat.board(org.id, channel, signal),
+    staleTime: 5_000,
+    gcTime: 0,
+    retry: false,
+    // Refresh pending decisions made on another device. Idle channels don't poll.
+    refetchInterval: query => query.state.status === "success" &&
+      query.state.data?.items.some(item => item.deliveryRevision) ? 30_000 : false,
+  });
+  const work = channelWorkRows(rows, board.isError ? [] : board.data?.items ?? [], thread);
   // The initial snapshot and mention acknowledgements seed the store. Refresh only
   // while a visible assignment is running. A channel and its side panel share reads.
   useQuery({
@@ -45,20 +58,38 @@ export function ChannelProjectProgress({ channel, thread }: { channel: string; t
     void qc.invalidateQueries({ queryKey: keys.issues(org.id) });
     for (const n of changed) void qc.invalidateQueries({ queryKey: keys.issue(org.id, n) });
   }, [numbers, qc, org.id, channel, me.user.id]);
-  if (!active) return null;
+  if (!work.length) return null;
+  const limit = thread ? 1 : 2;
   return (
-    <div className="channel-project-progress small" aria-live="polite">
-      {rows.map(row => (
-        <Link key={row.issueNumber} className="channel-project-progress__row" to="/org/$orgId/issues/$number"
-          params={{ orgId: org.id, number: String(row.issueNumber) }}>
-          <Icon name={row.phase === "queued" ? "clock" : "waiting"} size={16} />
-          <strong>#{row.issueNumber}</strong>
-          <span className="channel-project-progress__title">{row.title}</span>
-          <span className="channel-project-progress__phase">
-            {dir.anyAgent(row.agentId)?.name ?? t("channel.unknownAgent")} · {t(`projectProgress.${row.phase}`)}
-          </span>
-        </Link>
-      ))}
+    <div className="channel-project-progress small">
+      <div aria-live="polite" aria-relevant="additions text">
+        {(expanded ? work : work.slice(0, limit)).map(row => {
+          const review = row.phase === "review";
+          const agent = review ? row.assigneeName : dir.anyAgent(row.agentId)?.name;
+          const status = review ? t("projectProgress.review", { version: row.revision }) : t(`projectProgress.${row.phase}`);
+          return (
+            <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
+              to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(row.issueNumber) }}>
+              <span className="channel-project-progress__icon">
+                <Icon name={review ? "document" : row.phase === "queued" ? "clock" : "waiting"} size={16} />
+              </span>
+              <span className="channel-project-progress__title" title={row.title}>
+                <span>#{row.issueNumber}</span> {row.title}
+              </span>
+              <span className="channel-project-progress__phase">
+                {agent && <span>{agent}</span>}
+                <strong>{status}</strong>
+              </span>
+              <Icon name="chevronRight" size={14} />
+            </Link>
+          );
+        })}
+      </div>
+      {work.length > limit && <button type="button" className="channel-project-progress__more"
+        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        {expanded ? t("projectProgress.less") : t("projectProgress.more", { total: work.length })}
+        <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />
+      </button>}
     </div>
   );
 }

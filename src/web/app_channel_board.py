@@ -122,6 +122,8 @@ def read(root, service, actor, channel_id, *, limit):
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
+                               deliveryRevision=(run["revision"] if state == "in_review" and run
+                                                 and run.get("channelDeliveryId") else None),
                                progressRecipientId=(shared_recipient(issue, channel_id) if links.get("messageId")
                                                     and (assignee.get("type"), assignee.get("id")) in people else None),
                                reviewer=peer["handle"] if peer else None, reviewState=peer["state"] if peer else None,

@@ -577,7 +577,7 @@ class Board:
                 return None
             row = conn.execute(
                 "SELECT d.issue_id, d.revision, d.channel_id, j.task_id, j.follow_dispatch, j.state, "
-                "j.review_actor_id, j.revision AS current_revision, i.number, i.audience "
+                "j.review_actor_id, j.revision AS current_revision, i.number, i.title, i.audience "
                 "FROM channel_delivery_reviews d JOIN channel_message_tasks j ON j.issue_id = d.issue_id "
                 "JOIN issues i ON i.id = d.issue_id AND i.channel_id = d.channel_id WHERE d.delivery_id = ?",
                 (delivery_id,)).fetchone()

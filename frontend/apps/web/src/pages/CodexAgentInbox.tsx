@@ -1,6 +1,7 @@
 import { type Agent, type CodexAgentOverview, type CodexOverviewWork, keys, newClientId } from "@vortoone/client";
+import { codexFocus, type CodexFocusGroup, type CodexFocusRow } from "@vortoone/client/lib/codex-focus";
 import { errorText } from "@vortoone/client/lib/errors";
-import { Button, Dialog, DialogBody, DialogFooter } from "@vortoone/ui";
+import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
@@ -14,6 +15,111 @@ import { codexWorkspaceLine } from "@/components/new-agent/PersonalCodexWorkspac
 import { useOrg } from "@/components/org-context";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
 import "@/components/new-agent/codex-session-panel.css";
+import "./codex-focus.css";
+
+const groupIcons = { attention: "approve", active: "waiting", recent: "check", available: "channel" } as const;
+const RECENT_LIMIT = 5;
+
+type InboxSession = CodexAgentOverview["sessions"][number];
+
+function SessionLink({ session, develop, agentId }: { session: InboxSession; develop: boolean; agentId: string }) {
+  const { org } = useOrg();
+  const { t } = useTranslation();
+  const status = session.runtimeStatus ?? (session.running ? "running" : null);
+  return (
+    <Link className="codex-focus__link" to="/org/$orgId/dm/agent/$agentId"
+      params={{ orgId: org.id, agentId }} search={{ sessionId: session.id }}>
+      <Icon name="message" size={16} />
+      <span className="codex-focus__title">{session.title || t("personalCodex.sessions.original")}</span>
+      {status && <span className="small muted">{t(`personalCodex.control.status.${status}`)}</span>}
+      <span className="codex-focus__action">
+        {status === "waiting" ? t("codexFocus.answer") : develop && !session.managed && !session.running
+          ? t("personalCodex.workspace.develop") : t("personalCodex.workspace.open")}
+        <Icon name="chevronRight" size={14} />
+      </span>
+    </Link>
+  );
+}
+
+function FocusList({ data, handle, develop, onStart }: {
+  data: CodexAgentOverview;
+  handle: string;
+  develop: boolean;
+  onStart?: (work: CodexOverviewWork) => void;
+}) {
+  const { org } = useOrg();
+  const { t } = useTranslation();
+  const { groups, unlinked } = codexFocus(data);
+  const sessionLink = (session: InboxSession) =>
+    <SessionLink key={session.id} session={session} agentId={data.agent.id} develop={develop} />;
+
+  function renderRow(row: CodexFocusRow) {
+    if ("session" in row) return <li key={`session:${row.session.id}`}>{sessionLink(row.session)}</li>;
+    const { work, sessions } = row;
+    const waiting = sessions.filter(s => s.runtimeStatus === "waiting");
+    const other = sessions.filter(s => s.runtimeStatus !== "waiting");
+    const title = <>
+      {work.number && <span className="codex-focus__number">#{work.number}</span>}
+      <span className="codex-focus__title">{work.title}</span>
+      <span className="codex-focus__action">
+        {work.status === "in_review" ? t("codexFocus.review") : t(`channelBoard.status.${work.status}`, { defaultValue: work.status })}
+        {work.number && <Icon name="chevronRight" size={14} />}
+      </span>
+    </>;
+    return (
+      <li key={work.id}>
+        {work.number ? <Link className="codex-focus__link" to="/org/$orgId/issues/$number"
+          params={{ orgId: org.id, number: String(work.number) }}>{title}</Link> :
+          <div className="codex-focus__link">{title}</div>}
+        {waiting.map(sessionLink)}
+        {other.length > 0 && <details className="codex-focus__related">
+          <summary><Icon name="chevronRight" size={14} />{t("codexFocus.related")} · {other.length}</summary>
+          {other.map(sessionLink)}
+        </details>}
+        {onStart && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
+          aria-label={t("codexFocus.start", { work: work.title })} title={t("codexFocus.start", { work: work.title })}
+          onClick={() => onStart(work)} />}
+      </li>
+    );
+  }
+
+  const group = (kind: CodexFocusGroup) => {
+    const rows = groups[kind];
+    if (!rows.length) return null;
+    const heading = <><Icon name={groupIcons[kind]} size={18} />{t(`codexFocus.${kind}`)}
+      <span className="codex-focus__count">{rows.length}</span></>;
+    if (kind === "available") return <details className="codex-focus__group" data-group={kind}>
+      <summary>{heading}<Icon name="chevronRight" size={16} /></summary>
+      <ul>{rows.map(renderRow)}</ul>
+    </details>;
+    const limit = kind === "recent" ? RECENT_LIMIT : rows.length;
+    return <section className="codex-focus__group" data-group={kind}>
+      <h2>{heading}</h2>
+      <ul>{rows.slice(0, limit).map(renderRow)}</ul>
+      {rows.length > limit && <details>
+        <summary><Icon name="chevronRight" size={14} />{t("codexFocus.older")} · {rows.length - limit}</summary>
+        <ul>{rows.slice(limit).map(renderRow)}</ul>
+      </details>}
+    </section>;
+  };
+  return <>
+    {!groups.attention.length && !groups.active.length && !groups.recent.length &&
+      <p className="codex-focus__empty">{t("codexFocus.empty", { agent: handle })}</p>}
+    {group("attention")}
+    {group("active")}
+    {group("recent")}
+    {unlinked.length > 0 && <section className="codex-focus__group">
+      <h2><Icon name="message" size={18} />{t("codexFocus.unlinked")}
+        <span className="codex-focus__count">{unlinked.length}</span></h2>
+      <ul>{unlinked.slice(0, RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
+      {unlinked.length > RECENT_LIMIT && <details>
+        <summary><Icon name="chevronRight" size={14} />{t("codexFocus.moreSessions")} · {unlinked.length - RECENT_LIMIT}</summary>
+        <ul>{unlinked.slice(RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
+      </details>}
+    </section>}
+    {group("available")}
+  </>;
+}
 
 export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: string }) {
   const { t } = useTranslation();
@@ -73,7 +179,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
   const reviewSessions = dialog ? data?.sessions.filter((session) => !session.archived && session.managed && session.work?.id === dialog.id) ?? [] : [];
 
   return (
-    <main className="channel codex-control">
+    <main className="channel codex-control codex-focus-page">
       <header className="channel__header codex-control__header">
         <NavToggle />
         <AgentAvatar agentId={agent.id} name={agent.name} />
@@ -84,7 +190,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           </span>
         </div>
         {local && <PersonalCodexModelButton agent={agent} />}
-        <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id }}>
+        <Link className="ac-link small" to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id }}>
           {t("personalCodex.sessions.manage")}
         </Link>
       </header>
@@ -94,48 +200,20 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           onClick={() => void overview.refetch()}>{t("common.retry")}</Button></p>}
         {data && <>
           {workId && (!linkedWork || !canStart) && <p className="small muted" role="status">{t("personalCodex.overview.workUnavailable")}</p>}
-          <div className="codex-overview__cards codex-overview__sessions">
-            <div className="codex-overview__heading">
-              <h2>{local && data.project
-                ? t("personalCodex.workspace.projectTitle", { agent: agent.name, project: data.project })
-                : t("personalCodex.sessions.title")}</h2>
-              <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
-                + {t("personalCodex.sessions.new")}
+          <div className="codex-focus">
+            <div className="codex-focus__toolbar">
+              <h2>{t("codexFocus.title")}</h2>
+              <Link className="ac-btn ac-btn--sm ac-btn--primary" to="/org/$orgId/codex-sessions"
+                params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
+                <Icon name="plus" size={16} />{t("personalCodex.sessions.new")}
               </Link>
+              {local && <p className="small muted">
+                {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
+              </p>}
             </div>
-            {local && <span className="small muted">
-              {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
-            </span>}
-            {data.sessions.filter((session) => !session.archived).map((session) => (
-              <Link key={session.id} className="codex-overview__row codex-overview__session"
-                to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: session.id }}>
-                <span className="codex-overview__session-title">
-                  <strong>{session.title || t("personalCodex.sessions.original")}</strong>
-                  {session.work && <span className="small muted">{session.work.title}</span>}
-                </span>
-                {session.runtimeStatus ? <span className="small muted">{t(`personalCodex.control.status.${session.runtimeStatus}`)}</span> :
-                  session.running && <span className="small muted">{t("personalCodex.sessions.running")}</span>}
-                <span className="ac-btn ac-btn--sm ac-btn--primary">
-                  {local && data.project && !session.managed && !session.running
-                    ? t("personalCodex.workspace.develop") : t("personalCodex.workspace.open")}
-                  <span aria-hidden="true">→</span>
-                </span>
-              </Link>
-            ))}
+            <FocusList data={data} handle={agent.handle} develop={!!local && !!data.project}
+              onStart={canStart ? work => { start.reset(); setOpened(work); } : undefined} />
           </div>
-          {(data.works.length > 0 || !local || !data.project) && <div className="codex-overview__cards">
-            <h2>{t("personalCodex.workspace.available")}</h2>
-            {!data.works.length && <p className="small muted">{t("personalCodex.overview.noWork")}</p>}
-            {data.works.map((work) => <div className="codex-overview__row" key={work.id}>
-              <div>{work.number ? <Link to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(work.number) }}>
-                #{work.number} {work.title}</Link> : work.title}
-                <div className="small muted">{t(`issues.status.${work.status}`, { defaultValue: work.status })}</div>
-              </div>
-              {canStart && <Button variant="ghost" size="sm" onClick={() => { start.reset(); setOpened(work); }}>
-                {t("personalCodex.overview.start", { agent: agent.name })}
-              </Button>}
-            </div>)}
-          </div>}
         </>}
         {conversation.length > 0 && <div className="codex-overview__questions" role="log">
           {conversation.map(({ id: itemId, question, answer }) => <div key={itemId} className="codex-control__entry">

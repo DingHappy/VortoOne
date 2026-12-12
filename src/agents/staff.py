@@ -244,6 +244,14 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
     if member['engine'] == 'codex':
         from src.workflow.staff.initiators import require_personal_codex_dispatch
         codex_session = require_personal_codex_dispatch(root, task, member, role)
+        # Bind the choice to the original queued task. The registration (and its revision checks)
+        # stays unchanged, and both project work and read-only replies receive the same settings.
+        dispatch = task.collaboration['dispatch']
+        if 'channel_codex_override' in dispatch:
+            if codex_session is not None or 'channel_mention_agent' in dispatch:
+                raise ValueError('本次模型不能用于私聊或转交的工作')
+            choice = dispatch['channel_codex_override']
+            member = {**member, 'model': choice['model'], 'reasoning_effort': choice['effort']}
         from src.workflow.staff.initiators import is_personal_codex_channel_task
         if is_personal_codex_channel_task(task) and not role.get('project_binding'):
             # 团队频道里回答（ADR-038，主人 2026-12-10 定）；绑了项目的走下面的开发路径
