@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { OrgRole, PermissionArea, Person, RowHolders } from "../api/types";
+import type { OrgRole, OrgRoles, PermissionArea, Person, RowHolders } from "../api/types";
 import { joinNames } from "./format";
 import { can, type RolePermission } from "./permissions";
 
@@ -81,6 +81,17 @@ export function withComputerLevel(role: OrgRole, level: ComputerLevel): string[]
 
 /** The one row the four computer keys make (`COMPUTERS_ROW` on the server): a ladder of five steps. */
 export const COMPUTERS_ROW = "computers";
+
+/**
+ * How far the server goes by a permission row (ADR-039): `"none"` when no route acts on it yet, `"partly"` when only
+ * some do, `"full"` otherwise. An older server sends neither list, and every row counts as `"full"` as before.
+ */
+export type RowEffect = "none" | "partly" | "full";
+export function rowEffect(roles: Pick<OrgRoles, "notEnforced" | "partlyEnforced">, row: string): RowEffect {
+  if (roles.notEnforced?.includes(row)) return "none";
+  if (roles.partlyEnforced?.includes(row)) return "partly";
+  return "full";
+}
 
 /** An area's rows on the roles screen: its keys, the four computer keys as one row in their place. */
 export const areaRows = (area: Pick<PermissionArea, "keys">): string[] =>

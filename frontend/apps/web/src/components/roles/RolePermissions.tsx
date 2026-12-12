@@ -14,6 +14,7 @@ import {
   peopleWith,
   roleLock,
   roleName,
+  rowEffect,
   rowState,
   sortRoles,
   whoStart,
@@ -96,6 +97,15 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
   const mine = org.role === "owner" ? null : grants(org.permissions ?? []);
   const holds = (row: string, level = 1) =>
     mine === null || (row === COMPUTERS_ROW ? level === 0 || mine.has(COMPUTER_KEYS[level - 1] ?? "") : mine.has(row));
+  // ADR-039: the server names the keys no route acts on yet, so a switch here never promises more than it gives.
+  const effect = (row: string) => {
+    const reach = rowEffect(data, row);
+    return reach === "none"
+      ? t("rolesPage.notEnforced")
+      : reach === "partly"
+        ? t("rolesPage.partlyEnforced")
+        : undefined;
+  };
 
   const save = (row: string, level: number) => {
     setPending((p) => new Map(p).set(row, level));
@@ -183,7 +193,9 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
         id={id}
         title={rowTitle(row)}
         hint={rowHint(row)}
-        status={!held && !lock ? t("rolesPage.notHeld") : undefined}
+        status={
+          [!held && !lock ? t("rolesPage.notHeld") : undefined, effect(row)].filter(Boolean).join(" ") || undefined
+        }
         chip={chip}
         control={
           <Switch
