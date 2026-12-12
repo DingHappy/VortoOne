@@ -467,17 +467,27 @@ async def run_detail(org_id: str, run_id: str):
     return result if result is not None else _error(404, "not_found", "没有这件事")
 
 
-@router.get(_ORG + "/audit")
+@router.get(_ORG + "/audit", member=member_auth.ALLOW)
 async def audit(org_id: str, request: Request, actorType: str = "", actorId: str = "",  # noqa: N803 —— 界面的查询参数名
                 via: str = "", outcome: str = "", waiting: str = "", kind: str = "", before: str = "",
                 limit: int | None = None):
-    """审计页：共享审计台账的投影，只给所有者（参数里有主人对话里的路径和命令）。"""
+    """审计页：共享审计台账的投影（ADR-039 决定 7）。
+
+    所有者（要所有者证明）看全部；持有「看审计」（``space.view_audit``）的成员只看团队审计，也就是管理动作，
+    看不到工具调用和确认门的决定：那些参数里有主人对话里的路径和命令。"""
     from src.web import app_audit
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    personal = who.is_owner
+    if personal and not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "查看审计记录需要已认证的所有者")
+    if not personal and not _member_may(request, root, who, "space.view_audit"):
+        return _error(403, "forbidden", "这一页要有「看审计」权限")
 
     def read():
+        people = {row["userId"]: row["name"] for row in app_members.members(root)}
         me = views.me(root)["user"]
         main = views.main_agent_id(root)
         everyone = views.agents(root)
@@ -486,7 +496,7 @@ async def audit(org_id: str, request: Request, actorType: str = "", actorId: str
                               agent={"id": main, "name": agent.get("name")}, actor_type=actorType,
                               agents={item["handle"]: {"id": item["id"], "name": item["name"]} for item in everyone},
                               actor_id=actorId, via=via, outcome=outcome, waiting=waiting == "true", kind=kind,
-                              before=before, limit=limit)
+                              before=before, limit=limit, personal=personal, people=people)
     try:
         result = await asyncio.to_thread(read)
     except app_audit.AuditQueryError as error:

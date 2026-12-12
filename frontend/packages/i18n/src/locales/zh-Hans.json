@@ -15203,6 +15203,7 @@
     "viaTip": "由 {{person}} 通过已连接的应用 {{name}} 发送"
   },
   "audit": {
+    "teamOnly": "这里看得到管理员在空间里做过的事。智能体做的事和审批只有空间所有者看得到。",
     "filters": "显示",
     "filter": {
       "all": "全部",
@@ -15257,7 +15258,8 @@
         "joined": "加入了工作区",
         "left": "离开了工作区",
         "role_changed": "更改了一位成员的角色",
-        "password_link": "为成员生成了新密码链接"
+        "password_link": "为成员生成了新密码链接",
+        "phone_removed": "移除了一位成员的手机"
       },
       "role": {
         "permission_set": "更改了谁可以{{short}}",
@@ -15348,6 +15350,7 @@
         "run": "一次回复",
         "member": "一位成员",
         "invitation": "一个邀请",
+        "role": "一个身份组",
         "credential": "一个 AI 密钥",
         "vault": "Vault",
         "other": "工作区"

@@ -83,7 +83,9 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
     if (status) return t(`audit.change.approval.${status}`);
   }
   if (area === "member") {
-    const what = (["joined", "left", "role_changed"] as const).find((s) => s === rest);
+    const what = (["joined", "left", "role_changed", "password_link", "phone_removed"] as const).find(
+      (s) => s === rest,
+    );
     if (what) return t(`audit.change.member.${what}`);
   }
   // "Quem pode…" (ADR 0085 addendum of 2026-11-13): the row, in the permission's own words.
@@ -201,6 +203,7 @@ const AREAS = [
   "run",
   "member",
   "invitation",
+  "role",
   "credential",
   "vault",
 ] as const;
