@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import stat
 import uuid
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -89,14 +90,26 @@ class CardFile:
             return
         if write and not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            os.close(fd)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(self.path, flags, 0o600)
+            except FileExistsError:
+                # Another writer may have created the file but not yet committed the schema.
+                pass
+            else:
+                os.close(fd)
+        if not stat.S_ISREG(self.path.lstat().st_mode):
+            raise Damaged(f"{self.LABEL}必须是普通文件")
         try:
             mode = "rw" if write else "ro"
-            with closing(sqlite3.connect(self.path.resolve().as_uri() + f"?mode={mode}", uri=True)) as conn, conn:
+            with closing(sqlite3.connect(self.path.absolute().as_uri() + f"?mode={mode}", uri=True)) as conn, conn:
                 conn.row_factory = sqlite3.Row
                 if write:
-                    conn.executescript("BEGIN;" + self.SCHEMA + "COMMIT;")
+                    conn.executescript("BEGIN IMMEDIATE;" + self.SCHEMA + "COMMIT;")
+                elif conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone() is None:
+                    # Readers see an empty store until the first schema transaction commits.
+                    yield None
+                    return
                 yield conn
         except sqlite3.Error as error:
             raise Damaged(f"{self.LABEL}不可用") from error
