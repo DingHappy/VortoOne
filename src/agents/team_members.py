@@ -168,7 +168,8 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                     if check is not None:
                         check()
                     await await_thread(team_delivery.land_round, repo_root, diff, delivery, child_id=child.id,
-                                       objective=child.prompt, personal=personal)
+                                       objective=child.prompt, personal=personal,
+                                       private_copy=codex_session is not None)
                     if codex_session is not None and delivery.get("branch"):
                         codex_session.remember_delivery(diff, delivery)
         if result.error:

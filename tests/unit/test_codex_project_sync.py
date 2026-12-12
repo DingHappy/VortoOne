@@ -147,3 +147,34 @@ def test_sync_never_overwrites_unaccounted_files_or_a_branch(case, kind):
         prepare(repo, session)
     assert git(path, "ls-files", "--stage") == index and git(path, "rev-parse", "HEAD") == old
     assert (path / filename).read_text() == ("second version" if kind == "staged" else "mine")
+
+
+def test_private_review_and_pr_use_main_without_including_unrelated_history(case, monkeypatch):
+    from src.agents import harness_review as review
+
+    repo, session, path = case
+    original = git(repo, "rev-parse", "HEAD")
+    commit(repo, "on main", "another.txt")
+    git(repo, "switch", "-qc", "unrelated", original)
+    prepare(repo, session)
+    (path / "app.txt").write_text("by agent")
+    diff, saved = team_delivery.collect_round(str(repo), path, number=1, verify=False)
+    team_delivery.land_round(str(repo), diff, saved, child_id="task-private", objective="private message",
+                             personal=True, private_copy=True)
+    branch = saved["branch"]
+    assert "private message" not in git(repo, "show", "-s", "--format=%B", saved["head"])
+    preview = review.inspect_branch_diff(str(repo), branch)
+    assert preview["base"] == "main" and preview["filesCount"] == 1
+    assert preview["files"][0]["path"] == "app.txt"
+    with pytest.raises(ValueError, match="主线不同"):
+        review.deliver_branch(str(repo), branch)
+    remote = repo.parent / "origin.git"
+    git(repo, "init", "--bare", "-q", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
+    monkeypatch.setattr(review, "_open_pull_request", lambda root, ref, base: (base, "fixture"))
+    result = review.deliver_branch(str(repo), branch)
+    assert result["prUrl"] == result["base"] == "main"
+    assert git(repo, "branch", "--show-current") == "unrelated"
+    git(repo, "branch", "-f", "main", original)
+    with pytest.raises(ValueError, match="已偏离"):
+        review.deliver_branch(str(repo), branch)

@@ -219,6 +219,7 @@ function InlineDeliveryBranchCardInner({
             <div style={{ display: "grid", gap: 6 }}>
               <div className="row small muted" style={{ gap: 8 }}>
                 <span>{zh ? `${diffQuery.data.filesCount} 个文件改动` : `${diffQuery.data.filesCount} files changed`}</span>
+                <span>{zh ? "对比基线" : "Base"} {diffQuery.data.base}</span>
                 {diffQuery.data.stat && <span>{diffQuery.data.stat}</span>}
               </div>
               <pre
