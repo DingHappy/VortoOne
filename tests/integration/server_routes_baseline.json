@@ -2656,6 +2656,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/official-relay",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/official-relay",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/onboarding",
     "methods": [
       "PATCH"

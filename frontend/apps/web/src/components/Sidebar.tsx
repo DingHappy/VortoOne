@@ -150,6 +150,8 @@ import { FeedbackMark } from "./arrival/FeedbackDialog";
 import { HarnessQuotaIndicator } from "./HarnessHubCard";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
+import { localRelay, OfficialRelay } from "./devices/OfficialRelay";
+import { relayTitle } from "./devices/official-relay";
 import { isLocalCodexOwner, PersonalCodexSidebarSessions } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
@@ -2096,6 +2098,7 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
   const [profile, setProfile] = useState(false);
   const [photo, setPhoto] = useState(false);
   const [phone, setPhone] = useState(false);
+  const [relayOpen, setRelayOpen] = useState(false);
   const [account, setAccount] = useOpenParam("account");
   const [statusOpen, setStatusOpen] = useState(false);
   // The app's "Show QR code" for this server (Preferences › Servers).
@@ -2242,6 +2245,11 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
             {t("settings.section.account")}
           </MenuItem>
         )}
+        {localRelay(org) && (
+          <MenuItem icon="link" onSelect={openAfter(() => setRelayOpen(true))}>
+            {relayTitle(i18n.language.toLowerCase().startsWith("zh"))}
+          </MenuItem>
+        )}
         {/* In a personal workspace: every section, what a team's workspace menu opens. In a team's: Your account. */}
         <MenuItem icon="settings" onSelect={() => openSettings(personal ? undefined : "account")}>
           {t("shell.settings")}
@@ -2266,6 +2274,7 @@ function AccountMenu({ personal = false }: { personal?: boolean }) {
       <ChangeAvatarDialog open={photo} onClose={() => setPhoto(false)} />
       <SetStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} />
       <OpenOnPhoneDialog open={phone} onClose={() => setPhone(false)} />
+      {relayOpen && <OfficialRelay onClose={() => setRelayOpen(false)} />}
       <EmailDialog open={account === "email"} onClose={() => setAccount(null)} />
       <AddPasswordDialog open={account === "password"} onClose={() => setAccount(null)} />
       <DeleteAccountDialog open={account === "delete"} onClose={() => setAccount(null)} />

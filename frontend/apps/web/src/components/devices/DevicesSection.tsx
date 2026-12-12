@@ -42,6 +42,7 @@ import { useComputerEdition, WorkspaceComputerCard } from "@/components/Workspac
 import { useToast } from "@/lib/toast";
 import { ConnectDialog, type ConnectStart } from "./ConnectDialog";
 import { DeviceListResult } from "./DeviceListResult";
+import { OfficialRelay } from "./OfficialRelay";
 import { JoinRequestDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./dialogs";
 import { DevicePortrait, OwnerLine, ownerOf, StatusPill, WhoLine } from "./parts";
 import {
@@ -84,6 +85,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
 
   return (
     <>
+      <OfficialRelay />
       <ConnectedComputerPairing />
       <RemoteAccessCard />
       {/* While the workspace computer is on its way, its setup card says where it is. */}

@@ -1651,6 +1651,47 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
 # ── 个人 Mac / NAT 远程访问（P1 #5：Cloudflare Tunnel / Tailscale Funnel / 自定义 HTTPS）──
 
 
+class _OfficialRelayAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["start", "stop", "invite", "approve", "reject", "revoke"]
+    id: str = Field(default="", max_length=128)
+    kind: Literal["self", "member"] | None = None
+    channelIds: List[str] = Field(default_factory=list, max_length=100)
+
+
+async def _official_relay(org_id: str, request: Request, response: Response,
+                          body: _OfficialRelayAction | None = None):
+    from src.gateway.official_relay import home
+    from src.gateway.relay_channels import available_channels
+    from aiohttp import ClientError
+
+    response.headers["Cache-Control"] = "no-store"
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "仅可在本机由工作区所有者管理连接")
+    try:
+        relay = home(root)
+        channels = await asyncio.to_thread(available_channels, root)
+        url = ""
+        if body:
+            url = await relay.change(body.action, channels, ids=body.channelIds, item=body.id, kind=body.kind or "")
+        return relay.view(channels, url)
+    except (ClientError, OSError, asyncio.TimeoutError):
+        return _error(503, "relay_unavailable", "连接服务暂时不可用，请稍后重试")
+    except (ValueError, KeyError, LookupError):
+        return _error(409, "relay_changed", "无法完成操作，请检查邀请、账号和当前频道权限")
+
+
+@router.get(_ORG + "/official-relay")
+async def official_relay_status(org_id: str, request: Request, response: Response):
+    return await _official_relay(org_id, request, response)
+
+
+@router.post(_ORG + "/official-relay")
+async def change_official_relay(org_id: str, body: _OfficialRelayAction, request: Request, response: Response):
+    return await _official_relay(org_id, request, response, body)
+
+
 class _RemoteAccessUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["off", "custom", "tailscale", "cloudflare"]
