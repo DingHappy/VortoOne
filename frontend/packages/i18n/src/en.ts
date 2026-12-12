@@ -15755,6 +15755,9 @@ export const en = {
   },
   audit: {
     filters: "Show",
+    /** Who may view the audit but isn't the owner: only what admins did (ADR-039 decision 7). */
+    teamOnly:
+      "Here you see what admins did in the workspace. What agents did and the approvals are shown only to the workspace owner.",
     filter: {
       all: "All",
       problems: "Refused and failed",
@@ -15809,6 +15812,7 @@ export const en = {
         left: "Left the workspace",
         role_changed: "Changed a member's role",
         password_link: "Made a new-password link for a member",
+        phone_removed: "Removed a member's phone",
       },
       role: {
         /** Everyone and the roles at once ("Who can…"). `short`: the permission (`permissions.*.short`). */
@@ -15900,6 +15904,7 @@ export const en = {
         run: "a reply",
         member: "a member",
         invitation: "an invitation",
+        role: "an identity group",
         credential: "an AI key",
         vault: "the Vault",
         other: "the workspace",

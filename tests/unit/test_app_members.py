@@ -48,9 +48,10 @@ def test_a_new_space_lists_the_built_in_groups_in_order(home):
 def test_the_roles_page_learns_which_keys_are_not_enforced_yet(home):
     """ADR-039 决定 9：界面只承诺服务端兑现得了的，没接上的权限项由服务端点名。"""
     body = home["client"].get(f"{home['base']}/roles").json()
-    assert "view_audit" in body["notEnforced"] and "approve_actions" in body["notEnforced"]
+    assert "manage_billing" in body["notEnforced"] and "approve_actions" in body["notEnforced"]
     assert body["partlyEnforced"] == ["configure", "manage_routines"]
-    assert "review_memory" not in body["notEnforced"] and "invite_people" not in body["notEnforced"]
+    for enforced in ("review_memory", "invite_people", "view_usage", "view_audit"):     # 第 2 步第 2、3 批接上了
+        assert enforced not in body["notEnforced"], enforced
 
 
 def test_every_key_the_screen_offers_is_understood(home):

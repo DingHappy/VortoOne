@@ -70,6 +70,9 @@ export function AuditSection({ agent }: { agent?: string }) {
   const [show, setShow] = useState<AuditShow>("all");
   const [agentId, setAgentId] = useState(agent ?? ANY);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Who may view the audit but isn't the owner sees the team's part only: what admins did (ADR-039 decision 7).
+  // Agents' tool calls and approvals carry the owner's own conversations, so the filters about them don't apply.
+  const owner = org.role === "owner";
   const audit = useAudit(org.id, auditQueryOf(show, agentId === ANY ? null : agentId));
   const rows = useMemo(() => audit.data?.pages.flatMap((p) => p.rows) ?? [], [audit.data]);
   const open = rows.find((r) => r.id === openId) ?? null;
@@ -94,28 +97,31 @@ export function AuditSection({ agent }: { agent?: string }) {
   }
   return (
     <section className="audit" aria-label={t("settings.section.audit")}>
-      <Toolbar
-        label={t("audit.filters")}
-        actions={
-          show !== "people" && (
-            <Select
-              size="sm"
-              value={agentId}
-              onValueChange={setAgentId}
-              options={agentOptions}
-              aria-label={t("audit.agent")}
-              className="audit__agent"
-            />
-          )
-        }
-      >
-        <Segmented
+      {!owner && <p className="muted">{t("audit.teamOnly")}</p>}
+      {owner && (
+        <Toolbar
           label={t("audit.filters")}
-          value={show}
-          onValueChange={setShow}
-          options={AUDIT_SHOWS.map((s) => ({ value: s, label: t(`audit.filter.${s}`) }))}
-        />
-      </Toolbar>
+          actions={
+            show !== "people" && (
+              <Select
+                size="sm"
+                value={agentId}
+                onValueChange={setAgentId}
+                options={agentOptions}
+                aria-label={t("audit.agent")}
+                className="audit__agent"
+              />
+            )
+          }
+        >
+          <Segmented
+            label={t("audit.filters")}
+            value={show}
+            onValueChange={setShow}
+            options={AUDIT_SHOWS.map((s) => ({ value: s, label: t(`audit.filter.${s}`) }))}
+          />
+        </Toolbar>
+      )}
 
       {audit.isPending ? (
         <LoadingList count={6} trailing />

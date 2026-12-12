@@ -15523,6 +15523,8 @@ export const ptBR = {
   },
   audit: {
     filters: "Mostrar",
+    teamOnly:
+      "Aqui você vê o que os administradores fizeram no espaço. O que os agentes fizeram e as aprovações só o dono do espaço vê.",
     filter: {
       all: "Tudo",
       problems: "Recusadas e falhas",
@@ -15577,6 +15579,7 @@ export const ptBR = {
         left: "Saiu do workspace",
         role_changed: "Mudou o cargo de um membro",
         password_link: "Gerou um link de senha nova para um membro",
+        phone_removed: "Removeu o celular de um membro",
       },
       role: {
         /** Todos and the roles at once ("Quem pode…"). `short`: the permission (`permissions.*.short`). */
@@ -15668,6 +15671,7 @@ export const ptBR = {
         run: "uma resposta",
         member: "um membro",
         invitation: "um convite",
+        role: "um grupo de identidade",
         credential: "uma chave de IA",
         vault: "o Cofre",
         other: "o workspace",

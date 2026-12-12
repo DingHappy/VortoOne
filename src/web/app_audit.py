@@ -5,8 +5,10 @@
 - 确认门的决定：用户按的算主人，超时、预授权、系统的算系统；台账里没有对应的任务、频道与审批卡，这几栏留空
 - 事件和 Hook 行是内部记录，不列
 - 「等待中」只看实时确认（审批页），台账里没有正在等的调用，所以筛「等待中」时是空的
+- 管理动作（ADR-039 决定 7）：改设置、管身份组和成员、发邀请，由路由记成 ``admin_action`` 事件，列成「谁做了什么」
 
-只给所有者看：参数里有主人对话里的路径和命令。
+分两部分（决定 7）：管理动作是「团队审计」，持有「看审计」的成员看得到；工具调用和确认门的决定是「所有者个人」，
+参数里有主人对话里的路径和命令，台账也分不出哪些发生在团队频道里，所以只给所有者看。
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from src.gateway.audit import audit_snapshot
 
 TOOL_CALL = "tool.call"
+ADMIN_EVENT = "admin_action"                # 与 routers/app_api/_common.py 的 ADMIN_AUDIT_EVENT 同名
 OUTCOMES = frozenset({"done", "failed", "refused", "pending"})
 ACTOR_TYPES = frozenset({"person", "agent", "system"})
 KINDS = frozenset({"tool", "change"})
@@ -60,12 +63,32 @@ def _decision_row(entry: Dict[str, Any], owner: Dict[str, Any]) -> Dict[str, Any
             "details": details, "outcome": None}
 
 
-def _rows(root: str, owner: Dict[str, Any], agent: Dict[str, Any],
-          agents: Dict[str, Dict[str, Any]]) -> tuple[List[Dict[str, Any]], str]:
+def _admin_row(entry: Dict[str, Any], people: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    data = entry.get("data") or {}
+    action, actor = str(data.get("action") or ""), str(data.get("actor") or "")
+    if "." not in action or not actor:
+        return None
+    target = data.get("target") if isinstance(data.get("target"), dict) else {}
+    details: Dict[str, Any] = {"item": str(data.get("item") or "")}
+    if action == "role.permission_set" and target.get("row"):
+        details["row"] = str(target["row"])
+    return {**_base(entry), "actor": {"type": "person", "id": actor, "name": people.get(actor)}, "action": action,
+            "target": {"type": action.split(".", 1)[0], "id": next(iter(target.values()), None)},
+            "details": details, "outcome": "done"}
+
+
+def _rows(root: str, owner: Dict[str, Any], agent: Dict[str, Any], agents: Dict[str, Dict[str, Any]], *,
+          personal: bool = True, people: Optional[Dict[str, str]] = None) -> tuple[List[Dict[str, Any]], str]:
     snapshot = audit_snapshot(root, _READ)
     rows = []
     for entry in snapshot["entries"]:             # 新的在前
-        if entry["category"] == "tool":
+        if entry["category"] == "event" and entry.get("event") == ADMIN_EVENT:
+            row = _admin_row(entry, people or {})
+            if row is not None:
+                rows.append(row)
+        elif not personal:
+            continue                              # 团队审计只有管理动作
+        elif entry["category"] == "tool":
             session = str(entry.get("session") or "")
             who = agent
             if session.startswith("staff:"):
@@ -90,10 +113,13 @@ def check_query(*, actor_type: str = "", outcome: str = "", kind: str = "", limi
 
 def page(root: str, *, owner: Dict[str, Any], agent: Dict[str, Any], actor_type: str = "", actor_id: str = "",
          via: str = "", outcome: str = "", waiting: bool = False, kind: str = "", before: str = "",
-         limit: Optional[int] = None, agents: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """一页审计行，新的在前；``next`` 是下一页的 ``before``。``status`` 为 partial 时台账有读不全的地方。"""
+         limit: Optional[int] = None, agents: Optional[Dict[str, Dict[str, Any]]] = None,
+         personal: bool = True, people: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """一页审计行，新的在前；``next`` 是下一页的 ``before``。``status`` 为 partial 时台账有读不全的地方。
+
+    ``personal`` 为假时只有团队审计（管理动作），给持有「看审计」的成员；``people`` 是人的 id 到名字。"""
     check_query(actor_type=actor_type, outcome=outcome, kind=kind, limit=limit)
-    rows, status = _rows(root, owner, agent, agents or {})
+    rows, status = _rows(root, owner, agent, agents or {}, personal=personal, people=people)
     if waiting:
         rows = []
     if actor_type:
