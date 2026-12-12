@@ -297,6 +297,7 @@ async def test_project_channel_has_private_native_receipts_but_never_resumes_pri
     from src.workflow.staff.initiators import personal_codex_owner_binding
     from tests.unit.test_delivery_cards import git
 
+    isolated_personal_codex_git.write_text("[user]\n\tname = fixture\n\temail = fixture@example.invalid\n")
     monkeypatch.setattr("src.agents.external_workers.personal_codex_status", lambda: "ready")
     monkeypatch.setattr("src.agents.team_delivery._verify_command", lambda *_: None)
     owner = Principal(OWNER, app_views.owner_id(team.root))
