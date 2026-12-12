@@ -122,6 +122,9 @@ class WorkerRun:
     identity_scope: str = "process"
     resolved_model: str = ""
     resolved_effort: str = ""
+    engine_started_at: float | None = None
+    first_output_at: float | None = None
+    engine_finished_at: float | None = None
 
     @property
     def execution_report(self) -> ExecutionSnapshot:
@@ -141,7 +144,9 @@ class WorkerRun:
             # The UI can report a file event without parsing a translated summary or exposing paths.
             native = "file_change" if any(e.kind == "file" for e in self.events) else "turn_in_progress"
         return ExecutionSnapshot(ref, state, self.observed_at, native_state=native,
-            progress=ExecutionProgress(latest), result=result, error=error,
+            progress=ExecutionProgress(latest, engine_started_at=self.engine_started_at,
+                first_output_at=self.first_output_at, engine_finished_at=self.engine_finished_at),
+            result=result, error=error,
             features=frozenset({"result.text", "progress.events", "usage.reported"}))
 
     @property
@@ -497,6 +502,10 @@ def fold_event(run: WorkerRun, event: WorkerEvent) -> None:
     """把一条事件并进运行结果（纯函数式累积，便于离线测试）。"""
     run.events.append(event)
     run.observed_at = time.time()
+    # Use only parsed, accepted output. A CLI can emit a handshake, retry or usage without doing work.
+    if run.started and run.first_output_at is None and (event.kind in {"command", "file", "tool"}
+            or (event.kind in {"message", "result"} and event.text.strip())):
+        run.first_output_at = run.observed_at
     if event.kind == "session" and event.data.get("session_id"):
         run.session_id = event.data["session_id"]
     elif event.kind == "message" and event.text.strip():
@@ -607,7 +616,7 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         start_new_session=True, limit=16 * 1024 * 1024)
     run.started = True
-    run.observed_at = time.time()
+    run.engine_started_at = run.observed_at = time.time()
     publish()
     stderr_chunks: list[bytes] = []
     pending_codex_error: Optional[WorkerEvent] = None
@@ -713,6 +722,8 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
     finally:
         if proc.returncode is None:
             _kill_group(proc)
+        else:
+            run.engine_finished_at = time.time()
         for task in (stdin_task, stderr_task):
             try:
                 await asyncio.wait_for(task, 5)

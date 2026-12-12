@@ -1,4 +1,5 @@
 import type { ActiveRun, BrowserProfileWait, ChannelEvent, Message, RunStatus } from "../api/types";
+import { channelProgress } from "../lib/channel-run-progress";
 import { isMediaAfterReply } from "../lib/media";
 import { NO_AI } from "../lib/no-ai";
 
@@ -99,6 +100,7 @@ export const workingSinceOf = (run: Pick<LiveRun, "startedAt" | "workingSince">)
   run.workingSince ?? run.startedAt;
 
 export interface LiveRun {
+  runProgress?: ActiveRun["runProgress"];
   projectWork?: ActiveRun["projectWork"];
   /** When a provisional row was added (for the safety timeout). */
   since?: number;
@@ -745,6 +747,18 @@ export function touchRun(state: StreamsState, runId: string, now = Date.now()): 
   return r ? { ...state, runs: { ...state.runs, [runId]: { ...r, lastEventAt: now } } } : state;
 }
 
+/** A channel post can precede the task commit. Only request a fresh authorized
+ * snapshot here. A textual mention never creates a run or grants access. */
+export function mayStartChannelRun(event: ChannelEvent): boolean {
+  if (event.type !== "message.created" || !event.message || !event.channelId.startsWith("ch_")) return false;
+  const message = event.message;
+  if (message.author.type === "person") {
+    // Human messages in the local channel history may have no resolved IDs.
+    return !!message.mentionedAgentIds?.length || /(?:^|[^\w.@-])@[a-z0-9][a-z0-9_-]{1,31}(?![\w-])/i.test(message.body);
+  }
+  return message.author.type === "agent" && !!channelProgress(message.meta?.runProgress, true);
+}
+
 /** An agent reply without a run ID cannot retire its live row by itself. */
 export function shouldRefreshChannelRuns(state: StreamsState, event: ChannelEvent): boolean {
   if (event.type !== "message.created" || !event.message || event.message.agentRunId) return false;
@@ -812,6 +826,7 @@ export function reconcileRuns(
       if (stopped >= askedAt || a.status === "waiting_approval") continue;
       s = reopen(s, a.runId);
     }
+    const runProgress = channelProgress(a.runProgress);
     const startedAt = a.startedAt ? Date.parse(a.startedAt) : undefined;
     const heartbeat = a.heartbeatAt ? Date.parse(a.heartbeatAt) : undefined;
     const served =
@@ -833,6 +848,7 @@ export function reconcileRuns(
           [a.runId]: {
             ...r,
             projectWork: a.projectWork,
+            runProgress,
             ...(a.triggerMessageId ? { triggerMessageId: a.triggerMessageId } : {}),
             ...(startedAt ? { startedAt } : {}),
             ...(workingSince !== undefined ? { workingSince } : {}),
@@ -846,6 +862,7 @@ export function reconcileRuns(
     if (a.status === "waiting_approval") continue;
     s = upsert(s, a, {
       ...(a.projectWork ? { projectWork: a.projectWork } : {}),
+      ...(runProgress ? { runProgress } : {}),
       status: "thinking",
       startedAt: startedAt ?? now,
       // A server from before `workingMs` only knows the run's first start.

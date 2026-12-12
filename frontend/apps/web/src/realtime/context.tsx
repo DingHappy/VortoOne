@@ -83,6 +83,7 @@ import {
   type SocketFactory,
   type StreamsState,
   seedReceipt,
+  mayStartChannelRun,
   shouldRefreshChannelRuns,
   staleProvisional,
   startThreadCache,
@@ -822,13 +823,19 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
   useEffect(() => {
     if (!connection || !enabled) return;
     const close = openConversation(qc, orgId, channelId);
+    let followUp: ReturnType<typeof setTimeout> | undefined;
     const off = connection.subscribe(channelId, (event) => {
       if (handledEvents.has(event)) return;
       handledEvents.add(event);
       streams.apply(event);
-      const request = event.type === "message.created" && event.message?.author.type === "person"
-        && channelId.startsWith("ch_") && event.message.mentionedAgentIds?.length;
-      if (request || shouldRefreshChannelRuns(streams.get().streams, event)) {
+      const mayStart = mayStartChannelRun(event);
+      if (mayStart) {
+        // A mention arrives before dispatch, and a delivery before the next round
+        // is queued. One coalesced recheck bridges both gaps without idle polling.
+        clearTimeout(followUp);
+        followUp = setTimeout(() => void reconcileChannelRuns(api, streams, orgId, channelId), 1_500);
+      }
+      if (mayStart || shouldRefreshChannelRuns(streams.get().streams, event)) {
         void reconcileChannelRuns(api, streams, orgId, channelId);
       }
       applyMembershipEvent(qc, orgId, event);
@@ -900,6 +907,7 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       }
     });
     return () => {
+      clearTimeout(followUp);
       off();
       close();
     };

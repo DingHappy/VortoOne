@@ -76,6 +76,26 @@ class StaffExecution:
             return False
 
 
+def channel_execution_times(observation) -> dict[str, float]:
+    """Only trusted time observations for this attempt. Do not forward worker diagnostics."""
+    if not observation or observation['stale']:
+        return {}
+    snapshot = observation['snapshot']
+    progress = snapshot['progress']
+    start = progress.get('engine_started_at')
+    output = progress.get('first_output_at')
+    end = progress.get('engine_finished_at')
+    if start is None or not (0 < start <= snapshot['observed_at']):
+        return {}
+    times = {'engineStartedAt': float(start)}
+    if output is not None and start <= output <= snapshot['observed_at']:
+        times['firstOutputAt'] = float(output)
+    if (end is not None and snapshot['state'] in {'finished', 'failed', 'cancelled'}
+            and times.get('firstOutputAt', start) <= end <= snapshot['observed_at']):
+        times['engineFinishedAt'] = float(end)
+    return times
+
+
 def execution_projection(task):
     """Read old records conservatively; stale observations cannot look live."""
     try:

@@ -251,7 +251,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -411,6 +410,8 @@ import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { BarAlsoTyping, BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
 import { addMention, codexMention, withCodexHandle } from "@/chat/codex-mention";
 import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
+import { useSecond } from "@/hooks/useSecond";
+import { ChannelReplyProgress } from "@/components/ChannelRunProgress";
 import { ChannelProjectProgress } from "@/components/ChannelProjectProgress";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
@@ -444,36 +445,6 @@ import {
   useTypingSender,
 } from "@/realtime/context";
 import { ThreadPage } from "./ThreadPage";
-
-/** One clock for every "· 12 s" on screen: the block and the card above the box never differ by a second. */
-const secondClock = (() => {
-  let now = Date.now();
-  let timer: ReturnType<typeof setInterval> | null = null;
-  const subs = new Set<() => void>();
-  return {
-    subscribe(fn: () => void) {
-      subs.add(fn);
-      if (!timer) {
-        now = Date.now();
-        timer = setInterval(() => {
-          now = Date.now();
-          for (const f of subs) f();
-        }, 1000);
-      }
-      return () => {
-        subs.delete(fn);
-        if (subs.size === 0 && timer) {
-          clearInterval(timer);
-          timer = null;
-        }
-      };
-    },
-    get: () => now,
-  };
-})();
-const still = () => () => {};
-/** The shared clock while `active` (else it holds still). */
-const useSecond = (active: boolean) => useSyncExternalStore(active ? secondClock.subscribe : still, secondClock.get);
 
 /** Live statuses of a run still at work on its conversation (a new message steers into it). */
 const WORKING: ReadonlySet<string> = new Set(["thinking", "queued", "running", "waiting_approval"]);
@@ -2780,7 +2751,7 @@ function ChannelView({
               {/* Under the header: the conversation, and the members beside it (the header spans both, as Discord's). */}
               <div className="channel__body">
                 <div className="channel__col">
-                  {teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} />}
+                  {teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} messages={messages.data} />}
                   {isMember && (
                     <ChannelPinnedBar
                       channelId={channel.id}
@@ -3034,6 +3005,7 @@ function ChannelView({
                           channelId={channel.id}
                           threadId={thread?.id ?? null}
                           visible={runVisible}
+                          progressBar={teamChannel && readable}
                           outOfView={outOfView}
                           onSee={seeRun}
                           asks={asksOut}
@@ -4273,6 +4245,7 @@ function ActivityBar({
   channelId,
   threadId,
   visible,
+  progressBar,
   outOfView,
   onSee,
   asks,
@@ -4289,6 +4262,8 @@ function ActivityBar({
   threadId: string | null;
   /** Which runs belong here (a thread view shows only its own). */
   visible?: { current: (r: { threadId: string | null; provisional?: boolean }) => boolean };
+  /** Channel progress carries the phase, timer and stop for these runs. */
+  progressBar: boolean;
   /** The run's block is not on screen ("Ver" brings it back). */
   outOfView: (runId: string) => boolean;
   /** "Ver": back to that block. */
@@ -4316,7 +4291,7 @@ function ActivityBar({
   // The returns agents set here (a thread's own, else the main timeline's): the bar holds them while nobody works.
   const returns = returnsHere(useFollowUps(org.id, channelId).data, threadId);
   const all = useStreams((s) => runsInChannel(s, channelId).filter((r) => visible?.current(r) ?? true), sameRuns);
-  const runs = all.filter((r) => r.status !== "failed");
+  const runs = all.filter((r) => r.status !== "failed" && !(progressBar && r.runProgress));
   const typing = useLive((s) => s.typing[channelId]);
   // Ticks while someone is on it (a question out counts: seen on the last render).
   const asking = useRef(false);
@@ -5097,6 +5072,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                 </ClippedBody>
               </MessageText>
             )}
+            {m.author.type === "agent" && meta.runProgress != null && <ChannelReplyProgress value={meta.runProgress} />}
             {personalProxy && (
               <div className="msg-proxy-source small muted">
                 {personalProxy.source.threadId ? (

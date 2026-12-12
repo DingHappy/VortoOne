@@ -9,7 +9,8 @@ import pytest
 from src.agents.backends.execution import ExecutionProgress, ExecutionResult, ExecutionSnapshot, ExecutionState
 from src.workflow.staff.registry import StaffRegistry
 from src.workflow.staff.service import StaffService, staff_directory
-from src.workflow.staff.executions import StaffExecution, execution_projection
+from src.workflow.staff.executions import StaffExecution, channel_execution_times, execution_projection
+from tests.unit.test_personal_codex import fixture as codex_cli  # noqa: F401
 
 
 class Pool:
@@ -38,6 +39,53 @@ def staff(tmp_path, monkeypatch):
 
 def observed(binding, state=ExecutionState.RUNNING, **kwargs):
     return ExecutionSnapshot(kwargs.pop('ref', binding.ref), state, 100, **kwargs)
+
+
+async def test_channel_times_observe_real_process_and_first_output_without_replaying_private_data(staff, codex_cli, monkeypatch):
+    from src.agents.external_workers import run_personal_codex
+
+    _, _, task, work = staff
+    binding = StaffExecution(work, task, 'codex')
+    seen = []
+
+    def record(snapshot):
+        if binding.publish(snapshot):
+            seen.append((snapshot.observed_at, channel_execution_times(execution_projection(work.get(task.id)))))
+
+    result = await run_personal_codex("private", str(codex_cli.project), write=False, persist_session=True,
+                                      execution_ref=binding.ref, on_snapshot=record)
+    assert result.ok and result.session_id
+    assert seen[0][1] == {}  # registered but not launched
+    started, handshake, command = seen[1:4]
+    assert started[1] == handshake[1] == {'engineStartedAt': started[0]}
+    # A command completion is an observable event, not a token from the model.
+    assert command[1] == {**started[1], 'firstOutputAt': command[0]}
+    assert all(times == command[1] for _, times in seen[3:-1])
+    work.finish(task.id, 1, 'answer')
+    saved = work.get(task.id)
+    times = channel_execution_times(execution_projection(saved))
+    assert times == seen[-1][1] == {**command[1], 'engineFinishedAt': times['engineFinishedAt']}
+    assert command[0] <= times['engineFinishedAt'] <= seen[-1][0]
+    assert channel_execution_times(execution_projection(work.followup(task.id, 1, 'another round'))) == {}
+    monkeypatch.setattr('src.workflow.staff.executions.process_instance', lambda _: 'new-instance')
+    assert channel_execution_times(execution_projection(saved)) == {}
+
+
+async def test_cli_timing_never_infers_output_from_registration_or_failed_session(staff, codex_cli):
+    from src.agents.external_workers import run_personal_codex
+
+    _, _, task, work = staff
+    binding = StaffExecution(work, task, 'codex')
+    assert binding.publish(observed(binding, progress=ExecutionProgress('starting')))
+    assert channel_execution_times(execution_projection(work.get(task.id))) == {}
+    (codex_cli.root / 'no-thread').touch()
+    result = await run_personal_codex("private", str(codex_cli.project), write=False, persist_session=True,
+                                      execution_ref=binding.ref, on_snapshot=binding.publish)
+    assert result.started and not result.ok
+    saved = work.get(task.id)
+    assert set(channel_execution_times(execution_projection(saved))) == {'engineStartedAt', 'engineFinishedAt'}
+    saved.collaboration['execution']['snapshot']['progress']['first_output_at'] = 'untrusted text'
+    assert channel_execution_times(execution_projection(saved)) == {}
 
 
 def test_snapshot_updates_original_task_without_accepting_or_granting_authority(staff):

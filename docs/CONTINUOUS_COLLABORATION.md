@@ -1,6 +1,6 @@
 # VortoOne 的持续协作设计
 
-2026-12-12 · ADR-040 配套设计 · 产品方向已确认，第一批改造已进入实现和验证。源码与复现基线为 `3ca9be27`。
+2026-12-12 · ADR-040 配套设计 · 产品方向已确认，第一批补充与续做已合入，第二批执行进度已进入验证。源码与复现基线为 `3ca9be27`。
 
 > 一个人说清楚一件事，参与者在自己的权限内接着做。中途可以补充、讨论、换人、换工具，最后由有权的人验收一份可以核对的成果。
 
@@ -115,7 +115,21 @@ flowchart TB
 
 同批补充按频道顺序带到下一轮，沿用前一版分支。额度不足时等待原席位恢复。新版能进入待验收表示已有绑定本批输入的成果，仍由人核对是否满足各项要求。续做失败会保留旧版，待处理要求仍阻止验收。发起人可直接回复对应的补充并发送「@alex 撤回这条补充」，已交给运行中任务的输入不能撤回。
 
-[实际路由和临时仓库](../tests/unit/test_channel_inflight_requirements.py)、[失败与重启](../tests/unit/test_channel_addition_recovery.py)、[额度恢复](../tests/unit/test_channel_addition_quota.py)、[存储并发](../tests/unit/test_additions_store.py)覆盖第一批的离线行为。执行器为模拟实现，真实模型与桌面交互仍需独立验收。
+[实际路由和临时仓库](../tests/unit/test_channel_inflight_requirements.py)、[失败与重启](../tests/unit/test_channel_addition_recovery.py)、[额度恢复](../tests/unit/test_channel_addition_quota.py)、[存储并发](../tests/unit/test_additions_store.py)覆盖第一批的离线行为。离线测试使用模拟执行器。真实 Codex 在临时工作空间跑通了两轮续做、重复发送和新旧版验收。
+
+### 第二批的使用与验证范围
+
+在团队频道或话题中 @Alex，顶部显示当前阶段和累计用时。提问无需建立看板工作。关联了工作的请求仍保留工作链接、文件变更、检查和验收状态。点击阶段可展开已观测到的时刻和从入队起经过的秒数。任务结束后，原话题的回复保留本轮耗时，续做独立计时。手动停止、失败、中断与正常回复分别显示。
+
+| 时间点 | 记录来源 |
+| --- | --- |
+| 进入队列、开始准备 | [协作台账](../src/workflow/tasks/collaboration.py)本轮的分派、重试或补充事件，以及领取事件。排队取消没有领取时间 |
+| 执行器启动、首次输出、结束 | [执行器](../src/agents/external_workers.py)实际启动进程、接收首个有效文本或工具事件、观测到进程退出。握手和用量事件不计入输出，不能据此推断模型首 token 时间 |
+| 任务结束、回复发出 | 台账提交结果或终止本轮，随后由[频道历史](../src/workflow/members/channel_history.py)提交原回复。重放保留首次回帖的时间线 |
+
+[实时接口](../src/web/app_channel_agents.py)与原回复共用[本轮进度](../src/workflow/staff/channel_progress.py)。只增加可选的 `runProgress` 字段，频道只收到阶段和时间，未观测到的值省略。权限沿用原频道，私人草稿不可见。活动时复用原有的频道查询，收到提及和交付后补查一次，覆盖消息先到、派工稍后生效的情况。短阶段可能在刷新间隔内完成，回帖仍可核对时间。不会为进度另发消息或调用模型。
+
+[频道接口测试](../tests/unit/test_channel_run_progress.py)、[执行器测试](../tests/unit/test_staff_executions.py)和[前端测试](../frontend/tests/channel-run-progress.test.ts)覆盖排队取消、无工作咨询、首次输出、重启重放与跨轮隔离。临时项目中实测两轮个人 Codex 回帖均包含七个时间点。界面另用隔离的桌面预览验证，尚未更新已安装应用。
 
 ## 5. 验收与实施次序
 
@@ -131,6 +145,8 @@ flowchart TB
 ```bash
 python -m pytest -q \
   tests/unit/test_channel_inflight_requirements.py \
+  tests/unit/test_channel_run_progress.py \
+  tests/unit/test_staff_executions.py \
   tests/unit/test_channel_addition_recovery.py \
   tests/unit/test_channel_addition_quota.py \
   tests/unit/test_additions_store.py \
