@@ -34,7 +34,6 @@ def alex(team, project, monkeypatch, isolated_personal_codex_git):
         return SimpleNamespace(text="已提交代码", networked=False, error="")
 
     monkeypatch.setattr("src.agents.team_engines.run_developer", developer)
-    monkeypatch.setattr("src.workflow.staff.codex_channel_sessions.has_channel_session", lambda *_: True)
     return SimpleNamespace(actor=actor, agent=agent, calls=calls)
 
 
@@ -103,7 +102,9 @@ async def test_channel_delivery_owner_review_is_versioned_and_never_executes_aga
 async def test_channel_delivery_replay_and_independent_topics(team, alex, monkeypatch):
     async with _client(team) as owner:
         with monkeypatch.context() as patch:
-            patch.setattr("src.workflow.staff.codex_channel_sessions.has_channel_session", lambda *_: False)
+            # A pre-upgrade run never created a native session directory. Model it at
+            # launch so a late delivery callback cannot see a different lookup result.
+            patch.setattr("src.workflow.staff.codex_channel_sessions.ChannelCodexSession", lambda *_: None)
             _, run, card = await _deliver(owner, team, "旧任务")
             assert app_channel_tasks.attach_channel_delivery(team.root, run, card) is None
             assert not Board(team.root).issues()
