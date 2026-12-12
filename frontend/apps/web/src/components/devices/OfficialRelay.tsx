@@ -9,7 +9,7 @@ import { desktopPlatform } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
 import {
   type Invitation, invitationActive, loginLink, type Pairing, pairingMatches,
-  type RelayAction, relayClient, relayPoll, relayTitle, selectedChannels,
+  type RelayAction, relayClient, relayPoll, selectedChannels,
 } from "./official-relay";
 import "./official-relay.css";
 
@@ -23,7 +23,7 @@ export function OfficialRelay({ onClose }: { onClose?: () => void }) {
   const relay = localRelay(org);
   if (!relay) return null;
   const zh = i18n.language.toLowerCase().startsWith("zh");
-  const title = relayTitle(zh);
+  const title = zh ? "邀请同事加入频道" : "Invite colleagues to channels";
   const content = <RelayControls key={`${org.id}/${me.user.id}`} relay={relay} zh={zh} />;
   return onClose ? (
     <Dialog open title={title} closeLabel={t("common.close")} onOpenChange={(open) => !open && onClose()}>
@@ -157,6 +157,9 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
       </div>
       {!active && (
         <>
+          <p>{zh
+            ? "你和同事需要各自的 VortoOne 账号。先选择或创建要共享的频道，再用浏览器登录你的账号并绑定这台电脑。连接成功后，复制成员邀请链接发给同事。"
+            : "You and your colleague each need your own VortoOne account. Select or create channels to share, then sign in in your browser to link this Mac. Once connected, copy the member invite link and send it to your colleague."}</p>
           <p className="small muted">{zh
             ? "这台电脑需保持在线。通过 VortoOne 官方中转，受邀客户端只能在已授权频道收发文字和标为已读，不能调用智能体。"
             : "Keep this Mac online. Invited clients can read, send and mark text messages as read in selected channels via the VortoOne relay. They cannot run agents."}</p>
@@ -177,7 +180,7 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
               )}
               <Button size="sm" variant="primary" disabled={busy || !channels.length}
                 onClick={() => update.mutate({ action: "start", channelIds: channels })}>
-                {zh ? "开启连接并绑定账号" : "Start and link account"}
+                {zh ? "下一步：登录并绑定" : "Next: Sign in and link"}
               </Button>
             </>
           ) : (
@@ -203,8 +206,8 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
       )}
       {login && (
         <>
-          <p>{zh ? "在浏览器登录 VortoOne 账号，手动输入下方绑定码。请勿把绑定码发给他人。"
-            : "Sign in to VortoOne in your browser and enter this code manually. Keep it private."}</p>
+          <p>{zh ? "在浏览器登录你自己的 VortoOne 账号，手动输入下方的电脑绑定码。此码仅供你本人使用，切勿发给受邀人。"
+            : "Sign in to your own VortoOne account in the browser and enter the computer linking code below. This code is for you only. Never send it to an invitee."}</p>
           <div className="official-relay__row">
             <code className="official-relay__code" dir="ltr">{state.linkCode}</code>
             <Button size="sm" variant="primary" asChild>
@@ -215,27 +218,47 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
       )}
       {online && !failed && (
         <>
-          <p>{zh ? "在另一台设备打开邀请链接，再登录 VortoOne。本人设备请使用同一账号。新成员须先同意邀请，再由你核对配对码。"
-            : "Open the invitation on the other device and sign in to VortoOne. Use the same account for your own devices. New members must accept before you verify their code."}</p>
-          <div className="official-relay__row">
+          <section>
+            <h3>{zh ? "邀请成员" : "Invite a member"}</h3>
+            <p>{zh ? "请对方用自己的 VortoOne 账号接受邀请，再由你核对对方的邮箱和配对码后批准。"
+              : "Ask your colleague to accept using their own VortoOne account. Then verify their email and pairing code before approving."}</p>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => update.mutate({ action: "invite", kind: "member" })}>
+              {zh ? "生成成员邀请链接" : "Generate member invite link"}
+            </Button>
+            {currentInvite && invite?.kind === "member" && (
+              <div className="official-relay__row">
+                <p>{zh ? "复制此成员邀请链接并发给同事。" : "Copy this member invite link and send it to your colleague."}</p>
+                <Button size="sm" disabled={busy} onClick={() => void copy()}>
+                  {zh ? "复制成员邀请链接" : "Copy member invite link"}
+                </Button>
+              </div>
+            )}
+          </section>
+          <section>
+            <h3>{zh ? "连接本人设备" : "Connect my device"}</h3>
+            <p>{zh ? "在你的另一台设备上打开本人设备链接，并登录同一个 VortoOne 账号。"
+              : "Open the device link on your other device and sign in with the same VortoOne account."}</p>
             <Button size="sm" disabled={busy} onClick={() => update.mutate({ action: "invite", kind: "self" })}>
-              {zh ? "邀请本人设备" : "Invite my device"}
+              {zh ? "生成本人设备链接" : "Generate my device link"}
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => update.mutate({ action: "invite", kind: "member" })}>
-              {zh ? "邀请成员" : "Invite a member"}
-            </Button>
-          </div>
-          {currentInvite && invite && (
-            <div className="official-relay__row">
-              <strong>{invite.kind === "member" ? (zh ? "成员邀请" : "Member invitation")
-                : (zh ? "本人设备邀请" : "Personal device invitation")}</strong>
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => void copy()}>
-                {zh ? "复制邀请链接" : "Copy invite link"}
+            {currentInvite && invite?.kind === "self" && (
+              <Button size="sm" disabled={busy} onClick={() => void copy()}>
+                {zh ? "复制本人设备链接" : "Copy my device link"}
               </Button>
-            </div>
-          )}
+            )}
+          </section>
           <p className="small muted">{zh ? "链接仅可使用一次，最多有效 10 分钟。生成新邀请会让旧链接失效。"
             : "Each invitation works once for up to 10 minutes. A new invitation replaces the previous link."}</p>
+          {!busy && !currentInvite && (
+            <p className="small muted" role="status">{state.inviteExpiresAt * 1000 > Date.now()
+              ? (zh ? "已有邀请链接。重新打开面板后无法再复制原链接，已发出的链接在使用或过期前仍可用。"
+                : "An invite link already exists. Reopening this panel won’t restore it for copying. A link you sent still works until used or expired.")
+              : state.pending.length > 0
+                ? (zh ? "已有待批准的配对申请，请在下方核对并处理，无需重新生成链接。"
+                  : "A pairing request is awaiting approval below. Verify it there. You don’t need a new link.")
+                : (zh ? "目前没有可复制的链接。已使用或过期的链接不会显示。如需邀请，请生成新链接。"
+                  : "There’s no link to copy right now. Used or expired links are hidden. Generate a new link if you need to invite someone.")}</p>
+          )}
         </>
       )}
       {state.pending.map((item) => {
@@ -251,7 +274,9 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
             <label>
               <input type="checkbox" checked={matched} disabled={busy || !online || failed || !item.code.trim()}
                 onChange={(e) => setChecked(e.target.checked ? item : null)} />
-              {zh ? "我已核对另一台设备显示的配对码" : "I verified the code on the other device"}
+              {item.kind === "member"
+                ? (zh ? "我已核对对方的账号邮箱和设备上显示的配对码" : "I verified their account email and the pairing code shown on their device")
+                : (zh ? "我已核对另一台设备显示的配对码" : "I verified the code on the other device")}
               <code className="official-relay__code" dir="ltr">{item.code}</code>
             </label>
             <div className="official-relay__row">
