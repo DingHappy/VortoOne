@@ -162,6 +162,10 @@ const VERBS = [
   "requested",
   "delivered",
   "declined",
+  "approved",
+  "rejected",
+  "accepted",
+  "forwarded",
   "expired",
   "canceled",
   "sent",
@@ -177,6 +181,8 @@ const VERBS = [
 ] as const;
 const AREAS = [
   "routine",
+  "spec",
+  "delivery",
   "wiki",
   "mission",
   "thread",

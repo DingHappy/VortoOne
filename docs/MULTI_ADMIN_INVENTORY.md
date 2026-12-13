@@ -148,6 +148,8 @@
 
 `roles.approve`，第 2 步第 6 批。
 
+> **6a 已做（频道里的拍板）**：`app_members.may_approve`（所有者，或持有「批准」的成员；经手机桥来的成员不认，由 `_team_call` 记下）接到规格书的批准与退回（`app_specs.view/approve/reject`）、规格变更（`view_change/_pending_change`）、测试结论的验收与退回（`app_verdicts.view/_pending`）、研讨拍板（`app_discussions._may_decide`，发起人照旧能拍板）。批准后叫开发开工按批准的人算发起人和额度；频道消息写「某某（有批准权限）已批准」。六个写接口记团队审计（`spec.approved/rejected/change_forwarded/change_declined`、`delivery.accepted/rejected`）。研讨的拍板、停止、退回不打团队审计标签：发起研讨的成员拍板不是管理动作，原有的决定审计照旧。`app_proposals._row` 是团队背景的提议，第 1c 批定了背景归所有者，**不开放**。还没做：共识与 Mission 草稿（`workflow/` 里，要从 web 层传判定进去）、看板验收与推送交付（6b）、agent 的提议与 `_waiting_for`（6c，内核「只有主人写入路由」）。
+
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
 | `web/app_board.py` | `_view` |  | `roles.approve` | 看板卡上的退回、验收、同行评审按钮 |

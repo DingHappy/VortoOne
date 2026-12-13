@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.agents.principal import OWNER, Principal
 from src.agents.team_tools import TeamGrant
+from src.web import app_members
 from src.web import app_views as views
 
 log = logging.getLogger(__name__)
@@ -220,6 +221,7 @@ def view(root: str, service, actor: Principal, channel_id: str, verdict_id: str)
     spec = _specs(root).get(verdict["spec"])
     current = _specs(root).by_handoff(channel_id, verdict["thread"])
     stale = delivery["state"] == "superseded" or not current or current["id"] != spec["id"]
+    decides = verdict["state"] == "pending" and not stale and app_members.may_approve(root, actor)
     return {"id": verdict["id"], "state": verdict["state"], "passed": verdict["passed"], "items": verdict["items"],
             "summary": verdict["summary"], "agentId": verdict["agent"], "createdAt": verdict["created"],
             "decidedBy": verdict["decided_by"], "decidedAt": verdict["decided_at"], "note": verdict["note"],
@@ -228,15 +230,15 @@ def view(root: str, service, actor: Principal, channel_id: str, verdict_id: str)
             "specTitle": spec["title"], "specVersion": spec["version"],
             "sourceChannelId": spec["channel"], "sourceThreadId": spec["thread"] or spec["message"],
             "stale": stale,
-            "canAccept": actor.is_owner and verdict["state"] == "pending" and verdict["passed"] and not stale,
-            "canSendBack": actor.is_owner and verdict["state"] == "pending" and not stale}
+            "canAccept": decides and verdict["passed"],
+            "canSendBack": decides}
 
 
 def _pending(root: str, service, actor: Principal, channel_id: str, verdict_id: str):
     from src.workflow.members.registry import Missing, Refused
     from src.workflow.members.team_context import read_context
-    if not actor.is_owner:
-        raise Refused("只有所有者能验收或退回")
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能验收或退回")
     store = _deliveries(root)
     verdict = store.verdict(verdict_id)
     if verdict["channel"] != channel_id or verdict["message"] is None:
@@ -258,13 +260,14 @@ def accept(root: str, service, actor: Principal, channel_id: str,
     from src.workflow.members.registry import Missing, Refused
     store, verdict, delivery, spec = _pending(root, service, actor, channel_id, verdict_id)
     store.decide_verdict(verdict_id, state="accepted", person=actor.id)
-    service.post(actor, channel_id, f"所有者已验收规格书「{spec['title']}」第 {spec['version']} 版的交付"
+    approver = app_members.approver_label(root, actor)
+    service.post(actor, channel_id, f"{approver}已验收规格书「{spec['title']}」第 {spec['version']} 版的交付"
                                     f"（{delivery['branch']}）。推送并开 PR 在交付卡上。",
                  client_id=f"verdict-accepted:{verdict_id}", thread=verdict["thread"])
     try:
         dev_name = service.card(actor, channel_id).get("name") or "开发"
         service.post(actor, spec["channel"],
-                     f"【已交付】规格书「{spec['title']}」第 {spec['version']} 版已交付：测试逐条通过、所有者已验收"
+                     f"【已交付】规格书「{spec['title']}」第 {spec['version']} 版已交付：测试逐条通过、{approver}已验收"
                      f"（#{dev_name}，分支 {delivery['branch']}）。",
                      client_id=f"spec-delivered:{verdict_id}", thread=spec["thread"] or spec["message"])
     except (Missing, Refused, OSError, ValueError):
@@ -291,7 +294,7 @@ def send_back(root: str, service, actor: Principal, channel_id: str, verdict_id:
     if delivery["verified"] is False:
         lines.append(f"- 框架跑的项目测试没通过（{delivery['verify_cmd']}）")
     if note:
-        lines.append(f"所有者说明：{note}")
+        lines.append(f"{app_members.approver_label(root, actor)}说明：{note}")
     message = service.post(actor, channel_id, "\n".join(lines), client_id=f"verdict-sent-back:{verdict_id}",
                            thread=verdict["thread"], reply_to=delivery["message"])
     return view(root, service, actor, channel_id, verdict_id), message, [delivery["staff"]]

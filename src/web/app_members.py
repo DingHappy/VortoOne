@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
+
 import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional
@@ -123,14 +125,44 @@ def permission_keys(root: str, actor: Principal) -> List[str]:
 # 界面把它们标成「尚未生效」。哪个接口改成用 may() 问它了，就从这里删掉——tests/unit/test_owner_checks_ratchet.py
 # 会拦下「用 may() 问了、这里还没删」的情况。
 NOT_ENFORCED: frozenset = frozenset({
-    "roles.view_all", "roles.approve", "roles.set_auto_approval",
+    "roles.view_all", "roles.set_auto_approval",
     "material.upload", "space.manage_billing",
 })
 # 只在一部分接口里生效：修改空间设置管得了名字、时区、开关、Logo、存储、反馈和 Wiki 管理，
 # 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作只在提议例行工作时检查。
 # 管连接、管凭据（第 2 步第 4 批）：哪些工具给 agent、设默认密钥、动正在用的密钥仍只有所有者能做。
-PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines",
+# 批准（第 2 步 6a）：频道里的规格书、规格变更、测试结论与研讨拍板认它；团队背景的提议、agent 的提议、
+# 共识、Mission 草稿、看板验收和推送交付还只认所有者。
+PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines", "roles.approve",
                                         "computers.manage_connections", "computers.manage_credentials"})
+
+
+_NO_ADMIN: "ContextVar[bool]" = ContextVar("vortoone_no_member_admin", default=False)
+
+
+def without_member_admin(blocked: bool, action):
+    """在 ``blocked`` 时跑 ``action``，期间成员的管理动作一律不认（ADR-039 P4：经手机桥来的请求）。"""
+    token = _NO_ADMIN.set(blocked)
+    try:
+        return action()
+    finally:
+        _NO_ADMIN.reset(token)
+
+
+def may_approve(root: str, actor: Principal) -> bool:
+    """拍板与验收（ADR-039 决定 6）：所有者，或持有「批准」的成员，经手机桥来的成员除外。"""
+    if actor.is_member and _NO_ADMIN.get():
+        return False
+    return may(root, actor, "roles.approve")
+
+
+def approver_label(root: str, actor: Principal) -> str:
+    """频道消息里写的「谁批准的」：所有者，或那位成员的名字。"""
+    if not actor.is_member:
+        return "所有者"
+    name = next((str(row.get("name") or "") for row in members(root) if row.get("userId") == actor.id), "")
+    name = " ".join(name.split())[:40].replace("@", "＠")
+    return f"{name}（有批准权限）" if name else "有批准权限的成员"
 
 
 def may(root: str, actor: Principal, item: str) -> bool:

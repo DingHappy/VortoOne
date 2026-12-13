@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.agents.principal import OWNER, Principal
 from src.agents.team_tools import TeamGrant
+from src.web import app_members
 from src.web import app_views as views
 from src.workflow.specs import SPEC_FOLDER, SpecError, parse, render
 
@@ -192,7 +193,8 @@ def view(root: str, service, actor: Principal, channel_id: str, card_id: str) ->
              "targetChannelId": card.get("target"), "handoffMessageId": card.get("handoff"),
              "decidedBy": card.get("decided_by"), "decidedAt": card.get("decided_at"), "reason": card.get("reason"),
              "createdAt": card["created"],
-             "canDecide": actor.is_owner and card["state"] == "pending" and channel_id == card["channel"]}
+             "canDecide": (card["state"] == "pending" and channel_id == card["channel"]
+                           and app_members.may_approve(root, actor))}
     if shown["canDecide"]:
         shown["defaultTargetChannelId"] = default_target(root, card["channel"]) or None
     if card["state"] == "approved":
@@ -213,8 +215,8 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
 
     中途失败可以再点一次：已批准但交接消息还没发出的，同一个人再批一次就接着发（消息按 client id 只发一次）。"""
     from src.workflow.members.registry import Missing, Refused
-    if not actor.is_owner:
-        raise Refused("只有所有者能批准规格书")
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能批准规格书")
     store = _store(root)
     card = store.get(card_id)
     if card["channel"] != channel_id or card["message"] is None:
@@ -233,18 +235,19 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
         raise ValueError("这一版已经处理过了")
     from src.web import app_seats
     rows = _in_channel(root, service, actor, target)
-    # 交给开发角色：按额度挑一个席位（ADR-038 第 5 节第 9 条）；批准的是所有者，发起人就是所有者
-    devs, seat_notes = app_seats.pick(root, target, DEV, rows, initiator=None)
+    # 交给开发角色：按额度挑一个席位（ADR-038 第 5 节第 9 条）；发起人是批准的人（ADR-039：有批准权限的成员按自己算）
+    devs, seat_notes = app_seats.pick(root, target, DEV, rows, initiator=actor.id if actor.is_member else None)
+    approver = app_members.approver_label(root, actor)
     source_name = service.card(actor, channel_id).get("name") or "产品"
     # 同一页之前已经交接到这个频道：新版本发在原来的交接话题里，不另开话题
     earlier = store.latest_approved(card["page"], before=card["version"])
     topic = earlier["handoff"] if earlier is not None and earlier.get("target") == target else None
     if topic:
-        lines = [f"【规格更新】规格书「{card['title']}」已更新到第 {card['version']} 版（所有者已批准），"
+        lines = [f"【规格更新】规格书「{card['title']}」已更新到第 {card['version']} 版（{approver}已批准），"
                  f"上一版是第 {earlier['version']} 版。"]
         mention = " 请按新版继续；已经做的部分对照新的验收标准检查一遍。"
     else:
-        lines = [f"【交接】规格书「{card['title']}」第 {card['version']} 版，所有者已批准（来自 #{source_name}）。"]
+        lines = [f"【交接】规格书「{card['title']}」第 {card['version']} 版，{approver}已批准（来自 #{source_name}）。"]
         mention = " 请按这份规格开工；做完交给测试，规格有问题用规格变更请求提出来，不要自己改规格。"
     if devs:
         lines.append(" ".join(f"@{handle}" for handle in devs) + mention + app_seats.note_text(seat_notes))
@@ -261,7 +264,7 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
     store.resolve_changes(card["page"], card["version"])
     from src.gateway.audit import append_audit
     append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "user",
-                        "operation": "所有者批准规格书并交接", "operation_kind": "interact",
+                        "operation": "批准规格书并交接", "operation_kind": "interact", "initiator": actor.id,
                         "card": card_id, "page": card["slug"], "version": card["version"],
                         "channel": channel_id, "target": target, "message": message["id"]}, durable=True)
     agent_handles = {str(row.get("handle")) for row in rows if row.get("type") == "agent"}
@@ -273,8 +276,8 @@ def reject(root: str, service, actor: Principal, channel_id: str, card_id: str,
            reason: str) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], List[str]]:
     """退回：在原话题里由所有者说明理由，叫写规格书的 agent 改出下一版。"""
     from src.workflow.members.registry import Missing, Refused
-    if not actor.is_owner:
-        raise Refused("只有所有者能退回规格书")
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能退回规格书")
     reason = " ".join(str(reason or "").split())
     if not reason or len(reason) > 1000:
         raise ValueError("退回要写理由，最多 1000 字")
@@ -310,13 +313,14 @@ def view_change(root: str, service, actor: Principal, channel_id: str, change_id
             "forwardedMessageId": change.get("forwarded"), "decidedBy": change.get("decided_by"),
             "decidedAt": change.get("decided_at"), "note": change.get("note"),
             "resolvedVersion": change.get("resolved_version"), "createdAt": change["created"],
-            "canDecide": actor.is_owner and change["state"] == "pending" and channel_id == change["channel"]}
+            "canDecide": (change["state"] == "pending" and channel_id == change["channel"]
+                          and app_members.may_approve(root, actor))}
 
 
 def _pending_change(root: str, service, actor: Principal, channel_id: str, change_id: str):
     from src.workflow.members.registry import Missing, Refused
-    if not actor.is_owner:
-        raise Refused("只有所有者能处理规格变更请求")
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能处理规格变更请求")
     store = _store(root)
     change = store.change(change_id)
     if change["channel"] != channel_id or change["message"] is None:
