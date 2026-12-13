@@ -1724,7 +1724,12 @@ export interface ApiClient {
     /** 话题里的交付卡。 */
     channelCodexReceipt(orgId: string, channelId: string, id: string): Promise<ChannelCodexReceipt>;
     deliveryCard(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
-    /** 所有者推送交付分支并开 PR（没有远端的仓库在本地合入）。 */
+    /**
+     * 推送前核对这张交付卡的去向，带推送要回传的指纹。所有者或有批准权限的人；成员只能推送并开 PR，
+     * 本地合入（仓库没有远端）仍归所有者（ADR-039 决定 6）。
+     */
+    deliveryCardPlan(orgId: string, channelId: string, id: string): Promise<DeliveryPlan>;
+    /** 推送交付分支并开 PR（没有远端的仓库在本地合入）。推送总由所有者的电脑执行。 */
     publishDelivery(orgId: string, channelId: string, id: string, confirmation: string): Promise<DeliveryCard>;
     /** 测试结论。 */
     verdict(orgId: string, channelId: string, id: string): Promise<Verdict>;

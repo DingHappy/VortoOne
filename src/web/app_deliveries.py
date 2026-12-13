@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from src.agents.principal import Principal
 from src.web import app_views as views
+from src.workflow.members.registry import Refused
 
 log = logging.getLogger(__name__)
 
@@ -110,12 +111,44 @@ def codex_session(root: str, service, actor: Principal, channel_id: str, card_id
             "files": card["files"], "patch": patch[:limit], "truncated": len(patch) > limit}
 
 
-def view(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
+def _open_card(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
     from src.workflow.members.registry import Missing
     card = _store(root).get(card_id)
     service.card(actor, channel_id)                         # 看得到这个频道
     if card["channel"] != channel_id or card["message"] is None:
         raise Missing("没有这张交付卡")
+    return card
+
+
+def plan(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
+    """推送前核对去向：这张卡的分支推到哪、开 PR 还是本地合入，带推送时要回传的指纹。
+
+    所有者，或持有「批准」的成员（ADR-039 决定 6）。成员只能批准推送并开 PR：仓库没有远端时要在所有者的电脑上
+    本地合入、改的是所有者正在用的分支，仍归所有者。"""
+    from src.agents.harness_review import delivery_plan
+    from src.web import app_members
+    from src.workflow.members.registry import Refused
+    from src.workflow.staff.projects import target
+
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能推送交付分支")
+    card = _open_card(root, service, actor, channel_id, card_id)
+    result = delivery_plan(str(target(card["project"])["repo_root"]), card["branch"])
+    if result["mode"] == "local_merge" and actor.is_member:
+        raise LocalMergeOwnerOnly()
+    return result
+
+
+class LocalMergeOwnerOnly(Refused):
+    """仓库没有远端，交付要在所有者的电脑上本地合入：成员批准不了（ADR-039 决定 6）。"""
+
+    def __init__(self):
+        super().__init__("这个仓库没有远端，要在所有者的电脑上本地合入，请所有者来做")
+
+
+def view(root: str, service, actor: Principal, channel_id: str, card_id: str) -> Dict[str, Any]:
+    from src.web import app_members
+    card = _open_card(root, service, actor, channel_id, card_id)
     work, blocked = _review(root, card)
     return {**({"work": work} if work else {}), **({"awaitingReview": True} if blocked else {}),
             "id": card["id"], "state": card["state"], "project": card["project"], "branch": card["branch"],
@@ -125,18 +158,25 @@ def view(root: str, service, actor: Principal, channel_id: str, card_id: str) ->
             "threadId": card["thread"], "createdAt": card["created"], "publishedBy": card["published_by"],
             "publishedAt": card["published_at"], "mode": card["mode"], "base": card["base"],
             "prUrl": card["pr_url"], "compareUrl": card["compare_url"],
-            "canPublish": actor.is_owner and card["state"] == "open" and not blocked}
+            # 所有者，或持有「批准」的成员（ADR-039 决定 6）；成员只能推送并开 PR，本地合入要所有者，推送前由 plan 核对
+            "canPublish": app_members.may_approve(root, actor) and card["state"] == "open" and not blocked}
 
 
 def publish(root: str, service, actor: Principal, channel_id: str,
             card_id: str, *, confirmation: Optional[str] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], list]:
-    """所有者推送并开 PR（没有远端的仓库在本地合入，且不合进默认分支，同双 harness 流程）。"""
+    """推送并开 PR（没有远端的仓库在本地合入，且不合进默认分支，同双 harness 流程）。
+
+    谁批准和谁执行分开（ADR-039 决定 6）：所有者或持有「批准」的成员点头；推送总是由所有者的电脑用它自己的 Git
+    凭据执行。成员批准时必须带 plan 给的指纹（把去向钉成「推送并开 PR」），本地合入只有所有者能做。"""
     from src.agents.harness_review import deliver_branch
     from src.gateway.audit import append_audit
+    from src.web import app_members
     from src.workflow.members.registry import Missing, Refused
     from src.workflow.staff.projects import target
-    if not actor.is_owner:
-        raise Refused("只有所有者能推送交付分支")
+    if not app_members.may_approve(root, actor):
+        raise Refused("只有所有者和有批准权限的人能推送交付分支")
+    if actor.is_member and confirmation is None:
+        raise Refused("请先核对交付去向再推送")
     store = _store(root)
     card = store.get(card_id)
     if card["channel"] != channel_id or card["message"] is None:
@@ -148,6 +188,11 @@ def publish(root: str, service, actor: Principal, channel_id: str,
     card = store.claim(card_id)
     try:
         repo_root = str(target(card["project"])["repo_root"])
+        if actor.is_member:
+            from src.agents.harness_review import delivery_plan
+            # 指纹里含去向，这里再按当下的去向拒掉本地合入，免得成员碰所有者正在用的分支
+            if delivery_plan(repo_root, card["branch"])["mode"] == "local_merge":
+                raise LocalMergeOwnerOnly()
         outcome = deliver_branch(repo_root, card["branch"], confirmation=confirmation, expected_head=card["head"] or "")
     except Exception:
         store.release(card_id)
@@ -157,7 +202,10 @@ def publish(root: str, service, actor: Principal, channel_id: str,
                         "operation": "本地合入交付分支" if card["mode"] == "local_merge" else "推送交付分支",
                         "operation_kind": "deliver", "channel": channel_id,
                         "card": card_id, "branch": card["branch"], "head": card["head"], "mode": card["mode"],
-                        "pr": card["pr_url"], "initiator": actor.id}, durable=True)
+                        "pr": card["pr_url"], "initiator": actor.id,
+                        # 谁批准的、在哪执行的分开记：推送总在所有者的电脑上、用它的 Git 凭据
+                        "approved_by": actor.id, "executed_on": "owner_computer"}, durable=True)
+    by = f"{app_members.approver_label(root, actor)}批准推送，由所有者的电脑执行。" if actor.is_member else ""
     if outcome.get("mode") == "local_merge":
         text = f"已把交付分支 {card['branch']} 在本地合入 {card['base']}（仓库没有远端）。"
     elif card["pr_url"]:
@@ -166,6 +214,7 @@ def publish(root: str, service, actor: Principal, channel_id: str,
         text = f"已推送 {card['branch']}；PR 没能自动开：{outcome.get('message') or ''}".strip()
         if card["compare_url"]:
             text += f"\n手动开 PR：{card['compare_url']}"
+    text = by + text
     message = None
     try:
         message = service.post(actor, channel_id, text, client_id=f"delivery-published:{card_id}",

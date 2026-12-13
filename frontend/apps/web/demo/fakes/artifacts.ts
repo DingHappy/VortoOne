@@ -253,6 +253,9 @@ export function createMockArtifacts(
     deliveryCard: async () => {
       throw new MockNotFoundError("delivery card");
     },
+    deliveryCardPlan: async () => {
+      throw new MockNotFoundError("delivery card");
+    },
     publishDelivery: async () => {
       throw new MockNotFoundError("delivery card");
     },

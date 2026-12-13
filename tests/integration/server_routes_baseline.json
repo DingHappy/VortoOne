@@ -1058,6 +1058,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/delivery-cards/{card_id}/plan",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/delivery-cards/{card_id}/publish",
     "methods": [
       "POST"

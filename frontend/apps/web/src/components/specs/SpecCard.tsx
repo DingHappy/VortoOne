@@ -8,6 +8,7 @@ import {
   useIssue,
   usePublishDelivery,
   useSpecCard,
+  useApi,
   useSpecChange,
   useVerdict,
 } from "@vortoone/client";
@@ -379,6 +380,7 @@ function DeliveryBody({ card, message }: { card: DeliveryCard; message: Message 
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const toast = useToast();
+  const api = useApi();
   const publish = usePublishDelivery(org.id, message.channelId, card.id);
   const [showReview, setShowReview] = useState(false);
   const { work } = card;
@@ -476,6 +478,7 @@ function DeliveryBody({ card, message }: { card: DeliveryCard; message: Message 
             project={card.project}
             branch={card.branch}
             head={card.head}
+            plan={() => api.artifacts.deliveryCardPlan(org.id, message.channelId, card.id)}
             variant="primary"
             loading={publish.isPending}
             onConfirm={(confirmation) =>

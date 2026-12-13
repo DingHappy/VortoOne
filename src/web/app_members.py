@@ -132,8 +132,8 @@ NOT_ENFORCED: frozenset = frozenset({
 # 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作管得了成员建的例行工作，
 # 所有者自己的例行工作、批准提议和接手仍只有所有者能做（第 2 步 5a）。
 # 管连接、管凭据（第 2 步第 4 批）：哪些工具给 agent、设默认密钥、动正在用的密钥仍只有所有者能做。
-# 批准（第 2 步 6a）：频道里的规格书、规格变更、测试结论、研讨拍板、共识和取消 Mission 草稿认它；团队背景的提议、
-# agent 的提议、看板验收和推送交付还只认所有者。
+# 批准（第 2 步 6a、6b）：频道里的规格书、规格变更、测试结论、研讨拍板、共识、取消 Mission 草稿、看板验收和推送交付
+# 认它；本机 Codex 的话题交付验收、仓库没有远端时的本地合入、团队背景的提议和 agent 的提议还只认所有者。
 PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines", "roles.approve",
                                         "computers.manage_connections", "computers.manage_credentials"})
 

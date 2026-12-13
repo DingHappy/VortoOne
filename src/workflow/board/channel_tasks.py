@@ -516,8 +516,13 @@ def review_verification_blocker(root, task, basis, issue):
 
 
 def review_message_task(board, actor, issue_id, channel_id, handles, decision, staff_service, record_audit,
-                        *, report_batch=False):
-    """Check the submitted version, decide and project the result as one ledger transaction."""
+                        *, report_batch=False, approves=None, approver="工作区所有者"):
+    """Check the submitted version, decide and project the result as one ledger transaction.
+
+    approves：这个人能不能验收（所有者，或持有「批准」的成员，ADR-039 决定 6），由 web 层判定后传进来；
+    不传按「只有所有者」。approver 是写进验收记录的称呼。本机 Codex 的话题交付仍只由原所有者验收。"""
+    if approves is None:
+        approves = actor.is_owner
     from src.workflow.board.store import WorkChanged
     from src.workflow.members.registry import Refused
 
@@ -532,8 +537,8 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
         if channel_delivery_id(task) and (action != "accept" or actor.id != review_actor(job)):
             raise Refused("请由原所有者验收，修改请在原话题里直接提出")
         if action == "accept":
-            if not actor.is_owner:
-                raise Refused("只有所有者可以验收")
+            if not approves:
+                raise Refused("只有所有者和有批准权限的人可以验收")
             if any(not item["done"] for item in issue["criteria"]):
                 raise ValueError("请先核对全部验收项")
         elif actor.id != review_actor(job):
@@ -592,7 +597,7 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
             if not audit():
                 raise OSError("验收记录未能保存")
             task = staff_service.collaboration(task.owner_session).review(
-                task.id, task.collaboration["round"], "accept", "工作区所有者验收通过", owner_approved=True)
+                task.id, task.collaboration["round"], "accept", f"{approver}验收通过", owner_approved=True)
         elif managed:
             if version >= MAX_ROUNDS or not decision.note.strip():
                 raise ValueError("请核对剩余修订轮次并填写修改意见")

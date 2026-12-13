@@ -145,4 +145,5 @@ def test_every_approval_write_is_audited():
                        ("/spec-changes/{change_id}/decline", "spec.change_declined"),
                        ("/verdicts/{verdict_id}/accept", "delivery.accepted"),
                        ("/verdicts/{verdict_id}/send-back", "delivery.rejected"),
-                       ("/consensus", "channel.consensus_updated")}
+                       ("/consensus", "channel.consensus_updated"),
+                       ("/delivery-cards/{card_id}/publish", "delivery.pushed")}
