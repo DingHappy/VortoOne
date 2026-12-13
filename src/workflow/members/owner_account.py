@@ -128,6 +128,22 @@ class OwnerAccount:
             self._save(value)
             return token, expires
 
+    def hand_over(self, *, now: Optional[datetime] = None) -> Tuple[str, str]:
+        """所有者转让（ADR-039 第 3 步）：整个清掉现在的所有者账号（名字、邮箱、密码、没用的认领），收回电脑权限，
+        开给新所有者的认领链接，返回（令牌，过期时刻）。
+
+        和 ``claim_link(reset=True)`` 的区别：那个是同一个人忘了密码，名字和邮箱留着；这里换人，前任的邮箱也要放开，
+        他才能用它注册成普通成员。调用方持有 ``home_maintenance(require_stopped=True)``（这里不再拿，那把锁不可重入）。"""
+        moment = now or _now()
+        with _LOCK, owner_identity_change(self.root):
+            self.path = state_dir(self.root) / "members" / _FILE
+            self._load()                               # 文件坏了就报错，不在坏记录上交接
+            # 先收电脑权限，再换认领凭据；即使后面写失败也保持收权。
+            invalidate_computer_trust(self.root, "owner-handover", unclaimed=True)
+            token, expires = secrets.token_urlsafe(32), _accounts._iso(moment + timedelta(hours=CLAIM_HOURS))
+            self._save({"claim": {"digest": _accounts._digest(token), "expires": expires}})
+            return token, expires
+
     def claim(self, token: str, name: str, email: str, password: str, *, now: Optional[datetime] = None) -> None:
         """凭认领令牌成为所有者。令牌不对、过期、用过报 WrongClaim；已经有所有者报 Taken；名字、邮箱、密码不合格报 ValueError。"""
         clean_name = str(name or "").strip()
