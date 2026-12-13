@@ -320,10 +320,12 @@ def _visible_sql(conn):
 
 
 def _approved_snapshot(card, source, *, full_spec):
-    from src.workflow.specs import parse
+    from src.workflow.specs import parse, requires_project_tests
 
     snapshot = {"id": card["id"], "version": card["version"], "title": card["title"], "slug": card["slug"],
                 "source": source}
+    if requires_project_tests(card["acceptance"]):
+        snapshot["projectTestsRequired"] = True
     if full_spec or len(card["body"]) <= 3000:
         return {**snapshot, "body": card["body"]}
     sections = parse(card["body"])["sections"]

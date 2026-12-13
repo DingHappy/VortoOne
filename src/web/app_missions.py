@@ -27,7 +27,7 @@ _PAUSE_NOTES = {
     "shared_context_changed": "团队共享依据或授权已变化，目标先暂停了。请核对后继续。",
     "continuation_interrupted": "服务重启时没能核对下一步是否已派出，Mission 先暂停了。核对后可以点「继续」。",
     "no_plan": "这一步没有列出计划，Mission 先暂停了。点「继续」让我先把计划列出来。",
-    "step_limit": "这次开始以来已经做了 10 步，先停下等你看看。点「继续」再接着做。",
+    "step_limit": "这次开始以来已经做了 {steps} 步，先停下等你看看。点「继续」再接着做。",
     "planned_done": "计划里的事都做完了，等所有者看过后收尾。",
     "waiting": "有问题要请你拍板，选好后我接着做。",
     "quota": "我的订阅额度用完了，先停下。额度恢复后点「继续」接着做。",
@@ -153,7 +153,17 @@ async def dispatch(root: str, mission_id: str, task_id: str, trigger: str, *, au
         return False
     try:
         row, where, prompt, setter = await asyncio.to_thread(_prepare, root, mission_id, task_id, trigger)
-        if automatic and not runs(root).begin_automatic_dispatch(mission_id, task_id):
+        from src.workflow.members.mission_runs import WrongStatus
+        store = runs(root)
+        try:
+            if not store.begin_dispatch(mission_id, task_id, automatic=automatic):
+                return False
+        except WrongStatus:
+            # A stop during preparation could not cancel a pool entry. Settle its claim here.
+            outcome = await asyncio.to_thread(store.finish, task_id, "not_started")
+            if outcome and outcome[2]:  # 已明确点过继续
+                _, reason, successor = outcome
+                await dispatch(root, mission_id, successor, reason, automatic=True)
             return False
         # 成员设的目标按他的身份派：权限按发起人封顶，用量记在他名下（每月上限、频道每周上限在派活入口核对）
         get_staff_service(root).assign(views.main_chat_key(root), {
@@ -177,9 +187,22 @@ def _note(root: str, mission_id: str, task_id: str, what: str) -> None:
 
 def _say_note(root: str, mission_id: str, task_id: str, what: str, text: str) -> None:
     try:
-        row = runs(root).load(mission_id)
+        store = runs(root)
+        row = store.load(mission_id)
+        if what == "step_limit":
+            text = text.format(steps=row["run_steps"])
+
+        def authorize(state):
+            current = store.load(mission_id)
+            expected = {"waiting": "active", "planned_done": "awaiting_close"}.get(what, "paused")
+            reason = "failed" if what == "not_started" else what
+            if (current["current_status"] != expected
+                    or (expected == "paused" and current["pause_reason"] != reason)
+                    or (what == "waiting" and not store.waiting_for_decision(mission_id, task_id))):
+                raise Refused("目标状态已变化，旧提示不再发出")
+
         app_channel_agents.say(root, row["channel_id"], row["staff_id"], row["thread_id"], text,
-                               f"mission:{task_id}:{what}")
+                               f"mission:{task_id}:{what}", authorize=authorize)
     except (Missing, Refused, Damaged, OSError, ValueError):
         log.info("话题目标的状态未能发到话题", exc_info=True)
 
@@ -201,27 +224,23 @@ async def advance(root: str, task: Any) -> None:
     step = await asyncio.to_thread(store.by_task, task.id)
     if step is None or step["finished"] is not None:
         return
-    if _out_of_quota(task):
-        # 额度用完：不发「没能完成」，记成没做成并停下等人（ADR-038 第 7 步：额度用完是停下条件之一）
-        await asyncio.to_thread(store.abandon, task.id, "quota", "quota")
-        await asyncio.to_thread(notify_inbox, root, step["mission_id"])
-        await asyncio.to_thread(_note, root, step["mission_id"], task.id, "quota")
-        return
-    if task.status == "done":
+    # 停止后只结算，不发回答、卡片或错误提示。继续也不会复活旧回答。
+    publish = not step["stop_requested"]
+    problem = None
+    if publish and _out_of_quota(task):
+        problem = "quota"
+    elif publish and task.status == "done":
         from src.workflow.staff.channel_context import ChannelEvidenceChanged, require_current_context
         try:
             await asyncio.to_thread(require_current_context, root, task)
             await asyncio.to_thread(app_channel_agents.deliver, root, task)
             await asyncio.to_thread(post_cards, root, step["mission_id"], task.id, task)
         except (ChannelEvidenceChanged, Missing, Refused, Damaged, OSError, ValueError):
-            await asyncio.to_thread(store.abandon, task.id, "shared_context_changed", "stale")
-            await asyncio.to_thread(notify_inbox, root, step["mission_id"])
-            await asyncio.to_thread(_note, root, step["mission_id"], task.id, "shared_context_changed")
-            return
-    elif task.status != "cancelled" or step["stop_requested"]:
+            problem = "shared_context_changed"
+    elif publish and task.status != "cancelled":
         # 关闭时被取消的那一步没有回答可交，也不该说「被停止了」：由下面的「被打断」说明
         await asyncio.to_thread(app_channel_agents.deliver, root, task)
-    result = await asyncio.to_thread(store.finish, task.id, task.status)
+    result = await asyncio.to_thread(store.finish, task.id, task.status, publication_error=problem)
     if result is None:
         return
     mission_id, what, next_id = result
@@ -246,6 +265,7 @@ def post_cards(root: str, mission_id: str, task_id: str, task=None) -> None:
     posted = False
 
     def authorize(state):
+        cards.runs.require_live_step(mission_id, task_id)
         if task is not None:
             try:
                 require_current_context(root, task, state=state)

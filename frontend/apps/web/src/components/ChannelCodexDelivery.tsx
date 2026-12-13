@@ -11,11 +11,12 @@ import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions"
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 
-export function ChannelCodexDelivery({ source, cardId, agentId, accepted, historical, inline, summary }: {
+export function ChannelCodexDelivery({ source, cardId, agentId, accepted, historical, inline, summary, blocked }: {
   source: Extract<Issue["source"], { type: "message" }>;
   cardId: string;
   agentId?: string;
   accepted?: boolean;
+  blocked?: boolean;
   historical?: boolean;
   inline?: boolean;
   summary?: string;
@@ -32,7 +33,7 @@ export function ChannelCodexDelivery({ source, cardId, agentId, accepted, histor
   return (
     <section className="issue-codex-delivery">
       {!inline && <strong>{agent && <>{agent.name} · </>}{t("channelMessageTask.codexRun")}</strong>}
-      {!historical && (
+      {!historical && !blocked && (
         <p className="small muted">{t(accepted ? "channelMessageTask.codexAccepted" :
           inline ? "channelMessageTask.reviewScope" : "channelMessageTask.codexReview")}</p>
       )}

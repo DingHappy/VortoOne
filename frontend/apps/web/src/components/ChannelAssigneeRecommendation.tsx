@@ -12,6 +12,7 @@ import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@vortoone/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { recommendationRecovery } from "./recommendation-recovery";
 import "./channel-assignee-recommendation.css";
 
 interface Draft {
@@ -27,13 +28,6 @@ interface Confirmation {
 }
 
 const MAX_DRAFT_LENGTH = 4000;
-const STALE_CONFIRMATION_CODES = new Set([
-  "recommendation.expired",
-  "recommendation.changed",
-  "invalid",
-  "not_found",
-  "forbidden",
-]);
 
 export function ChannelAssigneeRecommendation({
   orgId,
@@ -109,19 +103,20 @@ export function ChannelAssigneeRecommendation({
   const attempted = matchesDraft(confirmation.variables);
   const dispatchError = attempted && confirmation.error;
   const dispatching = attempted && confirmation.isPending;
-  const stale = Boolean(
-    dispatchError &&
-    STALE_CONFIRMATION_CODES.has(errorCode(dispatchError) ?? ""),
-  );
   const currentRefresh = matchesDraft(refresh.variables);
-  const receipt =
+  const recovery = recommendationRecovery(
+    errorCode(dispatchError || (currentRefresh && refresh.error)),
+  );
+  const stale = recovery !== "retry";
+  const scopeChanged = recovery === "rewrite";
+  const receipt = stale ? undefined :
     (currentRefresh && refresh.data) ||
     (attempted && confirmation.data) ||
     undefined;
   const inProgress =
     receipt?.status === "agent_started" || receipt?.status === "awaiting_draft";
   const requestPreview = () => {
-    if (!eligible) return;
+    if (!eligible || scopeChanged) return;
     if (looksLikeApiKey(text)) {
       setKeyInDraft(true);
       return;
@@ -187,12 +182,14 @@ export function ChannelAssigneeRecommendation({
           {isPending && <p>{t("channel.recommendation.pending")}</p>}
           {isError && <p>{t("channel.recommendation.unavailable")}</p>}
           {dispatching && <p>{t("channel.recommendation.dispatch.pending")}</p>}
-          {dispatchError && (
+          {(dispatchError || stale) && (
             <p role="alert">
               {t(
-                stale
-                  ? "channel.recommendation.dispatch.stale"
-                  : "channel.recommendation.dispatch.uncertain",
+                scopeChanged
+                  ? "channel.recommendation.dispatch.scopeChanged"
+                  : stale
+                    ? "channel.recommendation.dispatch.stale"
+                    : "channel.recommendation.dispatch.uncertain",
               )}
             </p>
           )}
@@ -219,10 +216,10 @@ export function ChannelAssigneeRecommendation({
               )}
             </>
           )}
-          {currentRefresh && refresh.isError && (
+          {!stale && currentRefresh && refresh.isError && (
             <p role="alert">{t("common.loadFailed")}</p>
           )}
-          {data && (
+          {data && !scopeChanged && (
             <>
               <div>
                 <strong>{t(`channel.recommendation.kind.${data.kind}`)}</strong>
@@ -294,7 +291,7 @@ export function ChannelAssigneeRecommendation({
               {t("channel.recommendation.dispatch.refresh")}
             </Button>
           )}
-          {stale && (
+          {recovery === "regenerate" && (
             <Button type="button" variant="primary" onClick={requestPreview}>
               {t("channel.recommendation.action")}
             </Button>

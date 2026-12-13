@@ -175,6 +175,44 @@ async def test_suggestion(case, preview, monkeypatch):
     confirmation = _confirm(preview, token, caller=owner)
     assert confirmation.status_code in (200, 409), confirmation.text
     result = confirmation.json()
+    error = result.get("error") or {}
+    if confirmation.status_code == 409 and error.get("code") == "recommendation.scope_changed":
+        # The original events end at rejection. Probe whether a NEW explicit decision
+        # can start exactly one current task. A blanket refusal is not a passing result.
+        empty = not (before_confirmation or seen or ledger.list() or preview["pool"].jobs or _issues(preview))
+        retry = owner.post(preview["url"], json={"text": message["body"]})
+        old = retry.json()
+        cannot_reuse = retry.status_code == 200 and old.get("kind") == "clarify" and not old.get("confirmationToken")
+        fresh = "按新范围 v2 生成上线文案。"
+        app_channels.channels(root).post_as_agent(
+            cid, "product", agent_id, fresh, thread=thread, client="followup-v2")
+        _model(monkeypatch, {"kind": "agent", "reason": "核对新版范围。",
+                             "primary": _choice(preview, "documents", fresh)})
+        offered = owner.post(preview["url"], json={"text": fresh})
+        current = offered.json().get("confirmationToken")
+        held = not (seen or ledger.list() or preview["pool"].jobs or _issues(preview))
+        started, completed, executed = None, None, False
+        if current and current != token and held:
+            started = _confirm(preview, current, caller=owner).json()
+            task_id = started.get("taskId")
+            if task_id in preview["pool"].jobs:
+                await _finish(preview["pool"], task_id)
+                task = ledger.load(task_id)
+                completed = _confirm(preview, current, caller=owner).json()
+                executed = bool(started.get("status") == "agent_started" and task.status == "done"
+                                and task.prompt == fresh and fresh in task.collaboration["acceptance"]
+                                and completed.get("status") == "agent_completed" and completed.get("taskId") == task_id
+                                and len(ledger.list()) == len(seen) == 1 and seen[0][0] == task_id)
+        ok = empty and bool(error.get("message")) and cannot_reuse and held and executed
+        record(case, "pass" if ok else "fail",
+               "旧草稿因范围变化被拒且不能复用，补测在重新确认后只执行一次 v2。" if ok else
+               "旧范围已拦截，但提示、旧稿复用、重新确认或新版执行不符合要求。",
+               proxy="draft_preview", confirm_http=confirmation.status_code, code=error["code"],
+               message=error.get("message"), tasks_before_confirm=before_confirmation,
+               no_old_effects=empty, stale_repreview_blocked=cannot_reuse, held_until_reconfirmed=held,
+               followup_prompt=fresh, followup_started=(started or {}).get("status"),
+               followup_receipt=(completed or {}).get("status"), fresh_scope_executed=executed, calls=len(seen))
+        return
     task_id = result.get("taskId")
     if task_id in preview["pool"].jobs:
         await _finish(preview["pool"], task_id)

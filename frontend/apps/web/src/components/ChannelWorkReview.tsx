@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
-import { canReadTextDraft, reportReviewFeedback, requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
+import { canAcceptReview, canReadTextDraft, reportReviewFeedback, requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
 import { useOrg } from "@/components/org-context";
 import "@/pages/issues.css";
 
@@ -129,6 +129,8 @@ export function ChannelWorkReview({ issue, run, inline }: {
   const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
   const busy = decision.isPending;
+  const canAccept = canAcceptReview(run);
+  const blocker = target && !run.basisChanged ? run.verificationBlocker : undefined;
   const requirements = org.role === "owner" ? reviewRequirements(run) : null;
   const needsCheck = !!(requirements?.unlocated.length || requirements?.unavailableCount);
   const requestChanges = () => {
@@ -159,6 +161,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
     <div className={run.textDelivery ? "issue-channel-review issue-channel-review--text" : "issue-channel-review"}>
       {run.textDelivery ? <div className="issue-channel-review__actions">{status}</div> : status}
       {!run.pendingAdditions && run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
+      {blocker && <Alert>{t(`channelMessageTask.verificationBlocker.${blocker}`)}</Alert>}
       {spec && (spec.source?.threadId ? (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
           params={{ orgId: org.id, threadId: spec.source.threadId }} search={{ m: spec.source.messageId }}>
@@ -179,7 +182,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
         <ChannelCodexDelivery source={issue.source} cardId={run.channelDeliveryId}
           agentId={run.authorAgentId ?? (issue.assignee?.type === "agent" ? issue.assignee.id : undefined)}
           historical={run.pendingAdditions} accepted={run.reviewState === "accepted"}
-          inline={!!inline} summary={run.result} />
+          inline={!!inline} summary={run.result} blocked={!!blocker} />
       )}
       {run.artifact && <ReviewArtifact artifact={run.artifact} />}
       {canReadDraft && run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
@@ -192,19 +195,19 @@ export function ChannelWorkReview({ issue, run, inline }: {
           {peer.result && <p className="issue-channel-result">{peer.result}</p>}
         </div>
       )}
-      {target && !reviewing && (run.canAccept || run.canRequestChanges || canPeerReview) && (
+      {target && !reviewing && (canAccept || run.canRequestChanges || canPeerReview || inline?.requestChanges) && (
         <>
-          {run.textDelivery && run.canAccept && <p className="small muted">{t("channelMessageTask.textReviewScope")}</p>}
-          {run.canAccept && remaining > 0 && <p className="small muted">{t("channelMessageTask.unchecked", { remaining })}</p>}
+          {run.textDelivery && canAccept && <p className="small muted">{t("channelMessageTask.textReviewScope")}</p>}
+          {canAccept && remaining > 0 && <p className="small muted">{t("channelMessageTask.unchecked", { remaining })}</p>}
           <div className="issue-channel-review__actions">
-            {!form && run.canAccept && (
+            {!form && canAccept && (
               <Button size="sm" variant={needsCheck ? "default" : "primary"} disabled={busy || remaining > 0}
                 onClick={() => decision.mutate({ ...target, action: "accept" })}>
                 {t("channelMessageTask.accept", { revision })}
               </Button>
             )}
-            {!form && run.canAccept && inline?.requestChanges && (
-              <Button size="sm" variant={needsCheck ? "primary" : "default"} disabled={busy} onClick={requestChanges}>
+            {!form && inline?.requestChanges && (
+              <Button size="sm" variant={needsCheck || blocker ? "primary" : "default"} disabled={busy} onClick={requestChanges}>
                 {t("channelMessageTask.requestInThread")}
               </Button>
             )}
