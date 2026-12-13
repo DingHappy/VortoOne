@@ -88,7 +88,7 @@
   5. 例行工作与 agent 管理（`roles.manage_routines`、`roles.manage_all`）；
   6. 批准与验收（`roles.approve`，决定 6）；推送交付分支要把「管理员批准」和「所有者的电脑执行推送」分开；
   7. 频道与 Wiki 管理（`chat.manage_channels`、`space.edit_settings`；盘点时补上的一批）。
-- **第 3 步 所有者转让**：`space.transfer`，含转让时主人令牌和所有者个人空间怎么处理、旧所有者变成什么身份组。
+- **第 3 步 所有者转让**：`space.transfer`，含转让时主人令牌和所有者个人空间怎么处理、旧所有者变成什么身份组。设计见[第 3 步设计](MULTI_ADMIN_TRANSFER_DESIGN.md)（2026-12-13）：转让 = 在服务器本机交接座位并清空个人空间，旧所有者降为普通成员；四项决定 2026-12-13 主人按推荐批准。
 - **第 4 步 手机**：Mobile Gateway v2 白名单里按权限项放行，第一批只读：看成员、用量、团队审计（P4）；现在手机桥只认 `role == "owner"`（`app_staff.owner_proof`），要同步改。
 - **第 5 步 C 类逐项决定**：每项写清放开后的威胁（例如污点回合里管理员发起的事能不能用团队邮箱），单独拍板。
 
