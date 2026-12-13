@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import tarfile
 import time
@@ -838,3 +839,73 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     except (OSError, ValueError) as error:
         raise PrivateSpaceError("导出失败") from error
     return {**manifest, "path": str(target)}
+
+
+# ── 清除（第 6 节第 5 项的第一部分）──────────────────────────────────────────────
+
+def _unsure(root: str, state: Path) -> List[str]:
+    """拆分时认不出的项。有一项，清除就不动手：认不出的不能当成「不是所有者的」留下，也不能当成「是」删掉。"""
+    present = inventory(root)
+    found = list(present[MIXED]) + list(present["unclassified"])
+    found += owner_tasks(state)["unsure"] + owner_voice(state)["unsure"]
+    found += owner_avatar(state, workspace_owner_id(root))["unsure"]
+    return found
+
+
+def _whole_entries(state: Path) -> List[str]:
+    """整项要删的：所有者的、凭据。拆开目录下面的所有者项写成 ``logs/notices.jsonl``。"""
+    names = [n for n, (kind, _) in CATALOG.items() if kind in (OWNER, CREDENTIAL)]
+    names += [f"{parent}/{n}" for parent, entries in SPLITS.items() for n, (kind, _) in entries.items() if kind == OWNER]
+    return sorted(name for name in names if os.path.lexists(state / name))
+
+
+def _inside(state: Path, path: Path) -> bool:
+    """路径的每一级上层都在家里、都不是链接（链接本身可以删，删的是链接不是它指向的东西）。"""
+    relative = path.relative_to(state)
+    return all(not (state / parent).is_symlink() for parent in relative.parents if str(parent) != ".")
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
+
+
+def _clear(root: str) -> Dict[str, Any]:
+    state = state_dir(root)
+    if not state.is_dir() or state.is_symlink():
+        raise PrivateSpaceError("这里还没有家")
+    unsure = _unsure(root, state)
+    if unsure:
+        raise PrivateSpaceError("还有认不出归谁的项，不清除：" + "、".join(unsure[:10]))
+    entries = _whole_entries(state)
+    tasks = owner_tasks(state)
+    rows = tasks["files"] + owner_voice(state)["files"] + owner_avatar(state, workspace_owner_id(root))["files"]
+    rows += _owner_inbox_files(state)
+    targets = [state / name for name in entries] + rows
+    outside = [path.relative_to(state).as_posix() for path in targets if not _inside(state, path)]
+    if outside:
+        raise PrivateSpaceError("要删的东西有一层是链接，确定不了删的是家里的：" + "、".join(outside[:10]))
+    for path in targets:
+        if os.path.lexists(path):
+            _remove(path)
+    outputs = state / "tasks" / "outputs"
+    for path in tasks["records"]:
+        folder = outputs / path.name[:-5]
+        if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
+            folder.rmdir()
+    return {"entries": entries, "files": len(rows)}
+
+
+def clear_owner_space(root: str) -> Dict[str, Any]:
+    """交接时从家里删掉所有者私人的东西和凭据（导出之后）。要先停服务。
+
+    整项删 ``owner`` 与 ``credential`` 两类，再删按条拆出来的所有者文件（任务与交付、任务评审、主助理私聊的语音、
+    头像、收件箱）；``team``、``machine`` 不动。有认不出的项、要删的东西有一层是链接，都不动手。
+    共用文件里所有者的那几条（私信、日程、偏好……）在第二部分删。"""
+    try:
+        with home_maintenance(root, require_stopped=True):
+            return _clear(root)
+    except (HomeIdentityError, HomeMaintenanceError) as error:
+        raise PrivateSpaceError("清除前无法确认服务已停止") from error
