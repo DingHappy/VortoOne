@@ -328,9 +328,11 @@ def _token_events(raw, cwd, session):
         if event.get("type") == "event_msg" and payload.get("type") == "token_count":
             info = payload.get("info")
             if isinstance(info, dict):
-                value = info.get("model_context_window")
-                window = value if type(value) is int and 0 < value < 2**63 else None
-                totals.append(numbers(info.get("total_token_usage")))
+                total = numbers(info.get("total_token_usage"))
+                if not totals or total[:3] != totals[-1][:3]:
+                    value = info.get("model_context_window")
+                    window = value if type(value) is int and 0 < value < 2**63 else None
+                totals.append(total)
                 latest.append(numbers(info.get("last_token_usage")))
     return {"total_token_usage": totals, "last_token_usage": latest,
             "compactions": compactions, "context_window": window,
@@ -347,9 +349,10 @@ def _delta(previous, observations, cli):
                 or [a + b for a, b in zip(current, last)] != total[:3]):
             return None
         current = total[:3]
+        size = last[0]
     if current == previous or current != cli:
         return None
-    return [value - old for value, old in zip(current, previous)]
+    return [value - old for value, old in zip(current, previous)], size
 
 
 def account_usage(turn, root, runtime, session, cwd, proof):
@@ -365,20 +368,22 @@ def account_usage(turn, root, runtime, session, cwd, proof):
         if resumed:
             same = bool(proof and proof[0] == runtime and sha256(data[:proof[1]]).digest() == proof[2])
             turn["prior_prefix_matches"] = same
-            if same:
-                appended = data[proof[1]:]
+            if not same:
+                return None
+            appended = data[proof[1]:]
         observed = _token_events(appended, cwd, session)
-        if resumed and not same:
-            observed["turn_cwd_matches"] = None
+        window, compactions = observed.pop("context_window"), observed.pop("compactions")
         turn.update(observed)
-        if not resumed:
-            totals = observed["total_token_usage"]
-            if totals and None not in cli and cli[1] <= cli[0] and totals[-1][:3] == cli:
-                return runtime, len(data), sha256(data).digest(), cli
-        elif same and (delta := _delta(proof[3], observed, cli)):
+        checked = _delta(proof[3] if resumed else [0, 0, 0], observed, cli)
+        if not checked:
+            return None
+        delta, size = checked
+        if turn["turn_cwd_matches"] is True:
+            turn.update(last_request_input_tokens=size, context_window=window, compactions=compactions)
+        if resumed:
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
-            return runtime, len(data), sha256(data).digest(), cli
+        return runtime, len(data), sha256(data).digest(), cli
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
     return None
@@ -495,7 +500,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
     sessions = SessionTrace(case, rounds, rotate_after)
     result["expect_session"] = expect_session if sessions.rounds > 1 else "fresh"
     if case == LIFECYCLE:
-        result.update(rounds=rounds, rotate_after=rotate_after or None)
+        result.update(rounds=rounds, rotate_after=rotate_after or None, rotation_applied=False)
 
     usage_proof = None
 
@@ -509,6 +514,15 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 or kwargs.get("model") != settings["model"] or kwargs.get("reasoning_effort") != settings["effort"]):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
+        if case == LIFECYCLE:
+            profile = kwargs.get("work_profile")
+            runtime = getattr(profile, "runtime", None)
+            if (not kwargs.get("channel_stages") or not runtime
+                    or runtime.resolve().parent.parent != repo.parent / ".vortoone" / "staff" / "channel-codex"
+                    or profile.thread != kwargs.get("resume_session_id")
+                    or (rotate_after and sessions.completed == rotate_after and not result["rotation_applied"])):
+                turn["failure"] = "unexpected_invocation"
+                raise Rejected(turn["failure"])
         sessions.begin(turn, kwargs.get("resume_session_id"))
         if (case == LIFECYCLE and expect_session == "resume" and sessions.completed not in (0, rotate_after)
                 and not turn["resume_requested"]):
@@ -567,9 +581,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 from src.workflow.staff.codex_work_continuity import WorkContinuity
                 prior_link = WorkContinuity._prior
 
-                def rotate(chain):
-                    link = prior_link(chain)
-                    if sessions.completed == rotate_after:
+                def rotate(chain, cwd):
+                    link = prior_link(chain, cwd)
+                    if sessions.completed == rotate_after and link and link[0]["thread"] == sessions.last:
+                        result["rotation_applied"] = True
                         return None
                     return link
 

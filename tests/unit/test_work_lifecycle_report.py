@@ -14,7 +14,7 @@ def _turns(n=20):
              "cli_usage": {"input_tokens": 123456789},
              "events": {"command": i}, "compactions": int(i in (6, 20)),
              "last_token_usage": [[50, 10, 2, 1, 52], [10 * i, 10, i, None, None]],
-             "context_window": 1000, "private": "do not export"}
+             "last_request_input_tokens": 10 * i, "context_window": 1000, "private": "do not export"}
             for i in range(1, n + 1)]
 
 
@@ -67,7 +67,7 @@ def test_unavailable_metrics_stay_independent_and_no_fallback_to_previous_reques
     turns[0]["usage"]["cached_input_tokens"] = 101
     turns[1]["events"]["command"] = True
     turns[-1]["last_token_usage"][-1][0] = None
-    del turns[-1]["context_window"]
+    del turns[-1]["context_window"], turns[-1]["last_request_input_tokens"]
     window = summarize(turns, 5)["cumulative"]["5"]
     assert window["totals"]["input_tokens"] == 1500 and window["totals"]["output_tokens"] == 15
     assert window["totals"]["commands"] is window["totals"]["uncached_input_tokens"] is None

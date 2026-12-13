@@ -28,9 +28,7 @@ def _window(turns):
         totals[key] = sum(values) if None not in values else None
     total, cached = totals["input_tokens"], totals["cached_input_tokens"]
     end = turns[-1]
-    requests = end.get("last_token_usage") if end.get("usage_basis") in _BASES else None
-    last = requests[-1] if isinstance(requests, list) and requests else None
-    size = _count(last[0]) if isinstance(last, list) and last else None
+    size = _count(end.get("last_request_input_tokens")) if end.get("usage_basis") in _BASES else None
     limit = _count(end.get("context_window")) or None
     return {
         "rounds": len(rows), "totals": totals,

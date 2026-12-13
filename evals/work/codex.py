@@ -61,8 +61,15 @@ def _run(args, case):
         except subprocess.TimeoutExpired:
             stage = "process_timeout"
         progress = Path(tmp, "progress.json")
-        saved = json.loads(progress.read_text(encoding="utf-8")) if case == LIFECYCLE and progress.exists() else {}
-        return dict(saved, status="error", stage=stage, accepted=False)
+        failure = {"status": "error", "stage": stage, "accepted": False}
+        if case == LIFECYCLE and progress.is_file() and not progress.is_symlink():
+            try:
+                saved = json.loads(progress.read_text(encoding="utf-8"))
+                if isinstance(saved, dict) and isinstance(saved.get("turns"), list):
+                    return {**saved, **failure}
+            except (ValueError, OSError):
+                pass
+        return failure
 
 
 def main(argv=None):
