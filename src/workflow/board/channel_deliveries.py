@@ -38,7 +38,7 @@ def intake_work(root: str, task_id: str, channel_id: str) -> dict | None:
     return Board(root).read_intake(task_id, channel_id)
 
 
-def _owner_project(root, saved, actor, *, starting=False):
+def _owner_project(root, saved, actor, *, starting=False, project=None):
     from src.workflow.staff.initiators import require_personal_codex_channel
     from src.workflow.staff.registry import StaffRegistry
     from src.workflow.staff.roles import personal_codex_role
@@ -52,13 +52,77 @@ def _owner_project(root, saved, actor, *, starting=False):
     member = registry.member(dispatch["member"])
     role = registry.role(member["role"], persist_defaults=False)
     if (member["status"] != "active" or not role["enabled"] or not personal_codex_role(role)
-            or not role.get("project_binding") or dispatch.get("role") != role["id"]):
+            or not role.get("project_binding") or dispatch.get("role") != role["id"]
+            or (project is not None and role["project_binding"] != project)):
         return None
     if starting and (dispatch.get("member_revision") != member["revision"]
                      or dispatch.get("role_revision") != role["revision"]):
         return None
     require_personal_codex_channel(root, saved, member, role)
     return where, member["id"], role["project_binding"]["name"]
+
+
+def previous_work_delivery(root, task, project, branch, head) -> dict | None:
+    """Only the exact prior owner delivery of an admitted, still-running project Work."""
+    import os
+    import sqlite3
+    from src.agents.principal import OWNER, Principal
+    from src.utils.ids import app_id, workspace_owner_id
+    from src.workflow.board.channel_tasks import require_review_basis
+    from src.workflow.members.channels import TeamChannels
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    if not branch or not head or not project:
+        return None
+    try:
+        with TASK_STATE_LOCK:
+            ledger = TaskLedger(root)
+            current = ledger.load(task.id, strict_io=True)
+            if (not current or current.kind != "delegation" or current.status != "running"
+                    or current.collaboration["dispatch"].get("channel_expectation") != "result"
+                    or any(current.collaboration[key] != task.collaboration[key] for key in ("round", "dispatch"))):
+                return None
+            owner = Principal(OWNER, workspace_owner_id(root), root)
+            binding = _owner_project(root, current, owner, starting=True, project=project)
+            if not binding:
+                return None
+            where, staff, name = binding
+            service = TeamChannels(root, owner.id)
+            service.check_task_mention(current)
+            card = DeliveryCards(service.registry.directory).latest(
+                where["id"], where["thread"], project=name, card_id=where.get("deliveryId"))
+            if (not card or card["staff"] != staff or card["branch"] != branch or card["head"] != head
+                    or card["agent"] != app_id("agent", "member", os.path.realpath(root), staff)
+                    or where.get("deliveryRevision") not in {None, card["round"]}
+                    or where.get("continuationOf") not in {None, card["task"]}):
+                return None
+            review_id = channel_review_id(card["id"])
+            link = Board(root).read_work_predecessor(current.id, owner.id, review_id, card)
+            if not link:
+                return None
+            review = ledger.load(review_id, strict_io=True)
+            origin = task_origin(review)
+            if (channel_delivery_id(review) != card["id"] or review_revision(review) != link["revision"]
+                    or review.collaboration["review"] != "pending" or origin.get("issueId") != link["issueId"]
+                    or origin.get("id") != card["channel"] or origin.get("thread") != card["thread"]
+                    or origin.get("actorId") != owner.id or not origin.get("message")
+                    or _current_receipt(review).get("deliveryMessageId") != card["message"]):
+                return None
+            require_review_basis(root, owner, review, for_continuation=True)
+            prior = ledger.load(card["task"], strict_io=True)
+            if (not prior or prior.kind != "delegation" or prior.status != "done"
+                    or prior.collaboration["round"] != card["round"]):
+                return None
+            previous = _owner_project(root, prior, owner, starting=True, project=project)
+            delivery = prior.collaboration.get("delivery") or {}
+            if (not previous or previous[1:] != (staff, name) or previous[0].get("id") != card["channel"]
+                    or previous[0].get("thread") != card["thread"] or not delivery.get("files") or delivery.get("error")
+                    or any(delivery.get(key) != card[key] for key in ("branch", "head", "continues"))):
+                return None
+            return card
+    except (OSError, sqlite3.Error, ValueError, LookupError, TypeError, AttributeError, RuntimeError):
+        # Failure to prove lineage only disables reuse. Normal dispatch still checks its own authority.
+        return None
 
 
 def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict | None:

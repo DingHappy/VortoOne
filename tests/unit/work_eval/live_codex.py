@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 from collections import Counter
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 import os
@@ -15,7 +16,7 @@ import sys
 import time
 from unittest.mock import patch
 
-from evals.work.codex import CASES, REPO, selection
+from evals.work.codex import CASES, REPO, SESSION_EXPECTATIONS, TWO_TURNS, selection
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
 FIXED = SOURCE.replace("+", "*")
@@ -212,9 +213,13 @@ def project_metrics(case, revision, prompt, before, after):
     return facts
 
 
+_TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
+_ROLLOUT_KEYS = (*_TOKEN_KEYS, "reasoning_output_tokens", "total_tokens")
+
+
 def execution_metrics(run):
     tokens = {}
-    for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+    for key in _TOKEN_KEYS:
         value = run.usage.get(key)
         tokens[key] = value if type(value) is int and value >= 0 else None
     total, cached = tokens["input_tokens"], tokens["cached_input_tokens"]
@@ -231,6 +236,133 @@ def execution_metrics(run):
                          if run.events and all(activities) else None)
     events["repeat_target_reads"] = None
     return {"usage": tokens, "events": events}
+
+
+def record_metrics(turn, run):
+    """Do not attribute raw resume totals to this turn, even if identity checks fail later."""
+    turn.update(execution_metrics(run))
+    if turn["resume_requested"]:
+        turn["cli_usage"] = turn["usage"]
+        turn["usage"] = dict.fromkeys(turn["cli_usage"])
+        turn["usage_basis"] = "resume_unverified"
+    else:
+        turn["usage_basis"] = "cli_fresh"
+
+
+def _trace_bytes(root, runtime, session):
+    """Read only the official writer's single file under this isolated child HOME."""
+    from src.agents.codex_work_runtime import _rollout
+    from src.agents.external_workers import _SESSION_ID
+
+    root, runtime = Path(root), Path(runtime)
+    prefix = root / ".vortoone" / "staff" / "channel-codex"
+    if (not root.name.startswith("work-codex-") or root != Path.home().resolve() or runtime.parent.parent != prefix
+            or not re.fullmatch("work-[0-9a-f]{64}", runtime.parent.name)
+            or not _SESSION_ID.fullmatch(runtime.name) or not _SESSION_ID.fullmatch(session)):
+        raise ValueError
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        def directory(name, parent=None):
+            handle = os.open(name, flags | os.O_DIRECTORY, dir_fd=parent)
+            stack.callback(os.close, handle)
+            return handle
+
+        handle = directory(root)
+        for part in runtime.relative_to(root).parts:
+            handle = directory(part, handle)
+        # Same owner, link, uniqueness, size and session checks used by production.
+        stamp = _rollout(runtime, session)
+        path = Path(stamp[0]).relative_to(runtime)
+        if stamp[4] > 16 * 1024 * 1024:
+            raise ValueError
+        for part in path.parent.parts:
+            handle = directory(part, handle)
+        stream = stack.enter_context(os.fdopen(os.open(path.name, flags | os.O_NONBLOCK, dir_fd=handle), "rb"))
+
+        def current():
+            info = os.fstat(stream.fileno())
+            return (info.st_nlink == 1 and stamp[1:] == (info.st_dev, info.st_ino, info.st_uid, info.st_size,
+                                                        info.st_mtime_ns, info.st_ctime_ns))
+        if not current():
+            raise ValueError
+        data = stream.read(stamp[4] + 1)
+        if len(data) != stamp[4] or not current():
+            raise ValueError
+        return data
+
+
+def _token_events(raw, cwd, session):
+    """No event text, identifier, path or arbitrary keys are exported."""
+    totals, latest, contexts = [], [], []
+
+    def numbers(value):
+        return [v if type(v) is int and 0 <= v < 2**63 else None
+                for v in (value.get(key) for key in _ROLLOUT_KEYS)] if isinstance(value, dict) else [None] * len(_ROLLOUT_KEYS)
+
+    for line in raw.splitlines():
+        if not any(key in line for key in (b'"token_count"', b'"turn_context"', b'"session_meta"')):
+            continue
+        event = json.loads(line)
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if event.get("type") == "session_meta" and payload.get("id") != session:
+            raise ValueError
+        if event.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
+            contexts.append(payload["cwd"] == str(cwd))
+        if event.get("type") == "event_msg" and payload.get("type") == "token_count":
+            info = payload.get("info")
+            if isinstance(info, dict):
+                totals.append(numbers(info.get("total_token_usage")))
+                latest.append(numbers(info.get("last_token_usage")))
+    return {"total_token_usage": totals, "last_token_usage": latest,
+            "turn_cwd_matches": all(contexts) if contexts else None}
+
+
+def _delta(previous, observations, cli):
+    """A larger total alone is insufficient. Check every distinct step against its last usage."""
+    current = previous
+    for total, last in zip(observations["total_token_usage"], observations["last_token_usage"]):
+        if total[:3] == current:
+            continue  # repeated quota snapshots
+        if (None in total[:3] or None in last[:3] or last[1] > last[0]
+                or [a + b for a, b in zip(current, last)] != total[:3]):
+            return None
+        current = total[:3]
+    if current == previous or current != cli:
+        return None
+    return [value - old for value, old in zip(current, previous)]
+
+
+def account_usage(turn, root, runtime, session, cwd, proof):
+    """A per-case prefix digest stays in memory only. An unverifiable resume has no billable estimate."""
+    resumed = turn["resumed_session"]
+    reported = turn["cli_usage"] if resumed else turn["usage"]
+    cli = [reported[key] for key in _TOKEN_KEYS]
+    if not runtime:
+        return None
+    try:
+        data = _trace_bytes(root, runtime, session)
+        appended = data
+        if resumed:
+            same = bool(proof and proof[0] == runtime and sha256(data[:proof[1]]).digest() == proof[2])
+            turn["prior_prefix_matches"] = same
+            if same:
+                appended = data[proof[1]:]
+        observed = _token_events(appended, cwd, session)
+        if resumed and not same:
+            observed["turn_cwd_matches"] = None
+        turn.update(observed)
+        if not resumed:
+            totals = observed["total_token_usage"]
+            if totals and None not in cli and cli[1] <= cli[0] and totals[-1][:3] == cli:
+                return runtime, len(data), sha256(data).digest(), cli
+        elif same and (delta := _delta(proof[3], observed, cli)):
+            turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
+            turn["usage_basis"] = "verified_cumulative_delta"
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        pass  # Optional telemetry never changes delivery or causes another paid turn.
+    return None
 
 
 def prompt_facts(case, prompt, write):
@@ -274,7 +406,46 @@ async def delivery(client, channel, root, thread, message, turn):
                         return work, card, head
 
 
-async def scenario(case, repo, settings, result, timeout):
+class SessionTrace:
+    """One case only. Keep the first native ID in memory, never in a report."""
+    def __init__(self, case):
+        self.rounds = 2 if case in TWO_TURNS else 1
+        self.first = None
+        self.completed = 0
+        self.pending = False
+
+    def begin(self, turn, resume):
+        number = turn["revision"]
+        if (turn.get("failure") or turn.get("started") or self.pending
+                or number != self.completed + 1 or number > self.rounds
+                or (resume is not None and (number != 2 or resume != self.first))):
+            turn["failure"] = "unexpected_invocation"
+            raise Rejected(turn["failure"])
+        self.pending = True
+        turn.update(started=True, resume_requested=resume is not None, new_session=None, resumed_session=None)
+
+    def finish(self, turn, returned):
+        from src.agents.external_workers import _SESSION_ID
+
+        if (not self.pending or not isinstance(returned, str) or not _SESSION_ID.fullmatch(returned)
+                or (returned == self.first) != turn["resume_requested"]):
+            turn["failure"] = "session_mismatch"
+            raise Rejected(turn["failure"])
+        resumed = returned == self.first
+        turn.update(new_session=not resumed, resumed_session=resumed)
+        if self.first is None:
+            self.first = returned
+        self.completed += 1
+        self.pending = False
+
+    def verify(self, turns, expected):
+        require(len(turns) == self.completed == self.rounds and not self.pending
+                and all(not turn.get("failure") for turn in turns), "unexpected_invocation")
+        if self.rounds == 2 and expected != "auto":
+            require(turns[1]["resumed_session"] == (expected == "resume"), "session_mode_mismatch")
+
+
+async def scenario(case, repo, settings, result, timeout, expect_session="auto"):
     from src.agents import external_workers as workers
     from src.agents.principal import OWNER, Principal
     from src.gateway.main_conversation import claim_main_chat
@@ -293,19 +464,22 @@ async def scenario(case, repo, settings, result, timeout):
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
-    seen = set()
+    sessions = SessionTrace(case)
+    result["expect_session"] = expect_session if case in TWO_TURNS else "fresh"
+
+    usage_proof = None
 
     async def observe(prompt, cwd, **kwargs):
+        nonlocal usage_proof
         diagnostics = turn["diagnostics"]
         diagnostics.update(prompt_facts(case, prompt, kwargs.get("write")))
         # Refuse extra paid calls, private resumes or a checkout outside the synthetic repo.
-        if (turn.get("started") or kwargs.get("resume_session_id") is not None
-                or not kwargs.get("persist_session") or not kwargs.get("write")
+        if (not kwargs.get("persist_session") or not kwargs.get("write")
                 or not Path(cwd).resolve().is_relative_to(repo / ".vortoone" / "worktrees")
                 or kwargs.get("model") != settings["model"] or kwargs.get("reasoning_effort") != settings["effort"]):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
-        turn["started"] = True
+        sessions.begin(turn, kwargs.get("resume_session_id"))
         context = context_metrics(case, prompt, kwargs.get("system", ""))
         context["vortoone_utf8_bytes"] = context["prompt_utf8_bytes"] + context["system_utf8_bytes"]
         context.update(project_metrics(case, turn["revision"], prompt, before, cache_counts()))
@@ -314,7 +488,7 @@ async def scenario(case, repo, settings, result, timeout):
         start = time.monotonic()
         run = await real(prompt, cwd, **kwargs)
         turn["seconds"] = round(time.monotonic() - start, 2)
-        turn.update(execution_metrics(run))
+        record_metrics(turn, run)
         diagnostics["answered"] = bool(run.final_text)
         # Measure the disposable checkout before VortoOne collects and removes it.
         # Do not retain filenames, file contents or the reply.
@@ -323,12 +497,13 @@ async def scenario(case, repo, settings, result, timeout):
         diagnostics["checkout_changed"] = bool(status.stdout) if status.returncode == 0 else None
         if run.rate_limited:
             turn["failure"] = "quota"
-        elif not (run.started and run.ok and run.session_id and run.session_id not in seen and
+        elif not (run.started and run.ok and
                   run.resolved_model == settings["model"] and run.resolved_effort == settings["effort"]):
             turn["failure"] = "codex_execution"
         else:
-            seen.add(run.session_id)
-            turn["new_session"] = True
+            sessions.finish(turn, run.session_id)
+            runtime = getattr(kwargs.get("work_profile"), "runtime", None)
+            usage_proof = await asyncio.to_thread(account_usage, turn, root, runtime, run.session_id, cwd, usage_proof)
         return run
 
     headers = {"Authorization": "Bearer " + os.environ["VORTOONE_API_TOKEN"], "Origin": "http://testserver"}
@@ -353,7 +528,7 @@ async def scenario(case, repo, settings, result, timeout):
         messages = []
         prior = None
         with patch.object(workers, "run_personal_codex", observe):
-            for number in range(1, 3 if case in {"L03", "L05"} else 2):
+            for number in range(1, sessions.rounds + 1):
                 before = cache_counts()
                 turn = {"revision": number, "diagnostics": {}}
                 result["turns"].append(turn)
@@ -371,7 +546,7 @@ async def scenario(case, repo, settings, result, timeout):
                 messages.append(message)
                 result["stage"] = "delivery"
                 work, card, head = await delivery(client, channel, root, messages[0], message, turn)
-                require(turn.get("new_session"), "no_real_session")
+                require(turn.get("new_session") or turn.get("resumed_session"), "no_real_session")
                 if case == "L02":
                     require(turn["diagnostics"]["quote_present"] and not turn["diagnostics"]["distractor_present"],
                             "reply_context")
@@ -397,13 +572,15 @@ async def scenario(case, repo, settings, result, timeout):
             result["main_unchanged"] = (git(repo, "rev-parse", "main").decode().strip() == base
                                         and not git(repo, "status", "--porcelain") and not git(repo, "remote"))
             require(result["main_unchanged"], "main_changed")
-            require(len(seen) == len(messages) and not turn.get("failure"), "unexpected_invocation")
+            result["stage"] = "sessions"
+            sessions.verify(result["turns"], expect_session)
 
 
 def main():
-    mode, tmp, case, model, effort, seconds = sys.argv[1:]
+    mode, tmp, case, model, effort, seconds, expect_session = sys.argv[1:]
     root = Path(tmp).resolve()
     if (mode not in ("--live", "--check") or case not in (*CASES, "check") or
+            expect_session not in SESSION_EXPECTATIONS or
             root != Path.home().resolve() or not root.name.startswith("work-codex-") or any(root.iterdir())):
         raise SystemExit(2)
     os.chdir(root)
@@ -430,13 +607,13 @@ def main():
         except (OSError, subprocess.SubprocessError):
             result["source_head"] = None
         repo = project(root, case)
-        asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds)), int(seconds)))
+        asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds), expect_session), int(seconds)))
         for turn in result["turns"]:
             turn.pop("diagnostics")
         result.update(status="pass", stage="done")
     except Rejected as exc:
         reason = str(exc)
-        result.update(status="error" if reason in {"quota", "codex_execution", "unexpected_invocation"} else "fail",
+        result.update(status="error" if reason in {"quota", "codex_execution", "unexpected_invocation", "session_mismatch"} else "fail",
                       reason=reason)
     except asyncio.TimeoutError:
         result["reason"] = "timeout"
