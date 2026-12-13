@@ -1,0 +1,134 @@
+"""ADR-039 第 3 步：所有者的个人空间——归类清单与导出（docs/MULTI_ADMIN_TRANSFER_DESIGN.md 第 4 节第 2 项）。
+
+状态目录下每一项都要有归类，新加的状态不归类，这里就红；导出只带所有者私人的，团队、机器和混在一起的都不带；
+导出不改家里任何东西，要先停服务，不跟符号链接。
+"""
+import json
+import os
+import tarfile
+from contextlib import contextmanager
+
+import pytest
+
+from src.utils import state_dir as state_dir_module
+from src.utils.state_dir import state_dir
+from src.workflow import home_move, owner_private_space as space
+from src.workflow.owner_private_space import (
+    MACHINE, MIXED, OWNER, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_maintenance_lock(monkeypatch):
+    @contextmanager
+    def unlocked(root, *, require_stopped=False):
+        assert require_stopped is True              # 导出一定要求服务已停
+        yield
+    monkeypatch.setattr(space, "home_maintenance", unlocked)
+
+
+def _home(tmp_path):
+    state = state_dir(str(tmp_path))
+    (state / "web_sessions").mkdir(parents=True)
+    (state / "web_sessions" / "sid-1.json").write_text('{"messages": ["私聊"]}')
+    (state / "memory").mkdir()
+    (state / "memory" / "repo.md").write_text("主助理记住的事")
+    (state / "sessions.db").write_bytes(b"sqlite")
+    (state / "board.sqlite3").write_bytes(b"team board")
+    (state / "tasks").mkdir()
+    (state / "tasks" / "t1.json").write_text("{}")
+    (state / "mobile-devices").mkdir()
+    (state / "mobile-devices" / "key").write_text("secret")
+    (state / "runtime.lock").write_text("")
+    return state
+
+
+def _names(path):
+    with tarfile.open(path) as archive:
+        return sorted(archive.getnames())
+
+
+def test_every_kind_of_state_the_home_knows_is_classified():
+    known = {entry.rstrip("/") for entry in state_dir_module._STATE_ENTRIES}
+    known |= set(home_move._DATA_ROOTS) | set(home_move.LEFT_BEHIND)
+    missing = sorted(name for name in known if classify(name) is None)
+    assert not missing, f"新的状态项要先在 owner_private_space.CATALOG 里归类：{missing}"
+
+
+def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
+    for name in home_move.LEFT_BEHIND - {home_move.MARKER}:
+        assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
+    assert classify("members") == MIXED and classify("tasks") == MIXED and classify("staff") == MIXED
+
+
+def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
+    state = _home(tmp_path)
+    (state / "something-new.json").write_text("{}")
+    found = inventory(str(tmp_path))
+    assert found[OWNER] == ["memory", "sessions.db", "web_sessions"]
+    assert found[TEAM] == ["board.sqlite3"]
+    assert found[MIXED] == ["tasks"]
+    assert found[MACHINE] == ["mobile-devices", "runtime.lock"]
+    assert found["unclassified"] == ["something-new.json"]
+
+
+def test_the_export_carries_only_the_owners_private_things(tmp_path):
+    state = _home(tmp_path)
+    before = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*"))
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    result = export_owner_space(str(tmp_path), str(out))
+    assert _names(out) == [".vortoone/memory/repo.md", ".vortoone/sessions.db",
+                           ".vortoone/web_sessions/sid-1.json", "manifest.json"]
+    with tarfile.open(out) as archive:
+        manifest = json.loads(archive.extractfile("manifest.json").read())
+        assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
+    assert manifest["included"] == ["memory", "sessions.db", "web_sessions"]
+    assert manifest["not_included"] == {"mixed": ["tasks"], "unclassified": []}
+    assert result["files"] == 3 and result["path"] == str(out)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before   # 家里一样不改
+    assert os.stat(out).st_mode & 0o077 == 0 or os.name == "nt"
+    assert (state / "board.sqlite3").exists()
+
+
+def test_the_export_does_not_follow_links_out_of_the_home(tmp_path):
+    state = _home(tmp_path)
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("家外面的东西")
+    (state / "memory" / "linked").symlink_to(outside, target_is_directory=True)
+    (state / "web_sessions" / "linked.json").symlink_to(outside / "secret.txt")
+    (state / "vector_memory").symlink_to(outside, target_is_directory=True)        # 整项换成了链接
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    result = export_owner_space(str(tmp_path), str(out))
+    assert not any("linked" in name or "secret" in name or "vector_memory" in name for name in _names(out))
+    assert sorted(result["skipped_links"]) == ["memory/linked", "vector_memory", "web_sessions/linked.json"]
+
+
+@pytest.mark.parametrize("name, why", [("exists.tar.gz", "已经存在"), ("plain.zip", ".tar.gz"),
+                                       ("inside", "状态目录")])
+def test_the_export_refuses_a_bad_destination(tmp_path, name, why):
+    state = _home(tmp_path)
+    target = tmp_path.parent / f"{tmp_path.name}-{name}"
+    if name == "exists.tar.gz":
+        target.write_bytes(b"old")
+    if name == "inside":
+        target = state / "owner.tar.gz"
+    with pytest.raises(PrivateSpaceError, match=why):
+        export_owner_space(str(tmp_path), str(target))
+    if name == "exists.tar.gz":
+        assert target.read_bytes() == b"old"
+
+
+def test_the_export_needs_the_service_stopped(tmp_path, monkeypatch):
+    from src.utils.home_maintenance import HomeMaintenanceError
+    _home(tmp_path)
+
+    @contextmanager
+    def running(root, *, require_stopped=False):
+        raise HomeMaintenanceError("服务还在跑")
+        yield
+    monkeypatch.setattr(space, "home_maintenance", running)
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    with pytest.raises(PrivateSpaceError, match="停止"):
+        export_owner_space(str(tmp_path), str(out))
+    assert not out.exists()
