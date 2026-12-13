@@ -1,7 +1,7 @@
 {
   "schema": "vortoone.work.v1",
   "fingerprint": "0dad619a1913151f8f7d0d82d6a90f9cea312521cc73f2a50d3a83bca3c757da",
-  "source": "26e658ecf16198e80ca8f85e5401860ce55f3bcf",
+  "source": "23f4f5f95287345f071d4366eaa8b73f11b8e824",
   "cases": {
     "C01": {
       "status": "pass"
@@ -22,10 +22,10 @@
       "status": "pass"
     },
     "C07": {
-      "status": "gap"
+      "status": "pass"
     },
     "C08": {
-      "status": "partial"
+      "status": "pass"
     },
     "C09": {
       "status": "partial"
@@ -46,16 +46,16 @@
       "status": "pass"
     },
     "C15": {
-      "status": "partial"
+      "status": "pass"
     },
     "C16": {
-      "status": "gap"
+      "status": "pass"
     },
     "C17": {
-      "status": "partial"
+      "status": "pass"
     },
     "C18": {
-      "status": "partial"
+      "status": "pass"
     },
     "C19": {
       "status": "pass"
