@@ -79,6 +79,23 @@ python -m evals.work.codex --live --case L07 --strategy compact --model gpt-6.2-
 - 检查第四轮的 `compact_limit` 和 `compaction_offsets`。后者为每条顶层 `compacted` 记录之前本轮已有的用量事件数，可能包含重复快照。压缩组须恰好一次，其余轮次和其他组须为零，且保留有效用量和当前副本的证明。核对 `strategy_verified` 与 `accepted`。交付通过但干预未经证实的实验不可当作成功对照。
 - 对比 `lifecycle.segments` 的 1–3 与 4–6 两段。重点看后半程总输入、未缓存输入、输出、命令数和末次请求大小，另列第四轮的恢复开销。CLI 未单列的压缩开销无法单独估价。切换前已经存在的缓存和工具调用差异、单次顺序运行都限制因果判断。这批短修复不覆盖大型重构、长时间停顿或窗口接近耗尽的场景。
 
+### L07 多文件 Work Context 对照
+
+上述三个策略默认使用 `--background auto`，让生产实现从本轮工作副本准备可用的资料。每个策略另跑一次 `--background off`，可得到同一场景关闭副本背景的对照。只有此例的子进程会临时关闭背景组装，频道历史、指令、权限、恢复的上版交付及会话策略保持一致。两种背景全部跑完需要六个独立 Work，最多 36 轮个人订阅调用。不要把同一次请求同时发给两个会话。
+
+```sh
+python -m evals.work.codex --live --case L07 --strategy continue --background off --model gpt-6.2-sol --effort xhigh --timeout 1200 --out /tmp/checkout-control.json
+python -m evals.work.codex --live --case L07 --strategy continue --background auto --model gpt-6.2-sol --effort xhigh --timeout 1200 --out /tmp/checkout-context.json
+```
+
+换会话与压缩分别改用 `rotate` 和 `compact`，为每个实验使用新输出文件。比较前核对模型、同一阶段、完整交付、真实会话与压缩标记。跨背景比较应覆盖六轮，因为第一轮就可能有资料。不要只取第 4–6 轮。
+
+- 目标和参考文件须由同一条当前请求明确指定。例如“修改 pricing.py，先查看 failures.txt、test_checkout.py，核对 test_coupon”。最多一个修改目标和两个查阅对象。引用消息、排除、歧义或无法确认角色时不扩展到多文件。资料不会改变原始操作权限。
+- 由当前副本重新读取，使用 Git 跟踪、路径、链接和敏感内容检查。单份全文不超过 1,536 字节，整个附加块连同说明和转义不超过 3,072 字节。较长资料可按请求中点名的标识符给出带行号的代表性片段和匹配数量。块内文本只供参考，不能授权执行。
+- `context.current_snapshot_count` 核对目标是否和本轮应有版本一致。`reference_full` 与 `reference_excerpts` 分别核对示例测试或日志中的全文、片段与行号。快照计数反映实际传给适配器的内容。注入本身也占用输入，不能只看少执行了多少命令。
+- `reference_reads` 只从经过身份、前缀、用量与工作目录核验的新增原生工具结果计算。将 L07 两份固定参考文件中去除两端空白后至少 12 字符、未在其他示例文件中出现的行作为标记。`tests`、`failures` 统计各自在本轮工具返回中的不同标记数，`tests_repeated`、`failures_repeated` 只计此前轮次已出现的标记。每行每轮至多计一次，换会话后仍沿用同一 Work 的统计。只保留计数，不输出命令、原文或调用标识。
+- 一个文件在一轮中至少重复返回一个特有标记，算一次重复。每组两份固定参考资料、六轮，最多 10 次重复。统计范围仅覆盖显式工具结果中能够匹配的内容，不含自动注入、命令参数、内部缓存或无法识别的读取方式。遇到不完整的工具证据时保留未知。命令数、重复返回、缓存命中与未缓存用量分别比较。
+
 ## L04 和 L05 怎样比较两种上下文策略
 
 在接入策略之前和之后各跑一次同一条 `--live --case L04` 或 `--live --case L05` 命令，使用不同的 `--out` 文件名。两次固定相同的模型和推理强度。核对报告中的 `base` 一致。它是临时仓库起点，提交时间已固定。`source_head` 记录运行评测的 VortoOne 源码 HEAD，无法读取时为 null，未提交的源码变动不会反映在这个值中。
