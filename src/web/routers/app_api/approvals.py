@@ -1429,14 +1429,38 @@ class _PublishDelivery(BaseModel):
     confirmation: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-@router.post(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/publish")
+@router.get(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/plan", member=member_auth.ALLOW_DELIVERY_CARD)
+async def channel_delivery_plan(org_id: str, channel_id: str, card_id: str, request: Request):
+    """推送前核对这张交付卡的去向（所有者或有批准权限的人；成员只能推送并开 PR）。"""
+    from src.web import app_deliveries
+    root = _pkg()._root(org_id)
+
+    def read(service, actor):
+        try:
+            return app_deliveries.plan(root, service, actor, channel_id, card_id)
+        except app_deliveries.LocalMergeOwnerOnly as error:
+            return _error(403, "delivery.owner_local_merge", str(error))
+        except ValueError as error:
+            return _error(409, "delivery_target_unavailable", str(error))
+
+    return _spec_shown(await _delivery_call(request, org_id, channel_id, card_id, read))
+
+
+@router.post(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/publish", member=member_auth.ALLOW_DELIVERY_CARD,
+             route_class_override=_admin("roles.approve", "delivery.pushed"))
 async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request,
                                         body: _PublishDelivery | None = None):
     from src.web import app_deliveries
     root = _pkg()._root(org_id)
-    result = await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
-                                  app_deliveries.publish(root, service, actor, channel_id, card_id,
-                                                         confirmation=body.confirmation if body else None))
+
+    def publish(service, actor):
+        try:
+            return app_deliveries.publish(root, service, actor, channel_id, card_id,
+                                          confirmation=body.confirmation if body else None)
+        except app_deliveries.LocalMergeOwnerOnly as error:
+            return _error(403, "delivery.owner_local_merge", str(error))
+
+    result = await _delivery_call(request, org_id, channel_id, card_id, publish)
     return await _after_spec(request, org_id, channel_id, result)
 
 

@@ -166,6 +166,7 @@ const VERBS = [
   "rejected",
   "accepted",
   "forwarded",
+  "pushed",
   "expired",
   "canceled",
   "sent",

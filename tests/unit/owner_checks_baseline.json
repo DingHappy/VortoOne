@@ -84,7 +84,7 @@
   "is_owner": 1
  },
  "src/web/app_channel_tasks.py::waiting_reviews": {
-  "is_owner": 4
+  "is_owner": 3
  },
  "src/web/app_covers.py::covering": {
   "is_owner": 1
@@ -93,12 +93,6 @@
   "is_owner": 1
  },
  "src/web/app_deliveries.py::codex_session": {
-  "is_owner": 1
- },
- "src/web/app_deliveries.py::publish": {
-  "is_owner": 1
- },
- "src/web/app_deliveries.py::view": {
   "is_owner": 1
  },
  "src/web/app_discussions.py::_channel_agents": {

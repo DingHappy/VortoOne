@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { ApiError, useApi } from "@vortoone/client";
+import { ApiError, type DeliveryPlan, useApi } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, type ButtonProps } from "@vortoone/ui";
 import { useState } from "react";
@@ -10,6 +10,8 @@ interface Props extends Pick<ButtonProps, "size" | "variant" | "disabled" | "loa
   project: string;
   branch: string;
   head?: string;
+  /** 读去向的方式；交付卡用自己的接口（有批准权限的成员也能读），默认走项目分支接口（只给所有者）。 */
+  plan?: () => Promise<DeliveryPlan>;
   onConfirm: (confirmation: string) => void;
 }
 
@@ -18,11 +20,11 @@ export function DeliveryAction(props: Props) {
   return <DeliveryPreview key={JSON.stringify([props.orgId, props.project, props.branch, props.head])} {...props} />;
 }
 
-function DeliveryPreview({ orgId, project, branch, head, onConfirm, ...button }: Props) {
+function DeliveryPreview({ orgId, project, branch, head, plan: readPlan, onConfirm, ...button }: Props) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const [open, setOpen] = useState(false);
-  const preview = useMutation({ mutationFn: () => api.approvals.deliveryPlan(orgId, project, branch) });
+  const preview = useMutation({ mutationFn: () => readPlan ? readPlan() : api.approvals.deliveryPlan(orgId, project, branch) });
   const plan = preview.data;
   // Older servers can return an ordinary branch list. Never guess a delivery mode.
   const valid = plan && (plan.mode === "local_merge" || plan.mode === "pull_request") &&
@@ -33,6 +35,8 @@ function DeliveryPreview({ orgId, project, branch, head, onConfirm, ...button }:
   const error = preview.error;
   const reason = error instanceof ApiError && error.code === "delivery_target_unavailable"
     ? i18n.language.startsWith("zh") ? error.message : t("channelMessageTask.targetUnavailable")
+    : error instanceof ApiError && error.code === "delivery.owner_local_merge"
+    ? t("channelMessageTask.localMergeOwner")
     : error ? errorText(t, error, i18n.language) : t("channelMessageTask.targetUnavailable");
   return (
     <>
