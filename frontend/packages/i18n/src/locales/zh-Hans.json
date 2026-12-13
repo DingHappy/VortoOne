@@ -4535,6 +4535,7 @@
       "unavailable": "这项待办已处理，或你已没有查看权限。",
       "checkFailed": "暂时无法核对这项待办，请重试。",
       "pushDecision": "有一项工作待决定。",
+      "pushCi": "你关注的构建未通过，请查看工作收件箱。",
       "pushReview": "有一项工作待验收或复核。"
     },
     "planLent": {

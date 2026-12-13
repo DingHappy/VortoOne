@@ -4929,6 +4929,7 @@ export const en = {
       unavailable: "This item was handled or you no longer have access.",
       checkFailed: "Couldn't check this item. Try again.",
       pushDecision: "A work item is waiting for a decision.",
+      pushCi: "A build you follow needs your attention.",
       pushReview: "A work item is waiting for review.",
     },
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */

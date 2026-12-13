@@ -4807,6 +4807,7 @@ export const ptBR = {
       unavailable: "Este item foi resolvido ou você não tem mais acesso.",
       checkFailed: "Não foi possível verificar este item. Tente novamente.",
       pushDecision: "Um trabalho aguarda uma decisão.",
+      pushCi: "Uma compilação que você acompanha precisa da sua atenção.",
       pushReview: "Um trabalho aguarda uma avaliação.",
     },
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */

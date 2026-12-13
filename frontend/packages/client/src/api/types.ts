@@ -7168,6 +7168,8 @@ export interface NotificationSource {
   approvalId?: string;
   questionId?: string;
   missionId?: string;
+  /** Verified build follow-up, delivered only to the subscriber. */
+  ciRunId?: string;
   decisionId?: string;
   deliveryId?: string;
   taskId?: string;

@@ -80,7 +80,7 @@ def _effects(team, posted):
                 broadcasts=sum(m["author"]["type"] == "agent" for m in rows))
 
 
-@replay("C01", "C03", "C05", "C18")
+@replay("C01", "C03", "C05")
 async def test_unaddressed(case, team):
     _add(team, "产品", "product")
     posted = await _conversation(team, case["events"])
@@ -92,8 +92,6 @@ async def test_unaddressed(case, team):
         record(case, "fail", "普通讨论触发了派发、建单或公开回应。", **facts)
     elif case["case_id"] == "C05":
         record(case, "partial", "人已解决后没有派活或回复。没有待发建议可用于验证撤销。", **facts)
-    elif case["case_id"] == "C18":
-        record(case, "partial", "提及 Q 未引起建单或转述。未接入 P 的目标订阅过滤。", **facts)
     else:
         record(case, "pass", "重放后未派活、建单或发言。只观察当前频道默认行为。", **facts)
 

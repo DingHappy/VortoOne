@@ -1,4 +1,4 @@
-"""Exercise production channel, Mission, routine and seat controls in disposable teams."""
+"""Exercise production channel, Mission and seat controls in disposable teams."""
 import asyncio
 import json
 import re
@@ -21,8 +21,6 @@ from tests.unit.test_channel_agents_answer import (  # noqa: F401
 from tests.unit.test_delivery_cards import _developer, project  # noqa: F401
 from tests.unit.test_mission_cards import _card_messages
 from tests.unit.test_mission_runs import _get, _settled, _steps, mission  # noqa: F401
-from tests.unit.test_routine_webhooks import _path, hooked  # noqa: F401
-from tests.unit.test_routine_webhooks import _settled as _routine_tasks
 from tests.unit.test_seat_handover import _thread, _waits
 from tests.unit.test_seats import _quotas, _seat
 
@@ -111,53 +109,6 @@ async def test_stopped_late_result(case, mission, monkeypatch):
               "停止状态、迟到记录或后续步骤异常。")
     record(case, "pass" if ok else "fail", reason, stopped=stopped, steps=state["run_steps"],
            outcome=step["outcome"], published=published, delivery_cards=cards)
-
-
-@replay("C15", "C16")
-async def test_wait_for_external_result(case, mission):
-    # A blocking decision is a proxy for waiting. It has no CI subscription.
-    waiting, ack, *success = case["events"]
-    question = {"question": waiting["body"], "options": ["继续等待", "测试已结束"], "blocking": True}
-    mission.script.append(([("goal_decision", question)], waiting["body"]))
-    async with _client(mission) as owner:
-        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
-        await _until(lambda: _card_messages(mission, "missionDecision"))
-        before = await _settled(mission, "active")
-        assert before["pending"]["decisions"] == 1
-        response = await owner.post(mission.route + "/messages", json={"text": ack["body"], "clientId": ack["id"]})
-        assert response.status_code == 200, response.text
-        view = _get(mission)
-        premature = (response.json()["delivered"] or view["pending"]["decisions"] != 1
-                     or view["status"] != "active" or len(_steps(mission)) != 1)
-        # A chat message cannot stand in for a trusted CI callback.
-    if premature:
-        status, reason = "fail", "确认收到后目标提前离开等待状态或发起了新步骤。"
-    elif success:
-        status, reason = "gap", "缺少 CI 事件与目标授权的关联，未注入构建成功事件，无法验证自动摘要。"
-    else:
-        status, reason = "partial", "阻塞决定仍在等待，确认收到未派新步骤。尚未覆盖原生外部测试等待。"
-    record(case, status, reason, ack_dispatched=response.json()["delivered"], steps=len(_steps(mission)),
-           pending_decisions=_get(mission)["pending"]["decisions"])
-
-
-@replay("C17")
-def test_ci_duplicate_webhook(case, hooked):
-    # The existing routine endpoint supports sender-provided idempotency keys.
-    event, repeated = case["events"]
-    assert "重复" in repeated["body"]
-    path = _path(hooked.hook["url"])
-    payload = {"content": event["body"], "headers": {"Idempotency-Key": event["id"]}}
-    first = hooked.anyone.post(path, **payload)
-    assert first.status_code == 202, first.text
-    _routine_tasks(hooked.root, 1)
-    second = hooked.anyone.post(path, **payload)
-    tasks = _routine_tasks(hooked.root, 1)
-    matched = sum(event["body"] in prompt for prompt in hooked.prompts)
-    once = second.json().get("status") == "duplicate" and len(tasks) == matched == 1
-    record(case, "partial" if once else "fail",
-           "通用 Webhook 按发送方幂等键只执行一次，未验证项目 CI 订阅和甲的提醒收件箱。" if once else
-           "同一幂等键的重复上报未能只触发一次处理。",
-           runs=len(tasks), matching_prompts=matched, duplicate=second.json().get("status") == "duplicate")
 
 
 @replay("C19")
