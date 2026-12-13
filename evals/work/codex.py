@@ -10,7 +10,8 @@ import sys
 import tempfile
 import time
 
-CASES = {"L01": "单次交付", "L02": "引用消息中的要求", "L03": "同一工作继续修改并拒绝旧版验收"}
+CASES = {"L01": "单次交付", "L02": "引用消息中的要求", "L03": "同一工作继续修改并拒绝旧版验收",
+         "L04": "跨文件调用与公开入口兼容性"}
 PREFERRED = "gpt-6.2-sol"
 REPO = Path(__file__).resolve().parents[2]
 

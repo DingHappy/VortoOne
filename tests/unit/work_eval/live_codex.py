@@ -1,7 +1,9 @@
 """Private subprocess for evals.work.codex. Not collected by pytest or offline replay."""
 from __future__ import annotations
 
+import ast
 import asyncio
+from collections import Counter
 from hashlib import sha256
 import json
 import os
@@ -13,7 +15,7 @@ import sys
 import time
 from unittest.mock import patch
 
-from evals.work.codex import CASES, selection
+from evals.work.codex import CASES, REPO, selection
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
 FIXED = SOURCE.replace("+", "*")
@@ -22,6 +24,23 @@ SECOND = "@alex 请在刚才交付的 app.txt 末尾再追加一行 tablet=enabl
 CONTEXT = "订单金额的计算有误。请仅把 total.py 的 total 函数中的加号改成乘号，保留其余内容。"
 DISTRACTOR = "另一个话题，稍后再讨论移动端。"
 REPLY = "@alex 请按我回复的消息修复代码并交付。"
+
+
+PRICING = """def subtotal(unit_price, *, units=1):
+    return unit_price * units
+
+
+def line_amount(unit_price, *, units=1):
+    return unit_price * units
+"""
+CHECKOUT = """from pricing import line_amount as charge
+
+
+def checkout(price, count):
+    return charge(price, units=count)
+"""
+CLEANUP = ("@alex 请修改 pricing.py，清理两个重复的公开函数，删除项目中没有调用的那个。"
+           "为保留的函数补一句用途文档字符串，保持签名和逻辑不变。只改这个文件，只做静态检查，不运行代码或测试。")
 
 
 class Rejected(Exception):
@@ -33,29 +52,67 @@ def require(ok, reason):
         raise Rejected(reason)
 
 
-def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=10).stdout
+def git(repo, *args, env=None):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=10, env=env).stdout
 
 
-def project(root):
+def project(root, case=None):
     repo = root / "project"
     repo.mkdir()
     (root / ".gitconfig").write_text("[user]\n name = Tester\n email = tester@example.invalid\n")
     (repo / ".gitignore").write_text(".vortoone/\n")
-    (repo / "app.txt").write_text("original\n")
-    (repo / "total.py").write_text(SOURCE)
+    if case == "L04":
+        (repo / "pricing.py").write_text(PRICING)
+        (repo / "checkout.py").write_text(CHECKOUT)
+    else:
+        (repo / "app.txt").write_text("original\n")
+        (repo / "total.py").write_text(SOURCE)
     git(repo, "init", "-q", "-b", "main")
     git(repo, "add", ".")
-    git(repo, "commit", "-qm", "fixture")
+    # Stabilize the pinned base (and its prompt prefix) without overriding dates on deliveries.
+    stamp = "2026-01-01T00:00:00+0000"
+    git(repo, "commit", "-qm", "fixture", env=dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp))
     config = root / "projects.json"
     config.write_text(json.dumps({"projects": [{"name": "Example", "repo_root": str(repo), "port": 8099}]}))
     os.environ["VORTOONE_RESIDENT_PROJECTS"] = str(config)
     return repo
 
 
+def called_symbol(caller):
+    """Only parse the fixed two-file fixture, not arbitrary project imports."""
+    tree = ast.parse(caller)
+    calls = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    [name] = [alias.name for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == "pricing"
+              for alias in node.names if (alias.asname or alias.name) in calls]
+    return name
+
+
+def check_cleanup(repo, base, actual, facts):
+    """Derive the function from the original caller. No generated module is imported or executed."""
+    name = called_symbol(git(repo, "cat-file", "blob", f"{base}:checkout.py").decode())
+    source = ast.parse(git(repo, "cat-file", "blob", f"{base}:pricing.py").decode())
+    [original] = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    facts["content_matches"] = False
+    require(len(actual) <= 16_384, "unexpected_size")
+    try:
+        tree = ast.parse(actual.decode("utf-8"))
+    except (ValueError, SyntaxError, RecursionError):
+        raise Rejected("invalid_source") from None
+    kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    facts["required_function_kept"] = len(kept) == 1
+    require(facts["required_function_kept"], "missing_public_function")
+    require(len(tree.body) == 1, "unexpected_definition")
+    function = kept[0]
+    require((ast.get_docstring(function) or "").strip(), "missing_docstring")
+    doc = function.body.pop(0)
+    facts["content_matches"] = ast.dump(function) == ast.dump(original)
+    require(facts["content_matches"], "function_changed")
+    return range(doc.lineno, doc.end_lineno + 1)
+
+
 def verify(repo, base, head, case, messages, review, facts):
     """Compare Git objects, including mode and exact bytes. Never run a generated program."""
-    filename = "total.py" if case == "L02" else "app.txt"
+    filename = {"L02": "total.py", "L04": "pricing.py"}.get(case, "app.txt")
     expected = FIXED if case == "L02" else "original\nmobile=enabled\n"
     if len(messages) == 2:
         expected += "tablet=enabled\n"
@@ -65,15 +122,43 @@ def verify(repo, base, head, case, messages, review, facts):
     require(git(repo, "diff", "--name-only", "-z", base, head) == filename.encode() + b"\0"
             and git(repo, "ls-tree", head, "--", filename).startswith(b"100644 blob "), "unexpected_files")
     actual = git(repo, "cat-file", "blob", f"{head}:{filename}")
-    facts.update(sha256=sha256(actual).hexdigest(), content_matches=actual == expected.encode())
-    require(facts["content_matches"], "content_mismatch")
+    facts["sha256"] = sha256(actual).hexdigest()
+    if case == "L04":
+        targets = [check_cleanup(repo, base, actual, facts)]
+    else:
+        facts["content_matches"] = actual == expected.encode()
+        require(facts["content_matches"], "content_mismatch")
+        targets = [[line] for line in range(2, 2 + len(messages))]
     items = review.get("items", [])
     locations = {item["messageId"]: item.get("evidence") for item in items}
-    facts["matched_lines"] = [i for i, mid in enumerate(messages, 2)
-                              if locations.get(mid) == {"file": filename, "line": i}]
+    facts["matched_lines"] = [line for mid, lines in zip(messages, targets) for line in lines
+                              if locations.get(mid) == {"file": filename, "line": line}]
     require(review.get("revision") == len(messages) and len(items) == len(messages)
             and len(facts["matched_lines"]) == len(messages) and not any(i.get("concern") for i in items),
             "evidence_mismatch")
+
+
+def context_metrics(case, prompt, system):
+    """Text passed to the adapter. The CLI may add more context of its own."""
+    metrics = {"prompt_utf8_bytes": len(prompt.encode()), "system_utf8_bytes": len(system.encode())}
+    if case == "L04":
+        name = called_symbol(CHECKOUT)
+        metrics.update(caller_path_count=prompt.count("checkout.py"),
+                       imported_symbol_count=len(re.findall(r"\b" + re.escape(name) + r"\b", prompt)))
+    return metrics
+
+
+def execution_metrics(run):
+    tokens = {}
+    for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+        value = run.usage.get(key)
+        tokens[key] = value if type(value) is int and value >= 0 else None
+    total, cached = tokens["input_tokens"], tokens["cached_input_tokens"]
+    tokens["uncached_input_tokens"] = (total - cached if total is not None and cached is not None
+                                       and cached <= total else None)
+    kinds = ("command", "file", "tool", "message", "error")
+    counts = Counter(event.kind for event in run.events)
+    return {"usage": tokens, "events": {key: counts[key] if run.events else None for key in kinds}}
 
 
 def prompt_facts(case, prompt, write):
@@ -149,18 +234,18 @@ async def scenario(case, repo, settings, result, timeout):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
         turn["started"] = True
+        turn["context"] = context_metrics(case, prompt, kwargs.get("system", ""))
         kwargs["timeout"] = min(kwargs["timeout"], timeout)
         start = time.monotonic()
         run = await real(prompt, cwd, **kwargs)
         turn["seconds"] = round(time.monotonic() - start, 2)
+        turn.update(execution_metrics(run))
         diagnostics["answered"] = bool(run.final_text)
         # Measure the disposable checkout before VortoOne collects and removes it.
         # Do not retain filenames, file contents or the reply.
         from src.agents.worktree import personal_git
         status = await asyncio.to_thread(personal_git, cwd, "status", "--porcelain", "-z", binary=True, check=False)
         diagnostics["checkout_changed"] = bool(status.stdout) if status.returncode == 0 else None
-        turn["usage"] = {k: v for k, v in run.usage.items() if k in
-                         ("input_tokens", "output_tokens", "cached_input_tokens") and type(v) is int}
         if run.rate_limited:
             turn["failure"] = "quota"
         elif not (run.started and run.ok and run.session_id and run.session_id not in seen and
@@ -201,6 +286,8 @@ async def scenario(case, repo, settings, result, timeout):
                     reference = await say(CONTEXT)
                     await say(DISTRACTOR)
                     message = await say(REPLY, replyTo=reference)
+                elif case == "L04":
+                    message = await say(CLEANUP)
                 else:
                     message = await say(SECOND, threadId=messages[0]) if messages else await say(FIRST)
                 messages.append(message)
@@ -260,7 +347,11 @@ def main():
             result["status"] = "ready"
             return
         result["stage"] = "project"
-        repo = project(root)
+        try:
+            result["source_head"] = git(REPO, "rev-parse", "--verify", "HEAD").decode().strip()
+        except (OSError, subprocess.SubprocessError):
+            result["source_head"] = None
+        repo = project(root, case)
         asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds)), int(seconds)))
         for turn in result["turns"]:
             turn.pop("diagnostics")

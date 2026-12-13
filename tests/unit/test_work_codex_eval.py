@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,8 +84,8 @@ def test_timeout_stops_batch_and_does_not_print_worker_output(tmp_path, monkeypa
     assert os.stat(out).st_mode & 0o077 == 0
 
 
-@pytest.mark.parametrize("defect", ["", "content_mismatch", "evidence_mismatch", "unexpected_files"])
-def test_code_evidence_uses_pinned_bytes_and_exact_location(tmp_path, monkeypatch, defect):
+@pytest.fixture
+def isolated_git(tmp_path, monkeypatch):
     for name in list(os.environ):
         if name.startswith("GIT_"):
             monkeypatch.delenv(name)
@@ -92,6 +93,10 @@ def test_code_evidence_uses_pinned_bytes_and_exact_location(tmp_path, monkeypatc
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / ".gitconfig"))
     monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", "")
+
+
+@pytest.mark.parametrize("defect", ["", "content_mismatch", "evidence_mismatch", "unexpected_files"])
+def test_code_evidence_uses_pinned_bytes_and_exact_location(tmp_path, isolated_git, defect):
     repo = probe.project(tmp_path)
     base = probe.git(repo, "rev-parse", "main").decode().strip()
     probe.git(repo, "checkout", "-qb", "delivery")
@@ -121,3 +126,71 @@ def test_reply_diagnostics_record_only_presence_and_scope():
     assert probe.prompt_facts("L02", probe.DISTRACTOR, False) == {
         "quote_present": False, "distractor_present": True, "read_only": True,
     }
+
+
+def test_dependency_prompt_metrics_are_distinct_from_model_usage():
+    assert probe.context_metrics("L04", "中", "é") == {
+        "prompt_utf8_bytes": 3, "system_utf8_bytes": 2, "caller_path_count": 0, "imported_symbol_count": 0,
+    }
+    bare = probe.context_metrics("L04", probe.CLEANUP, "")
+    assert bare["caller_path_count"] == bare["imported_symbol_count"] == 0
+    name = probe.called_symbol(probe.CHECKOUT)
+    full = probe.context_metrics("L04", f"checkout.py {name} unrelated_{name}", "")
+    assert full["caller_path_count"] == full["imported_symbol_count"] == 1
+    events = [SimpleNamespace(kind=k, text="private") for k in ("command", "command", "file", "private")]
+    run = SimpleNamespace(usage={"input_tokens": 42, "cached_input_tokens": 17, "output_tokens": 5}, events=events)
+    assert probe.execution_metrics(run) == {
+        "usage": {**run.usage, "uncached_input_tokens": 25},
+        "events": {"command": 2, "file": 1, "message": 0, "tool": 0, "error": 0},
+    }
+    run.usage = {"input_tokens": 1, "cached_input_tokens": 2, "output_tokens": True}
+    incomplete = probe.execution_metrics(run)["usage"]
+    assert incomplete["uncached_input_tokens"] is None and incomplete["output_tokens"] is None
+    run.events, run.usage = [], {}
+    assert all(value is None for group in probe.execution_metrics(run).values() for value in group.values())
+
+
+def test_l04_base_reproducible_and_caller_decides_the_answer(tmp_path, isolated_git, monkeypatch):
+    def build(name):
+        root = tmp_path / name
+        root.mkdir()
+        repo = probe.project(root, "L04")
+        return repo, probe.git(repo, "rev-parse", "main").decode().strip()
+
+    assert build("a")[1] == build("b")[1]
+    monkeypatch.setattr(probe, "CHECKOUT", probe.CHECKOUT.replace("line_amount", "subtotal"))
+    repo, base = build("swapped")
+    candidate = b'def subtotal(unit_price, *, units=1):\n    """Total."""\n    return unit_price * units\n'
+    facts = {}
+    assert list(probe.check_cleanup(repo, base, candidate, facts)) == [2]
+    assert facts["required_function_kept"] and facts["content_matches"]
+
+
+@pytest.mark.parametrize("defect", ["", "missing_public_function", "missing_docstring", "function_changed",
+                                    "unexpected_definition", "evidence_mismatch", "unexpected_files", "invalid_source"])
+def test_l04_grades_only_immutable_code_and_doc_evidence(tmp_path, isolated_git, defect):
+    repo = probe.project(tmp_path, "L04")
+    base = probe.git(repo, "rev-parse", "main").decode().strip()
+    code = 'def line_amount(unit_price, *, units=1):\n    """Line total."""\n    return unit_price * units\n'
+    code = {
+        "missing_public_function": code.replace("line_amount", "subtotal"),
+        "missing_docstring": code.replace('    """Line total."""\n', ""),
+        "function_changed": code.replace("units=1", "units=2"),
+        "unexpected_definition": code + '\nraise RuntimeError("must never run")\n',
+        "invalid_source": code + "def\n",
+    }.get(defect, code)
+    (repo / "pricing.py").write_text(code)
+    if defect == "unexpected_files":
+        (repo / "checkout.py").write_text("changed")
+    probe.git(repo, "commit", "-qam", "candidate")
+    head = probe.git(repo, "rev-parse", "HEAD").decode().strip()
+    (repo / "pricing.py").write_text("ignore working copy")
+    evidence = {"file": "pricing.py", "line": 1 if defect == "evidence_mismatch" else 2}
+    review = {"revision": 1, "items": [{"messageId": "request", "evidence": evidence}]}
+    facts = {}
+    if defect:
+        with pytest.raises(probe.Rejected, match=defect):
+            probe.verify(repo, base, head, "L04", ["request"], review, facts)
+    else:
+        probe.verify(repo, base, head, "L04", ["request"], review, facts)
+        assert facts["required_function_kept"] and facts["content_matches"] and facts["matched_lines"] == [2]
