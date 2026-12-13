@@ -228,10 +228,11 @@ STAFF: Dict[str, tuple] = {
     "external-codex-control": (OWNER, "接着所有者原来的 Codex 会话写"),
     "channel-codex": (OWNER, "频道里点名项目时建的 Codex 线程回执（所有者私有）"),
     "approval-key.json": (MACHINE, "旧版留下的审批密钥"),
-    # 一个文件里记着所有者的和成员的，要逐条拆（留给后面的 PR）
-    "routines.json": (MIXED, "例行工作：所有者建的（没有发起人）和成员建的记在一起"),
-    "proposals.json": (MIXED, "待所有者批准的提议：所有者私聊里提的和成员发起的记在一起"),
-    "cli_sessions.json": (MIXED, "本机 Claude Code agent 的会话：按「agent + 发起的人」各一份"),
+    # 一个文件里记着所有者的和成员的，逐条拆（见 owner_routines、owner_cli_sessions）
+    "routines.json": (ROWS, "例行工作：所有者建的（没有发起人）带走，成员建的留下"),
+    "cli_sessions.json": (ROWS, "本机 Claude Code agent 的会话指针：所有者的带走，成员的留下"),
+    "proposals.json": (MIXED, "agent 与岗位的批准记录：每条带摘要、有进行中的状态，团队的 agent 靠它成立；"
+                              "所有者私聊里提的和成员发起的记在一起，不能按行删，留给第 5 步定"),
 }
 
 CATALOG: Dict[str, tuple] = {
@@ -481,6 +482,69 @@ def owner_context_proposals(state: Path) -> Dict[str, Any]:
     return found
 
 
+_UNREADABLE = object()
+
+
+def _staff_json(state: Path, name: str, what: str) -> Any:
+    """读 ``staff/<name>``：没有返回 None，读不了返回 ``_UNREADABLE``；目录或文件被换成链接直接拒绝。"""
+    path = state / "staff" / name
+    if (state / "staff").is_symlink() or path.is_symlink():
+        raise PrivateSpaceError(f"{what}被换成了链接，不导出")
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _UNREADABLE
+
+
+def owner_routines(state: Path) -> Dict[str, Any]:
+    """例行工作逐条归类：没有发起人的是所有者建的，带走；发起人是成员的留下；发起人写坏的列进 ``unsure``。"""
+    found: Dict[str, Any] = {"records": [], "stays": 0, "unsure": []}
+    value = _staff_json(state, "routines.json", "例行工作")
+    if value is None:
+        return found
+    routines = value.get("routines") if isinstance(value, dict) else None
+    if not isinstance(routines, list):
+        found["unsure"].append("staff/routines.json")
+        return found
+    for item in routines:
+        initiator = item.get("initiator") if isinstance(item, dict) else ""
+        if not isinstance(item, dict) or not (initiator is None or is_member_id(initiator)):
+            found["unsure"].append(f"staff/routines.json#{item.get('id') if isinstance(item, dict) else '?'}")
+        elif initiator is None:
+            found["records"].append(item)
+        else:
+            found["stays"] += 1
+    return found
+
+
+_CLI_OWNER = "owner"                # cli_sessions.owner_key：所有者是 owner，成员是 member:<id>
+
+
+def owner_cli_sessions(state: Path) -> Dict[str, Any]:
+    """本机 Claude Code agent 的会话指针逐条归类：键是 ``<agent>\\0<发起人>``。所有者的带走，成员的留下，
+    认不出的列进 ``unsure``。会话正文在 CLI 自己的目录里（家外面），这里只有指针。"""
+    found: Dict[str, Any] = {"records": {}, "stays": 0, "unsure": []}
+    value = _staff_json(state, "cli_sessions.json", "Claude Code 会话")
+    if value is None:
+        return found
+    if not isinstance(value, dict):
+        found["unsure"].append("staff/cli_sessions.json")
+        return found
+    for key, item in value.items():
+        agent, sep, who = key.partition("\0")
+        if not sep or not agent:
+            found["unsure"].append(f"staff/cli_sessions.json#{agent or '?'}")
+        elif who == _CLI_OWNER:
+            found["records"][key] = item
+        elif who.startswith("member:") and is_member_id(who[len("member:"):]):
+            found["stays"] += 1
+        else:
+            found["unsure"].append(f"staff/cli_sessions.json#{agent}")
+    return found
+
+
 _CALENDAR_OWNER = "owner"           # private_calendar.PrivateCalendar 给所有者记的 principal
 
 
@@ -621,6 +685,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     attachments = owner_dm_attachments(state, {talk["channel"] for talk in dms})
     files += attachments["files"]
     proposals = owner_context_proposals(state)
+    routines = owner_routines(state)
+    cli_sessions = owner_cli_sessions(state)
     owner_id = workspace_owner_id(root)
     calendar = owner_calendar(state)
     avatar = owner_avatar(state, owner_id)
@@ -635,12 +701,14 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
                        "attachments": len(attachments["records"])},
         "tasks": {"owner": len(tasks["records"]), "member": tasks[MEMBER], "team": tasks[TEAM]},
         "context_proposals": len(proposals["records"]),
+        "routines": len(routines["records"]), "cli_sessions": len(cli_sessions["records"]),
         "calendar": {"events": len(calendar["events"]), "exceptions": len(calendar["exceptions"])},
         "avatar": bool(avatar["files"]),
         "preferences": preferences["person"] is not None or bool(preferences["handles"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
                          "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"],
                          "context_proposals_unsure": proposals["unsure"],
+                         "routines_unsure": routines["unsure"], "cli_sessions_unsure": cli_sessions["unsure"],
                          "calendar_unsure": calendar["unsure"], "avatars_unsure": avatar["unsure"],
                          "preferences_unsure": preferences["unsure"]},
     }
@@ -649,6 +717,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
             _add_json(archive, "manifest.json", manifest)
             _add_json(archive, "person-dms.json", {"conversations": dms, "attachments": attachments["records"]})
             _add_json(archive, "context-proposals.json", {"proposals": proposals["records"]})
+            _add_json(archive, "routines.json", {"routines": routines["records"]})
+            _add_json(archive, "cli-sessions.json", {"sessions": cli_sessions["records"]})
             _add_json(archive, "calendar.json", {"events": calendar["events"], "exceptions": calendar["exceptions"]})
             _add_json(archive, "preferences.json", {"person": preferences["person"], "handles": preferences["handles"]})
             for path in files:

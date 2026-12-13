@@ -79,8 +79,9 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     result = export_owner_space(str(tmp_path), str(out))
     assert _names(out) == [".vortoone/memory/repo.md", ".vortoone/sessions.db",
-                           ".vortoone/web_sessions/sid-1.json", "calendar.json", "context-proposals.json",
-                           "manifest.json", "person-dms.json", "preferences.json"]
+                           ".vortoone/web_sessions/sid-1.json", "calendar.json", "cli-sessions.json",
+                           "context-proposals.json", "manifest.json", "person-dms.json", "preferences.json",
+                           "routines.json"]
     with tarfile.open(out) as archive:
         manifest = json.loads(archive.extractfile("manifest.json").read())
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
@@ -277,5 +278,47 @@ def test_the_owners_codex_sessions_leave_and_the_agent_registry_stays(tmp_path):
     assert not any(name.startswith(".vortoone/staff/") and "personal-codex" not in name for name in names)
     found = inventory(str(tmp_path))
     assert {"staff/members.json", "staff/roles.json", "staff/notes-dept-daily.json"} <= set(found[TEAM])
-    assert "staff/routines.json" in manifest["not_included"]["mixed"]
+    assert "staff/proposals.json" not in manifest["not_included"]["mixed"]       # 这里没写这个文件
     assert manifest["not_included"]["unclassified"] == ["staff/brand-new.json"]
+
+
+def _routine(rid, **extra):
+    return {"id": rid, "name": rid, "member": "agent-1", "prompt": "p", **extra}
+
+
+def test_the_owners_routines_and_claude_code_sessions_leave_row_by_row(tmp_path):
+    state = _home(tmp_path)
+    staff = state / "staff"
+    staff.mkdir()
+    member = "m_" + "a" * 12
+    (staff / "routines.json").write_text(json.dumps({"version": 1, "routines": [
+        _routine("r-owner"), _routine("r-member", initiator=member), _routine("r-bad", initiator="nobody")]}))
+    (staff / "cli_sessions.json").write_text(json.dumps({
+        "agent-1\0owner": {"id": "owner-session"}, f"agent-1\0member:{member}": {"id": "member-session"},
+        "agent-1\0someone": {"id": "?"}, "no-separator": {}}))
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    with tarfile.open(out) as archive:
+        routines = json.loads(archive.extractfile("routines.json").read())["routines"]
+        sessions = json.loads(archive.extractfile("cli-sessions.json").read())["sessions"]
+    assert [item["id"] for item in routines] == ["r-owner"]
+    assert sessions == {"agent-1\0owner": {"id": "owner-session"}}
+    assert manifest["routines"] == 1 and manifest["cli_sessions"] == 1
+    assert manifest["not_included"]["routines_unsure"] == ["staff/routines.json#r-bad"]
+    assert manifest["not_included"]["cli_sessions_unsure"] == ["staff/cli_sessions.json#agent-1",
+                                                               "staff/cli_sessions.json#no-separator"]
+    assert ".vortoone/staff/routines.json" not in _names(out)
+    assert classify_entry("staff", "routines.json") == ROWS and classify_entry("staff", "proposals.json") == MIXED
+
+
+def test_unreadable_or_linked_staff_rows_are_not_guessed(tmp_path):
+    state = _home(tmp_path)
+    (state / "staff").mkdir()
+    (state / "staff" / "routines.json").write_text("{broken")
+    (state / "staff" / "cli_sessions.json").write_text("[]")
+    assert space.owner_routines(state)["unsure"] == ["staff/routines.json"]
+    assert space.owner_cli_sessions(state)["unsure"] == ["staff/cli_sessions.json"]
+    (state / "staff" / "routines.json").unlink()
+    (state / "staff" / "routines.json").symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(PrivateSpaceError):
+        space.owner_routines(state)
