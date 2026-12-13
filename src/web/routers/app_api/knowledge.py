@@ -23,6 +23,7 @@ from src.workflow.members.registry import MemberRegistry
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, WikiError
 from ._common import (
+    _via_bridge,
     _admin,
     _body,
     _EMPTY,
@@ -770,7 +771,8 @@ async def _wiki_call(request, org_id, action, *, listing=False, source=None, rea
 
     try:
         raw = await read_body(request) if read_body is not None else None
-        return await asyncio.to_thread(execute)
+        bridged = _via_bridge(request)          # 经手机桥来的成员不按「管理设置」管 Wiki（ADR-039 P4）
+        return await asyncio.to_thread(app_members.without_member_admin, bridged, execute)
     except WikiError as error:
         return _error(error.status, error.code, str(error))
     except Missing:
@@ -801,12 +803,13 @@ async def search_wiki(org_id: str, request: Request, q: str = ""):
     return await _wiki_call(request, org_id, lambda wiki: wiki.search(q))
 
 
-@router.get(_WIKI + "/folder-audience")
+@router.get(_WIKI + "/folder-audience", member=member_auth.ALLOW)
 async def wiki_folder_audience(org_id: str, request: Request, folder: str = ""):
     return await _wiki_call(request, org_id, lambda wiki: wiki.folder_audience(folder))
 
 
-@router.put(_WIKI + "/folder-audience")
+@router.put(_WIKI + "/folder-audience", member=member_auth.ALLOW,
+            route_class_override=_admin("space.edit_settings", "wiki.changed"))
 async def narrow_wiki_folder_audience(org_id: str, body: Dict[str, Any], request: Request):
     def run(wiki):
         result = wiki.narrow_folder_audience(body)
@@ -1007,7 +1010,8 @@ async def change_wiki_page(org_id: str, slug: str, body: Dict[str, Any], request
     return await _wiki_call(request, org_id, lambda wiki: wiki.change(slug, attribute, value))
 
 
-@router.put(_WIKI + "/pages/{slug}/audience")
+@router.put(_WIKI + "/pages/{slug}/audience", member=member_auth.ALLOW,
+            route_class_override=_admin("space.edit_settings", "wiki.changed"))
 async def narrow_wiki_audience(org_id: str, slug: str, body: Dict[str, Any], request: Request):
     def run(wiki):
         result = wiki.narrow_audience(slug, body)
