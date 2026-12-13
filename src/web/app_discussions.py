@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.agents.principal import MEMBER, OWNER, Principal
 from src.agents.team_tools import TeamGrant
 from src.web import app_channels
+from src.web import app_members
 from src.web import app_views as views
 
 log = logging.getLogger(__name__)
@@ -730,8 +731,10 @@ def _transcript(root: str, row: Dict[str, Any]) -> str:
 
 # ── 卡片：看、停止、拍板、退回 ────────────────────────────────────────────
 
-def _may_decide(actor, row: Dict[str, Any]) -> bool:
-    return actor.is_owner or (row["initiator_kind"] == "member" and actor.is_member and actor.id == row["initiator"])
+def _may_decide(root: str, actor, row: Dict[str, Any]) -> bool:
+    """所有者、有批准权限的人（ADR-039 决定 6），或发起这次研讨的成员。"""
+    started = row["initiator_kind"] == "member" and actor.is_member and actor.id == row["initiator"]
+    return started or app_members.may_approve(root, actor)
 
 
 def view(root: str, service, actor, channel_id: str, discussion_id: str) -> Dict[str, Any]:
@@ -754,8 +757,8 @@ def view(root: str, service, actor, channel_id: str, discussion_id: str) -> Dict
              "choice": row.get("choice"), "note": row.get("note"), "reason": row.get("reason"),
              "decidedBy": row.get("decided_by"), "decidedAt": row.get("decided_at"), "createdAt": row["created"],
              "running": [{"handle": step["staff"], "stage": step["stage"]} for step in steps if step["state"] == "running"],
-             "canStop": row["state"] in open_states and _may_decide(actor, row),
-             "canDecide": row["state"] == "deciding" and _may_decide(actor, row)}
+             "canStop": row["state"] in open_states and _may_decide(root, actor, row),
+             "canDecide": row["state"] == "deciding" and _may_decide(root, actor, row)}
     return shown
 
 
@@ -766,8 +769,8 @@ def stop(root: str, service, actor, channel_id: str, discussion_id: str) -> Dict
     service.card(actor, channel_id)
     if row["channel"] != channel_id:
         raise Missing("没有这次研讨")
-    if not _may_decide(actor, row):
-        raise Refused("只有所有者和发起研讨的人能停止")
+    if not _may_decide(root, actor, row):
+        raise Refused("只有所有者、有批准权限的人和发起研讨的人能停止")
     if not store.stop(discussion_id, person=actor.id, reason="发起人或所有者停止了研讨"):
         raise ValueError("这次研讨已经结束了")
     service.post(actor, channel_id, "【研讨已停止】还在做的那一步做完也不会再贴出来。", thread=row["thread"],
@@ -792,8 +795,8 @@ def decide(root: str, service, actor, channel_id: str, discussion_id: str, optio
     service.card(actor, channel_id)
     if row["channel"] != channel_id:
         raise Missing("没有这次研讨")
-    if not _may_decide(actor, row):
-        raise Refused("只有所有者和发起研讨的人能拍板")
+    if not _may_decide(root, actor, row):
+        raise Refused("只有所有者、有批准权限的人和发起研讨的人能拍板")
     if row["state"] != "deciding" or not row.get("memo"):
         raise ValueError("这次研讨现在不等拍板")
     options = row["memo"]["options"]
@@ -837,8 +840,8 @@ def send_back(root: str, service, actor, channel_id: str, discussion_id: str, no
     service.card(actor, channel_id)
     if row["channel"] != channel_id:
         raise Missing("没有这次研讨")
-    if not _may_decide(actor, row):
-        raise Refused("只有所有者和发起研讨的人能退回")
+    if not _may_decide(root, actor, row):
+        raise Refused("只有所有者、有批准权限的人和发起研讨的人能退回")
     note = str(note or "").strip()
     if not note:
         raise ValueError("退回要写理由")

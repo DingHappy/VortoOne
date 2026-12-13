@@ -161,14 +161,19 @@ def _manager(request: Request, root: str, item: str):
     return who if _member_may(request, root, who, item) else None
 
 
+def _via_bridge(request: Request) -> bool:
+    if request.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        return resolve_mobile_v2_bridge(request) is not None
+    return False
+
+
 def _member_may(request: Request, root: str, who, item: str) -> bool:
     """成员能不能做这项管理动作：持有权限项，而且不是经手机桥来的（ADR-039 P4：手机上的管理员先只读）。
 
     手机桥按路径放行、不分方法，像空间本身的路径读写同一个地址；所以只靠「不在桥的白名单里」不够，这里再拦一道。"""
-    if request.headers.get("x-vortoone-mobile-relay"):
-        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
-        if resolve_mobile_v2_bridge(request) is not None:
-            return False
+    if _via_bridge(request):
+        return False
     return app_members.may(root, who, item)
 
 
@@ -447,8 +452,10 @@ async def _team_call(request, org_id, action, *, channel_id=None, empty_listing=
         if empty_listing is not None and not views.owner_connection():
             return empty_listing
         return _error(403, "owner_proof_required", "团队频道需要已认证的同源会话")
+    bridged = _via_bridge(request)          # 频道里的拍板与验收按 app_members.may_approve 判，经手机桥来的成员不认
     try:
-        return await asyncio.to_thread(lambda: action(app_channels.channels(root), actor))
+        return await asyncio.to_thread(lambda: app_members.without_member_admin(
+            bridged, lambda: action(app_channels.channels(root), actor)))
     except (Refused, PermissionError) as error:
         return _error(403, "forbidden", str(error))
     except (Missing, LookupError) as error:

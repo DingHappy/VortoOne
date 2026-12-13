@@ -104,9 +104,6 @@
  "src/web/app_discussions.py::_channel_agents": {
   "is_owner": 1
  },
- "src/web/app_discussions.py::_may_decide": {
-  "is_owner": 1
- },
  "src/web/app_discussions.py::decide": {
   "is_owner": 1
  },
@@ -190,29 +187,8 @@
  "src/web/app_review_queue.py::_memory_root": {
   "is_owner": 1
  },
- "src/web/app_specs.py::_pending_change": {
-  "is_owner": 1
- },
- "src/web/app_specs.py::approve": {
-  "is_owner": 1
- },
- "src/web/app_specs.py::reject": {
-  "is_owner": 1
- },
- "src/web/app_specs.py::view": {
-  "is_owner": 1
- },
- "src/web/app_specs.py::view_change": {
-  "is_owner": 1
- },
  "src/web/app_staff.py::owner_proof": {
   "owner_compare": 1
- },
- "src/web/app_verdicts.py::_pending": {
-  "is_owner": 1
- },
- "src/web/app_verdicts.py::view": {
-  "is_owner": 2
  },
  "src/web/app_views.py::_artifact": {
   "owner_connection": 1

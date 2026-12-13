@@ -15317,6 +15317,10 @@
         "requested": "请求了",
         "delivered": "提供了",
         "declined": "拒绝了",
+        "approved": "批准了",
+        "rejected": "退回了",
+        "accepted": "验收了",
+        "forwarded": "转交了",
         "expired": "让其过期：",
         "canceled": "取消了",
         "sent": "发送了",
@@ -15361,6 +15365,8 @@
         "invitation": "一个邀请",
         "role": "一个身份组",
         "credential": "一个 AI 密钥",
+        "spec": "一份规格书",
+        "delivery": "一次交付",
         "vault": "Vault",
         "other": "工作区"
       }

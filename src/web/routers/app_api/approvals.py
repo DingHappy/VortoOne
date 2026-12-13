@@ -22,6 +22,7 @@ from src.web import app_board, app_covers, app_members, app_staff, member_auth
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import MemberRegistry, Refused, is_member_id
 from ._common import (
+    _admin,
     _APPROVAL_BROWSER_PREVIEW,
     _NEEDS_OWNER,
     _NOT_MEMBER,
@@ -1326,7 +1327,8 @@ async def _after_spec(request: Request, org_id: str, channel_id: str, result):
     return JSONResponse(shown, headers={"Cache-Control": "no-store"})
 
 
-@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/approve")
+@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/approve", member=member_auth.ALLOW_SPEC_CARD,
+             route_class_override=_admin("roles.approve", "spec.approved"))
 async def approve_channel_spec_card(org_id: str, channel_id: str, card_id: str, body: _SpecApprove,
                                     request: Request):
     from src.web import app_specs
@@ -1336,7 +1338,8 @@ async def approve_channel_spec_card(org_id: str, channel_id: str, card_id: str, 
     return await _after_spec(request, org_id, channel_id, result)
 
 
-@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/reject")
+@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/reject", member=member_auth.ALLOW_SPEC_CARD,
+             route_class_override=_admin("roles.approve", "spec.rejected"))
 async def reject_channel_spec_card(org_id: str, channel_id: str, card_id: str, body: _SpecReject,
                                    request: Request):
     from src.web import app_specs
@@ -1367,7 +1370,8 @@ async def channel_spec_change(org_id: str, channel_id: str, change_id: str, requ
                                           app_specs.view_change(root, service, actor, channel_id, change_id)))
 
 
-@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/forward")
+@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/forward", member=member_auth.ALLOW_SPEC_CHANGE,
+             route_class_override=_admin("roles.approve", "spec.change_forwarded"))
 async def forward_channel_spec_change(org_id: str, channel_id: str, change_id: str, request: Request):
     from src.web import app_specs
     root = _pkg()._root(org_id)
@@ -1376,7 +1380,8 @@ async def forward_channel_spec_change(org_id: str, channel_id: str, change_id: s
     return await _after_spec(request, org_id, channel_id, result)
 
 
-@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/decline")
+@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/decline", member=member_auth.ALLOW_SPEC_CHANGE,
+             route_class_override=_admin("roles.approve", "spec.change_declined"))
 async def decline_channel_spec_change(org_id: str, channel_id: str, change_id: str, body: _SpecDecline,
                                       request: Request):
     from src.web import app_specs
@@ -1451,7 +1456,8 @@ async def channel_verdict(org_id: str, channel_id: str, verdict_id: str, request
                                            app_verdicts.view(root, service, actor, channel_id, verdict_id)))
 
 
-@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/accept")
+@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/accept", member=member_auth.ALLOW_VERDICT,
+             route_class_override=_admin("roles.approve", "delivery.accepted"))
 async def accept_channel_verdict(org_id: str, channel_id: str, verdict_id: str, request: Request):
     from src.web import app_verdicts
     root = _pkg()._root(org_id)
@@ -1460,7 +1466,8 @@ async def accept_channel_verdict(org_id: str, channel_id: str, verdict_id: str, 
     return await _after_spec(request, org_id, channel_id, result)
 
 
-@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/send-back")
+@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/send-back", member=member_auth.ALLOW_VERDICT,
+             route_class_override=_admin("roles.approve", "delivery.rejected"))
 async def send_back_channel_verdict(org_id: str, channel_id: str, verdict_id: str, body: _VerdictSendBack,
                                     request: Request):
     from src.web import app_verdicts
