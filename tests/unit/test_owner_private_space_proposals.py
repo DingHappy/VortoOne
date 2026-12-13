@@ -74,3 +74,11 @@ def test_a_linked_proposal_file_stops_the_export(tmp_path):
     with pytest.raises(PrivateSpaceError, match="链接"):
         export_owner_space(str(tmp_path), str(tmp_path / "out.tar.gz"))
     assert not (tmp_path / "out.tar.gz").exists()
+
+
+def test_clearing_removes_only_the_proposals_from_the_owners_private_conversation(tmp_path):
+    _proposals(tmp_path)
+    result = space.clear_owner_space(str(tmp_path))
+    assert result["rows"]["context_proposals"] == 1
+    left = [item["title"] for item in ContextProposals(str(tmp_path)).list()]           # 照常读得出来
+    assert sorted(left) == ["成员发起的", "频道里来的"]

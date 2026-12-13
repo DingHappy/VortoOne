@@ -96,3 +96,29 @@ def test_nothing_is_cleared_through_a_linked_parent(tmp_path):
     with pytest.raises(PrivateSpaceError):
         clear_owner_space(str(tmp_path))
     assert (elsewhere / "notices.jsonl").exists() and (state / "web_sessions").exists()
+
+
+def test_clearing_removes_the_owners_rows_from_staff_files_and_the_assistant_settings(tmp_path):
+    state = _home(tmp_path)
+    member = "m_" + "a" * 12
+    (state / "staff" / "routines.json").write_text(json.dumps({"version": 1, "revision": 3, "routines": [
+        {"id": "r-owner"}, {"id": "r-member", "initiator": member}]}))
+    (state / "staff" / "cli_sessions.json").write_text(json.dumps({
+        "agent-1\0owner": {"id": "s1"}, f"agent-1\0member:{member}": {"id": "s2"}}))
+    (state / "assistant.json").write_text(json.dumps({"name": "小助", "model": "m", "shareChannelContext": True}))
+    result = clear_owner_space(str(tmp_path))
+    assert result["rows"]["routines"] == 1 and result["rows"]["cli_sessions"] == 1
+    routines = json.loads((state / "staff" / "routines.json").read_text())
+    assert routines["routines"] == [{"id": "r-member", "initiator": member}] and routines["revision"] == 3
+    assert json.loads((state / "staff" / "cli_sessions.json").read_text()) == {f"agent-1\0member:{member}": {"id": "s2"}}
+    assert json.loads((state / "assistant.json").read_text()) == {"shareChannelContext": True}   # 团队开关留下
+
+
+def test_nothing_is_cleared_while_a_row_cannot_be_placed(tmp_path):
+    state = _home(tmp_path)
+    (state / "staff" / "routines.json").write_text(json.dumps({"routines": [{"id": "r-bad", "initiator": "?"}]}))
+    (state / "assistant.json").write_text(json.dumps({"name": "小助"}))
+    with pytest.raises(PrivateSpaceError):
+        clear_owner_space(str(tmp_path))
+    assert json.loads((state / "assistant.json").read_text()) == {"name": "小助"}
+    assert (state / "web_sessions" / "sid-1.json").exists()

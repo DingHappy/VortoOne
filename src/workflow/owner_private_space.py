@@ -848,8 +848,15 @@ def _unsure(root: str, state: Path) -> List[str]:
     present = inventory(root)
     found = list(present[MIXED]) + list(present["unclassified"])
     found += owner_tasks(state)["unsure"] + owner_voice(state)["unsure"]
-    found += owner_avatar(state, workspace_owner_id(root))["unsure"]
-    return found
+    owner_id = workspace_owner_id(root)
+    found += owner_avatar(state, owner_id)["unsure"] + owner_preferences(state, owner_id)["unsure"]
+    found += owner_context_proposals(state)["unsure"] + owner_calendar(state)["unsure"]
+    found += owner_routines(state)["unsure"] + owner_cli_sessions(state)["unsure"] + owner_assistant(state)["unsure"]
+    try:
+        channels = {talk["channel"] for talk in owner_person_dms(state)}
+    except sqlite3.Error:
+        return found + ["members/channel-messages.sqlite3"]
+    return found + owner_dm_attachments(state, channels)["unsure"]
 
 
 def _whole_entries(state: Path) -> List[str]:
@@ -887,6 +894,7 @@ def _clear(root: str) -> Dict[str, Any]:
     outside = [path.relative_to(state).as_posix() for path in targets if not _inside(state, path)]
     if outside:
         raise PrivateSpaceError("要删的东西有一层是链接，确定不了删的是家里的：" + "、".join(outside[:10]))
+    rows_cleared = _clear_rows(root, state)
     for path in targets:
         if os.path.lexists(path):
             _remove(path)
@@ -895,7 +903,106 @@ def _clear(root: str) -> Dict[str, Any]:
         folder = outputs / path.name[:-5]
         if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
             folder.rmdir()
-    return {"entries": entries, "files": len(rows)}
+    return {"entries": entries, "files": len(rows), "rows": rows_cleared}
+
+
+def _rewrite_json(path: Path, value: Any) -> None:
+    """原地换掉一个 JSON 文件：同目录临时文件写好再替换，权限不变。"""
+    mode = path.stat().st_mode & 0o777
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.clear.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=1)
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _clear_rows(root: str, state: Path) -> Dict[str, int]:
+    """共用文件里所有者的那几条删掉，别人的原样留下。前面已经确认过没有拿不准的。"""
+    owner_id = workspace_owner_id(root)
+    cleared: Dict[str, int] = {}
+
+    channels = sorted({talk["channel"] for talk in owner_person_dms(state)})
+    attachments = owner_dm_attachments(state, set(channels))
+    if channels:
+        with closing(sqlite3.connect(state / "members" / "channel-messages.sqlite3")) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")       # 表情、置顶、共识跟着消息一起删
+            with conn:
+                for channel in channels:
+                    for table in ("messages", "read_markers", "channel_mutes", "person_direct_messages"):
+                        conn.execute(f"DELETE FROM {table} WHERE channel = ?", (channel,))
+    cleared["person_dms"] = len(channels)
+    if attachments["records"]:
+        index = state / "members" / "channel_attachments" / "index.json"
+        value = _load_json(index)
+        for record in attachments["records"]:
+            value["items"].pop(record["id"], None)
+        _rewrite_json(index, value)
+        for path in attachments["files"]:
+            path.unlink()
+    cleared["attachments"] = len(attachments["records"])
+
+    proposals = owner_context_proposals(state)["records"]
+    if proposals:
+        path = state / "members" / "context_proposals.json"
+        value = _load_json(path)
+        value["proposals"] = [item for item in value["proposals"] if item not in proposals]   # 按整条记录比对
+        _rewrite_json(path, value)
+    cleared["context_proposals"] = len(proposals)
+
+    calendar = owner_calendar(state)
+    if calendar["events"] or calendar["exceptions"]:
+        with closing(sqlite3.connect(state / "calendar.sqlite3")) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            with conn:
+                conn.execute("DELETE FROM series_exceptions WHERE principal = ?", (_CALENDAR_OWNER,))
+                conn.execute("DELETE FROM events WHERE principal = ?", (_CALENDAR_OWNER,))
+    cleared["calendar_events"] = len(calendar["events"])
+
+    preferences = owner_preferences(state, owner_id)
+    if preferences["person"] is not None or preferences["handles"]:
+        path = state / "app_prefs.json"
+        value = _load_json(path)
+        value["people"].pop(owner_id, None)
+        for handle in preferences["handles"]:
+            value["handleOwners"].pop(handle, None)
+        _rewrite_json(path, value)
+    cleared["preferences"] = int(preferences["person"] is not None) + len(preferences["handles"])
+
+    routines = owner_routines(state)["records"]
+    if routines:
+        path = state / "staff" / "routines.json"
+        value = _load_json(path)
+        mine = {item["id"] for item in routines}
+        value["routines"] = [item for item in value["routines"] if item.get("id") not in mine]
+        _rewrite_json(path, value)
+    cleared["routines"] = len(routines)
+
+    sessions = owner_cli_sessions(state)["records"]
+    if sessions:
+        path = state / "staff" / "cli_sessions.json"
+        value = _load_json(path)
+        for key in sessions:
+            value.pop(key, None)
+        _rewrite_json(path, value)
+    cleared["cli_sessions"] = len(sessions)
+
+    settings = owner_assistant(state)["settings"]
+    if settings:
+        path = state / "assistant.json"
+        value = _load_json(path)
+        for key in settings:
+            value.pop(key, None)
+        _rewrite_json(path, value)
+    cleared["assistant_settings"] = len(settings)
+    return cleared
 
 
 def clear_owner_space(root: str) -> Dict[str, Any]:
