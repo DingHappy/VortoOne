@@ -154,7 +154,12 @@ def test_l04_base_reproducible_and_caller_decides_the_answer(tmp_path, isolated_
     def build(name):
         root = tmp_path / name
         root.mkdir()
+        # Each project writes its synthetic identity under its own child HOME.
+        monkeypatch.setenv("HOME", str(root))
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(root / ".gitconfig"))
         repo = probe.project(root, "L04")
+        identity = probe.git(repo, "show", "-s", "--format=%ae %ce", "main").strip()
+        assert identity == b"tester@example.invalid tester@example.invalid"
         return repo, probe.git(repo, "rev-parse", "main").decode().strip()
 
     assert build("a")[1] == build("b")[1]
