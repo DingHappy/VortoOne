@@ -132,8 +132,8 @@ def test_the_export_and_the_backups_are_kept_apart(team, capsys):
     assert OwnerAccount(team["root"]).profile()["email"] == FORMER
 
 
-def test_only_an_owner_email_invitation_can_reserve_a_member_id(team):
-    from src.agents.principal import MEMBER, OWNER, Principal
+def test_only_an_email_invitation_can_reserve_a_free_member_id(team):
+    from src.agents.principal import OWNER, Principal
     from src.utils.ids import workspace_owner_id
 
     root = team["root"]
@@ -146,8 +146,6 @@ def test_only_an_owner_email_invitation_can_reserve_a_member_id(team):
         registry.invite(owner, email="x@example.com", member_id="owner")        # 不是成员标识的样子
     with pytest.raises(ValueError):
         registry.invite(owner, email="x@example.com", member_id=member_id)      # 已经有人用了
-    with pytest.raises(ValueError):
-        registry.invite(Principal(MEMBER, member_id, root), email="x@example.com", member_id="m_" + "2" * 12)
 
 
 def test_rekeying_moves_pins_reactions_confirmations_and_the_owners_proxy(tmp_path):

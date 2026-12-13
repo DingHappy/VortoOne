@@ -702,12 +702,13 @@ class MemberRegistry:
         """发一份邀请，返回（邀请 id，令牌）。令牌只在这里出现一次，登记里只留它的摘要。
 
         写了 email 的邀请只有那个邮箱的账号能接受；同一个邮箱只留最新的一份邀请。
-        ``member_id`` 只给所有者转让用：给前任预留成员标识，他接受后频道里原来的发言归回他名下。"""
+        ``member_id`` 只给所有者转让（``owner-handover``，服务器本机命令）用：给前任预留成员标识，他接受后频道里
+        原来的发言归回他名下。网页与手机的邀请接口都不传它。"""
         address = login_name(email) if email else ""
         if type(days) is not int or not 1 <= days <= INVITE_DAYS_MAX:
             raise ValueError(f"邀请有效期是 1 到 {INVITE_DAYS_MAX} 天")
-        if member_id and not (address and actor.is_owner and is_member_id(member_id)):
-            raise ValueError("预留成员标识只给写了邮箱的所有者邀请")
+        if member_id and not (address and is_member_id(member_id)):
+            raise ValueError("预留成员标识只给写了邮箱的邀请")
         with self._change() as state:
             if member_id in state["members"]:
                 raise ValueError("成员标识已占用")
