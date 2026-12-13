@@ -62,6 +62,9 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
   if (query.isError || !query.data)
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   const { roles, cards, editable } = query.data;
+  // Who manages all agents changes the team agents' and channels' cards; a person's card is the owner's (ADR-038).
+  const edits = (kind: Subject["kind"]) =>
+    editable && (query.data.editableKinds ?? ["person", "agent", "channel"]).includes(kind);
   const sep = zh ? "、" : ", ";
   const titleOf = (id: TeamRoleId) => roles.find((r) => r.id === id)?.title ?? id;
   const handoffText = (card: TeamRoleCard) => card.handoff.map(titleOf).join(sep);
@@ -125,7 +128,7 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
             </span>
           )}
         </span>
-        {editable && (
+        {edits(subject.kind) && (
           <span className="ac-mediarow__end">
             <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditing(subject)}>
               {zh ? "编辑" : "Edit"}
@@ -202,7 +205,7 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
                   </span>
                 )}
               </span>
-              {editable && (
+              {edits("channel") && (
                 <span className="ac-mediarow__end">
                   <Button
                     size="sm"

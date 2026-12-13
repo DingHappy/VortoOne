@@ -1326,6 +1326,8 @@ export interface TeamCards {
   roles: TeamBuiltinRole[];
   cards: Record<string, TeamRoleCard | TeamChannelCard>;
   editable: boolean;
+  /** Whose cards this person may change (ADR-039): the owner all three, who manages all agents `agent` and `channel`. */
+  editableKinds?: Array<"person" | "agent" | "channel">;
 }
 
 export interface TeamCardSaved {

@@ -277,12 +277,19 @@ export function useWhen() {
 /** Rotinas: scheduled and event-driven agent tasks. */
 export function RoutinesPage() {
   const { org, me } = useOrg();
-  return org.role === "member" && org.memberRoutineProposals
-    ? <MemberRoutinesPage key={`${org.id}/${me.user.id}`} />
-    : <WorkspaceRoutinesPage />;
+  // Someone who manages routines also sees the ones members made, and runs, pauses or deletes them (ADR-039).
+  const [team, setTeam] = useState(false);
+  if (org.role !== "member" || !org.memberRoutineProposals) return <WorkspaceRoutinesPage />;
+  const manages = can(org, "manage_routines");
+  return manages && team ? (
+    <WorkspaceRoutinesPage key={`${org.id}/${me.user.id}/team`} onMine={() => setTeam(false)} />
+  ) : (
+    <MemberRoutinesPage key={`${org.id}/${me.user.id}`} onTeam={manages ? () => setTeam(true) : undefined} />
+  );
 }
 
-function WorkspaceRoutinesPage() {
+/** `onMine`: the team's routines, seen by someone who manages them; back to their own proposals from here. */
+function WorkspaceRoutinesPage({ onMine }: { onMine?: () => void } = {}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -298,8 +305,10 @@ function WorkspaceRoutinesPage() {
   // After the directory: who may create hangs on the agents they own.
   const noRoutines = routines.isSuccess && list.length === 0 && !dir.loading;
   const look = useRightHandLook();
-  // The server's rule: who manages routines, or an agent's owner for that agent.
-  const mayCreate = can(org, "manage_routines") || dir.agents.some((a) => a.ownerUserId === me.user.id);
+  // The server's rule: who manages routines, or an agent's owner for that agent. The team's list proposes from
+  // the page it came from.
+  const mayCreate =
+    !onMine && (can(org, "manage_routines") || dir.agents.some((a) => a.ownerUserId === me.user.id));
   const [agents, setAgents] = useState<string[]>([]);
   const copy = useFilterCopy();
   const agentOptions = useActorFilterOptions().filter((o) => o.value.startsWith("agent:"));
@@ -331,14 +340,14 @@ function WorkspaceRoutinesPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target instanceof Element ? e.target : null;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
+      if (!mayCreate || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
       if (el?.closest("input, textarea, [contenteditable], [role=dialog], [role=menu]")) return;
       e.preventDefault();
       setCreating(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [mayCreate]);
   const group = (title: string, rows: Routine[]) =>
     rows.length > 0 && (
       <section className="routines-group" aria-label={title}>
@@ -361,15 +370,19 @@ function WorkspaceRoutinesPage() {
     <div className="page routines">
       <div className="routines__main">
         <PageHeader
-          title={t("routines.title")}
-          meta={t("routines.subtitle")}
+          title={t(onMine ? "routines.team.title" : "routines.title")}
+          meta={t(onMine ? "routines.team.subtitle" : "routines.subtitle")}
           actions={
-            // The empty state takes over this button: one way in, in the middle of the page.
-            mayCreate &&
-            !noRoutines && (
-              <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
-                {t("routines.new")}
-              </Button>
+            onMine ? (
+              <Button onClick={onMine}>{t("routines.team.mine")}</Button>
+            ) : (
+              // The empty state takes over this button: one way in, in the middle of the page.
+              mayCreate &&
+              !noRoutines && (
+                <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                  {t("routines.new")}
+                </Button>
+              )
             )
           }
         />
@@ -384,7 +397,7 @@ function WorkspaceRoutinesPage() {
           <EmptyState
             size="page"
             agent={look}
-            title={t(mayCreate ? "routines.emptyTitle" : "routines.emptyViewerTitle")}
+            title={t(onMine ? "routines.team.emptyTitle" : mayCreate ? "routines.emptyTitle" : "routines.emptyViewerTitle")}
             actions={
               mayCreate && (
                 <>
@@ -396,7 +409,7 @@ function WorkspaceRoutinesPage() {
               )
             }
           >
-            {t(mayCreate ? "routines.empty" : "routines.emptyViewer")}
+            {t(onMine ? "routines.team.empty" : mayCreate ? "routines.empty" : "routines.emptyViewer")}
           </EmptyState>
         )}
         {list.length > 0 && (
@@ -704,6 +717,14 @@ function FixButton({ routine: r, fix, size = "sm" }: { routine: Routine; fix: Ro
   );
 }
 
+/**
+ * Changing what a routine does (name, prompt, schedule, its actions, a copy) is the owner's. Someone who manages
+ * routines (ADR-039) runs, stops, pauses, deletes and handles the webhook of the ones members made: `canManage`.
+ */
+function mayEdit(org: { role: string }, r: Routine): boolean {
+  return r.canManage && org.role === "owner";
+}
+
 function RoutineRow({
   routine: r,
   now,
@@ -718,6 +739,7 @@ function RoutineRow({
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
+  const { org } = useOrg();
   const actors = useActors();
   const toast = useToast();
   const controls = useRoutineControls(r);
@@ -785,11 +807,11 @@ function RoutineRow({
             run: () => openWidget(widget),
           },
         ] satisfies MenuEntry[])
-      : r.canManage
+      : mayEdit(org, r)
         ? ([{ kind: "item", id: "edit", label: t("routines.edit"), icon: "edit", run: onEdit }] satisfies MenuEntry[])
         : []),
     { kind: "item", id: "runs", label: t("routines.runs"), icon: "waiting", run: () => !selected && onOpen() },
-    ...(r.canManage && !widget
+    ...(mayEdit(org, r) && !widget
       ? ([
           {
             kind: "item",
@@ -1502,7 +1524,7 @@ function RoutineName({ routine: r, onSaved }: { routine: Routine; onSaved: () =>
   const name = sent.pending ?? r.name;
   const ref = useFocusAtEnd<HTMLInputElement>(draft !== null);
   const shown = (isWidgetRoutine(r) && r.widget?.title) || routineTitle({ name, prompt: r.prompt });
-  if (!r.canManage || isWidgetRoutine(r)) return <h1 className="issue-details__title">{shown}</h1>;
+  if (!mayEdit(org, r) || isWidgetRoutine(r)) return <h1 className="issue-details__title">{shown}</h1>;
   const save = () => {
     if (draft === null) return;
     const next = draft.trim();
@@ -1570,7 +1592,7 @@ function RoutinePrompt({ routine: r, onSaved }: { routine: Routine; onSaved: () 
         <p className="small muted">{t("routines.widgetFixed")}</p>
       </>
     );
-  if (!r.canManage) return <p className="routine-details__prompt">{prompt}</p>;
+  if (!mayEdit(org, r)) return <p className="routine-details__prompt">{prompt}</p>;
   const save = () => {
     // Past its limit it stays open, the line under it saying so: nothing is saved cut.
     if (draft === null || overLimit(draft, limit)) return;
@@ -1709,7 +1731,7 @@ function RoutineStrip({
   const [part, setPart] = useState<RoutinePart | null>(null);
   const manage = r.canManage;
   // A widget's routine is paused or resumed here; its agent, schedule and target change from its widget.
-  const edits = manage && !isWidgetRoutine(r);
+  const edits = mayEdit(org, r) && !isWidgetRoutine(r);
   const fired = hasFired(r);
   const agent = { type: "agent" as const, id: r.agentId };
   const update = (patch: RoutinePatch) =>
@@ -2175,7 +2197,7 @@ function HookMethods({ routine: r, methods }: { routine: Routine; methods: Routi
             key={m}
             id={`hook-method-${r.id}-${m}`}
             checked={methods.includes(m)}
-            disabled={save.isPending || (methods.length === 1 && methods.includes(m))}
+            disabled={save.isPending || !mayEdit(org, r) || (methods.length === 1 && methods.includes(m))}
             onCheckedChange={(on) => toggle(m, on)}
           >
             {m}
@@ -2807,7 +2829,7 @@ function OwnActions({
         {own.map((name) => (
           <li key={name} title={name}>
             {ownActionName(t, name)}
-            {routine?.canManage && (
+            {routine && mayEdit(org, routine) && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -2846,7 +2868,7 @@ function VaultKeys({ routine }: { routine: Routine }) {
         {keys.map((key) => (
           <li key={key}>
             <code>{key}</code>
-            {routine.canManage && (
+            {mayEdit(org, routine) && (
               <Button
                 variant="ghost"
                 size="sm"
