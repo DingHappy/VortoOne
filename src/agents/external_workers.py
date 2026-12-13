@@ -1087,12 +1087,13 @@ def personal_codex_models() -> list[PersonalCodexModel]:
             for slug, (label, efforts, default) in choices.items()]
 
 
-def _personal_codex_permissions(cwd: Path, home: Path, write: bool) -> list[str]:
+def _personal_codex_permissions(cwd: Path, home: Path, write: bool, runtime: Path | None = None) -> list[str]:
     scope = json.dumps(str(cwd), ensure_ascii=False)
     private = json.dumps(str(home), ensure_ascii=False)
     git_metadata = json.dumps(str(cwd / ".git"), ensure_ascii=False)
     access = "write" if write else "read"
-    filesystem = f'{{":minimal"="read",{scope}="{access}",{git_metadata}="read",{private}="deny"}}'
+    protected = f',{json.dumps(str(runtime), ensure_ascii=False)}="deny"' if runtime else ""
+    filesystem = f'{{":minimal"="read",{scope}="{access}",{git_metadata}="read",{private}="deny"{protected}}}'
     return ["-c", f'permissions.{_PERSONAL_CODEX_PROFILE}={{filesystem={filesystem},network={{enabled=false}}}}',
             # Codex splits override keys on dots even inside a quoted path.
             "-c", f'projects={{{scope}={{trust_level="untrusted"}}}}',
@@ -1192,14 +1193,15 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
                              persist_session: bool = False,
                              resume_session_id: str | None = None,
                              team_mcp: tuple | None = None,
-                             channel_stages: bool = False) -> WorkerRun:
+                             channel_stages: bool = False, work_profile=None) -> WorkerRun:
     """Run official Codex in a caller-authorized checkout or empty chat directory.
 
     team_mcp：(地址, 令牌, 放行的团队工具)，团队频道里给这一话题的团队工具（ADR-038）。只接
     ``http://127.0.0.1:<端口>/``；运行前先核对沙箱里的命令连不上这个端口，没通过就不跑。
 
     Persistent sessions are opt-in. The caller must authorize the previous
-    CLI-generated UUID and provide the original chat directory. Resume never starts a fresh chat.
+    CLI-generated UUID. A channel Work must supply its own sealed runtime and the
+    current verified disposable checkout. Resume never starts a fresh chat.
     """
     run, publish = _worker_run("codex", execution_ref, on_snapshot)
 
@@ -1241,7 +1243,15 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         selected = next((entry for entry in catalog if entry["id"] == model), None)
         if selected is None or reasoning_effort not in selected["efforts"]:
             return refused("本机 Codex 的所选模型不支持该推理强度", "invalid_request")
-    config = _personal_codex_permissions(workdir, home, write)
+    runtime = None
+    if channel_stages and resume_session_id is not None and work_profile is None:
+        return refused("不能在频道续用个人会话", "invalid_request")
+    if work_profile is not None:
+        if (not channel_stages or not write or not persist_session or team_mcp is not None
+                or resume_session_id != work_profile.thread or not work_profile.runtime):
+            return refused("本次调用不能使用频道工作会话", "invalid_request")
+        runtime = work_profile.runtime
+    config = _personal_codex_permissions(workdir, home, write, runtime)
     team_server = ""
     if team_mcp is not None:
         if persist_session or resume_session_id is not None:
@@ -1259,7 +1269,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
     if status != "ready":
         return refused(status)
     settings = (
-        'model_provider="openai"', 'forced_login_method="chatgpt"', 'cli_auth_credentials_store="auto"',
+        'model_provider="openai"', 'forced_login_method="chatgpt"',
+        'cli_auth_credentials_store="file"' if runtime else 'cli_auth_credentials_store="auto"',
         'approval_policy="never"', 'allow_login_shell=false', 'shell_environment_policy.inherit="none"',
         'web_search="disabled"', *(() if team_server else ('mcp_servers={}',)), 'agents.enabled=false',
         'project_doc_max_bytes=0',
@@ -1288,7 +1299,19 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         argv.extend(("resume", resume_session_id))
     argv.append("-")
     try:
-        env = _personal_codex_env(home)
+        env = _personal_codex_env(runtime or home)
+        if runtime:
+            from src.agents.codex_work_runtime import check_runtime, prepare_runtime
+            from src.utils.async_ops import await_thread
+            try:
+                identity = await await_thread(prepare_runtime, runtime, workdir)
+            except ValueError:
+                return refused("频道工作会话的本机环境已变化", "invalid_request")
+            if (identity != work_profile.identity or binary != _personal_codex_exec_binary()
+                    or (resume_session_id and not await asyncio.to_thread(
+                        check_runtime, runtime, resume_session_id, work_profile.seal))):
+                return refused("频道工作会话已变化，未执行本轮要求", "invalid_request")
+            env.update(HOME=str(runtime), CODEX_DISABLE_REMOTE_CONTROL="1")
         if team_server:
             env[_TEAM_MCP_TOKEN_ENV] = team_mcp[1]      # Codex 的 shell 不继承（shell_environment_policy.inherit="none"）
         run.resolved_model, run.resolved_effort = model, reasoning_effort
@@ -1296,7 +1319,7 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
                                          system=system, publish=publish, timeout=timeout, on_event=on_event,
                                          private_diagnostics=True,
                                          channel_stages=(stage_messages(write) if channel_stages and persist_session
-                                                         and resume_session_id is None else None),
+                                                         else None),
                                          durable_codex_session=(resume_session_id or "") if persist_session else None)
     except OSError:
         return refused("unsupported")

@@ -1,7 +1,7 @@
 """Owner-private receipts for native Codex threads created by direct project mentions.
 
-A topic continues through its checked delivery, never by replaying a native thread:
-the owner may have subsequently used that thread directly in Codex.
+Receipts alone never authorize replay. Only a separately sealed, private Work
+runtime may continue a thread alongside the exact previous delivery.
 """
 from __future__ import annotations
 
@@ -89,6 +89,7 @@ class ChannelCodexSession:
         self.model = member.get("model", "")
         self.effort = member.get("reasoning_effort", "")
         self._thread = None
+        self.continuity = None
 
     def remember(self, thread_id, *, model="", effort=""):
         thread_id = _native_id(thread_id)

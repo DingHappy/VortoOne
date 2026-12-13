@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 from collections import Counter
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 import os
@@ -233,6 +234,130 @@ def execution_metrics(run):
     return {"usage": tokens, "events": events}
 
 
+_TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
+_ROLLOUT_KEYS = (*_TOKEN_KEYS, "reasoning_output_tokens", "total_tokens")
+
+
+def _trace_bytes(root, runtime, session):
+    """Read only the official writer's single file under this isolated child HOME."""
+    from src.agents.codex_work_runtime import _rollout
+    from src.agents.external_workers import _SESSION_ID
+
+    root, runtime = Path(root), Path(runtime)
+    prefix = root / ".vortoone" / "staff" / "channel-codex"
+    if (not root.name.startswith("work-codex-") or root != Path.home().resolve() or runtime.parent.parent != prefix
+            or not re.fullmatch("work-[0-9a-f]{64}", runtime.parent.name)
+            or not _SESSION_ID.fullmatch(runtime.name) or not _SESSION_ID.fullmatch(session)):
+        raise ValueError
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        def directory(name, parent=None):
+            handle = os.open(name, flags | os.O_DIRECTORY, dir_fd=parent)
+            stack.callback(os.close, handle)
+            return handle
+
+        handle = directory(root)
+        for part in runtime.relative_to(root).parts:
+            handle = directory(part, handle)
+        # Same owner, link, uniqueness, size and session checks used by production.
+        stamp = _rollout(runtime, session)
+        path = Path(stamp[0]).relative_to(runtime)
+        if stamp[4] > 16 * 1024 * 1024:
+            raise ValueError
+        for part in path.parent.parts:
+            handle = directory(part, handle)
+        stream = stack.enter_context(os.fdopen(os.open(path.name, flags | os.O_NONBLOCK, dir_fd=handle), "rb"))
+
+        def current():
+            info = os.fstat(stream.fileno())
+            return (info.st_nlink == 1 and stamp[1:] == (info.st_dev, info.st_ino, info.st_uid, info.st_size,
+                                                        info.st_mtime_ns, info.st_ctime_ns))
+        if not current():
+            raise ValueError
+        data = stream.read(stamp[4] + 1)
+        if len(data) != stamp[4] or not current():
+            raise ValueError
+        return data
+
+
+def _token_events(raw, cwd, session):
+    """No event text, identifier, path or arbitrary keys are exported."""
+    totals, latest, contexts = [], [], []
+
+    def numbers(value):
+        return [v if type(v) is int and 0 <= v < 2**63 else None
+                for v in (value.get(key) for key in _ROLLOUT_KEYS)] if isinstance(value, dict) else [None] * 5
+
+    for line in raw.splitlines():
+        if not any(key in line for key in (b'"token_count"', b'"turn_context"', b'"session_meta"')):
+            continue
+        event = json.loads(line)
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if event.get("type") == "session_meta" and payload.get("id") != session:
+            raise ValueError
+        if event.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
+            contexts.append(payload["cwd"] == str(cwd))
+        if event.get("type") == "event_msg" and payload.get("type") == "token_count":
+            info = payload.get("info")
+            if isinstance(info, dict):
+                totals.append(numbers(info.get("total_token_usage")))
+                latest.append(numbers(info.get("last_token_usage")))
+    return {"total_token_usage": totals, "last_token_usage": latest,
+            "turn_cwd_matches": all(contexts) if contexts else None}
+
+
+def _delta(previous, observations, cli):
+    """A larger total alone is insufficient. Check every distinct step against its last usage."""
+    current = previous
+    for total, last in zip(observations["total_token_usage"], observations["last_token_usage"]):
+        if total[:3] == current:
+            continue  # repeated quota snapshots
+        if (None in total[:3] or None in last[:3] or last[1] > last[0]
+                or [a + b for a, b in zip(current, last)] != total[:3]):
+            return None
+        current = total[:3]
+    if current == previous or current != cli:
+        return None
+    return [value - old for value, old in zip(current, previous)]
+
+
+def account_usage(turn, root, runtime, session, cwd, proof):
+    """A per-case prefix digest stays in memory only. An unverifiable resume has no billable estimate."""
+    cli = [turn["usage"][key] for key in _TOKEN_KEYS]
+    resumed = turn["resumed_session"]
+    turn["usage_basis"] = "cli_fresh"
+    if resumed:
+        turn["cli_usage"] = turn["usage"]
+        turn["usage"] = dict.fromkeys(turn["cli_usage"])
+        turn["usage_basis"] = "resume_unverified"
+    if not runtime:
+        return None
+    try:
+        data = _trace_bytes(root, runtime, session)
+        appended = data
+        if resumed:
+            same = bool(proof and proof[0] == runtime and sha256(data[:proof[1]]).digest() == proof[2])
+            turn["prior_prefix_matches"] = same
+            if same:
+                appended = data[proof[1]:]
+        observed = _token_events(appended, cwd, session)
+        if resumed and not same:
+            observed["turn_cwd_matches"] = None
+        turn.update(observed)
+        if not resumed:
+            totals = observed["total_token_usage"]
+            if totals and None not in cli and cli[1] <= cli[0] and totals[-1][:3] == cli:
+                return runtime, len(data), sha256(data).digest(), cli
+        elif same and (delta := _delta(proof[3], observed, cli)):
+            turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
+            turn["usage_basis"] = "verified_cumulative_delta"
+    except (OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        pass  # Optional telemetry never changes delivery or causes another paid turn.
+    return None
+
+
 def prompt_facts(case, prompt, write):
     facts = {"read_only": not write}
     if case == "L02":
@@ -335,7 +460,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
     sessions = SessionTrace(case)
     result["expect_session"] = expect_session if case in TWO_TURNS else "fresh"
 
+    usage_proof = None
+
     async def observe(prompt, cwd, **kwargs):
+        nonlocal usage_proof
         diagnostics = turn["diagnostics"]
         diagnostics.update(prompt_facts(case, prompt, kwargs.get("write")))
         # Refuse extra paid calls, private resumes or a checkout outside the synthetic repo.
@@ -367,6 +495,8 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
             turn["failure"] = "codex_execution"
         else:
             sessions.finish(turn, run.session_id)
+            runtime = getattr(kwargs.get("work_profile"), "runtime", None)
+            usage_proof = await asyncio.to_thread(account_usage, turn, root, runtime, run.session_id, cwd, usage_proof)
         return run
 
     headers = {"Authorization": "Bearer " + os.environ["VORTOONE_API_TOKEN"], "Origin": "http://testserver"}

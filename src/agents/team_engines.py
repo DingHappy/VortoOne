@@ -348,7 +348,7 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
         if codex_session is not None:
             persistence = {"persist_session": True, "resume_session_id": codex_session.thread_id()}
         elif channel_session is not None:
-            persistence = {"persist_session": True}  # Never resume a private or externally modified thread.
+            persistence = {"persist_session": True}  # A channel receipt by itself cannot authorize resume.
         system = ROLE_PROMPTS["consult_codex" if consult else "developer_codex"]
         if channel_session is not None:
             from src.agents.codex_activity import stage_messages
@@ -357,6 +357,21 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
                 system = ROLE_PROMPTS["channel_developer_codex"]
             system += ("\n多步工作有进展可单独发送匹配阶段的原文，不为此多做操作，最终回答不带标记。\n"
                        + "\n".join(stage_messages(not consult)))
+        continuity = getattr(channel_session, "continuity", None) if not consult else None
+        if continuity is not None:
+            from src.utils.async_ops import await_thread
+            if not model:
+                defaults = await await_thread(workers.personal_codex_default)
+                model = defaults.get("model", "")
+                reasoning_effort = reasoning_effort or defaults.get("effort", "")
+            await await_thread(continuity.prepare, workdir, system, model, reasoning_effort)
+            if continuity.runtime:
+                persistence["work_profile"] = continuity
+                if continuity.thread:
+                    persistence["resume_session_id"] = continuity.thread
+                    prompt = continuity.prompt(prompt)
+            if check is not None:
+                check()
         run = await workers.run_personal_codex(prompt, workdir, write=not consult, system=system,
                                                model=model, timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
                                                reasoning_effort=reasoning_effort, **persistence)
@@ -370,6 +385,8 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
         codex_session.remember(run.session_id)
     if channel_session is not None and (run.ok or run.session_id):
         channel_session.remember(run.session_id, model=run.resolved_model, effort=run.resolved_effort)
+        if continuity is not None:
+            await await_thread(continuity.complete, run)
     if run.failure_code == "unavailable":
         raise EngineUnavailable(run.error)
     error = run.error

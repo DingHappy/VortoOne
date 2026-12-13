@@ -83,7 +83,7 @@ def _local_owner(team):
 def _catalog(monkeypatch):
     monkeypatch.setattr("src.agents.external_workers.personal_codex_models", lambda: [
         {"id": "gpt-6.3-astra", "label": "Example", "efforts": ["high", "xhigh"], "defaultEffort": "high"}])
-    monkeypatch.setattr("src.agents.external_workers.personal_codex_default", lambda models: {})
+    monkeypatch.setattr("src.agents.external_workers.personal_codex_default", lambda models=None: {})
 
 
 async def test_one_message_codex_choice_is_private_idempotent_and_does_not_change_the_default(codex, monkeypatch):
