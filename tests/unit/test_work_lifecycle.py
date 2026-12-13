@@ -14,6 +14,10 @@ import pytest
 @pytest.mark.skipif(os.name != "posix", reason="Work continuation requires POSIX private directories")
 @pytest.mark.parametrize("rounds,rotate_after", [(20, 0), (10, 5)], ids=["continuous", "rotate-after-5"])
 def test_work_session_lifecycle(tmp_path, isolated_personal_codex_git, rounds, rotate_after):
+    _run_isolated(tmp_path, isolated_personal_codex_git, "tests.unit.test_work_lifecycle", rounds, rotate_after)
+
+
+def _run_isolated(tmp_path, isolated_personal_codex_git, module, *args):
     # Use the same isolation as the live runner, but never inherit a login directory or API key.
     root = tmp_path.resolve() / "work-codex-offline"
     root.mkdir(mode=0o700)
@@ -21,7 +25,7 @@ def test_work_session_lifecycle(tmp_path, isolated_personal_codex_git, rounds, r
     env = {"PATH": os.environ["PATH"], "HOME": str(root), "CODEX_HOME": str(root / "unused"),
            "TMPDIR": str(root), "XDG_CONFIG_HOME": str(root), "PYTHON_DOTENV_DISABLED": "1",
            "PYTHONNOUSERSITE": "1", "VORTOONE_API_TOKEN": uuid4().hex, "VORTOONE_STATE_DIR_MIGRATION": "off"}
-    command = [sys.executable, "-B", "-m", "tests.unit.test_work_lifecycle", str(rounds), str(rotate_after)]
+    command = [sys.executable, "-B", "-m", module, *map(str, args)]
     subprocess.run(command, env=env, check=True, cwd=Path(__file__).resolve().parents[2], timeout=150)
 
 
@@ -48,11 +52,8 @@ def _check_progress(root, calls):
     assert all(turn["verified"] and "diagnostics" not in turn for turn in turns)
 
 
-async def _exercise(root, monkeypatch, rounds, rotate_after):
+def _offline_settings(monkeypatch):
     from src.agents import codex_work_runtime, external_workers as workers
-    from src.workflow.staff.codex_channel_sessions import session_for_task
-    from src.workflow.tasks.tasks import TaskLedger
-    from tests.unit.work_eval import live_codex as probe
 
     settings = {"model": "gpt-6.3-astra", "effort": "high"}
     monkeypatch.setattr(workers, "personal_codex_status", lambda: "ready")
@@ -61,6 +62,16 @@ async def _exercise(root, monkeypatch, rounds, rotate_after):
     monkeypatch.setattr(workers, "personal_codex_default", lambda models=None: settings.copy())
     monkeypatch.setattr(workers, "_personal_codex_exec_binary", lambda: pytest.fail("No real CLI in offline test"))
     monkeypatch.setattr(codex_work_runtime, "prepare_runtime", lambda runtime, cwd: "0.172.0:fixture")
+    return settings
+
+
+async def _exercise(root, monkeypatch, rounds, rotate_after):
+    from src.agents import external_workers as workers
+    from src.workflow.staff.codex_channel_sessions import session_for_task
+    from src.workflow.tasks.tasks import TaskLedger
+    from tests.unit.work_eval import live_codex as probe
+
+    settings = _offline_settings(monkeypatch)
     calls, result = [], {}
     increment = {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 10}
 
@@ -132,10 +143,15 @@ async def _exercise(root, monkeypatch, rounds, rotate_after):
     assert result["main_unchanged"] and result["accepted"] and result["review_http"] == 200
 
 
-if __name__ == "__main__":
+def _isolated_home():
     home = Path.home().resolve()
     if home.name != "work-codex-offline" or os.environ.get("CODEX_HOME") != str(home / "unused") or any(home.iterdir()):
         raise SystemExit("Run this test through pytest in an empty disposable home")
     os.chdir(home)
+    return home
+
+
+if __name__ == "__main__":
+    home = _isolated_home()
     with pytest.MonkeyPatch.context() as patches:
         asyncio.run(_exercise(home, patches, int(sys.argv[1]), int(sys.argv[2])))

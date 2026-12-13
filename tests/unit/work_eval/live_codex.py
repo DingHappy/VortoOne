@@ -342,7 +342,7 @@ def _trace_bytes(root, runtime, session):
 def _token_events(raw, cwd, session):
     """No event text, identifier, path or arbitrary keys are exported."""
     totals, latest, contexts = [], [], []
-    compactions, window = 0, None
+    boundaries, window = [], None
 
     def numbers(value):
         return [v if type(v) is int and 0 <= v < 2**63 else None
@@ -356,7 +356,7 @@ def _token_events(raw, cwd, session):
         if not isinstance(payload, dict):
             continue
         if event.get("type") == "compacted":
-            compactions += 1
+            boundaries.append(len(totals))
         if event.get("type") == "session_meta" and payload.get("id") != session:
             raise ValueError
         if event.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
@@ -371,7 +371,7 @@ def _token_events(raw, cwd, session):
                 totals.append(total)
                 latest.append(numbers(info.get("last_token_usage")))
     return {"total_token_usage": totals, "last_token_usage": latest,
-            "compactions": compactions, "context_window": window,
+            "compaction_offsets": boundaries, "context_window": window,
             "turn_cwd_matches": all(contexts) if contexts else None}
 
 
@@ -408,14 +408,18 @@ def account_usage(turn, root, runtime, session, cwd, proof):
                 return None
             appended = data[proof[1]:]
         observed = _token_events(appended, cwd, session)
-        window, compactions = observed.pop("context_window"), observed.pop("compactions")
+        window, boundaries = observed.pop("context_window"), observed.pop("compaction_offsets")
         turn.update(observed)
+        # A native marker can exist even if a CLI reports no valid token delta.
+        # Keep its position separate from the verified cost of that delivery.
+        if "compact_limit" in turn:
+            turn["compaction_offsets"] = boundaries
         checked = _delta(proof[3] if resumed else [0, 0, 0], observed, cli)
         if not checked:
             return None
         delta, size = checked
         if turn["turn_cwd_matches"] is True:
-            turn.update(last_request_input_tokens=size, context_window=window, compactions=compactions)
+            turn.update(last_request_input_tokens=size, context_window=window, compactions=len(boundaries))
         if resumed:
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
@@ -718,7 +722,8 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
             sessions.verify(result["turns"], expect_session)
             if case == DEVELOPMENT:
                 result["strategy_verified"] = all(
-                    t.get("compactions") == int(strategy == "compact" and t["revision"] == 4)
+                    (t.get("compactions") == 1 and "compact_limit" in t)
+                    if strategy == "compact" and t["revision"] == 4 else t.get("compactions") == 0
                     for t in result["turns"])
                 require(result["strategy_verified"], "unverified_intervention")
 
