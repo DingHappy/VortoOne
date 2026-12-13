@@ -90,6 +90,12 @@
 | --- | --- | --- | --- | --- |
 | `web/routers/app_api/resources.py` | `audit` | GET ORG/audit | `space.view_audit` | 先拆团队审计与所有者个人部分（决定 7），导出要重新验证 |
 
+**已做**：
+- **记管理动作**：第 1 批放给管理员的 24 个写接口在路由上声明权限项和审计动作（`_common._admin(item, action)`，FastAPI 的路由类），成功（2xx）后在共享审计台账里记一笔 `admin_action` 事件：谁（所有者或哪个成员）、凭哪个权限项、做了什么（审计页的「区域.动词」词汇）、对哪个对象（路径参数）。请求正文不记，邀请邮箱和链接不进台账。被拒绝的尝试不记。
+- **拆分**：管理动作是「团队审计」，持有 `space.view_audit` 的成员看得到；工具调用和确认门的决定仍只给所有者。台账分不出哪些工具调用发生在团队频道里（`staff:<agent>` 会话混着所有者私聊、频道和成员的对话），所以「成员和 agent 在团队里的操作」暂不进团队审计，等台账记上发生在哪里再补。`space.view_audit` 从「尚未生效」里拿掉。
+- Desktop 审计页对非所有者去掉按 agent 和按结果的筛选，说明只看得到管理员做过的事。
+- 没有审计导出接口，导出与重新验证、保留期限随 ADR-037 第 4 节第 4 条再做。后面各批放开的管理写操作照同样方式加 `_admin(...)`。
+
 ### A4 连接、凭据与电脑权限（6 个函数）
 
 敏感操作要重新验证，第 2 步第 4 批。
@@ -103,9 +109,18 @@
 | `web/routers/app_api/knowledge.py` | `_connector_call` |  | `computers.manage_connections` | 连接器 |
 | `web/routers/app_api/knowledge.py` | `_credential_call` |  | `computers.manage_credentials` | AI 密钥（P3：要重新验证） |
 
+**已做**：`computers.manage_connections`、`computers.manage_credentials` 从「尚未生效」改为「部分生效」。
+- **AI 密钥与价格**：持有「管凭据」的人能看、能加新的、能试、能改价格；加、换、改模型、删要 15 分钟内凭密码登录过。仍只认所有者：设默认、决策的备用钥匙，以及动一把正在用的密钥（`app_credentials.in_use`：服务配置那一行、默认的、或有 agent 的模型写着它）。理由：换掉正在用的 key 或改默认，会把正在发生的对话（包括所有者私聊）送到另一个账号，对方后台可能看得到请求。加一把新的不会接走任何流量：每把密钥是单独的供应商，没人选它就没人用。
+- **GIF 的 Key**：拆出 `_gif_key_admin`，按「管凭据」放行，改要重新登录。语音的 Key 仍走 `_gif_key_owner`：它决定语音消息送到哪里，包括所有者私聊里的。
+- **自定义连接器**：持有「管连接」的人能看、能接（要重新登录，会存 key）、能刷新、能改名、能断开。哪些工具给 agent、给到什么程度（`PUT …/tools`）仍只认所有者：标成「只读」的工具不经确认就会被调用，包括所有者自己的助理，参数里可能带着他私聊里的内容。管理员接好，所有者再放给 agent。
+- **电脑权限**：`require_agent_screen_level` 已经是推荐写法（所有者恒为最高级，成员按身份组的电脑权限），不用改；`_paired_desktop_status` / `watch_paired_role_desktop` 看的是所有者配对电脑的实时画面，按 V 类处理，不开放。
+- 这些写操作都按第 3 批的方式记进团队审计（`_admin(...)`）。Desktop：非所有者存下的密钥不自动设为默认、不出「给所有人用」，价格卡对「管凭据」开放，接连接器后对非所有者不出「调整 / 继续」，改为说明由所有者来选工具。
+
 ### A5 例行工作与 agent 管理（19 个函数）
 
 第 2 步第 5 批。
+
+> **5a 已做（例行工作）**：`resources.py:_routine_actor` 统一判断。持有「管理例行工作」的成员能看运行记录、立即运行、停止、启停、删除、管 webhook，但只限成员建的例行工作（带 `initiator`，每次运行仍按创建者自己的权限核对）；所有者自己的例行工作按所有者的权限跑，对其他人回 `routine.owner_only`。这些写操作记进团队审计（`routine.started/stopped/updated/deleted`）。`create_routine`、`duplicate_routine` 产出的是所有者自己的例行工作，成员走原有的 `POST …/routines/proposals`，不改。批准提议（`routine_proposal_reviews`、`decide_routine_proposal`）和接手（`_routine_takeover`）走内核「只有主人写入路由」的规矩，留到第 6 批。Desktop 里给管理者的团队例行工作列表下一个 PR 补；agent 管理（`agents.py`、`chat.py` 的运行与汇报线、`import_skill`）是 5b。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |

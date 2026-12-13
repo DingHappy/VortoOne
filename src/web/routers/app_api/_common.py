@@ -172,6 +172,61 @@ def _member_may(request: Request, root: str, who, item: str) -> bool:
     return app_members.may(root, who, item)
 
 
+ADMIN_AUDIT_EVENT = "admin_action"
+_ADMIN_ROUTES: Dict[tuple, type] = {}
+
+
+def _admin(item: str, action: str) -> type:
+    """管理动作的路由类（ADR-039 决定 7）：写操作成功后在共享审计台账里记一笔「团队审计」。
+
+    用法：``@router.put(path, member=member_auth.ALLOW, route_class_override=_admin("space.manage_members",
+    "member.role_changed"))``。记下谁（所有者或哪个成员）、凭哪个权限项、做了什么（``action`` 用审计页的
+    「区域.动词」词汇）、对哪个对象（路径里除空间 id 以外的参数）。请求正文不记：台账只存元数据，
+    正文里可能有邀请邮箱、链接之类不该进审计的东西。没成功（非 2xx）的不记，读的（GET）不记。"""
+    from fastapi.routing import APIRoute
+
+    key = (item, action)
+    found = _ADMIN_ROUTES.get(key)
+    if found is not None:
+        return found
+
+    class AdminActionRoute(APIRoute):
+        admin_item = item
+        admin_action = action
+
+        def get_route_handler(self):
+            handler = super().get_route_handler()
+            route = self.path
+
+            async def audited(request: Request) -> Response:
+                response = await handler(request)
+                if request.method != "GET" and 200 <= response.status_code < 300:
+                    await asyncio.to_thread(_record_admin_action, request, item, action, route)
+                return response
+
+            return audited
+
+    _ADMIN_ROUTES[key] = AdminActionRoute
+    return AdminActionRoute
+
+
+def _record_admin_action(request: Request, item: str, action: str, route: str) -> None:
+    from src.gateway.audit import append_audit
+    org_id = request.path_params.get("org_id")
+    try:
+        root = _pkg()._root(str(org_id)) if org_id is not None else os.getcwd()   # 不带空间 id 的接口就是这个家
+    except _NotThisHome:
+        return
+    who = _who(request, root)
+    if who is None:
+        return
+    target = {str(name): str(value)[:120] for name, value in request.path_params.items() if name != "org_id"}
+    append_audit(root, {"category": "event", "event": ADMIN_AUDIT_EVENT, "session": "app", "data": {
+        "actor": who.id if who.is_member else views.owner_id(root), "byMember": who.is_member,
+        "item": item, "action": action, "method": request.method, "route": route, "target": target}},
+        durable=True)
+
+
 ADMIN_REAUTH_MINUTES = 15
 
 

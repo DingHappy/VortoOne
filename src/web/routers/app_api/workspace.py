@@ -25,6 +25,7 @@ from ._common import (
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
+    _admin,
     _current_profile,
     _error,
     _invitation_origin,
@@ -686,12 +687,14 @@ async def _patch_settings(org_id: str, body: Dict[str, Any], request: Request):
         return _error(400, "invalid", str(error))
 
 
-@router.patch(_ORG + "/settings", member=member_auth.ALLOW)
+@router.patch(_ORG + "/settings", member=member_auth.ALLOW,
+              route_class_override=_admin("space.edit_settings", "organization.updated"))
 async def update_settings(org_id: str, body: Dict[str, Any], request: Request):
     return await _patch_settings(org_id, body, request)
 
 
-@router.patch(_ORG, status_code=204, member=member_auth.ALLOW)
+@router.patch(_ORG, status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.edit_settings", "organization.updated"))
 async def update_home(org_id: str, body: Dict[str, Any], request: Request):
     """界面「改空间名字与背景」的旧写法，和 PATCH …/settings 同一套规矩。"""
     result = await _patch_settings(org_id, body, request)
@@ -729,12 +732,14 @@ async def _change_workspace_logo(org_id: str, request: Request, *, remove: bool 
         return _error(409, "logo.unavailable", "无法保存或删除工作区 Logo")
 
 
-@router.put(_ORG + "/logo", member=member_auth.ALLOW)
+@router.put(_ORG + "/logo", member=member_auth.ALLOW,
+              route_class_override=_admin("space.edit_settings", "organization.updated"))
 async def set_workspace_logo(org_id: str, request: Request):
     return await _change_workspace_logo(org_id, request)
 
 
-@router.delete(_ORG + "/logo", status_code=204, member=member_auth.ALLOW)
+@router.delete(_ORG + "/logo", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.edit_settings", "organization.updated"))
 async def delete_workspace_logo(org_id: str, request: Request):
     return await _change_workspace_logo(org_id, request, remove=True)
 
@@ -883,7 +888,8 @@ async def roles(org_id: str, request: Request):
     return await _members_call(lambda: app_members.roles(root, who))
 
 
-@router.post(_ORG + "/roles", member=member_auth.ALLOW)
+@router.post(_ORG + "/roles", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_posts", "role.created"))
 async def create_role(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -902,7 +908,8 @@ class _PermissionRow(BaseModel):
     roles: List[_PermissionRowHolder] = Field(max_length=MAX_GROUPS)
 
 
-@router.put(_ORG + "/permissions/{row}", member=member_auth.ALLOW)
+@router.put(_ORG + "/permissions/{row}", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_posts", "role.permission_set"))
 async def set_role_permission_row(org_id: str, row: str, body: _PermissionRow, request: Request,
                                   response: Response):
     root = _pkg()._root(org_id)
@@ -919,7 +926,8 @@ async def set_role_permission_row(org_id: str, row: str, body: _PermissionRow, r
 
 
 # 先于 /roles/{role_id} 登记：否则 "order" 会被当成一个身份组的 id
-@router.put(_ORG + "/roles/order", status_code=204, member=member_auth.ALLOW)
+@router.put(_ORG + "/roles/order", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_posts", "role.moved"))
 async def reorder_roles(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -927,7 +935,8 @@ async def reorder_roles(org_id: str, body: Dict[str, Any], request: Request):
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.patch(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW)
+@router.patch(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_posts", "role.updated"))
 async def change_role(org_id: str, role_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -935,7 +944,8 @@ async def change_role(org_id: str, role_id: str, body: Dict[str, Any], request: 
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.delete(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW)
+@router.delete(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_posts", "role.deleted"))
 async def delete_role(org_id: str, role_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -963,7 +973,8 @@ async def preview_role_members(org_id: str, role_id: str, body: _RoleMembersPrev
     return result
 
 
-@router.put(_ORG + "/members/{user_id}/roles", member=member_auth.ALLOW)
+@router.put(_ORG + "/members/{user_id}/roles", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "member.role_changed"))
 async def set_member_roles(org_id: str, user_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -985,7 +996,8 @@ async def member_removal_preview(org_id: str, user_id: str, request: Request, re
     return result
 
 
-@router.delete(_ORG + "/members/{user_id}", status_code=204, member=member_auth.ALLOW)
+@router.delete(_ORG + "/members/{user_id}", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "member.removed"))
 async def remove_member(org_id: str, user_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -1002,7 +1014,8 @@ async def invitations(org_id: str, request: Request):
     return await _members_call(lambda: {"invitations": app_members.invitations(root, who)})
 
 
-@router.post(_ORG + "/invitations", member=member_auth.ALLOW)
+@router.post(_ORG + "/invitations", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.sent"))
 async def invite(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who, origin = member_auth.principal(request, root), _invitation_origin(request)
@@ -1014,7 +1027,8 @@ async def invite(org_id: str, body: Dict[str, Any], request: Request):
     return result
 
 
-@router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW)
+@router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.revoked"))
 async def revoke_invitation(org_id: str, invitation_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -1030,7 +1044,8 @@ async def all_invitations(org_id: str, request: Request):
     return await _members_call(lambda: {"invitations": app_members.all_invitations(root, who, proven=proven)})
 
 
-@router.post(_ORG + "/invitations/batch", member=member_auth.ALLOW)
+@router.post(_ORG + "/invitations/batch", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.sent"))
 async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -1054,14 +1069,16 @@ async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     return result
 
 
-@router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW)
+@router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.updated"))
 async def update_invitation(org_id: str, invitation_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
     return await _members_call(lambda: app_members.update_invitation(root, who, invitation_id, body), write=True)
 
 
-@router.post(_ORG + "/invitations/{invitation_id}/resend", member=member_auth.ALLOW)
+@router.post(_ORG + "/invitations/{invitation_id}/resend", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.resent"))
 async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any], request: Request,
                             response: Response):
     """更换有效邮箱邀请的单次链接，由操作的人复制转交。要有「邀请」，具体哪份能换由登记处核对。"""
@@ -1156,7 +1173,8 @@ async def cancel_join_suggestion(org_id: str, suggestion_id: str, request: Reque
                                            who, suggestion_id))
 
 
-@router.post(_JOIN_REQUESTS + "/{suggestion_id}/approve", member=member_auth.ALLOW)
+@router.post(_JOIN_REQUESTS + "/{suggestion_id}/approve", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "invitation.sent"))
 async def approve_join_suggestion(org_id: str, suggestion_id: str, body: Dict[str, Any],
                                   request: Request, response: Response):
     from src.workflow.members.invite_links import links_for
@@ -1172,7 +1190,8 @@ async def approve_join_suggestion(org_id: str, suggestion_id: str, body: Dict[st
                                            root, who, suggestion_id, body, _invitation_origin(request)))
 
 
-@router.post(_JOIN_REQUESTS + "/{suggestion_id}/deny", status_code=204, member=member_auth.ALLOW)
+@router.post(_JOIN_REQUESTS + "/{suggestion_id}/deny", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "invitation.declined"))
 async def deny_join_suggestion(org_id: str, suggestion_id: str, body: Dict[str, Any], request: Request,
                                response: Response):
     from src.workflow.members.invite_links import links_for
@@ -1199,7 +1218,8 @@ async def change_member_role(org_id: str, user_id: str, body: Dict[str, Any], re
     return Response(status_code=204)
 
 
-@router.post(_ORG + "/members/{user_id}/password-link", member=member_auth.ALLOW)
+@router.post(_ORG + "/members/{user_id}/password-link", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "member.password_link"))
 async def password_link(org_id: str, user_id: str, request: Request):
     root = _pkg()._root(org_id)
     who, origin = member_auth.principal(request, root), _origin(request)
@@ -1256,23 +1276,27 @@ async def invite_links(org_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: {"links": links.listing(who, origin)})
 
 
-@router.post(_ORG + "/invite-links", member=member_auth.ALLOW)
+@router.post(_ORG + "/invite-links", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.created"))
 async def create_invite_link(org_id: str, body: Dict[str, Any], request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.create(who, body, origin))
 
 
-@router.patch(_ORG + "/invite-links/{link_id}", member=member_auth.ALLOW)
+@router.patch(_ORG + "/invite-links/{link_id}", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.updated"))
 async def edit_invite_link(org_id: str, link_id: str, body: Dict[str, Any], request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.edit(who, link_id, body, origin))
 
 
-@router.delete(_ORG + "/invite-links/{link_id}", status_code=204, member=member_auth.ALLOW)
+@router.delete(_ORG + "/invite-links/{link_id}", status_code=204, member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.revoked"))
 async def turn_off_invite_link(org_id: str, link_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: (
         links.turn_off(who, link_id), Response(status_code=204))[1])
 
 
-@router.post(_ORG + "/invite-links/{link_id}/renew", member=member_auth.ALLOW)
+@router.post(_ORG + "/invite-links/{link_id}/renew", member=member_auth.ALLOW,
+              route_class_override=_admin("space.invite", "invitation.updated"))
 async def renew_invite_link(org_id: str, link_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.renew(who, link_id))
 
@@ -1669,7 +1693,8 @@ async def member_phones(org_id: str, user_id: str, request: Request):
     return await _phones_call(lambda: app_member_devices.member_phones(root, user_id))
 
 
-@router.delete(_ORG + "/members/{user_id}/phones/{device_id}", member=member_auth.ALLOW)
+@router.delete(_ORG + "/members/{user_id}/phones/{device_id}", member=member_auth.ALLOW,
+              route_class_override=_admin("space.manage_members", "member.phone_removed"))
 async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request: Request):
     from src.web import app_member_devices
     root = _pkg()._root(org_id)
