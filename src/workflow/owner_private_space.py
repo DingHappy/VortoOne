@@ -9,6 +9,9 @@
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
+拆开了的项归 ``split``，按下一层的清单逐个归类（目前是 ``members/``，见 ``MEMBERS``）；下一层里还有一类 ``rows``：
+文件本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（频道记录里所有者和成员之间的私信）。
+
 拿不准的一律归 ``mixed``。磁盘上出现清单里没有的项，记为 ``unclassified``，同样拦下，不猜。
 
 导出只读：要先停服务（和搬家同一把维护锁），不改家里任何东西。
@@ -18,8 +21,10 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import tarfile
 import time
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
 
@@ -27,8 +32,10 @@ from src.utils.home_archive import add_regular_file, private_archive
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import state_dir
 from src.workflow.home_identity import HomeIdentityError
+from src.workflow.members.channel_history import OWNER_KEY
+from src.workflow.members.person_store import OWNER_PERSON
 
-OWNER, TEAM, MACHINE, MIXED = "owner", "team", "machine", "mixed"
+OWNER, TEAM, MACHINE, MIXED, SPLIT, ROWS = "owner", "team", "machine", "mixed", "split", "rows"
 FORMAT = "vortoone-owner-private-space"
 VERSION = 1
 
@@ -96,7 +103,6 @@ _MACHINE = {
     "upgrade-notice.json": "升级提示",
 }
 _MIXED = {
-    "members": "成员与身份组、频道记录（含所有者和 agent 的私聊）、成员个人空间、收件箱",
     "staff": "agent 与岗位登记（团队），以及所有者批准的提议",
     "tasks": "任务台账：所有者私聊里派的活、频道里的活、成员派的活都在这里",
     "audit.log": "审计：团队审计和所有者个人的操作记在一起",
@@ -132,7 +138,25 @@ _MIXED = {
     "HEARTBEAT.md": "心跳说明",
 }
 
+# members/ 的下一层（第 3 步第 3 个 PR 拆开）。所有者和 agent 的私聊不在这里：主要聊天在 web_sessions，
+# 和专员的对话由任务台账投影出来（tasks，仍是 mixed）。
+MEMBERS: Dict[str, tuple] = {
+    "space.json": (TEAM, "成员、身份组与频道的登记"),
+    "accounts.json": (TEAM, "成员账号（密码只有哈希）"),
+    "mailboxes.json": (TEAM, "团队邮箱"),
+    "team_cards.json": (TEAM, "团队卡片"),
+    "channel-cards.sqlite3": (TEAM, "频道里的投票与选择卡"),
+    "spaces": (TEAM, "成员各自的个人空间，跟着成员走"),
+    "owner.json": (MACHINE, "所有者账号（只有密码哈希），不导出；交接时清掉、发新的认领链接"),
+    "devices": (MACHINE, "成员手机的配对"),
+    "channel-messages.sqlite3": (ROWS, "频道记录是团队的；所有者和成员之间的私信单独导出"),
+    "inbox": (ROWS, "收件箱按人一个文件：owner.* 是所有者的，其余是各成员的"),
+    "channel_attachments": (MIXED, "附件：频道里的和私信里的放在一起"),
+    "context_proposals.json": (MIXED, "团队背景提议：所有者发起的和成员发起的记在一起"),
+}
+
 CATALOG: Dict[str, tuple] = {
+    "members": (SPLIT, "按 MEMBERS 逐项归类"),
     **{name: (OWNER, why) for name, why in _OWNER.items()},
     **{name: (TEAM, why) for name, why in _TEAM.items()},
     **{name: (MACHINE, why) for name, why in _MACHINE.items()},
@@ -152,15 +176,63 @@ def classify(name: str) -> str | None:
     return MACHINE if name.endswith(".lock") else None
 
 
+def classify_member_entry(name: str) -> str | None:
+    """members/ 下一项的归类；清单里没有的返回 None。锁文件一律算机器上的。"""
+    found = MEMBERS.get(name.rstrip("/"))
+    if found is not None:
+        return found[0]
+    return MACHINE if name.endswith(".lock") else None
+
+
 def inventory(root: str) -> Dict[str, List[str]]:
-    """磁盘上现有的各项，按归类列出（只看状态目录第一层，不读内容）。"""
-    found: Dict[str, List[str]] = {OWNER: [], TEAM: [], MACHINE: [], MIXED: [], "unclassified": []}
+    """磁盘上现有的各项，按归类列出（不读内容）。拆开了的项（``split``）展开成下一层，写成 ``members/<名字>``。"""
+    found: Dict[str, List[str]] = {OWNER: [], TEAM: [], MACHINE: [], MIXED: [], ROWS: [], "unclassified": []}
     state = state_dir(root)
     if not state.is_dir():
         return found
     for path in sorted(state.iterdir()):
-        found[classify(path.name) or "unclassified"].append(path.name)
+        kind = classify(path.name)
+        if kind == SPLIT and path.is_dir() and not path.is_symlink():
+            for child in sorted(path.iterdir()):
+                found[classify_member_entry(child.name) or "unclassified"].append(f"{path.name}/{child.name}")
+        elif kind == SPLIT:
+            found["unclassified"].append(path.name)          # 该是目录却不是：不猜
+        else:
+            found[kind or "unclassified"].append(path.name)
     return found
+
+
+def _owner_inbox_files(state: Path) -> List[Path]:
+    """收件箱里所有者的那几个文件（``owner.*``）；成员的不带。"""
+    inbox = state / "members" / "inbox"
+    if inbox.is_symlink() or not inbox.is_dir():
+        return []
+    return [path for path in sorted(inbox.iterdir())
+            if path.name.startswith(OWNER_PERSON + ".") and path.is_file() and not path.is_symlink()]
+
+
+def owner_person_dms(state: Path) -> List[Dict[str, Any]]:
+    """所有者和成员之间的私信：每个会话一条，带全部消息（含已撤回的标记）。只读打开，不建库。"""
+    path = state / "members" / "channel-messages.sqlite3"
+    if path.is_symlink() or (state / "members").is_symlink():
+        raise PrivateSpaceError("频道记录被换成了链接，不导出，免得交出去的私信不全")
+    if not path.is_file():
+        return []
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not {"person_direct_messages", "messages"} <= tables:
+            return []
+        talks = []
+        for row in conn.execute(
+                "SELECT channel, first, second, creator, opened FROM person_direct_messages"
+                " WHERE first = ? OR second = ? ORDER BY opened, channel", (OWNER_KEY, OWNER_KEY)):
+            messages = [dict(message) for message in conn.execute(
+                "SELECT id, author, body, created, thread, reply_to, media, removed FROM messages"
+                " WHERE channel = ? ORDER BY sequence", (row["channel"],))]
+            other = row["second"] if row["first"] == OWNER_KEY else row["first"]
+            talks.append({"channel": row["channel"], "with": other, "opened": row["opened"], "messages": messages})
+        return talks
 
 
 def _owner_files(state: Path) -> tuple:
@@ -208,12 +280,19 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     if target.resolve().is_relative_to(state.resolve()):
         raise PrivateSpaceError("导出包不能放在家的状态目录里")
     files, skipped = _owner_files(state)
+    files += _owner_inbox_files(state)
+    try:
+        dms = owner_person_dms(state)
+    except sqlite3.Error as error:
+        raise PrivateSpaceError("频道记录读不了，没法导出私信") from error
     present = inventory(root)
     manifest = {
         "format": FORMAT, "version": VERSION, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "files": len(files), "bytes": sum(path.stat().st_size for path in files),
         "included": present[OWNER], "skipped_links": skipped,
-        "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"]},
+        "person_dms": {"conversations": len(dms), "messages": sum(len(talk["messages"]) for talk in dms)},
+        "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
+                         "note": "私信里的附件在 members/channel_attachments，还没拆开，没带"},
     }
     try:
         with private_archive(target) as output, tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -221,6 +300,10 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
             info = tarfile.TarInfo("manifest.json")
             info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
             archive.addfile(info, io.BytesIO(data))
+            talks = json.dumps({"conversations": dms}, ensure_ascii=False, indent=1).encode("utf-8")
+            info = tarfile.TarInfo("person-dms.json")
+            info.size, info.mtime, info.mode = len(talks), int(time.time()), 0o600
+            archive.addfile(info, io.BytesIO(talks))
             for path in files:
                 add_regular_file(archive, path, f".vortoone/{PurePosixPath(path.relative_to(state).as_posix())}")
     except FileExistsError as error:

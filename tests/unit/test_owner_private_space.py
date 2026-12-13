@@ -14,7 +14,7 @@ from src.utils import state_dir as state_dir_module
 from src.utils.state_dir import state_dir
 from src.workflow import home_move, owner_private_space as space
 from src.workflow.owner_private_space import (
-    MACHINE, MIXED, OWNER, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
+    MACHINE, MIXED, OWNER, SPLIT, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
 )
 
 
@@ -58,7 +58,7 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
     for name in home_move.LEFT_BEHIND - {home_move.MARKER}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
-    assert classify("members") == MIXED and classify("tasks") == MIXED and classify("staff") == MIXED
+    assert classify("members") == SPLIT and classify("tasks") == MIXED and classify("staff") == MIXED
 
 
 def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
@@ -78,12 +78,13 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     result = export_owner_space(str(tmp_path), str(out))
     assert _names(out) == [".vortoone/memory/repo.md", ".vortoone/sessions.db",
-                           ".vortoone/web_sessions/sid-1.json", "manifest.json"]
+                           ".vortoone/web_sessions/sid-1.json", "manifest.json", "person-dms.json"]
     with tarfile.open(out) as archive:
         manifest = json.loads(archive.extractfile("manifest.json").read())
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
     assert manifest["included"] == ["memory", "sessions.db", "web_sessions"]
-    assert manifest["not_included"] == {"mixed": ["tasks"], "unclassified": []}
+    assert manifest["not_included"]["mixed"] == ["tasks"] and manifest["not_included"]["unclassified"] == []
+    assert manifest["person_dms"] == {"conversations": 0, "messages": 0}
     assert result["files"] == 3 and result["path"] == str(out)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before   # 家里一样不改
     assert os.stat(out).st_mode & 0o077 == 0 or os.name == "nt"
