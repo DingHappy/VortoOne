@@ -10,10 +10,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from src.web import app_issue_chat
 from src.web import app_views as views
-from src.web import app_board, app_channels, app_prefs, app_staff, member_auth
+from src.web import app_board, app_channels, app_members, app_prefs, app_staff, member_auth
 from src.workflow.members.channel_threads import ThreadArchived
 from src.workflow.members.mission_runs import ACT  # 拍板人三类（ADR-038 第 7 步）
 from ._common import (
+    _via_bridge,
     _NOT_MEMBER,
     _ORG,
     _error,
@@ -123,7 +124,7 @@ def _mission_progress(items=()):
 
 
 def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owner", wiki_page=None,
-                  latest_step=None, pending_note=None):
+                  latest_step=None, pending_note=None, approves=False):
     """plan：最新一版计划（{"version", "items"}，没有就 None）；running：正在做的步数；
     pending：还在等人的决定和交付（{decisions, provisional, deliveries}）。"""
     pending = pending or {}
@@ -148,7 +149,8 @@ def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owne
         "canAct": role in ("owner", "setter", "decide") and status not in ("done", "canceled"),
         "canManage": role == "owner" and started, "canClose": role in ("owner", "setter") and started,
         "createdAt": row["created"],
-        "canCancelDraft": role in ("owner", "setter") and status == "proposed",
+        # 取消草案：所有者、设目标的人，或有批准权限的人（approves，ADR-039 决定 6）
+        "canCancelDraft": (role in ("owner", "setter") or approves) and status == "proposed",
         "startedAt": row["started_at"], "pausedAt": row["paused_at"] if status == "paused" else None,
         "closedAt": row["closed_at"], "closeReason": row["note"],
         "wikiPageId": wiki_page,
@@ -170,7 +172,7 @@ def _mission_full(drafts, actor, mission_id):
                          pending=MissionCards(runs).counts(mission_id),
                          role=role, wiki_page=MissionCards(runs).wiki_page_of(mission_id),
                          latest_step=app_missions.execution_receipt(root, steps),
-                         pending_note=app_missions.pending_note(row))
+                         pending_note=app_missions.pending_note(row), approves=app_members.may_approve(root, actor))
 
 
 def _mission_with_basis(drafts, actor, mission_id):
@@ -212,8 +214,10 @@ async def _mission_request(org_id, request, action, *, status=200, members=False
         return _error(403, "owner_proof_required", "访问任务草案需要已认证的所有者")
     if not actor.is_owner and not (members and actor.is_member):
         return _error(403, "owner_proof_required", "访问任务草案需要已认证的所有者")
+    bridged = _via_bridge(request)          # 经手机桥来的成员不按「批准」放行（ADR-039 P4）
     try:
-        value = await asyncio.to_thread(lambda: action(MissionDrafts(app_channels.channels(root)), actor))
+        value = await asyncio.to_thread(lambda: app_members.without_member_admin(
+            bridged, lambda: action(MissionDrafts(app_channels.channels(root)), actor)))
     except (Missing, LookupError):
         return _error(404, "mission.not_found", "没有这个任务草案或团队频道线程")
     except Refused as error:
@@ -262,12 +266,13 @@ async def list_mission_drafts(
         extra = runs.latest([row["id"] for row in rows])
         cards, people = MissionCards(runs), MissionPeople(runs)
         root = drafts.channels.registry.root
+        approves = app_members.may_approve(root, actor)
         shown = []
         for row in rows:
             _, role = people.visible(actor, row["id"])
             shown.append(_mission_view(drafts, row, plan=extra[row["id"]]["plan"],
                                        running=app_missions.running(root, row["id"], extra[row["id"]]["steps"]),
-                                       pending=cards.counts(row["id"]), role=role))
+                                       pending=cards.counts(row["id"]), role=role, approves=approves))
         return {"missions": shown, "counts": counts}
 
     return await _mission_request(org_id, request, members=True, action=read)
@@ -380,7 +385,8 @@ async def close_mission_draft(org_id: str, mission_id: str, body: _CloseMissionD
         if drafts.get(actor, mission_id)["started_at"] is None:
             if body.outcome != "canceled":
                 return _error(409, "mission.unsupported", "还没开始的草案只能取消")
-            return _mission_view(drafts, drafts.cancel(actor, mission_id, note))
+            approves = app_members.may_approve(drafts.channels.registry.root, actor)
+            return _mission_view(drafts, drafts.cancel(actor, mission_id, note, approves=approves))
         _, stop["task"] = MissionRuns(drafts).close(actor, mission_id, body.outcome, note)
         return _mission_full(drafts, actor, mission_id)
 

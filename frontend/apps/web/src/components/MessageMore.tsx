@@ -1,6 +1,6 @@
 import { type Agent, type Message, usePinMessage } from "@vortoone/client";
 import { messagePath } from "@vortoone/client/lib/message-links";
-import { can } from "@vortoone/client/lib/permissions";
+import { approves, can } from "@vortoone/client/lib/permissions";
 import { voiceOf } from "@vortoone/client/lib/voice";
 import {
   Button,
@@ -178,7 +178,7 @@ export function useMessageMenu(
           run: () => actions.taskFromMessage?.(message),
         }]
       : [];
-    const record = (text: string): MenuEntry[] => org.role === "owner" && actions?.taskFromMessage && !options.readOnly
+    const record = (text: string): MenuEntry[] => approves(org) && actions?.taskFromMessage && !options.readOnly
       ? [{ kind: "item", id: "message-agreement", label: t("consensus.record"), icon: "check",
           run: () => setAgreement(text) }]
       : [];

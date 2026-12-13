@@ -931,15 +931,6 @@
  "src/workflow/board/channel_tasks.py::submit_managed_delivery": {
   "is_owner": 1
  },
- "src/workflow/members/channel_consensus.py::board": {
-  "is_owner": 1
- },
- "src/workflow/members/channel_consensus.py::decide": {
-  "is_owner": 1
- },
- "src/workflow/members/channel_consensus.py::for_message": {
-  "is_owner": 1
- },
  "src/workflow/members/channel_relays.py::check_task_access": {
   "is_owner": 1
  },
