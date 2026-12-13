@@ -8123,6 +8123,14 @@
     "emptyViewerTitle": "查看自动运行的工作",
     "emptyViewer": "负责智能体的成员创建例行工作后，它们会显示在这里。",
     "askText": "帮我创建一个例行工作。",
+    "team": {
+      "show": "团队的例行工作",
+      "mine": "我的提议",
+      "title": "团队的例行工作",
+      "subtitle": "成员建的例行工作，每条都按建它的人自己的权限运行。",
+      "emptyTitle": "还没有团队的例行工作",
+      "empty": "成员的例行工作批准后，会显示在这里。"
+    },
     "runningNow": "正在运行…",
     "neverRan": "还没有运行过",
     "silentOf": "{{total}} 次中有 {{count}} 次保持安静",
