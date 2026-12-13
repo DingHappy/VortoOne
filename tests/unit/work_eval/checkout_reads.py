@@ -8,8 +8,11 @@ from tests.unit.work_eval.checkout_flow import FILES
 # Both of these are byte-identical across all six deliveries. The target, prompts,
 # patch output and assistant messages are deliberately not evidence of repeat reads.
 _REFERENCES = {"test_checkout.py": "tests", "failures.txt": "failures"}
-_MARKERS = {label: {line.strip() for line in FILES[path].splitlines() if len(line.strip()) >= 12}
-            for path, label in _REFERENCES.items()}
+_MARKERS = {
+    label: {line.strip() for line in FILES[path].splitlines() if len(line.strip()) >= 12
+            and not any(line.strip() in src for name, src in FILES.items() if name != path)}
+    for path, label in _REFERENCES.items()
+}
 
 
 def reference_facts(items):
@@ -34,7 +37,7 @@ class CheckoutReads:
         self.seen = {label: set() for label in _MARKERS}
 
     def observe(self, raw, commands):
-        calls = set()
+        calls = {}
         hits = {label: set() for label in _MARKERS}
         outputs = 0
         for line in raw.splitlines():
@@ -51,17 +54,20 @@ class CheckoutReads:
             if ((kind == "function_call" and item.get("name") in (
                     "exec_command", "write_stdin", "shell_command", "shell"))
                     or (kind == "custom_tool_call" and item.get("name") in ("exec", "wait"))):
-                calls.add(call)
-            if kind not in ("function_call_output", "custom_tool_call_output") or call not in calls:
+                calls[call] = kind + "_output"
+            if call not in calls or kind != calls[call]:
                 continue
             output = item.get("output")
             if isinstance(output, list):
-                output = "\n".join(block["text"] for block in output if isinstance(block, dict)
-                                   and block.get("type") == "input_text" and isinstance(block.get("text"), str))
+                blocks = [block["text"] for block in output if isinstance(block, dict)
+                          and block.get("type") in ("input_text", "output_text") and isinstance(block.get("text"), str)]
+                if not blocks:
+                    return None
+                output = "\n".join(blocks)
             if not isinstance(output, str):
                 continue
             outputs += 1
-            calls.remove(call)
+            del calls[call]
             # A command can return multiple files or just a matching grep line.
             for label, markers in _MARKERS.items():
                 hits[label].update(text for text in markers if text in output)

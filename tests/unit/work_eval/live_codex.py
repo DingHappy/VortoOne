@@ -429,7 +429,10 @@ def account_usage(turn, root, runtime, session, cwd, proof, reads=None):
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
         if reads is not None and turn["turn_cwd_matches"] is True:
-            turn["reference_reads"] = reads.observe(appended, turn["events"]["command"])
+            try:
+                turn["reference_reads"] = reads.observe(appended, turn["events"]["command"])
+            except (TypeError, ValueError, AttributeError):
+                turn["reference_reads"] = None  # A tool format change must not break the usage proof.
         return runtime, len(data), sha256(data).digest(), cli
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
