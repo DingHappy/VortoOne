@@ -9,8 +9,9 @@
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
-拆开了的项归 ``split``，按下一层的清单逐个归类（目前是 ``members/``，见 ``MEMBERS``）；下一层里还有一类 ``rows``：
-文件本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（频道记录里所有者和成员之间的私信）。
+拆开了的项归 ``split``，按下一层的清单逐个归类（目前是 ``members/``，见 ``MEMBERS``）。还有一类 ``rows``：
+一项本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（任务台账里所有者私下交代的事，
+频道记录里所有者和成员之间的私信）。逐条认不出归谁的记录列为「拿不准」，同样拦下。
 
 拿不准的一律归 ``mixed``。磁盘上出现清单里没有的项，记为 ``unclassified``，同样拦下，不猜。
 
@@ -32,6 +33,7 @@ from src.utils.home_archive import add_regular_file, private_archive
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import state_dir
 from src.workflow.home_identity import HomeIdentityError
+from src.workflow.members.registry import is_member_id
 from src.workflow.members.channel_history import OWNER_KEY
 from src.workflow.members.person_store import OWNER_PERSON
 
@@ -104,7 +106,6 @@ _MACHINE = {
 }
 _MIXED = {
     "staff": "agent 与岗位登记（团队），以及所有者批准的提议",
-    "tasks": "任务台账：所有者私聊里派的活、频道里的活、成员派的活都在这里",
     "audit.log": "审计：团队审计和所有者个人的操作记在一起",
     "audit-archive": "审计归档",
     "artifacts": "制品：可能来自私聊，也可能来自频道",
@@ -139,7 +140,7 @@ _MIXED = {
 }
 
 # members/ 的下一层（第 3 步第 3 个 PR 拆开）。所有者和 agent 的私聊不在这里：主要聊天在 web_sessions，
-# 和专员的对话由任务台账投影出来（tasks，仍是 mixed）。
+# 和专员的对话由任务台账投影出来（tasks，逐条拆开，见 task_belongs）。
 MEMBERS: Dict[str, tuple] = {
     "space.json": (TEAM, "成员、身份组与频道的登记"),
     "accounts.json": (TEAM, "成员账号（密码只有哈希）"),
@@ -157,6 +158,7 @@ MEMBERS: Dict[str, tuple] = {
 
 CATALOG: Dict[str, tuple] = {
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
+    "tasks": (ROWS, "任务台账：所有者私下交代的事单独导出（task_belongs）；频道里的、成员交代的留下"),
     **{name: (OWNER, why) for name, why in _OWNER.items()},
     **{name: (TEAM, why) for name, why in _TEAM.items()},
     **{name: (MACHINE, why) for name, why in _MACHINE.items()},
@@ -235,6 +237,86 @@ def owner_person_dms(state: Path) -> List[Dict[str, Any]]:
         return talks
 
 
+MEMBER = "member"
+
+
+def task_belongs(record: Any) -> str | None:
+    """一件任务归谁：``owner``（所有者私下交代的）、``member``（成员交代的，跟着成员留下）、
+    ``team``（频道与 Mission 里的）。记录写坏了、说不清的返回 None，交接时拦下，不猜。
+
+    口径和「所有者跟 agent 的私聊」一样（``StaffConversations.read``）：不在频道里、也没有成员发起人的，
+    都是所有者私下交代的，包括他的例行工作和个人 Codex。频道里只给自己看的确认草稿（``privateDraft``）
+    也是发起人自己的。"""
+    if not isinstance(record, dict):
+        return None
+    collaboration = record.get("collaboration", {})
+    if not isinstance(collaboration, dict):
+        return None
+    if not collaboration:
+        return OWNER                 # 没有委派信息的老任务：那时只有所有者能交代事
+    dispatch = collaboration.get("dispatch")
+    if not isinstance(dispatch, dict):
+        return None
+    initiator = dispatch.get("initiator")
+    if initiator is not None:
+        if isinstance(initiator, dict) and initiator.get("kind") == MEMBER and is_member_id(initiator.get("id")):
+            return MEMBER
+        return None
+    channel = dispatch.get("channel")
+    if channel:
+        return OWNER if isinstance(channel, dict) and channel.get("privateDraft") is True else TEAM
+    if dispatch.get("mission"):
+        return TEAM
+    return OWNER
+
+
+def owner_tasks(state: Path) -> Dict[str, Any]:
+    """逐条归类任务台账：所有者的记录和它们的交付文件（``tasks/outputs/<任务>/``）带走，其余数个数。
+
+    认不出的列进 ``unsure``：写坏的记录、链接、不认识的文件、找不到记录的交付文件夹。"""
+    directory = state / "tasks"
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise PrivateSpaceError("任务台账被换成了链接或文件，不导出，免得交出去的事不全")
+    found: Dict[str, Any] = {"records": [], "files": [], MEMBER: 0, TEAM: 0, "unsure": []}
+    if not directory.is_dir():
+        return found
+    kinds: Dict[str, str] = {}
+    for path in sorted(directory.iterdir()):
+        if path.name == "outputs" and path.is_dir() and not path.is_symlink():
+            continue
+        kind = None
+        if path.name.endswith(".json") and path.is_file() and not path.is_symlink():
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                record = None
+            if isinstance(record, dict) and record.get("id") == path.name[:-5]:
+                kind = task_belongs(record)
+        if kind is None:
+            found["unsure"].append(f"tasks/{path.name}")
+            continue
+        kinds[path.name[:-5]] = kind
+        if kind == OWNER:
+            found["records"].append(path)
+        else:
+            found[kind] += 1
+    outputs = directory / "outputs"
+    if outputs.is_symlink():
+        found["unsure"].append("tasks/outputs")
+    elif outputs.is_dir():
+        for folder in sorted(outputs.iterdir()):
+            if folder.is_symlink() or not folder.is_dir() or folder.name not in kinds:
+                found["unsure"].append(f"tasks/outputs/{folder.name}")
+            elif kinds[folder.name] == OWNER:
+                for path in sorted(folder.iterdir()):
+                    if path.is_symlink() or not path.is_file():
+                        found["unsure"].append(f"tasks/outputs/{folder.name}/{path.name}")
+                    else:
+                        found["files"].append(path)
+    found["files"] = found["records"] + found["files"]
+    return found
+
+
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
@@ -281,6 +363,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         raise PrivateSpaceError("导出包不能放在家的状态目录里")
     files, skipped = _owner_files(state)
     files += _owner_inbox_files(state)
+    tasks = owner_tasks(state)
+    files += tasks["files"]
     try:
         dms = owner_person_dms(state)
     except sqlite3.Error as error:
@@ -291,7 +375,9 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         "files": len(files), "bytes": sum(path.stat().st_size for path in files),
         "included": present[OWNER], "skipped_links": skipped,
         "person_dms": {"conversations": len(dms), "messages": sum(len(talk["messages"]) for talk in dms)},
+        "tasks": {"owner": len(tasks["records"]), "member": tasks[MEMBER], "team": tasks[TEAM]},
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
+                         "tasks_unsure": tasks["unsure"],
                          "note": "私信里的附件在 members/channel_attachments，还没拆开，没带"},
     }
     try:
