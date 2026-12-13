@@ -59,7 +59,7 @@ def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
     for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs"}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
     assert classify("logs") == SPLIT                      # 搬家不带，但里面有推给所有者的通知正文
-    assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == MIXED
+    assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == SPLIT
 
 
 def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
@@ -261,3 +261,21 @@ def test_the_conversation_database_leaves_with_its_write_ahead_log(tmp_path):
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     export_owner_space(str(tmp_path), str(out))
     assert ".vortoone/sessions.db-wal" in _names(out)
+
+
+def test_the_owners_codex_sessions_leave_and_the_agent_registry_stays(tmp_path):
+    state = _home(tmp_path)
+    staff = state / "staff"
+    (staff / "personal-codex" / "agent-1").mkdir(parents=True)
+    (staff / "personal-codex" / "agent-1" / "session.json").write_text('{"thread": "所有者的 Codex"}')
+    for name in ("members.json", "roles.json", "routines.json", "brand-new.json", "notes-dept-daily.json"):
+        (staff / name).write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/staff/personal-codex/agent-1/session.json" in names
+    assert not any(name.startswith(".vortoone/staff/") and "personal-codex" not in name for name in names)
+    found = inventory(str(tmp_path))
+    assert {"staff/members.json", "staff/roles.json", "staff/notes-dept-daily.json"} <= set(found[TEAM])
+    assert "staff/routines.json" in manifest["not_included"]["mixed"]
+    assert manifest["not_included"]["unclassified"] == ["staff/brand-new.json"]

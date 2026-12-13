@@ -9,7 +9,7 @@
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
-拆开了的项归 ``split``，按下一层的清单逐个归类（``members/`` 见 ``MEMBERS``，``logs/`` 见 ``LOGS``）。还有一类 ``rows``：
+拆开了的项归 ``split``，按下一层的清单逐个归类（``members/``、``logs/``、``staff/`` 见 ``SPLITS``）。还有一类 ``rows``：
 一项本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（任务台账里所有者私下交代的事，
 频道记录里所有者和成员之间的私信）。逐条认不出归谁的记录列为「拿不准」，同样拦下。
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sqlite3
 import tarfile
 import time
@@ -149,7 +150,6 @@ _MACHINE = {
     "upgrade-notice.json": "升级提示",
 }
 _MIXED = {
-    "staff": "agent 与岗位登记（团队），以及所有者批准的提议",
     "audit.log": "审计：团队审计和所有者个人的操作记在一起",
     "audit-archive": "审计归档",
     # agent 发布的制品不记出处（私聊、频道任务都写这里），链接可能贴进了频道，没法逐条拆
@@ -214,8 +214,29 @@ LOGS: Dict[str, tuple] = {
     "server.log": (MACHINE, "服务的运行日志（运维看的）"),
 }
 
+# staff/ 的下一层：agent 与岗位的登记是团队的；所有者个人订阅的 Codex 会话也放在这里（ADR-038）。
+STAFF: Dict[str, tuple] = {
+    "members.json": (TEAM, "agent 的登记"),
+    "roles.json": (TEAM, "岗位"),
+    "departments.json": (TEAM, "部门"),
+    "budgets.json": (TEAM, "agent 的预算"),
+    "notes": (TEAM, "部门笔记的正文"),
+    "agent_profiles.json": (TEAM, "agent 在界面上的外观与状态"),
+    "routine_hooks.json": (TEAM, "例行工作的 webhook 触发地址与签名密钥"),
+    "personal-codex": (OWNER, "所有者的个人 Codex 会话"),
+    "codex-external": (OWNER, "所有者授权的本机 Codex 历史目录"),
+    "external-codex-control": (OWNER, "接着所有者原来的 Codex 会话写"),
+    "channel-codex": (OWNER, "频道里点名项目时建的 Codex 线程回执（所有者私有）"),
+    "approval-key.json": (MACHINE, "旧版留下的审批密钥"),
+    # 一个文件里记着所有者的和成员的，要逐条拆（留给后面的 PR）
+    "routines.json": (MIXED, "例行工作：所有者建的（没有发起人）和成员建的记在一起"),
+    "proposals.json": (MIXED, "待所有者批准的提议：所有者私聊里提的和成员发起的记在一起"),
+    "cli_sessions.json": (MIXED, "本机 Claude Code agent 的会话：按「agent + 发起的人」各一份"),
+}
+
 CATALOG: Dict[str, tuple] = {
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
+    "staff": (SPLIT, "按 STAFF 逐项归类"),
     "logs": (SPLIT, "按 LOGS 逐项归类"),
     "calendar.sqlite3": (ROWS, "日程：每人一份，所有者的（principal = owner）单独导出"),
     "profile-avatars": (ROWS, "头像：每人一个文件，所有者的单独导出"),
@@ -240,7 +261,9 @@ def classify(name: str) -> str | None:
     return MACHINE if name.endswith(".lock") else None
 
 
-SPLITS: Dict[str, Dict[str, tuple]] = {"members": MEMBERS, "logs": LOGS}
+SPLITS: Dict[str, Dict[str, tuple]] = {"members": MEMBERS, "logs": LOGS, "staff": STAFF}
+# 名字里带 id 的：每个部门一份笔记（``staff/notes-dept-<部门>.json``，只有所有者明确决定才写）
+PATTERNS: Dict[str, tuple] = {"staff": ((re.compile(r"notes-dept-[A-Za-z0-9_-]+\.json"), TEAM),)}
 
 
 def classify_entry(parent: str, name: str) -> str | None:
@@ -248,6 +271,9 @@ def classify_entry(parent: str, name: str) -> str | None:
     found = SPLITS[parent].get(name.rstrip("/"))
     if found is not None:
         return found[0]
+    for pattern, kind in PATTERNS.get(parent, ()):
+        if pattern.fullmatch(name):
+            return kind
     return MACHINE if name.endswith(".lock") else None
 
 
