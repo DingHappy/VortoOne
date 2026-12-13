@@ -5791,7 +5791,8 @@ function ChannelDetails({
                       maxLength={250}
                     />
                   </Field>
-                  {!channel.localOnly && org.role === "owner" && typeof channel.autoContinue === "boolean" && (
+                  {!channel.localOnly && (channel.can ? channel.can.manage : org.role === "owner")
+                    && typeof channel.autoContinue === "boolean" && (
                     <SettingRow
                       title={t("channelRelay.autoContinue")}
                       htmlFor={autoContinueId}

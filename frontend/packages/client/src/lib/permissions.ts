@@ -43,6 +43,13 @@ export const can = (org: { permissions?: readonly string[] } | null | undefined,
   org?.permissions?.includes(permission) === true;
 
 /**
+ * Whether Wiki page and folder visibility can be narrowed here (ADR-039 batch 7): the owner, or who changes the
+ * space's settings, on what they can see; the server refuses everyone else.
+ */
+export const narrowsWikiAudience = (org: { role?: string; permissions?: readonly string[] } | null | undefined) =>
+  org?.role === "owner" || can(org, "configure");
+
+/**
  * Whether "Reports to" is changeable here: the owner, or who manages all agents (ADR-039), between the team agents
  * they see, as the server's `agent-lines` route allows; everyone else reads it.
  */
