@@ -1924,6 +1924,11 @@ export const ptBR = {
     working_other: "{{count}} agentes trabalhando",
   },
   channelMessageTask: {
+    waitingForChecks: "Testes obrigatórios pendentes",
+    verificationBlocker: {
+      not_run: "Os testes obrigatórios do projeto ainda não foram executados. Peça ao desenvolvedor que os execute e reenvie a entrega com os resultados aprovados.",
+      failed: "Os testes obrigatórios do projeto não passaram. Peça ao desenvolvedor que corrija as falhas, execute os testes novamente e reenvie a entrega.",
+    },
     basisChanged: "A mensagem de origem ou a especificação aprovada mudou. Confirme os requisitos atuais antes de continuar.",
     approvedSpec: "Especificação aprovada · {{title}} v{{version}}",
     action: "Criar tarefa a partir da mensagem",
@@ -1967,7 +1972,7 @@ export const ptBR = {
     merged: "Mesclada localmente",
     replaced: "Versão anterior",
     linkingReview: "Vinculando tarefa de revisão",
-    reviewHere: "Revisar e aceitar",
+    reviewHere: "Revisar entrega",
     accept: "Aceitar v{{revision}}",
     requestInThread: "Solicitar alterações",
     reviewChanged: "A revisão mudou. Abra a tarefa para ver o resultado atual.",
@@ -2192,6 +2197,7 @@ export const ptBR = {
         confirm: "Confirmar encaminhamento",
         pending: "Encaminhando…",
         viewResult: "Ver status do encaminhamento",
+        scopeChanged: "O escopo aprovado mudou. Confira os requisitos atuais, atualize o rascunho e confirme uma nova sugestão.",
         stale: "A sugestão expirou ou mudou. Peça uma nova para confirmar.",
         uncertain: "O resultado ainda não foi confirmado. Uma nova tentativa usa a mesma confirmação.",
         refresh: "Atualizar status",

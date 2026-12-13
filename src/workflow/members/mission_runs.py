@@ -136,6 +136,19 @@ class MissionRuns:
             row = conn.execute("SELECT * FROM mission_steps WHERE task_id = ?", (task_id,)).fetchone()
             return dict(row) if row else None
 
+    def require_live_step(self, mission_id, task_id):
+        """Recheck on execution and, under the same lock as stop/close, before publishing."""
+        step = self.by_task(task_id)
+        if (not step or step["mission_id"] != mission_id or step["finished"] is not None
+                or step["stop_requested"]):
+            raise WrongStatus("这一步已停止或结束，不能继续执行")
+
+    def waiting_for_decision(self, mission_id, task_id):
+        with self.history.database() as conn:
+            last = conn.execute("SELECT task_id FROM mission_steps WHERE mission_id = ?"
+                                " ORDER BY number DESC LIMIT 1", (mission_id,)).fetchone()
+            return bool(last and last["task_id"] == task_id and _open_cards(conn, mission_id)[0])
+
     def active_ids(self):
         """所有还在进行或暂停、可能有一步没收尾的 Mission（重启时补收尾用）。"""
         with self.history.database() as conn:
@@ -305,18 +318,24 @@ class MissionRuns:
 
     @staticmethod
     def _pause(conn, mission_id, reason):
+        # A stop supersedes an earlier pause even if its explanation is still in flight.
         conn.execute("UPDATE mission_runs SET status = 'paused', paused_at = ?, pause_reason = ?"
-                     " WHERE mission_id = ? AND status = 'active'", (_now(), reason, mission_id))
+                     " WHERE mission_id = ? AND (status = 'active' OR (status = 'paused' AND ? = 'stopped'))",
+                     (_now(), reason, mission_id, reason))
 
-    def begin_automatic_dispatch(self, mission_id, task_id):
-        """Consume proof that a claimed step has not reached the execution pool."""
+    def begin_dispatch(self, mission_id, task_id, *, automatic):
+        """Check the claim after preparation. Only automatic continuations have launch proof."""
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             step = self._open_step(conn, mission_id)
-            if step is None or step["task_id"] != task_id or not step["launch_ready"]:
+            if step is None or step["task_id"] != task_id or bool(step["launch_ready"]) != automatic:
                 return False
+            if step["stop_requested"]:
+                raise WrongStatus("这一步在准备期间被停止")
+            if not automatic:
+                return True
             row = self.drafts._load(conn, mission_id)
             resume_disabled = step["trigger"] == "resume" and not row["resume_tasks"]
-            if row["current_status"] != "active" or step["stop_requested"] or resume_disabled:
+            if row["current_status"] != "active" or resume_disabled:
                 conn.execute("UPDATE mission_steps SET finished = ?, outcome = 'not_started', launch_ready = 0"
                              " WHERE task_id = ?", (_now(), task_id))
                 self._pause(conn, mission_id, "interrupted")
@@ -346,20 +365,29 @@ class MissionRuns:
                     paused.append((mission_id, task_id))
             return paused
 
-    def finish(self, task_id, outcome):
+    def finish(self, task_id, outcome, *, publication_error=None):
         """Settle a step and durably claim its successor in the same transaction."""
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ?", (task_id,)).fetchone()
             if step is None or step["finished"] is not None:
                 return None
             mission_id = step["mission_id"]
+            if publication_error and not step["stop_requested"]:
+                outcome = "quota" if publication_error == "quota" else "stale"
             if outcome == "cancelled" and not step["stop_requested"]:
                 # 没人要停它：是服务关闭时执行池取消的，和重启打断一样处理。
                 outcome = "interrupted"
             conn.execute("UPDATE mission_steps SET finished = ?, outcome = ?, launch_ready = 0 WHERE task_id = ?",
                          (_now(), outcome, task_id))
             row = self.drafts._load(conn, mission_id)
-            what = self._after_finish(conn, row, mission_id, task_id, outcome)
+            # Record what the worker actually returned. Only an explicit resume can restart a stopped step.
+            if step["stop_requested"]:
+                what = self._after_finish(conn, row, mission_id, task_id, "cancelled")
+            elif publication_error:
+                self._pause(conn, mission_id, publication_error)
+                what = publication_error
+            else:
+                what = self._after_finish(conn, row, mission_id, task_id, outcome)
             next_id = None
             if what in ("continue", "resume", "decision", "changes"):
                 next_id = self._claim_next(conn, row, mission_id, what, launch_ready=True)
@@ -408,7 +436,7 @@ class MissionRuns:
         clean = check_plan(items)
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ?", (task_id,)).fetchone()
-            if step is None or step["finished"] is not None:
+            if step is None or step["finished"] is not None or step["stop_requested"]:
                 raise WrongStatus("这一步已经结束，不能再改计划")
             row = self.drafts._load(conn, step["mission_id"])
             if row is None or row["current_status"] not in ("active", "paused"):
@@ -573,7 +601,7 @@ class MissionCards:
     # ── agent 在一步里提出 ──
     def _step(self, conn, task_id):
         step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ?", (task_id,)).fetchone()
-        if step is None or step["finished"] is not None:
+        if step is None or step["finished"] is not None or step["stop_requested"]:
             raise WrongStatus("这一步已经结束")
         row = self.drafts._load(conn, step["mission_id"])
         if row is None or row["current_status"] not in ("active", "paused"):

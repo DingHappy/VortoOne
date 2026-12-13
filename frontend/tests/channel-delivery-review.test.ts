@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeliveryCard, Issue } from "../packages/client/src/api/types";
 import {
-  deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard,
+  canAcceptReview, canRequestInThread, deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard,
   requestChangesDraft, reviewableCard, reviewReplyText, reviewRequirements,
 } from "../apps/web/src/components/specs/delivery-review";
 
@@ -15,6 +15,22 @@ const issue = {
   id: work.issueId, number: 3, source: { type: "message", channelId: "team", messageId: "topic" },
   channelDispatch: dispatch,
 } as Issue;
+
+test("required tests block acceptance while the local owner can still prepare a reply on this delivery", () => {
+  assert.equal(canAcceptReview({ canAccept: true }), true);
+  assert.equal(canAcceptReview({ canAccept: false }), false);
+  for (const verificationBlocker of ["not_run", "failed"] as const) {
+    const blocked = { ...dispatch, reviewState: "pending" as const, canAccept: false, verificationBlocker };
+    assert.equal(canAcceptReview(blocked), false);
+    assert.equal(canAcceptReview({ canAccept: true, verificationBlocker }), false);
+    assert.equal(matchedReview(card, "team", { ...issue, channelDispatch: blocked }), blocked);
+    assert.equal(canRequestInThread(blocked), true);
+    assert.equal(canRequestInThread({ ...blocked, pendingAdditions: true }), false);
+    assert.equal(canRequestInThread({ ...blocked, basisChanged: true }), false);
+    assert.equal(canRequestInThread({ ...blocked, reviewState: "accepted" }), false);
+    assert.equal(canRequestInThread({ ...blocked, verificationBlocker: undefined }), false);
+  }
+});
 
 test("review groups stay on the current delivery and never count a missing location as a rejection", () => {
   const original = { messageId: "root", request: "Edit login", kind: "original" as const, evidence: { file: "readme.md", line: 2 } };

@@ -88,7 +88,7 @@ def audience_of(choice: Any, who: Principal, root: str) -> Dict[str, Any]:
 
 def review_options(board: Board, issue, who: Principal, job, dispatch, *, reviewer_only=False):
     """Apply the same review gates to issue details and the reviewer's channel hint."""
-    from src.workflow.board.channel_tasks import require_review_basis, review_actor
+    from src.workflow.board.channel_tasks import require_review_basis, review_actor, review_verification_blocker
     from src.workflow.board.store import WorkChanged
     from src.workflow.tasks.tasks import TaskLedger
 
@@ -141,6 +141,8 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
                 if not reviewer_only and board.read_message_task(issue_id) != job:
                     return {}
                 options["requirementReview"] = review
+        if options["canAccept"] and (blocker := review_verification_blocker(board.root, task, basis, issue)):
+            options.update(canAccept=False, verificationBlocker=blocker)
         if dispatch.get("managedCodex"):
             options["canPeerReview"] = owner and reviewer
             options["authorAgentId"] = views.member_agent_id(board.root, task.collaboration["dispatch"]["member"])

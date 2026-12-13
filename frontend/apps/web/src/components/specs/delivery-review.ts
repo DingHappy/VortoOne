@@ -14,12 +14,22 @@ export function reportReviewFeedback(run: ChannelMessageTaskDispatch, canReadDra
   return run.history?.find(item => item.revision === revision - 1)?.requestedChanges?.trim() || undefined;
 }
 
+/** Never override a server refusal, including when cached action flags disagree. */
+export function canAcceptReview(review: Pick<ChannelMessageTaskDispatch, "canAccept" | "verificationBlocker">) {
+  return !!review.canAccept && !review.verificationBlocker;
+}
+
+/** Requesting a revision only prepares a reply to the current delivery. */
+export function canRequestInThread(run: ChannelMessageTaskDispatch) {
+  return !!run.channelDeliveryId && !!run.taskId && !!run.revision && run.state === "in_review" &&
+    run.reviewState === "pending" && !run.pendingAdditions && !run.basisChanged &&
+    !!(run.canAccept || run.verificationBlocker);
+}
+
 /** Only show references attached to this review. A missing location calls for a human check. */
 export function reviewRequirements(run: ChannelMessageTaskDispatch) {
   const review = run.requirementReview;
-  if (!run.channelDeliveryId || !run.taskId || !run.canAccept || run.state !== "in_review" ||
-      run.reviewState !== "pending" || run.pendingAdditions || run.basisChanged ||
-      !run.revision || review?.revision !== run.revision) return null;
+  if (!canRequestInThread(run) || !review || review.revision !== run.revision) return null;
   const count = review.unavailableCount ?? 0;
   const unavailableCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
   if (!review.items.length && !unavailableCount) return null;

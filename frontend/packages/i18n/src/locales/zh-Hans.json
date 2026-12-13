@@ -1878,7 +1878,7 @@
     "merged": "已在本地合入",
     "replaced": "历史版本",
     "linkingReview": "正在关联验收任务",
-    "reviewHere": "查看并验收",
+    "reviewHere": "查看交付",
     "requestInThread": "要求修改",
     "reviewChanged": "验收状态已变化，请打开任务查看最新结果。",
     "reviewScope": "验收只确认本次结果，不会推送或合并代码。",
@@ -1912,6 +1912,11 @@
     "sendPeer": "发起复核",
     "feedback": "@{{name}} 的复核意见",
     "rework": "退回修改",
+    "waitingForChecks": "等待必需测试通过",
+    "verificationBlocker": {
+      "not_run": "本版尚未运行必需的项目测试，暂时无法验收。请让开发者补跑测试，通过后重新交付。",
+      "failed": "本版必需的项目测试未通过，暂时无法验收。请让开发者修复问题，重新测试通过后再交付。"
+    },
     "basisChanged": "本次提交的来源消息或批准规格已变化，请重新确认工作依据。",
     "approvedSpec": "批准规格 · {{title}} v{{version}}",
     "unchecked": "还有 {{remaining}} 条验收项需要核对。",
@@ -2149,6 +2154,7 @@
         "confirm": "确认派发",
         "pending": "正在派发…",
         "viewResult": "查看派发状态",
+        "scopeChanged": "已批准的工作范围发生了变化。请先核对最新要求，修改草稿后重新获取并确认建议。",
         "stale": "这条建议已失效。请重新获取建议后再确认。",
         "uncertain": "暂未确认派发结果。重试会沿用本次确认。",
         "refresh": "刷新状态",

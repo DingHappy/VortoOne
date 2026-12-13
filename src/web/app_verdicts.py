@@ -2,7 +2,7 @@
 
 规格书交接话题里出现交付卡后，框架以所有者身份请这个频道里角色是「测试」的 agent 检查（每次交付只请一次）。
 测试 agent 用 `read_delivery` 读 diff 和框架的测试输出，用 `report_verdict` 按交接卡的验收标准逐条给结论；
-是否通过由代码算（每条都过，且框架跑的测试不是「没通过」），不取模型自述。
+是否通过由代码算（每条都过，必需的项目测试有通过记录，其他测试无失败记录），不取模型自述。
 所有者验收（只在通过时能点）→ 规格书原话题收到「已交付」；或退回 → 叫开发按没过的条目改。
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.agents.principal import OWNER, Principal
 from src.agents.team_tools import TeamGrant
 from src.web import app_views as views
+from src.workflow.specs import project_test_blocker, project_test_reason, requires_project_tests
 
 log = logging.getLogger(__name__)
 QA = "qa"
@@ -185,7 +186,9 @@ def report_verdict(grant: TeamGrant, items: List[Dict[str, Any]], summary: str, 
               + (f"——{item['note']}" if item["note"] else "") for item in judged]
     if verdict["summary"]:
         lines.append(f"总结：{verdict['summary']}")
-    lines.append(f"@{owner_handle} " + ("请验收。" if verdict["passed"] else "没有全部通过，请决定是否退回开发。"))
+    blocker = project_test_blocker(requires_project_tests(acceptance), delivery["verified"])
+    action = "请验收。" if verdict["passed"] else "没有全部通过，请决定是否退回开发。"
+    lines.append(f"@{owner_handle} " + (project_test_reason(blocker) if blocker else action))
     try:
         message = app_channels.channels(root).post_as_agent(
             grant.channel_id, grant.staff, agent_id, "\n".join(lines)[:8000], thread=grant.thread,
@@ -220,7 +223,12 @@ def view(root: str, service, actor: Principal, channel_id: str, verdict_id: str)
     spec = _specs(root).get(verdict["spec"])
     current = _specs(root).by_handoff(channel_id, verdict["thread"])
     stale = delivery["state"] == "superseded" or not current or current["id"] != spec["id"]
-    return {"id": verdict["id"], "state": verdict["state"], "passed": verdict["passed"], "items": verdict["items"],
+    blocker = None
+    if verdict["state"] == "pending" and not stale:
+        blocker = project_test_blocker(requires_project_tests(spec["acceptance"]), delivery["verified"])
+    passed = verdict["passed"] and not blocker
+    return {"id": verdict["id"], "state": verdict["state"], "passed": passed, "items": verdict["items"],
+            **({"verificationBlocker": blocker} if blocker else {}),
             "summary": verdict["summary"], "agentId": verdict["agent"], "createdAt": verdict["created"],
             "decidedBy": verdict["decided_by"], "decidedAt": verdict["decided_at"], "note": verdict["note"],
             "deliveryId": delivery["id"], "branch": delivery["branch"], "head": delivery["head"],
@@ -228,7 +236,7 @@ def view(root: str, service, actor: Principal, channel_id: str, verdict_id: str)
             "specTitle": spec["title"], "specVersion": spec["version"],
             "sourceChannelId": spec["channel"], "sourceThreadId": spec["thread"] or spec["message"],
             "stale": stale,
-            "canAccept": actor.is_owner and verdict["state"] == "pending" and verdict["passed"] and not stale,
+            "canAccept": actor.is_owner and verdict["state"] == "pending" and passed and not stale,
             "canSendBack": actor.is_owner and verdict["state"] == "pending" and not stale}
 
 
@@ -257,6 +265,8 @@ def accept(root: str, service, actor: Principal, channel_id: str,
     from src.gateway.audit import append_audit
     from src.workflow.members.registry import Missing, Refused
     store, verdict, delivery, spec = _pending(root, service, actor, channel_id, verdict_id)
+    if blocker := project_test_blocker(requires_project_tests(spec["acceptance"]), delivery["verified"]):
+        raise ValueError(project_test_reason(blocker))
     store.decide_verdict(verdict_id, state="accepted", person=actor.id)
     service.post(actor, channel_id, f"所有者已验收规格书「{spec['title']}」第 {spec['version']} 版的交付"
                                     f"（{delivery['branch']}）。推送并开 PR 在交付卡上。",
@@ -290,6 +300,8 @@ def send_back(root: str, service, actor: Principal, channel_id: str, verdict_id:
               for item in failed]
     if delivery["verified"] is False:
         lines.append(f"- 框架跑的项目测试没通过（{delivery['verify_cmd']}）")
+    elif delivery["verified"] is None and requires_project_tests(spec["acceptance"]):
+        lines.append("- " + project_test_reason("not_run"))
     if note:
         lines.append(f"所有者说明：{note}")
     message = service.post(actor, channel_id, "\n".join(lines), client_id=f"verdict-sent-back:{verdict_id}",

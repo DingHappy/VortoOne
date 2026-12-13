@@ -493,6 +493,28 @@ def require_review_basis(root, actor, task, *, for_continuation=False, state=Non
         raise WorkChanged("本次提交的来源或批准规格已变化，请重新确认工作依据。") from error
 
 
+def review_verification_blocker(root, task, basis, issue):
+    """Check only the current submission's immutable evidence. Never block rework or peer review."""
+    from src.workflow.specs import project_test_blocker, requires_project_tests
+
+    if not is_managed_delivery(task):
+        return None
+    required = (basis or {}).get("projectTestsRequired") or requires_project_tests(
+        item["text"] for item in issue["criteria"])
+    if not required:
+        return None
+    if delivery_id := channel_delivery_id(task):
+        from src.workflow.members.delivery_cards import DeliveryCards
+        from src.workflow.members.registry import MemberRegistry
+
+        # require_review_basis checked membership, the topic and the exact card first.
+        card = DeliveryCards(MemberRegistry(root).directory).get(delivery_id)
+        verified = card["verified"]
+    else:
+        verified = (_current_receipt(task).get("artifact") or {}).get("verified")
+    return project_test_blocker(True, verified)
+
+
 def review_message_task(board, actor, issue_id, channel_id, handles, decision, staff_service, record_audit,
                         *, report_batch=False):
     """Check the submitted version, decide and project the result as one ledger transaction."""
@@ -549,8 +571,11 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
             read_context(root, actor, {key: where[key] for key in ("id", "issueId", "thread", "message")},
                          full_spec=False)
         else:
-            require_review_basis(root, actor, task, for_continuation=report_batch and action == "rework"
-                                 and task.id.startswith("task-report-"))
+            basis = require_review_basis(root, actor, task, for_continuation=report_batch and action == "rework"
+                                         and task.id.startswith("task-report-"))
+            if action == "accept" and (blocker := review_verification_blocker(root, task, basis, issue)):
+                from src.workflow.specs import project_test_reason
+                raise WorkChanged(project_test_reason(blocker))
         if action == "peer":
             handle = handles.get(decision.agentId)
             if not handle or handle == task.collaboration["dispatch"]["member"]:

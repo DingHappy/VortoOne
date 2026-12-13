@@ -1264,7 +1264,7 @@ export interface Discussion {
 export interface Verdict {
   id: string;
   state: "pending" | "accepted" | "sent_back" | "superseded";
-  /** 代码算的：每条都过，且框架跑的测试不是「没通过」。 */
+  /** 逐项评审结论。当前版本是否允许验收还取决于必需的测试证据。 */
   passed: boolean;
   items: { index: number; criterion: string; pass: boolean; note: string }[];
   summary: string | null;
@@ -1284,6 +1284,7 @@ export interface Verdict {
   sourceThreadId: string;
   /** 它判的那次交付之后又有新交付。 */
   stale: boolean;
+  verificationBlocker?: "not_run" | "failed";
   canAccept: boolean;
   canSendBack: boolean;
 }
@@ -3667,6 +3668,7 @@ export interface ChannelMessageTaskDispatch {
   taskId?: string;
   state: ChannelBoardItem["state"];
   revision?: number;
+  verificationBlocker?: "not_run" | "failed";
   canAccept?: boolean;
   canRequestChanges?: boolean;
   canPeerReview?: boolean;
