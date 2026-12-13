@@ -202,3 +202,19 @@ def test_the_owners_drive_goes_with_him_and_agent_artifacts_hold_the_handover(tm
     assert ".vortoone/desktop-artifact-trash/a1/meta.json" in names
     assert not any(name.startswith(".vortoone/artifacts/") for name in names)
     assert manifest["not_included"]["mixed"] == ["artifacts", "audit.log"]
+
+
+# 代码会写、但不在状态目录忽略清单里的项（第 3 步第 12 个 PR 补上）。以后再加新项，运行时会归「未归类」
+# 并拦下交接；这里钉住已经归过类的，免得被悄悄删回「未归类」。
+WRITTEN_ELSEWHERE = {
+    "codex-external-associations": OWNER, "codex-external-shared": OWNER, "personal-opencode": OWNER,
+    "deepseek-harness-credential": OWNER,
+    "person-mentions.disabled": TEAM, "person-mention-drafts.disabled": TEAM, "person-mention-proxy.disabled": TEAM,
+    "android-control": MACHINE, "channel-locks": MACHINE, "mobile-v2": MACHINE, "model_credentials.json": MACHINE,
+    "resident_projects.json": MACHINE, "usage": MACHINE,
+    "browser-profile": MIXED, "website-connections": MIXED, "connectors": MIXED, "im_inbox": MIXED,
+}
+
+
+def test_state_that_code_writes_outside_the_ignore_list_is_classified():
+    assert {name: classify(name) for name in WRITTEN_ELSEWHERE} == WRITTEN_ELSEWHERE

@@ -69,6 +69,11 @@ _OWNER = {
     "computer-outbox": "放给所有者电脑取走的文件",
     "session_events": "主助理会话的事件记录（只有所有者能连 /ws；成员的会话在各自的个人空间里）",
     "notices.jsonl": "老位置的通知台账（现在写在 logs/ 下），推给所有者的通知",
+    # 个人订阅的外部引擎（ADR-038：本机外部引擎都是所有者的个人订阅）
+    "codex-external-associations": "所有者批准的外部 Codex 工作关联与摘要",
+    "codex-external-shared": "所有者明确共享出去的 Codex 访问（走他私有的套接字）",
+    "personal-opencode": "所有者本机的 OpenCode 会话绑定与历史",
+    "deepseek-harness-credential": "所有者的 DeepSeek Harness 凭据",
     "desktop-artifacts": "所有者的 Drive：他上传的文件和文档（成员看不到，要所有者证明）",
     "desktop-artifact-trash": "所有者 Drive 的回收站",
     "decisions.json": "「等你处理」里点掉的项（主助理的早晚报和决策中心只给所有者看）",
@@ -90,6 +95,9 @@ _TEAM = {
     "pipeline_runs": "流水线运行记录",
     "published_urls.json": "渠道数据",
     "signals_state.json": "信号采集状态",
+    "person-mentions.disabled": "关掉「@ 人」的开关",
+    "person-mention-drafts.disabled": "关掉「@ 人」草稿的开关",
+    "person-mention-proxy.disabled": "关掉「@ 人」代答的开关",
 }
 _MACHINE = {
     ".gitignore": "状态目录自己的忽略清单",
@@ -113,6 +121,12 @@ _MACHINE = {
     "desktop-setup.lock": "Desktop 安装设置的锁",
     "provider_keys.json": "模型密钥",
     "harness_routing.json": "外部 harness 的路由设置",
+    "android-control": "Android 设备的归属与一条待派发标记",
+    "channel-locks": "频道的进程锁",
+    "mobile-v2": "手机网关 v2 的会话（凭据只存摘要）",
+    "model_credentials.json": "装好的模型凭据",
+    "resident_projects.json": "常驻电脑上的项目登记（运维写的）",
+    "usage": "每天的模型用量（只记数字）",
     "harness_quotas.json": "外部 harness 的额度",
     "ops_heartbeats.json": "运维心跳",
     "moved.json": "搬走标记",
@@ -125,6 +139,11 @@ _MIXED = {
     # agent 发布的制品不记出处（私聊、频道任务都写这里），链接可能贴进了频道，没法逐条拆
     "artifacts": "agent 发布的制品：不记是在私聊还是频道里发的",
     "artifact-trash": "agent 发布的制品的回收站",
+    # 说不清是谁的：登录态是谁登的、令牌是谁的账号、群里谁发来的文件
+    "browser-profile": "agent 浏览器的独立配置：里面的登录态是谁登的说不清",
+    "website-connections": "agent 浏览器的网站授权",
+    "connectors": "连接器令牌（如 GitHub），是某个人的账号",
+    "im_inbox": "IM 收到的文件：群聊里也有别人发的",
     "goals": "目标",
     "dispatches": "巡视派发记录",
     "runs": "运行记录",
