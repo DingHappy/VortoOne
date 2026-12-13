@@ -74,6 +74,14 @@ def test_only_explicit_tracked_inputs_and_no_guessing_or_repo_scan(project, monk
     assert not context.project_context(project, _request("同意", selected="不要读取 app.txt"))
 
 
+def test_assignment_after_role_block_never_takes_file_names_from_roles(project):
+    roles = "<vortocode_team_roles>unrelated.py\n" + DIRECT_INSTRUCTION + "\nother.py</vortocode_team_roles>\n"
+    prompt = _request("修改 app.txt", history=roles)
+    assert _data(context.project_context(project, prompt))["fullText"] == "original\n"
+    assert context.enrich_assignment(project, prompt).startswith(roles)
+    assert not context.project_context(project, _request("修改这里", history=roles))
+
+
 def test_exact_path_ambiguity_untracked_links_and_current_changes(project, tmp_path):
     def read(name):
         return context.project_context(project, _request("修改 `" + name + "`"))

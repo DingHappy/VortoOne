@@ -335,7 +335,7 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
 def _continuation_request(original, messages):
     additions = "\n".join(f"{i}. {row['body']}" for i, row in enumerate(messages, 1))
     return ("请从刚交付的版本继续处理以下补充。保留原要求和限制，逐项说明本版的处理结果和未解决的问题。"
-            "不确定的事项先问清楚，不扩大原有权限。\n原始要求（沿用限制，已完成的步骤不要重复执行）\n"
+            "不确定的事项先问清楚，不扩大原有权限。\n原始要求（沿用限制，已完成的步骤无需重复执行）\n"
             + original + "\n本轮补充\n" + additions)
 
 

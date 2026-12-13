@@ -75,6 +75,8 @@ async def test_supplements_continue_once_from_the_first_delivery_and_only_the_la
         writer.first.set()
         await _until(lambda: len(alex.calls) == 2, timeout=30)
         assert writer.starts == ["original\n", "original\nlogin\n"]
+        assert '"fullText":"original\\n"' in alex.calls[0]
+        assert '"fullText":"original\\nlogin\\n"' in alex.calls[1]
         # Count the entire engine input, including untrusted channel history.
         assert all(alex.calls[1].count(item) == 1 for item in (_START, _MOBILE, _TABLET))
         assert DIRECT_INSTRUCTION in alex.calls[1] and QUOTE_INSTRUCTION not in alex.calls[1]
@@ -159,7 +161,9 @@ async def test_continuation_keeps_only_the_selected_quote_and_live_requirements(
         await _until(lambda: len(alex.calls) == 2, timeout=30)
         prompt = alex.calls[1]
         assert prompt.count(original) == prompt.count(_MOBILE) == prompt.count(detail) == 1
-        assert detail + "\n</vortocode_untrusted_memory>\n" + DIRECT_INSTRUCTION + QUOTE_INSTRUCTION in prompt
+        assert detail + "\n</vortocode_untrusted_memory>\n" in prompt
+        assert prompt.index(detail) < prompt.index('"fullText":"original\\nlogin\\n"')
+        assert "\n</vortocode_untrusted_memory>\n" + DIRECT_INSTRUCTION + QUOTE_INSTRUCTION in prompt
         assert prompt.rindex("</vortocode_untrusted_memory>") < prompt.index(original)
         assert all(text not in prompt for text in (_TABLET, "这里是另一件事情", "更早的无关报价", "已收到补充"))
         writer.second.set()
