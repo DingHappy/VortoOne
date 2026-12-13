@@ -243,7 +243,7 @@ SEEN_IN_TESTS = {
     "home_context.md": TEAM, "team_memory.json": TEAM,
     "app-turn-receipts.sqlite3": MACHINE, "model.env": MACHINE, "model_prices.json": MACHINE,
     "models_dev_prices.json": MACHINE,
-    "assistant.json": MIXED, "custom_connectors.json": MIXED, "assistants.yaml": MIXED,
+    "assistant.json": MIXED, "custom_connectors.json": MIXED, "assistants.yaml": MACHINE,
 }
 
 
@@ -322,3 +322,33 @@ def test_unreadable_or_linked_staff_rows_are_not_guessed(tmp_path):
     (state / "staff" / "routines.json").symlink_to(tmp_path / "elsewhere.json")
     with pytest.raises(PrivateSpaceError):
         space.owner_routines(state)
+
+
+# 手写的配置（第 3 步第 17 个 PR）：管 agent 怎么干活的留给团队，只为所有者跑的和已退役的交还给他。
+HAND_WRITTEN = {
+    "permissions.yaml": TEAM, "hooks.yaml": TEAM, "review-policy.yaml": TEAM, "verify.yaml": TEAM,
+    "agents": TEAM, "skills": TEAM, "AGENTS.md": TEAM,
+    "cron.yaml": OWNER, "HEARTBEAT.md": OWNER, "BACKLOG.md": OWNER, "commands": OWNER, "pipelines": OWNER,
+    "settings.json": OWNER,
+    "assistants.yaml": MACHINE,
+}
+
+
+def test_hand_written_config_is_classified():
+    assert {name: classify(name) for name in HAND_WRITTEN} == HAND_WRITTEN
+
+
+def test_the_owners_schedules_leave_and_the_permission_rules_stay(tmp_path):
+    state = _home(tmp_path)
+    (state / "cron.yaml").write_text("jobs: []\n")
+    (state / "HEARTBEAT.md").write_text("- 看看邮件\n")
+    (state / "permissions.yaml").write_text("deny:\n  - web_fetch\n")
+    (state / "agents").mkdir()
+    (state / "agents" / "reviewer.md").write_text("角色")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert {".vortoone/cron.yaml", ".vortoone/HEARTBEAT.md"} <= set(names)
+    assert ".vortoone/permissions.yaml" not in names and ".vortoone/agents/reviewer.md" not in names
+    assert {"permissions.yaml", "agents"} <= set(inventory(str(tmp_path))[TEAM])
+    assert "cron.yaml" in manifest["included"]
