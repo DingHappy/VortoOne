@@ -1,4 +1,5 @@
 import {
+  type ChannelReportReview,
   type ChannelRequirement,
   type ChannelWorkArtifact,
   type ChannelMessageTaskDispatch,
@@ -16,7 +17,11 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
-import { canAcceptReview, canReadTextDraft, reportReviewFeedback, requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
+import { SourceLink } from "@/components/SharedWorkBasis";
+import {
+  canAcceptReview, canReadTextDraft, reportChangePrompt, reportReviewFeedback,
+  requestChangesDraft, reviewReport, reviewRequirements,
+} from "@/components/specs/delivery-review";
 import { useOrg } from "@/components/org-context";
 import "@/pages/issues.css";
 
@@ -69,10 +74,15 @@ function RequirementReview({ threadId, items, inline }: {
         <strong>{t("channelMessageTask.unlocated", { count: items.unlocated.length })}</strong>
         <ul>{items.unlocated.map(row)}</ul>
       </div>}
+      {items.unconfirmed && <div>
+        <strong>{t("channelMessageTask.unconfirmed", { count: items.unconfirmed.length })}</strong>
+        <ul>{items.unconfirmed.map(row)}</ul>
+      </div>}
       {items.unavailableCount && <strong>
         {t("channelMessageTask.unavailable", { count: items.unavailableCount })}
       </strong>}
-      {!inline && isLocalCodexOwner(org.role) && items.deliveryMessageId && (items.unlocated.length > 0 || !!items.unavailableCount) && (
+      {!inline && isLocalCodexOwner(org.role) && items.deliveryMessageId &&
+        (items.unlocated.length > 0 || items.unconfirmed || !!items.unavailableCount) && (
         <Link className="ac-link" to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId }}
           search={{ m: items.deliveryMessageId }}>
           {t("channelMessageTask.requestOnDelivery")}
@@ -82,6 +92,29 @@ function RequirementReview({ threadId, items, inline }: {
         <summary>{t("channelMessageTask.located", { count: items.located.length })}</summary>
         <ul>{items.located.map(row)}</ul>
       </details>}
+    </div>
+  );
+}
+
+function ReportReview({ channelId, review }: { channelId: string; review: ChannelReportReview }) {
+  const { t } = useTranslation();
+  const source = { channelId, messageId: review.sourceMessageId, threadId: review.sourceThreadId };
+  return (
+    <div className="issue-requirements small">
+      <div className="issue-channel-review__actions">
+        <strong>{t("channelMessageTask.reportFigures")}</strong>
+        <SourceLink source={source}>{t("channelMessageTask.viewSource")}</SourceLink>
+      </div>
+      <ul>
+        {review.items.map(({ kind, label, actual, expected }, index) => (
+          <li key={index}>
+            <span><bdi>{kind === "total" ? t("channelMessageTask.reportTotal") : label}</bdi></span>
+            {actual === null
+              ? t("channelMessageTask.figureMissing", { expected })
+              : t("channelMessageTask.figureMismatch", { expected, actual })}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -132,7 +165,13 @@ export function ChannelWorkReview({ issue, run, inline }: {
   const canAccept = canAcceptReview(run);
   const blocker = target && !run.basisChanged ? run.verificationBlocker : undefined;
   const requirements = org.role === "owner" ? reviewRequirements(run) : null;
-  const needsCheck = !!(requirements?.unlocated.length || requirements?.unavailableCount);
+  const report = issue.source.type === "message" ? reviewReport(run, canReadDraft) : undefined;
+  const needsCheck = !!(requirements?.unlocated.length || requirements?.unconfirmed || requirements?.unavailableCount || report);
+  const openRework = () => {
+    const prompt = report && reportChangePrompt(run, canReadDraft);
+    if (!note && prompt) setNote(t(prompt));
+    setForm("rework");
+  };
   const requestChanges = () => {
     const suggestion = requirements && !requirements.unavailableCount && run.requirementReview
       ? requestChangesDraft(t("channelMessageTask.checkDraft"), run.requirementReview.items) : undefined;
@@ -175,6 +214,9 @@ export function ChannelWorkReview({ issue, run, inline }: {
       )}
       {!canReadDraft && run.state === "in_review" && <p className="small muted">{t("channelMessageTask.textPrivate")}</p>}
       {(canReadDraft || acceptedText) && run.result && !run.channelDeliveryId && <p className="issue-channel-result">{run.result}</p>}
+      {report && issue.source.type === "message" && (
+        <ReportReview channelId={issue.source.channelId} review={report} />
+      )}
       {requirements && issue.source.type === "message" && (
         <RequirementReview threadId={issue.source.threadId || issue.source.messageId} items={requirements} inline={!!inline} />
       )}
@@ -215,7 +257,9 @@ export function ChannelWorkReview({ issue, run, inline }: {
               <Button size="sm" disabled={busy} onClick={() => setForm("peer")}>{t("channelMessageTask.peer")}</Button>
             )}
             {!form && run.canRequestChanges && revision && revision < 3 && (
-              <Button size="sm" disabled={busy} onClick={() => setForm("rework")}>{t("channelMessageTask.rework")}</Button>
+              <Button size="sm" variant={report ? "primary" : "default"} disabled={busy} onClick={openRework}>
+                {t("channelMessageTask.rework")}
+              </Button>
             )}
             {form && <Button size="sm" disabled={busy} onClick={() => setForm(null)}>{t("common.cancel")}</Button>}
           </div>
@@ -226,7 +270,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
                 invite={(agentId) => decision.mutate({ ...target, action: "peer", agentId })} />
             </>
           )}
-          {form === "rework" && (
+          {form === "rework" && run.canRequestChanges && (
             <>
               <Field label={t(run.textDelivery ? "channelMessageTask.textChangeNote"
                 : run.managedCodex ? "personalCodex.submission.changeNote" : "channelMessageTask.changeNote")}>

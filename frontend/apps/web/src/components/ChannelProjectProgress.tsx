@@ -3,7 +3,7 @@ import { keys, type LiveRun, type Message, runsInChannel } from "@vortoone/clien
 import { channelProjectRows } from "@vortoone/client/lib/channel-project-progress";
 import { progressRows, requestTitle } from "@vortoone/client/lib/channel-run-progress";
 import { ChannelRunRow } from "@/components/ChannelRunProgress";
-import { channelWorkRefreshMs, channelWorkRows } from "@vortoone/client/lib/channel-work-rows";
+import { channelWorkRefreshMs, channelWorkRows, reviewCount } from "@vortoone/client/lib/channel-work-rows";
 import { Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,7 +66,8 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
     let changed = false;
     for (const item of board.data.items) {
       if (!item.textDelivery || !item.issueNumber) continue;
-      const stamp = [item.state, item.pendingAdditions, item.deliveryRevision].join(":");
+      // Source edits can withdraw the draft's figures without changing its revision.
+      const stamp = [item.state, item.pendingAdditions, item.deliveryRevision, item.reviewConcerns].join(":");
       next.set(item.id, stamp);
       if (!previousDrafts.current.has(item.id) || previousDrafts.current.get(item.id) === stamp) continue;
       changed = true;
@@ -104,10 +105,11 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
               name={agent?.name ?? t("channel.unknownAgent")} />;
           }
           const review = row.phase === "review";
+          const count = review ? reviewCount(row) : 0;
           const agent = "agentId" in row ? dir.anyAgent(row.agentId)?.name : row.assigneeName;
           const status = !review ? t(`projectProgress.${row.phase}`)
-            : row.unlocatedRequirements
-              ? t("projectProgress.checkRequirements", { count: row.unlocatedRequirements, version: row.revision })
+            : count
+              ? t("projectProgress.checkRequirements", { count, version: row.revision })
               : t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision });
           return (
             <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
