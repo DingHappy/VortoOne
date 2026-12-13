@@ -170,10 +170,11 @@ def cache_counts():
     from src.agents import channel_project_context
 
     read = getattr(channel_project_context, "cache_info", None)
-    if not read:
+    if not callable(read):
         return None
     info = read()
-    return info.hits, info.misses
+    values = getattr(info, "hits", None), getattr(info, "misses", None)
+    return values if all(type(value) is int and value >= 0 for value in values) else None
 
 
 def project_metrics(case, revision, prompt, before, after):
