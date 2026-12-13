@@ -45,7 +45,7 @@ def test_every_entry_under_members_has_a_class_and_unknown_ones_are_flagged(tmp_
     assert found[MACHINE] == ["members/.lock", "members/owner.json"]
     assert found[ROWS] == ["members/channel-messages.sqlite3"]
     assert found["unclassified"] == ["members/brand-new.json"]
-    assert classify_member_entry("context_proposals.json") == MIXED and classify_member_entry("x.lock") == MACHINE
+    assert classify_member_entry("context_proposals.json") == ROWS and classify_member_entry("x.lock") == MACHINE
     assert all(kind in {OWNER, TEAM, MACHINE, MIXED, ROWS} for kind, _ in MEMBERS.values())
 
 

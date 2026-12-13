@@ -77,7 +77,8 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     result = export_owner_space(str(tmp_path), str(out))
     assert _names(out) == [".vortoone/memory/repo.md", ".vortoone/sessions.db",
-                           ".vortoone/web_sessions/sid-1.json", "manifest.json", "person-dms.json"]
+                           ".vortoone/web_sessions/sid-1.json", "context-proposals.json", "manifest.json",
+                           "person-dms.json"]
     with tarfile.open(out) as archive:
         manifest = json.loads(archive.extractfile("manifest.json").read())
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
