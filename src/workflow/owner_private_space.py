@@ -6,6 +6,7 @@
 - ``owner``：整项都是所有者私人的（主助理的会话与记忆、他的开发计划与检查点、个人 Codex……）。导出给他，交接时清掉；
 - ``team``：团队的，原样留下，跟着座位归新所有者；
 - ``machine``：绑在这台电脑、这个部署上的（锁、日志、配对、身份、密钥）。不导出；交接时由第 3 步作废或保留；
+- ``credential``：某个人账号的登录态与令牌（agent 浏览器、连接器）。不导出，交接时作废，新所有者自己重新接；
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
@@ -42,10 +43,17 @@ from src.workflow.members.channel_history import OWNER_KEY
 from src.workflow.members.person_store import OWNER_PERSON
 
 OWNER, TEAM, MACHINE, MIXED, SPLIT, ROWS = "owner", "team", "machine", "mixed", "split", "rows"
+CREDENTIAL = "credential"
 FORMAT = "vortoone-owner-private-space"
 VERSION = 1
 
 _OWNER = {
+    # 只有所有者能看、能用的（第 3 步第 20 个 PR 定）
+    "artifacts": "agent 发布的制品：列表只给所有者看（成员拿到的是空的），贴进频道的链接交接后会失效",
+    "artifact-trash": "agent 发布的制品的回收站",
+    "runs": "命令运行记录：Desktop 终端已退役，现在只有所有者 cron.yaml 里的命令作业写这里",
+    "im_inbox": "IM 收到的文件：IM 桥接是所有者的入口（群聊里别人发给他的也算他收到的）",
+    "projects": "旧的项目登记：已没有代码读写，和其它退役配置一样交还给所有者",
     # 所有者手写的、只为他自己跑的
     "cron.yaml": "定时作业：所有者写的提示词，以所有者的名义跑，结果推给所有者",
     "HEARTBEAT.md": "主助理值班的检查单，结果推给所有者",
@@ -104,6 +112,9 @@ _OWNER = {
     "web_advanced_agents.json": "已退役的高级 agent 设置",
 }
 _TEAM = {
+    "audit.log": "审计：留存不删不改，前任的操作照常可查",
+    "audit-archive": "审计归档：同上",
+    "custom_connectors.json": "自定义连接器的登记与审过的工具（不含 key；key 在 connectors 里，交接时作废）",
     # 手写的配置：管这个家里的 agent 怎么干活，跟着座位留下，新所有者自己核对
     "permissions.yaml": "工具权限：deny 硬拦、allow 免确认（清掉会把 deny 一起去掉）",
     "hooks.yaml": "Hook 配置（信任记录在家外面，按这台电脑的用户记）",
@@ -166,20 +177,15 @@ _MACHINE = {
     "moved.json": "搬走标记",
     "upgrade-notice.json": "升级提示",
 }
-_MIXED = {
-    "audit.log": "审计：团队审计和所有者个人的操作记在一起",
-    "audit-archive": "审计归档",
-    # agent 发布的制品不记出处（私聊、频道任务都写这里），链接可能贴进了频道，没法逐条拆
-    "artifacts": "agent 发布的制品：不记是在私聊还是频道里发的",
-    "artifact-trash": "agent 发布的制品的回收站",
-    # 说不清是谁的：登录态是谁登的、令牌是谁的账号、群里谁发来的文件
-    "browser-profile": "agent 浏览器的独立配置：里面的登录态是谁登的说不清",
-    "website-connections": "agent 浏览器的网站授权",
+# 原先拆不开的，按规则定下来（第 3 步第 20 个 PR，见设计文档第 6 节第 3 步）：
+# 定不下来的项现在没有了；以后新加的状态在归类之前仍然是 unclassified，照旧拦下。
+_MIXED: Dict[str, str] = {}
+
+# 某个人账号的登录态与令牌：说不清是谁登的，不导出，也不交给新所有者，交接时作废，新所有者自己重新接
+_CREDENTIAL = {
+    "browser-profile": "agent 浏览器的独立配置（里面有登录态）",
+    "website-connections": "agent 浏览器的网站授权与独立登录目录",
     "connectors": "连接器令牌（如 GitHub），是某个人的账号",
-    "im_inbox": "IM 收到的文件：群聊里也有别人发的",
-    "custom_connectors.json": "自定义连接器的登记（令牌在主目录的 connectors 里）",
-    "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
-    "projects": "已没有代码写的项目登记，当年是谁登的说不清",
 }
 
 # members/ 的下一层（第 3 步第 3 个 PR 拆开）。所有者和 agent 的私聊不在这里：主要聊天在 web_sessions，
@@ -238,8 +244,8 @@ STAFF: Dict[str, tuple] = {
     # 一个文件里记着所有者的和成员的，逐条拆（见 owner_routines、owner_cli_sessions）
     "routines.json": (ROWS, "例行工作：所有者建的（没有发起人）带走，成员建的留下"),
     "cli_sessions.json": (ROWS, "本机 Claude Code agent 的会话指针：所有者的带走，成员的留下"),
-    "proposals.json": (MIXED, "agent 与岗位的批准记录：每条带摘要、有进行中的状态，团队的 agent 靠它成立；"
-                              "所有者私聊里提的和成员发起的记在一起，不能按行删，留给第 5 步定"),
+    "proposals.json": (TEAM, "agent 与岗位的批准记录：团队的 agent 靠它成立，留存不删；"
+                             "交接前预检要求没有进行中的批准"),
 }
 
 CATALOG: Dict[str, tuple] = {
@@ -257,6 +263,7 @@ CATALOG: Dict[str, tuple] = {
     **{name: (TEAM, why) for name, why in _TEAM.items()},
     **{name: (MACHINE, why) for name, why in _MACHINE.items()},
     **{name: (MIXED, why) for name, why in _MIXED.items()},
+    **{name: (CREDENTIAL, why) for name, why in _CREDENTIAL.items()},
 }
 
 
@@ -295,7 +302,8 @@ def classify_member_entry(name: str) -> str | None:
 
 def inventory(root: str) -> Dict[str, List[str]]:
     """磁盘上现有的各项，按归类列出（不读内容）。拆开了的项（``split``）展开成下一层，写成 ``members/<名字>``。"""
-    found: Dict[str, List[str]] = {OWNER: [], TEAM: [], MACHINE: [], MIXED: [], ROWS: [], "unclassified": []}
+    found: Dict[str, List[str]] = {OWNER: [], TEAM: [], MACHINE: [], CREDENTIAL: [], MIXED: [], ROWS: [],
+                                   "unclassified": []}
     state = state_dir(root)
     if not state.is_dir():
         return found
@@ -804,6 +812,7 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         "avatar": bool(avatar["files"]),
         "preferences": preferences["person"] is not None or bool(preferences["handles"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
+                         "credentials_revoked_at_handover": present[CREDENTIAL],
                          "tasks_unsure": tasks["unsure"], "voice_unsure": voice["unsure"],
                          "assistant_unsure": assistant["unsure"],
                          "attachments_unsure": attachments["unsure"],
