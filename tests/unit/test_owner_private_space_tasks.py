@@ -129,3 +129,26 @@ def test_the_rule_matches_the_owners_private_conversation_with_an_agent():
     assert task_belongs({"collaboration": {"dispatch": {"initiator": MEMBER_ID}}}) is None
     assert task_belongs({"collaboration": []}) is None
     assert task_belongs([]) is None
+
+
+def test_task_reviews_follow_their_task(tmp_path):
+    _ledger(tmp_path)
+    reviews = state_dir(str(tmp_path)) / "task_reviews"
+    reviews.mkdir()
+    for tid in ("task-owner-chat", "task-member", "task-gone"):
+        (reviews / f"{tid}.json").write_text(json.dumps({"task": tid, "note": f"评审 {tid}"}))
+    manifest = export_owner_space(str(tmp_path), str(tmp_path / "out.tar.gz"))
+    package = _package(tmp_path / "out.tar.gz")
+    assert sorted(name for name in package if name.startswith(".vortoone/task_reviews/")) == [
+        ".vortoone/task_reviews/task-owner-chat.json"]
+    assert manifest["not_included"]["tasks_unsure"] == ["task_reviews/task-gone.json"]
+    assert space.classify("task_reviews") == space.ROWS
+
+
+def test_a_task_review_folder_swapped_for_a_link_is_refused(tmp_path):
+    _ledger(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (state_dir(str(tmp_path)) / "task_reviews").symlink_to(elsewhere)
+    with pytest.raises(space.PrivateSpaceError):
+        export_owner_space(str(tmp_path), str(tmp_path / "out.tar.gz"))

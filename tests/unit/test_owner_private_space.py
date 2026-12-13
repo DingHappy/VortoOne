@@ -352,3 +352,36 @@ def test_the_owners_schedules_leave_and_the_permission_rules_stay(tmp_path):
     assert ".vortoone/permissions.yaml" not in names and ".vortoone/agents/reviewer.md" not in names
     assert {"permissions.yaml", "agents"} <= set(inventory(str(tmp_path))[TEAM])
     assert "cron.yaml" in manifest["included"]
+
+
+def _clip(voice, clip_id, scope, channel, audio=True):
+    (voice / f"{clip_id}.json").write_text(json.dumps({"id": clip_id, "scope": scope, "channel": channel}))
+    if audio:
+        (voice / f"{clip_id}.audio").write_bytes(f"audio {clip_id}".encode())
+
+
+def test_main_chat_voice_leaves_and_team_channel_voice_stays(tmp_path):
+    state = _home(tmp_path)
+    voice = state / "voice"
+    voice.mkdir()
+    _clip(voice, "main1", "main", "main-chat")
+    _clip(voice, "main2", "main", "main-chat", audio=False)        # 过期的：音频删了，记录还在
+    _clip(voice, "team1", "team", "ch_" + "a" * 32)
+    _clip(voice, "odd1", "team", "pd_whatever")
+    (voice / "orphan.audio").write_bytes(b"x")
+    (voice / "main_index.json").write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = [name for name in _names(out) if name.startswith(".vortoone/voice/")]
+    assert names == [".vortoone/voice/main1.audio", ".vortoone/voice/main1.json", ".vortoone/voice/main2.json",
+                     ".vortoone/voice/main_index.json"]
+    assert manifest["not_included"]["voice_unsure"] == ["voice/odd1.json", "voice/orphan.audio"]
+    assert classify("voice") == ROWS
+
+
+def test_a_voice_folder_swapped_for_a_link_is_refused(tmp_path):
+    state = _home(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    (state / "voice").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(PrivateSpaceError):
+        export_owner_space(str(tmp_path), str(tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"))
