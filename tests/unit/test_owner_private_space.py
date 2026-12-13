@@ -79,7 +79,7 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     result = export_owner_space(str(tmp_path), str(out))
     assert _names(out) == [".vortoone/memory/repo.md", ".vortoone/sessions.db",
-                           ".vortoone/web_sessions/sid-1.json", "calendar.json", "cli-sessions.json",
+                           ".vortoone/web_sessions/sid-1.json", "assistant.json", "calendar.json", "cli-sessions.json",
                            "context-proposals.json", "manifest.json", "person-dms.json", "preferences.json",
                            "routines.json"]
     with tarfile.open(out) as archive:
@@ -243,7 +243,7 @@ SEEN_IN_TESTS = {
     "home_context.md": TEAM, "team_memory.json": TEAM,
     "app-turn-receipts.sqlite3": MACHINE, "model.env": MACHINE, "model_prices.json": MACHINE,
     "models_dev_prices.json": MACHINE,
-    "assistant.json": MIXED, "custom_connectors.json": MIXED, "assistants.yaml": MACHINE,
+    "assistant.json": ROWS, "custom_connectors.json": MIXED, "assistants.yaml": MACHINE,
 }
 
 
@@ -385,3 +385,27 @@ def test_a_voice_folder_swapped_for_a_link_is_refused(tmp_path):
     (state / "voice").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(PrivateSpaceError):
         export_owner_space(str(tmp_path), str(tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"))
+
+
+def test_the_main_assistants_settings_leave_and_the_team_switch_stays(tmp_path):
+    state = _home(tmp_path)
+    (state / "assistant.json").write_text(json.dumps({
+        "name": "小助", "model": "m-1", "harness": "codex", "appearance": {"color": "blue"},
+        "shareChannelContext": True, "somethingNew": 1}))
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    with tarfile.open(out) as archive:
+        settings = json.loads(archive.extractfile("assistant.json").read())["settings"]
+    assert settings == {"name": "小助", "model": "m-1", "harness": "codex", "appearance": {"color": "blue"}}
+    assert manifest["not_included"]["assistant_unsure"] == ["assistant.json#somethingNew"]
+    assert ".vortoone/assistant.json" not in _names(out)
+
+
+def test_an_unreadable_or_linked_assistant_file_is_not_guessed(tmp_path):
+    state = _home(tmp_path)
+    (state / "assistant.json").write_text("[1]")
+    assert space.owner_assistant(state)["unsure"] == ["assistant.json"]
+    (state / "assistant.json").unlink()
+    (state / "assistant.json").symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(PrivateSpaceError):
+        space.owner_assistant(state)
