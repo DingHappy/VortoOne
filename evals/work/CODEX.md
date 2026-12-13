@@ -7,6 +7,7 @@ python -m evals.work.codex
 python -m evals.work.codex --check
 python -m evals.work.codex --live --case L02 --out /tmp/work-code-L02.json
 python -m evals.work.codex --live --case L04 --out /tmp/work-code-L04.json
+python -m evals.work.codex --live --case L05 --out /tmp/work-code-L05.json
 python -m evals.work.codex --live --case all --timeout 240 --out /tmp/work-code-all.json
 ```
 
@@ -18,7 +19,8 @@ python -m evals.work.codex --live --case all --timeout 240 --out /tmp/work-code-
 | L02 | 1 | 中间插入无关讨论，再引用原消息请 Alex 修复 `total.py` 中的订单金额计算，仅允许把指定加法改为乘法 |
 | L03 | 2 | 在同一话题继续交付，第二版保留第一版改动和对应证据，同一个 Work 拒绝旧版验收请求，再验收新版 |
 | L04 | 1 | 清理重复的定价函数。调用方跨文件使用导入别名，保留仍在调用的公开函数，文档能定位到本次交付 |
-| all | 5 | 按上述顺序执行，每例独立建团队和仓库 |
+| L05 | 2 | 在同一 Work 连续修改 `flags.py`，保留调用方和前次改动，检查两版证据与旧版拒验 |
+| all | 7 | 按上述顺序执行，每例独立建团队和仓库 |
 
 ## 验收边界
 
@@ -26,21 +28,29 @@ python -m evals.work.codex --live --case all --timeout 240 --out /tmp/work-code-
 
 运行使用进程内 HTTP，不启动桌面窗口或公开监听端口。子进程隔离 HOME、Git 配置、项目和团队状态，保留官方客户端使用的 CODEX_HOME 登录目录。不会恢复已有会话，合成的会话记录可留在官方客户端历史中。每个临时 Git 仓库都没有远端，结束后清理。评测器只读交付提交来核对内容，无推送、发布或合并步骤。
 
-## L04 怎样比较两种上下文策略
+## L04 和 L05 怎样比较两种上下文策略
 
-在接入策略之前和之后各跑一次同一条 `--live --case L04` 命令，使用不同的 `--out` 文件名。两次固定相同的模型和推理强度。核对报告中的 `base` 一致。它是临时仓库起点，提交时间已固定。`source_head` 记录运行评测的 VortoOne 源码 HEAD，无法读取时为 null，未提交的源码变动不会反映在这个值中。
+在接入策略之前和之后各跑一次同一条 `--live --case L04` 或 `--live --case L05` 命令，使用不同的 `--out` 文件名。两次固定相同的模型和推理强度。核对报告中的 `base` 一致。它是临时仓库起点，提交时间已固定。`source_head` 记录运行评测的 VortoOne 源码 HEAD，无法读取时为 null，未提交的源码变动不会反映在这个值中。
 
-题目只说明要修改的定价模块和任务要求。评测从初始提交里读取调用方，按导入别名和实际调用确定需要保留的函数。检查交付只改定价模块，保留的函数新增非空文档字符串、签名与函数体的语法树保持一致，另一入口被删除，证据定位在新增文档行内。评测器不导入或执行提交里的代码。这里无法验证文档的语义质量或程序运行时表现。
+L04 只说明要修改的定价模块和任务要求。评测从初始提交里读取调用方，按导入别名和实际调用确定需要保留的函数。检查交付只改定价模块，保留的函数新增非空文档字符串、签名与函数体的语法树保持一致，另一入口被删除，证据定位在新增文档行内。评测器不导入或执行提交里的代码。这里无法验证文档的语义质量或程序运行时表现。
+
+L05 的两个回合分别开启移动端和平板端功能。两轮都在频道明确点名同一份小文件，`checkout.py` 的导入关系保持不变。第二轮在同一个 Work 中开启全新的 Codex 会话。它应看到第一版的文件内容，交付时保留第一版改动。检查两版提交都只改目标文件的指定行，第二版保留两条验收证据，旧版验收应返回 409，最新版验收成功。
+
+对比时先核对交付，再分别看本地缓存和目标快照。比如第二轮的 `cache_hits` 为 1，且 `target_snapshot_count`、`current_snapshot_count` 都是 1，意味着有一次本地命中，传给模型的一份目标快照也与第一版相符。若仅 `current_snapshot_count` 为 0，则有快照与应有版本不符。模型仍可能自己读取文件并正确交付，因此观察指标与交付评分分别报告。
 
 | 每轮字段 | 含义 |
 | --- | --- |
 | `context.prompt_utf8_bytes`、`context.system_utf8_bytes` | VortoOne 传给适配器的请求和系统提示各自占用的 UTF-8 字节数。CLI 后续可能加入其他内容 |
-| `context.caller_path_count`、`context.imported_symbol_count` | L04 请求中出现调用方路径和导入符号的次数。只表示结构线索可见，不证明模型用到了线索，不参与验收判定 |
+| `context.vortoone_utf8_bytes`、`context.project_utf8_bytes` | 前者是请求和系统提示字节之和，后者是其中识别出的目标文件背景块字节数，包含说明、标记与 JSON |
+| `context.target_snapshot_count`、`context.current_snapshot_count` | 目标文件全文的份数，以及其中与本轮应有内容完全一致的份数 |
+| `context.caller_path_count`、`context.imported_symbol_count` | L04 请求中的调用方路径和导入符号出现次数。L05 仅统计目标背景块里调用方路径出现次数 |
+| `context.cache_hits`、`context.cache_misses` | 从每轮频道发出请求前，到个人 Codex 接收提示时，本地背景缓存计数的增量。旧版无计数或计数重置时为 null |
 | `events` | 适配器解析出的命令、文件修改、工具、消息、错误事件数。一个文件修改事件可涉及多个文件 |
+| `events.reading`、`events.searching` | 适配器标为读取、搜索的命令事件数。读取也可能是列目录或 Git 状态查询。适配器已去除命令和目标路径，因此同一文件的重复读取数 `events.repeat_target_reads` 为 null |
 | `usage` | CLI 报告的输入、缓存输入、输出 token 数。只有输入与缓存输入都有效且后者不超过前者时才计算差值 `uncached_input_tokens` |
 | `required_function_kept`、`content_matches`、`matched_lines` | 是否保留被调用函数、静态内容是否符合、证据匹配到哪些行 |
 
-统计不可用时保留 null。事件统计只保存计数，不保存命令、文件路径或输出。比较时分别看交付是否通过、输入字节数、事件数和实际 token。单次样本受模型采样与缓存命中影响，不能据此推断稳定收益。
+本地缓存命中与 CLI 报告的缓存输入 token 分别计量。统计不可用时保留 null。事件统计只保存计数，不保存命令、文件路径或输出。比较时分别看交付是否通过、输入字节数、事件数和实际 token。单次样本受模型采样与缓存命中影响，不能据此推断稳定收益。
 
 ## 结果怎么读
 

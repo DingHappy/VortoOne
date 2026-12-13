@@ -141,7 +141,8 @@ def test_dependency_prompt_metrics_are_distinct_from_model_usage():
     run = SimpleNamespace(usage={"input_tokens": 42, "cached_input_tokens": 17, "output_tokens": 5}, events=events)
     assert probe.execution_metrics(run) == {
         "usage": {**run.usage, "uncached_input_tokens": 25},
-        "events": {"command": 2, "file": 1, "message": 0, "tool": 0, "error": 0},
+        "events": {"command": 2, "file": 1, "message": 0, "tool": 0, "error": 0,
+                   "reading": None, "searching": None, "repeat_target_reads": None},
     }
     run.usage = {"input_tokens": 1, "cached_input_tokens": 2, "output_tokens": True}
     incomplete = probe.execution_metrics(run)["usage"]
@@ -199,3 +200,72 @@ def test_l04_grades_only_immutable_code_and_doc_evidence(tmp_path, isolated_git,
     else:
         probe.verify(repo, base, head, "L04", ["request"], review, facts)
         assert facts["required_function_kept"] and facts["content_matches"] and facts["matched_lines"] == [2]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Project context requires POSIX file access")
+def test_l05_real_project_context_reports_current_file_and_fixed_caller(tmp_path, isolated_git):
+    from src.agents.channel_project_context import enrich_assignment
+    from src.workflow.members.channel_request import DIRECT_INSTRUCTION, expectation
+
+    repo = probe.project(tmp_path, "L05")
+    for revision, request in enumerate((probe.ENABLE_MOBILE, probe.ENABLE_TABLET), 1):
+        if revision == 2:
+            (repo / "flags.py").write_text(probe.MOBILE)
+        assert expectation(request) == "result"
+        original = DIRECT_INSTRUCTION + "\n" + request
+        enriched = enrich_assignment(repo, original)
+        counts = probe.project_metrics("L05", revision, enriched, None, None)
+        assert counts["project_utf8_bytes"] == len(enriched.encode()) - len(original.encode()) > 0
+        assert counts["target_snapshot_count"] == counts["current_snapshot_count"] == 1
+        assert counts["caller_path_count"] == 1
+        assert counts["cache_hits"] is None and counts["cache_misses"] is None
+        assert "flags.py" not in json.dumps(counts) and "checkout.py" not in json.dumps(counts)
+        if revision == 1:
+            stale = probe.project_metrics("L05", 2, enriched, (5, 9), (6, 9))
+            assert stale["target_snapshot_count"] == stale["cache_hits"] == 1
+            assert stale["current_snapshot_count"] == stale["cache_misses"] == 0
+
+
+def test_cache_stats_optional_and_redacted_activities_never_identify_a_file(monkeypatch):
+    from src.agents import channel_project_context
+
+    monkeypatch.delattr(channel_project_context, "cache_info", raising=False)
+    assert probe.cache_counts() is None
+    monkeypatch.setattr(channel_project_context, "cache_info", lambda: SimpleNamespace(hits=3, misses=1), raising=False)
+    assert probe.cache_counts() == (3, 1)
+    reset = probe.project_metrics("L05", 1, "checkout.py", (8, 5), probe.cache_counts())
+    assert reset["cache_hits"] is None and reset["project_utf8_bytes"] == reset["caller_path_count"] == 0
+    commands = [SimpleNamespace(kind="command", activity=(activity, "completed"), text="private")
+                for activity in ("reading", "reading", "searching", "testing")]
+    events = probe.execution_metrics(SimpleNamespace(events=commands, usage={}))["events"]
+    assert events["reading"] == 2 and events["searching"] == 1 and events["repeat_target_reads"] is None
+    assert "private" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("defect", ["", "content_mismatch", "evidence_mismatch", "unexpected_files"])
+def test_l05_both_revisions_preserve_callers_edits_and_evidence(tmp_path, isolated_git, defect):
+    repo = probe.project(tmp_path, "L05")
+    base = probe.git(repo, "rev-parse", "main").decode().strip()
+    items = []
+    for revision, expected in enumerate((probe.MOBILE, probe.BOTH), 1):
+        probe.git(repo, "checkout", "-qb", f"delivery-{revision}", "main")
+        evidence = {"file": "flags.py", "line": revision + 1}
+        items.append({"messageId": str(revision), "evidence": evidence})
+        if revision == 2:
+            if defect == "content_mismatch":
+                expected = expected.replace("MOBILE_ENABLED = True", "MOBILE_ENABLED = False")
+            elif defect == "evidence_mismatch":
+                items[0].pop("evidence")
+            elif defect == "unexpected_files":
+                (repo / "checkout.py").write_text("changed")
+        (repo / "flags.py").write_text(expected)
+        probe.git(repo, "commit", "-qam", "candidate")
+        head = probe.git(repo, "rev-parse", "HEAD").decode().strip()
+        review = {"revision": revision, "items": items}
+        messages, facts = [item["messageId"] for item in items], {}
+        if revision == 2 and defect:
+            with pytest.raises(probe.Rejected, match=defect):
+                probe.verify(repo, base, head, "L05", messages, review, facts)
+        else:
+            probe.verify(repo, base, head, "L05", messages, review, facts)
+            assert facts["content_matches"] and facts["matched_lines"] == [2, 3][:revision]

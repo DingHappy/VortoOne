@@ -349,6 +349,10 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                 channel_session = ChannelCodexSession(root, task, member, role, execution)
             if consult and channel_session is None:
                 raise ValueError('只读咨询需要有效的频道项目会话')
+            context_scope = None
+            if channel_session is not None and not consult:
+                from src.workflow.staff.channel_context import active_work_scope
+                context_scope = await asyncio.to_thread(active_work_scope, root, task, project)
             done = await execute_development(work, task,
                 {**task.collaboration['dispatch'], 'model': member['model']}, member['engine'], project,
                 bool(supplied) or bool(task.collaboration.get('tainted')), record_delivery=record, check=check,
@@ -359,7 +363,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                                         **({'personal_codex': True, 'codex_session': codex_session,
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),
-                continue_from=continue_from, lead=shared + lead + supplied,
+                continue_from=continue_from, lead=shared + lead + supplied, context_scope=context_scope,
                 **({'topic_base': topic_base, 'topic_head': topic_head} if topic_base else {}),
                 **({'checkpoint': checkpoints.load(root, spot), 'on_quota': keep_partial, 'verify': True} if spot else {}),
                 **({'codex_session': codex_session} if codex_session is not None else {}))
