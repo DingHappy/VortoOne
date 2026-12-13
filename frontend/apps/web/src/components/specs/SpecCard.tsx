@@ -21,7 +21,7 @@ import { useChannelActions } from "@/components/channel-actions";
 import { DeliveryAction } from "@/components/DeliveryAction";
 import { ChannelWorkReview } from "@/components/ChannelWorkReview";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
-import { deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard, reviewableCard } from "./delivery-review";
+import { canAcceptReview, canRequestInThread, deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard, reviewableCard } from "./delivery-review";
 import "./delivery-review.css";
 import { useOrg } from "@/components/org-context";
 import { DiscussionCardView } from "@/components/specs/DiscussionCard";
@@ -366,7 +366,7 @@ function DeliveryReview({ card, message, number }: { card: DeliveryCard; message
   const prepare = actions?.prepareReviewReply;
   const deliveryMessage = run.requirementReview?.deliveryMessageId;
   const inTopic = message.threadId === card.threadId && !actions?.openThread && (!deliveryMessage || deliveryMessage === message.id);
-  const requestChanges = run.canAccept && inTopic && prepare && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
+  const requestChanges = canRequestInThread(run) && inTopic && prepare && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
     message.author.type === "agent" && message.author.id === agent.id
     ? (suggestion?: string) => prepare(message, agent.handle, suggestion) : undefined;
   return <ChannelWorkReview key={card.id} issue={issue.data} run={run} inline={{ requestChanges }} />;
@@ -517,11 +517,13 @@ function VerdictBody({ verdict, channelId }: { verdict: Verdict; channelId: stri
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState("");
   const who = verdict.decidedBy ? (dir.memberById.get(verdict.decidedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
+  const canAccept = canAcceptReview(verdict);
+  const blocker = verdict.state === "pending" && !verdict.stale ? verdict.verificationBlocker : undefined;
   const passedCount = verdict.items.filter((item) => item.pass).length;
   const state = verdict.stale
     ? zh ? "已有更新的交付" : "Replaced by a newer delivery"
     : {
-        pending: verdict.passed ? (zh ? "等所有者验收" : "Waiting for acceptance") : zh ? "没有通过" : "Not passed",
+        pending: blocker ? i18n.t("channelMessageTask.waitingForChecks") : verdict.passed ? (zh ? "等所有者验收" : "Waiting for acceptance") : zh ? "没有通过" : "Not passed",
         accepted: zh ? "已验收" : "Accepted",
         sent_back: zh ? "已退回开发" : "Sent back",
         superseded: zh ? "已有更新的结论" : "Replaced by a newer verdict",
@@ -556,6 +558,7 @@ function VerdictBody({ verdict, channelId }: { verdict: Verdict; channelId: stri
           </li>
         ))}
       </ul>
+      {blocker && <Alert>{i18n.t(`channelMessageTask.verificationBlocker.${blocker}`)}</Alert>}
       {verdict.summary && <p className="small muted">{verdict.summary}</p>}
       <p className="small muted" style={{ margin: "0 0 4px" }}>
         <code>{verdict.branch}</code> · {verdict.head.slice(0, 10)}
@@ -581,9 +584,9 @@ function VerdictBody({ verdict, channelId }: { verdict: Verdict; channelId: stri
           {verdict.note ? `：${verdict.note}` : ""}
         </p>
       )}
-      {(verdict.canAccept || verdict.canSendBack) && !sending && (
+      {(canAccept || verdict.canSendBack) && !sending && (
         <div className="mi-foot" style={{ gap: 8 }}>
-          {verdict.canAccept && (
+          {canAccept && (
             <Button
               variant="primary"
               icon="check"
@@ -600,7 +603,7 @@ function VerdictBody({ verdict, channelId }: { verdict: Verdict; channelId: stri
           )}
           {verdict.canSendBack && (
             <Button
-              variant={verdict.canAccept ? "ghost" : "primary"}
+              variant={canAccept ? "ghost" : "primary"}
               disabled={decide.isPending}
               onClick={() => setSending(true)}
             >

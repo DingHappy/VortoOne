@@ -12,6 +12,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from src.workflow.members.registry import Missing
+from src.workflow.specs import project_test_blocker, project_test_reason, requires_project_tests
 from src.workflow.members.spec_cards import CardFile, _now
 
 DELIVERY_ID_PATTERN = r"dlv_[a-f0-9]{32}"
@@ -82,13 +83,15 @@ class DeliveryCards(CardFile):
     def _card(row) -> Dict[str, Any]:
         card = dict(row)
         card["files"] = json.loads(card["files"])
-        card["verified"] = None if card["verified"] is None else bool(card["verified"])
+        card["verified"] = None if card["verified"] is None else card["verified"] == 1
         return card
 
     def record(self, *, task: str, round_number: int, channel: str, thread: str, staff: str, agent: str,
                project: str, delivery: Dict[str, Any]) -> Dict[str, Any]:
         """Keep independent work in one thread separate. A replay cannot displace a later revision."""
         verified = delivery.get("verified")
+        if verified is not None and type(verified) is not bool:
+            raise ValueError("项目测试结果必须是布尔值或空值")
         with self.database(write=True) as conn:
             assert conn is not None
             card_id = "dlv_" + uuid.uuid4().hex
@@ -99,7 +102,7 @@ class DeliveryCards(CardFile):
                 (card_id, task, round_number, channel, thread, staff, agent, project, str(delivery["branch"]),
                  str(delivery.get("head") or ""), delivery.get("continues") or None,
                  json.dumps([str(name) for name in delivery.get("files") or []][:500], ensure_ascii=False),
-                 None if verified is None else int(bool(verified)), str(delivery.get("verify_cmd") or ""),
+                 None if verified is None else int(verified), str(delivery.get("verify_cmd") or ""),
                  str(delivery.get("verify_output") or "")[-_OUTPUT_LIMIT:], int(delivery.get("preexisting_failures") or 0),
                  int(delivery.get("flaky") or 0), _now()))
             return self._card(conn.execute("SELECT * FROM deliveries WHERE task = ? AND round = ?",
@@ -211,7 +214,7 @@ class DeliveryCards(CardFile):
     def report(self, *, delivery: Dict[str, Any], spec: str, staff: str, agent: str, items: List[Dict[str, Any]],
                summary: str) -> Dict[str, Any]:
         """A verdict belongs to the exact revision that was read, including during concurrent reviews."""
-        passed = all(item["pass"] for item in items) and delivery["verified"] is not False
+        required = requires_project_tests(item.get("criterion", "") for item in items)
         verdict_id = "vdt_" + uuid.uuid4().hex
         with self.database(write=True) as conn:
             assert conn is not None
@@ -220,6 +223,10 @@ class DeliveryCards(CardFile):
             if (not current or current["state"] == "superseded" or not current["message"]
                     or any(current[k] != delivery[k] for k in ("channel", "thread", "head", "branch"))):
                 raise ValueError("交付已更新，请重新读取并检查")
+            # Use the stored result for this exact revision, never a caller's copy.
+            verified = self._card(current)["verified"]
+            passed = (all(item["pass"] is True for item in items) and verified is not False
+                      and not project_test_blocker(required, verified))
             conn.execute("INSERT INTO verdicts(id, delivery, spec, channel, thread, staff, agent, items, summary, passed,"
                          " state, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                          (verdict_id, delivery["id"], spec, delivery["channel"], delivery["thread"], staff, agent,
@@ -256,7 +263,7 @@ class DeliveryCards(CardFile):
             raise ValueError("只能验收或退回")
         with self.database(write=True) as conn:
             assert conn is not None
-            row = conn.execute("SELECT v.*, d.state AS delivery_state FROM verdicts v JOIN deliveries d"
+            row = conn.execute("SELECT v.*, d.state AS delivery_state, d.verified FROM verdicts v JOIN deliveries d"
                                " ON d.id = v.delivery WHERE v.id = ?", (verdict_id,)).fetchone()
             if row is None:
                 raise Missing("没有这份测试结论")
@@ -264,8 +271,14 @@ class DeliveryCards(CardFile):
                 raise ValueError("这份结论已经处理过了")
             if row["delivery_state"] == "superseded":
                 raise ValueError("这次交付之后又有新的交付，这份结论已经过时")
-            if state == "accepted" and not row["passed"]:
-                raise ValueError("测试没有全部通过，不能验收；可以退回开发")
+            if state == "accepted":
+                # Old pending verdicts could say passed even if no tests were run.
+                required = requires_project_tests(item.get("criterion", "") for item in json.loads(row["items"]))
+                verified = None if row["verified"] is None else row["verified"] == 1
+                if blocker := project_test_blocker(required, verified):
+                    raise ValueError(project_test_reason(blocker))
+                if not row["passed"] or verified is False:
+                    raise ValueError("测试没有全部通过，不能验收，可以退回开发")
             changed = conn.execute("UPDATE verdicts SET state = ?, decided_by = ?, decided_at = ?, note = ?"
                                    " WHERE id = ? AND state = 'pending'", (state, person, _now(), note or None, verdict_id))
             if changed.rowcount != 1:

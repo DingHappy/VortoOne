@@ -212,7 +212,7 @@ def waiting_reviews(root, actor):
     """Eligible review actions against the current source and submission revision."""
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.board.channel_tasks import (message_channel, peer_for, peer_in_progress, require_review_basis,
-                                                  submitted_task)
+                                                  review_verification_blocker, submitted_task)
     from src.workflow.board.store import BoardError, WorkChanged
     from src.workflow.members.channel_threads import ThreadArchived
     from src.workflow.tasks.collaboration import MAX_ROUNDS
@@ -243,7 +243,7 @@ def waiting_reviews(root, actor):
         except (Missing, Refused, ThreadArchived):
             continue
         try:
-            require_review_basis(root, actor, task)
+            basis = require_review_basis(root, actor, task)
         except (WorkChanged, Refused):
             if not channel_delivery and is_managed_delivery(task) and actor.is_owner and actor.id == review_actor(job):
                 if revision < MAX_ROUNDS and not peer_in_progress(peer_for(root, task, revision)):
@@ -255,7 +255,7 @@ def waiting_reviews(root, actor):
         if actor.is_owner:
             if any(not criterion["done"] for criterion in issue["criteria"]):
                 actions.append("check")
-            elif not peer_in_progress(peer):
+            elif not peer_in_progress(peer) and not review_verification_blocker(root, task, basis, issue):
                 actions.append("accept")
         if channel_delivery:
             # Only the inbox projection uses the Board revision. Do not alter the stored task.

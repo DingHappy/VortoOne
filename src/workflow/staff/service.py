@@ -299,6 +299,9 @@ class StaffService:
         sequence = None
         if task is not None and task.collaboration.get("dispatch", {}).get("channel"):
             from src.workflow.members.channel_relays import check_task_access, relay_task
+            if mission := task.collaboration['dispatch'].get('mission'):
+                from src.workflow.members.mission_runs import runs_for
+                runs_for(self.root).require_live_step(mission, task.id)
             if relay_task(task.id):
                 check_task_access(self.root, task, member)
             if task.collaboration["dispatch"].get("channel_mention_by"):
@@ -343,6 +346,17 @@ class StaffService:
                 or member['id'] not in channels.agents_here(actor, channel_id)
                 or level_on(self.root, member['id'], actor) == 'none'):
             raise Refused('频道或智能体的办事权限已变化')
+        if 'issueId' not in source and task.owner_session == f'private-channel-draft:{task.id}':
+            from src.workflow.board.store import Board
+            from src.workflow.members.recommendation_scope import current_suggestion
+
+            record = Board(self.root).channel_dispatch(task.id)
+            if not record or record[0]['channel'] != channel_id:
+                raise Refused('未找到接手建议的派发记录')
+            plan, receipt = record
+            with current_suggestion(channels, actor, plan):
+                if receipt is not None or plan['actor'] != {'kind': actor.kind, 'id': actor.id}:
+                    raise Refused('接手建议已处理或发起人已变化')
 
     def execution_identity(self, task):
         if task.collaboration['dispatch'].get('routine'):
@@ -723,6 +737,10 @@ class StaffService:
             if after is not None:
                 after(current)
         def failed(error):
+            if dispatch.get('mission'):
+                from src.workflow.members.mission_runs import StepStopped
+                if isinstance(error, StepStopped):
+                    return stopped(cancelled=True)
             reason = str(error).strip()[:240]
             if member['engine'] != 'codex' or type(error) is not ValueError or not reason:
                 reason = f'专员执行失败：{type(error).__name__}: {reason}'

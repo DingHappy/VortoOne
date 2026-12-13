@@ -563,11 +563,14 @@ def _deliver(root, task, dispatch, where):
     client = f"{task.id}:{round_number}"
     service = app_channels.channels(root)
 
-    def check_mention(state):
+    def check_source(state):
         if mentioned:
             service.check_task_mention(task, state=state)
+        if mission_id := dispatch.get("mission"):
+            from src.workflow.members.mission_runs import runs_for
+            runs_for(root).require_live_step(mission_id, task.id)
 
-    authorize = check_mention if mentioned else None
+    authorize = check_source if mentioned or dispatch.get("mission") else None
     # A developer may stop and explain a blocker without changing files. A worker's
     # explanation requires the same live membership and evidence checks as a successful reply.
     from src.agents.team_delivery import NO_CHANGES
@@ -577,11 +580,11 @@ def _deliver(root, task, dispatch, where):
                              and bool(str(task.result or "").strip()))
     if task.status == "done" or stopped_without_patch:
         def authorize(state):
-            check_mention(state)
+            check_source(state)
             require_current_context(root, task, state=state)
 
         try:
-            check_mention(None)
+            check_source(None)
             require_current_context(root, task)
         except ChannelEvidenceChanged as error:
             # Replaying a delivered answer after evidence changed must not post a second outcome.
@@ -589,7 +592,7 @@ def _deliver(root, task, dispatch, where):
             author = AGENT_AUTHOR + views.member_agent_id(root, str(dispatch["member"]))
             if not service.history.has_client_message(where["id"], author, f"{client}:stale-evidence"):
                 _say(root, where["id"], str(dispatch["member"]), where["thread"], str(error), client,
-                     reply_to=reply_to, authorize=check_mention,
+                     reply_to=reply_to, authorize=check_source,
                      progress={"phase": "failed", "blocker": "context"} if mentioned else None)
             return
         except (Damaged, Missing, Refused, OSError, ValueError):

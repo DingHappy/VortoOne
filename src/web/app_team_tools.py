@@ -153,6 +153,9 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
                 original = context_actor(grant.root, task)
                 if (actor.kind, actor.id) != (original.kind, original.id):
                     raise Refused("任务的发起身份已变化")
+                if mission := dispatch.get("mission"):
+                    from src.workflow.members.mission_runs import runs_for
+                    runs_for(grant.root).require_live_step(mission, task.id)
                 if dispatch.get("channel_mention_by"):
                     service.check_task_mention(task, state=state)
                 require_current_context(grant.root, task, state=state)

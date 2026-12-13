@@ -16,6 +16,7 @@ from src.agents.principal import Principal
 from src.web import app_board, app_channel_agents, app_channel_recommendations, app_channels, app_views
 from src.web.auth import get_api_token
 from src.workflow.board.store import Board, MAX_TITLE
+from src.workflow.members.recommendation_scope import ScopeChanged, current_suggestion
 from src.workflow.members.registry import Damaged, Missing, Refused
 
 _TTL = 15 * 60
@@ -34,14 +35,15 @@ def _signature(payload: bytes, secret: str) -> str:
     return hmac.new(secret.encode(), _CONTEXT + payload, sha256).hexdigest()
 
 
-def preview_token(org_id: str, channel_id: str, actor: Principal, draft: str, owner_id: str | None, result: dict) -> str | None:
+def preview_token(org_id: str, channel_id: str, actor: Principal, draft: str, owner_id: str | None,
+                  result: dict, *, source: dict | None) -> str | None:
     secret = get_api_token()
     if not secret or result["kind"] not in {"person", "agent", "collaboration"}:
         return None
     plan = {"id": "task-" + uuid.uuid4().hex[:24], "org": org_id, "channel": channel_id,
             "actor": {"kind": actor.kind, "id": actor.id}, "owner": owner_id, "draft": draft,
             "kind": result["kind"], "primary": result["primary"], "assistant": result.get("assistant"),
-            "expires": int(time.time()) + _TTL}
+            "source": source, "expires": int(time.time()) + _TTL}
     payload = base64.urlsafe_b64encode(json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode())
     return payload.decode("ascii") + "." + _signature(payload, secret)
 
@@ -81,7 +83,13 @@ def _reserve(root: str, service, actor: Principal, plan: dict) -> dict | None:
     if existing is None and time.time() >= plan["expires"]:
         raise DispatchError(410, "recommendation.expired", "接手建议已过期，请重新生成")
     _authorize(root, service, actor, plan)
-    board.reserve_channel_dispatch(plan["id"], plan)
+    try:
+        with current_suggestion(service, actor, plan):
+            board.reserve_channel_dispatch(plan["id"], plan)
+            if plan["kind"] == "person":
+                return board.finish_channel_dispatch(plan["id"], {"status": "assigned"}, issue=_person_issue(plan))
+    except ScopeChanged as error:
+        raise DispatchError(409, "recommendation.scope_changed", str(error)) from None
     return None
 
 
@@ -126,13 +134,16 @@ def complete(root: str, task) -> dict | None:
 
             if actor.id != app_views.owner_id(root) or where.get("ownerIdentity") != ensure_home_identity(root):
                 raise Refused("工作区所有者已变化")
-        _authorize(root, app_channels.channels(root), actor, plan)
-    except (DispatchError, Missing, Refused):
+        service = app_channels.channels(root)
+        _authorize(root, service, actor, plan)
+        with current_suggestion(service, actor, plan):
+            if plan["kind"] == "agent":
+                return board.finish_channel_dispatch(
+                    task.id, {"status": "agent_completed", "taskId": task.id, "result": draft_result})
+            return board.finish_channel_dispatch(task.id, {"status": "ready_for_review", "taskId": task.id},
+                                                 issue=_person_issue(plan, draft_result))
+    except (DispatchError, Missing, Refused, ScopeChanged):
         return board.finish_channel_dispatch(task.id, {"status": "agent_failed", "taskId": task.id})
-    if plan["kind"] == "agent":
-        return board.finish_channel_dispatch(task.id, {"status": "agent_completed", "taskId": task.id, "result": draft_result})
-    return board.finish_channel_dispatch(task.id, {"status": "ready_for_review", "taskId": task.id},
-                                         issue=_person_issue(plan, draft_result))
 
 
 def deliver(root: str, task) -> None:
@@ -147,9 +158,6 @@ async def confirm(root: str, service, actor: Principal, plan: dict) -> dict:
     receipt = await asyncio.to_thread(_reserve, root, service, actor, plan)
     if receipt is not None:
         return receipt
-    if plan["kind"] == "person":
-        return await asyncio.to_thread(Board(root).finish_channel_dispatch, plan["id"], {"status": "assigned"},
-                                       issue=_person_issue(plan))
     task = await asyncio.to_thread(app_channel_agents.recommendation_task, root, plan["channel"], plan["id"])
     if task is None:
         target = plan["assistant"] or plan["primary"]

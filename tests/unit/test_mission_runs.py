@@ -115,19 +115,21 @@ async def test_a_step_without_a_plan_pauses_and_says_why(mission):
     assert await _note(mission, "没有列出计划")
 
 
-async def test_the_step_limit_pauses_and_resume_counts_again(mission):
-    mission.script.extend([([("goal_plan", {"items": PLAN_A})], f"第 {n} 步") for n in range(1, MAX_STEPS + 3)])
+@pytest.mark.parametrize("limit", [MAX_STEPS, 4])
+async def test_the_step_limit_pauses_and_resume_counts_again(mission, monkeypatch, limit):
+    monkeypatch.setattr("src.workflow.members.mission_runs.MAX_STEPS", limit)
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], f"第 {n} 步") for n in range(1, limit + 3)])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "paused")
-        assert len(_steps(mission)) == MAX_STEPS
-        assert await _note(mission, "10 步")
+        assert len(_steps(mission)) == limit
+        assert await _note(mission, f"已经做了 {limit} 步")
         mission.script.clear()
         mission.script.append(([("goal_plan", {"items": PLAN_DONE})], "收尾了"))
         resumed = await owner.post(mission.route + "/resume", json={})
         assert resumed.status_code == 200, resumed.text
         await _settled(mission, "awaiting_close")
-    assert len(_steps(mission)) == MAX_STEPS + 1
+    assert len(_steps(mission)) == limit + 1
     assert "目标刚继续" in mission.seen.prompts[-1]
 
 
@@ -162,6 +164,115 @@ async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
         await _until(lambda: _steps(mission) and all(t.status not in ("queued", "running") for t in _steps(mission)))
     await asyncio.sleep(0.2)
     assert len(_steps(mission)) == 2 and _get(mission)["status"] == "paused"
+
+
+@pytest.mark.parametrize("boundary", ["reply", "card", "restart", "resume"])
+async def test_stopped_step_keeps_receipt_without_publishing_late_results(mission, monkeypatch, boundary):
+    from src.workflow.members.channels import TeamChannels
+    from src.workflow.members.mission_runs import WrongStatus, cards_for
+    from tests.unit.test_mission_cards import ASK, DELIVER, _card_messages
+
+    store = app_missions.runs(mission.root)
+    actor, mid = app_missions._owner(mission.root), mission.mission["id"]
+    mission.script.extend([([ASK, DELIVER], "旧回答"), ([("goal_plan", {"items": PLAN_DONE})], "新的步骤")])
+    async with _client(mission) as owner:
+        with monkeypatch.context() as fault:
+            fault.setattr(app_missions, "on_update", lambda *_: None)
+            assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+            [task] = await _until(lambda: [t for t in _steps(mission) if t.status == "done"])
+        if boundary in ("reply", "card"):
+            post = TeamChannels.post_as_agent
+
+            def race(self, *args, **kwargs):
+                if boundary == "reply" and kwargs["client"].startswith(task.id):
+                    store.stop(actor, mid)
+                if boundary == "card" and kwargs["client"].startswith("mission-card:decision-"):
+                    store.close(actor, mid, "canceled", "不再需要")
+                return post(self, *args, **kwargs)
+
+            monkeypatch.setattr(TeamChannels, "post_as_agent", race)
+        else:
+            store.stop(actor, mid)
+            if boundary == "resume":
+                assert store.resume(actor, mid)[1] is None
+            with pytest.raises(WrongStatus):
+                store.set_plan(task.id, PLAN_A)
+            with pytest.raises(WrongStatus):
+                cards_for(mission.root).propose_decision(task.id, ASK[1])
+        if boundary == "restart":
+            await app_missions.sweep(mission.root)
+        else:
+            await app_missions.advance(mission.root, task)
+        await app_missions.advance(mission.root, task)
+        if boundary == "resume":
+            await _settled(mission, "awaiting_close")
+        await app_missions.sweep(mission.root)
+    assert store.by_task(task.id)["outcome"] == "done"
+    assert not _card_messages(mission, "missionDecision") and not _card_messages(mission, "missionDelivery")
+    replies = [m["body"] for m in _agent_replies(mission, mission.owner, mission.thread)]
+    assert ("旧回答" in replies) == (boundary == "card")  # 先发出回答、再收尾时，保留已发出的回答
+    assert len(_steps(mission)) == (2 if boundary == "resume" else 1)
+    assert _get(mission)["status"] == {"card": "canceled", "resume": "awaiting_close"}.get(boundary, "paused")
+
+
+@pytest.mark.parametrize("boundary", ["prepare", "queue"])
+async def test_stop_before_assignment_or_execution_prevents_worker(mission, monkeypatch, boundary):
+    from src.agents.team_tools import TeamGrant
+    from src.web import app_team_tools
+
+    store = app_missions.runs(mission.root)
+    actor, mid = app_missions._owner(mission.root), mission.mission["id"]
+    if boundary == "prepare":
+        prepare = app_missions._prepare
+
+        def stop_after_prepare(*args):
+            value = prepare(*args)
+            store.stop(actor, mid)
+            return value
+
+        monkeypatch.setattr(app_missions, "_prepare", stop_after_prepare)
+    else:
+        schedule = mission.service.schedule
+
+        def stop_after_queue(*args, **kwargs):
+            schedule(*args, **kwargs)
+            store.stop(actor, mid)
+
+        monkeypatch.setattr(mission.service, "schedule", stop_after_queue)
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await _until(lambda: not store.open_steps(mid))
+    assert not mission.seen.prompts and _get(mission)["status"] == "paused"
+    if boundary == "prepare":
+        assert not _steps(mission)
+    else:
+        [task] = _steps(mission)
+        assert task.status == "cancelled"
+        grant = TeamGrant(mission.root, mission.channel_id, mission.thread, "helper", mission.agent, task.id)
+        assert app_team_tools._handle(grant, "post", {"text": "迟到的消息"})["isError"]
+    assert not _agent_replies(mission, mission.owner, mission.thread)
+
+
+def test_obsolete_waiting_note_is_not_posted_to_a_new_step(mission):
+    store = app_missions.runs(mission.root)
+    mid = mission.mission["id"]
+    _, first = store.start(app_missions._owner(mission.root), mid)
+    store.set_plan(first, PLAN_A)
+    assert store.finish(first, "done")[2]
+    app_missions._note(mission.root, mid, first, "waiting")
+    assert not _agent_replies(mission, mission.owner, mission.thread)
+
+
+def test_stop_supersedes_a_failure_note_even_after_the_step_settles(mission):
+    store = app_missions.runs(mission.root)
+    actor, mid = app_missions._owner(mission.root), mission.mission["id"]
+    _, task = store.start(actor, mid)
+    assert store.finish(task, "failed") == (mid, "failed", None)
+    store.stop(actor, mid)
+    app_missions._note(mission.root, mid, task, "failed")
+    assert store.load(mid)["pause_reason"] == "stopped"
+    assert store.by_task(task)["outcome"] == "failed"
+    assert not _agent_replies(mission, mission.owner, mission.thread)
 
 
 async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
@@ -504,6 +615,40 @@ async def test_a_cancel_nobody_asked_for_is_an_interruption(mission):
     mission.seen.release.set()
 
 
+async def test_channel_cancel_while_worker_rechecks_mission(mission, monkeypatch):
+    """Wake a worker as soon as the stop flag lands, before another event-loop turn."""
+    from src.workflow.members.mission_runs import MissionRuns
+
+    entered, wake = asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    budget = mission.service.wait_for_budget
+    mark = MissionRuns.request_step_stop
+
+    async def gated(*args):
+        entered.set()
+        await wake.wait()
+        await budget(*args)
+
+    def mark_then_wake(store, task_id):
+        mark(store, task_id)
+        loop.call_soon_threadsafe(wake.set)
+
+    monkeypatch.setattr(mission.service, "wait_for_budget", gated)
+    monkeypatch.setattr(MissionRuns, "request_step_stop", mark_then_wake)
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await asyncio.wait_for(entered.wait(), 5)
+        [first] = _steps(mission)
+        url = f"{mission.base}/runs/{first.id}/cancel"
+        response = await owner.post(url)
+        assert response.status_code == 204, response.text
+        await _settled(mission, "paused")
+        assert _steps(mission)[0].status == "cancelled"
+        await _until(lambda: app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled")
+        assert not mission.seen.prompts
+        assert (await owner.post(url)).status_code == 409
+
+
 async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission):
     mission.seen.release = asyncio.Event()
     mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
@@ -516,9 +661,8 @@ async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission)
         assert stopped.status_code == 204, stopped.text
         mission.seen.release.set()
         await _until(lambda: _steps(mission)[0].status == "cancelled")
-        await asyncio.sleep(0.3)
+        await _until(lambda: app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled")
     assert _get(mission)["status"] == "paused" and len(_steps(mission)) == 1
-    assert app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled"
     assert not any("重启" in row["body"] for row in _agent_replies(mission, mission.owner, mission.thread))
 
 

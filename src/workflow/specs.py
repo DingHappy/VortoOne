@@ -17,6 +17,44 @@ _HEADING = re.compile(r"^##\s+(.+?)\s*$")
 _ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)、])\s+(.+?)\s*$")
 
 
+# Only the owner's accepted criteria are authoritative. Prefer the stable marker for
+# new specs. Keep a narrow compatibility grammar for existing Chinese / English specs.
+_TEST_RULE = re.compile(
+    r"(?:通过|跑完|(?:必须|需|应|须)(?:运行|执行))(?:全部|所有|本)?项目测试"
+    r"|项目测试(?:须|需|需要|必须|应当|应)?(?:全部|全量|均|都)?(?:通过|成功|全绿|跑通)"
+    r"|\b(?:must run|shall run|pass) (?:all |the )?project tests?\b"
+    r"|\bproject tests? (?:must |shall |should )?(?:all )?(?:pass|succeed|be green|be run)\b",
+    re.I,
+)
+_OPTIONAL = re.compile(
+    r"无需|无须|不必|不用|不需要|不要求|不强制|可选|可以不|不以|不运行|不执行|不通过|"
+    r"\b(?:optional|not required|need not|no need|do not|don't|must not|without)\b", re.I,
+)
+
+
+def requires_project_tests(criteria) -> bool:
+    """Never infer a requirement from discussion, model summaries or test output."""
+    for item in criteria:
+        text = " ".join(item.split())
+        if text.casefold().startswith("[project-tests]"):
+            return True
+        for clause in re.split(r"[。；;，,\n]", text):
+            if _TEST_RULE.search(clause) and not _OPTIONAL.search(clause):
+                return True
+    return False
+
+
+def project_test_blocker(required: bool, verified: Optional[bool]) -> Optional[str]:
+    if not required or verified is True:
+        return None
+    return "failed" if verified is False else "not_run"
+
+
+def project_test_reason(blocker: str) -> str:
+    return ("本次交付的必需项目测试未通过，请修复后重新提交。" if blocker == "failed" else
+            "本次交付缺少必需的项目测试结果，请补齐验证后重新提交。")
+
+
 class SpecError(ValueError):
     pass
 

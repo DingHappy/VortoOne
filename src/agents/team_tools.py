@@ -77,7 +77,8 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "draft_spec", "kind": "write",
         "description": "（只给产品角色）写一份规格书或它的下一版，存进 Wiki「规格书」文件夹，同名页只新增版本。"
-                       "验收标准一条一句、能逐条检查。写好后用 submit_spec 请所有者批准。",
+                       "验收标准一条一句、能逐条检查。仅当明确要求通过项目测试时，在对应验收项开头写 [project-tests]。"
+                       "写好后用 submit_spec 请所有者批准。",
         "inputSchema": {"type": "object", "properties": {
             "title": {"type": "string", "maxLength": 200},
             "goal": {"type": "string", "maxLength": 6000},

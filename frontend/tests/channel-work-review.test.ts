@@ -1,11 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { recommendationRecovery } from "../apps/web/src/components/recommendation-recovery";
+import { en } from "../packages/i18n/src/en";
+import zh from "../packages/i18n/src/locales/zh-Hans.json";
+import { errorCode } from "../packages/client/src/lib/errors";
 import { QueryClient } from "@tanstack/react-query";
 import { createHttpApi } from "../packages/client/src/api/http-client";
 import { keys } from "../packages/client/src/api/keys";
 import { applyNotificationEvent } from "../packages/client/src/api/queries";
 import type { AppNotification } from "../packages/client/src/api/types";
 import { allItems, openTarget, replyTarget, type NotificationPages } from "../packages/client/src/lib/notifications";
+
+test("a changed scope requires a rewritten draft instead of retrying the old confirmation", async () => {
+  const api = createHttpApi({
+    fetch: async () => Response.json({ error: { code: "recommendation.scope_changed", message: "Scope changed" } },
+      { status: 409 }),
+  });
+  await assert.rejects(api.chat.confirmRecommendation("workspace", "team", "old-token"), (error: unknown) => {
+    assert.equal(recommendationRecovery(errorCode(error)), "rewrite");
+    return true;
+  });
+  assert.equal(recommendationRecovery("recommendation.changed"), "regenerate");
+  assert.equal(recommendationRecovery("recommendation.expired"), "regenerate");
+  assert.equal(recommendationRecovery(undefined), "retry");
+  for (const messages of [en, zh]) {
+    const blockers = messages.channelMessageTask.verificationBlocker;
+    assert.match(blockers.not_run, /not run|尚未运行/);
+    assert.match(blockers.failed, /did not pass|未通过/);
+    assert.match(messages.channel.recommendation.dispatch.scopeChanged, /update the draft|修改草稿/);
+  }
+});
 
 test("channel boards return the shared background without exposing owner settings", async () => {
   const shared = { background: "Small teams", memories: ["Offline first"] };

@@ -821,17 +821,26 @@ class _ChannelRecommendationDraft(BaseModel):
 @router.post(_ORG + "/channels/{channel_id}/recommendation", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def preview_channel_recommendation(org_id: str, channel_id: str, body: _ChannelRecommendationDraft, request: Request):
     from src.web import app_channel_dispatch, app_channel_recommendations, app_credentials
+    from src.workflow.members.recommendation_scope import ScopeChanged, suggestion_source
 
     text = body.text.strip()
     if not text or "\0" in text or "@" in text or "＠" in text or text.startswith("/"):
         return _error(400, "invalid", "请使用未提及成员或智能体的普通文字草稿")
     root = _pkg()._root(org_id)
-    inputs = _team_response(await _team_call(request, org_id, lambda service, actor:
-        (actor, app_channel_recommendations.candidates_in_channel(root, service, actor, channel_id, text)),
-        channel_id=channel_id))
+
+    def resolve(service, actor):
+        roster = app_channel_recommendations.candidates_in_channel(root, service, actor, channel_id, text)
+        try:
+            source = suggestion_source(service, actor, channel_id, text)
+        except ScopeChanged as error:
+            return JSONResponse({"kind": "clarify", "reason": str(error), "humanReview": True},
+                                headers={"Cache-Control": "no-store"})
+        return actor, roster, source
+
+    inputs = _team_response(await _team_call(request, org_id, resolve, channel_id=channel_id))
     if isinstance(inputs, Response):
         return inputs
-    actor, (candidates, owner_id) = inputs
+    actor, (candidates, owner_id), source = inputs
     try:
         backup_key = await asyncio.to_thread(app_credentials.decisions_backup_key, root)
     except app_credentials.CredentialError:
@@ -841,7 +850,8 @@ async def preview_channel_recommendation(org_id: str, channel_id: str, body: _Ch
             text, candidates, authoritative_owner_id=owner_id, decisions_api_key=backup_key)
     except app_channel_recommendations.RecommendationUnavailable:
         return _error(503, "unavailable", "暂时无法生成接手建议")
-    token = app_channel_dispatch.preview_token(org_id, channel_id, actor, text, owner_id, recommendation)
+    token = app_channel_dispatch.preview_token(
+        org_id, channel_id, actor, text, owner_id, recommendation, source=source)
     if token is not None:
         recommendation["confirmationToken"] = token
     return JSONResponse(recommendation, headers={"Cache-Control": "no-store"})
@@ -1223,7 +1233,6 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
         if not app_staff.owner_proof(request):
             return _error(403, "owner_proof_required", _NEEDS_OWNER)
         try:
-            from src.web import app_missions
             from src.workflow.tasks.tasks import TaskLedger, is_private_managed_codex
             task = TaskLedger(root).load(run_id)
             if is_private_managed_codex(task):
@@ -1241,7 +1250,6 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
                 if not stopped and task.status == "queued":
                     stopped = get_staff_service(root).runner.cancel(run_id)
                 return Response(status_code=204) if stopped else _error(409, "run_finished", "这件事已经不在进行")
-            await asyncio.to_thread(app_missions.runs(root).request_step_stop, run_id)   # Mission 的一步：记下是人要停的
             stopped = app_staff.stop(root, run_id)
         except (ValueError, OSError) as error:
             return _error(409, "staff_unavailable", str(error))

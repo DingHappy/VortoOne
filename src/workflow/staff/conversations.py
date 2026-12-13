@@ -285,6 +285,11 @@ class StaffConversations:
                 if task.status not in {'queued', 'running', 'blocked'}:
                     raise ValueError('这件任务当前不在运行')
                 self._audit('主人请求停止角色任务', task.id, body['digest'], kind='write')
+                if task.collaboration['dispatch'].get('mission'):
+                    from src.workflow.members.mission_runs import runs_for
+                    # Keep the audited stop and pool cancellation on the same loop turn.
+                    # A worker must not race ahead between the durable flag and cancel().
+                    runs_for(self.root).request_step_stop(task.id)
                 if not service.runner.cancel(task.id):
                     raise ValueError('当前执行池没有接到停止请求，请刷新核对，不自动重跑')
                 if task.status == 'queued' and task.collaboration['dispatch'].get('channel_mention_by'):
