@@ -94,7 +94,8 @@ class WorkContinuity:
                 os.close(self._lock)
                 self._lock = None
 
-    def _prior(self):
+    def _prior(self, cwd):
+        """Return a fully verified candidate before consuming its single-use link."""
         if not self.head or not self.slot.exists():
             return None
         _private(self.slot)
@@ -110,7 +111,14 @@ class WorkContinuity:
             return None
         original = TaskLedger(self.root).load(card["task"], strict_io=True)
         require_current_context(self.root, original)
-        return prior
+        runtime = self.directory / str(uuid.UUID(prior["runtime"]))
+        if not native.check_runtime(runtime, prior["thread"], prior["seal"]):
+            return None
+        self._homes.add(runtime)
+        identity = native.prepare_runtime(runtime, Path(cwd))
+        if identity != prior["identity"]:
+            return None
+        return prior, runtime, identity
 
     def prepare(self, cwd, system, model, effort):
         """Before any paid request. An unavailable optimization always leaves a fresh execution."""
@@ -129,20 +137,16 @@ class WorkContinuity:
             return
         self._reserve()
         try:
-            prior = self._prior()
-            if prior:
-                runtime = self.directory / str(uuid.UUID(prior["runtime"]))
-                if native.check_runtime(runtime, prior["thread"], prior["seal"]):
-                    self._homes.add(runtime)
-                    identity = native.prepare_runtime(runtime, Path(cwd))
-                    if identity == prior["identity"]:
-                        # Consume before dispatch. A crash or an ambiguous failure must
-                        # never turn the previous successful delivery into a retry token.
-                        self.slot.unlink()
-                        self.runtime, self.identity = runtime, identity
-                        self.thread, self.seal = prior["thread"], prior["seal"]
-                        self.previous_usage = prior.get("reported") or {}
-                        return
+            candidate = self._prior(cwd)
+            if candidate:
+                prior, runtime, identity = candidate
+                # Consume before dispatch. A crash or an ambiguous failure must
+                # never turn the previous successful delivery into a retry token.
+                self.slot.unlink()
+                self.runtime, self.identity = runtime, identity
+                self.thread, self.seal = prior["thread"], prior["seal"]
+                self.previous_usage = prior.get("reported") or {}
+                return
             runtime = self.directory / str(uuid.uuid4())
             runtime.mkdir(mode=0o700)
             self._homes.add(runtime)

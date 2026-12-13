@@ -361,6 +361,60 @@ def test_session_cli_never_accepts_a_native_id_or_implicitly_launches(monkeypatc
         codex.main(["--live", "--case", "L05", "--expect-session", "arbitrary-id"])
 
 
+def test_lifecycle_requires_explicit_budget_and_is_excluded_from_all(monkeypatch):
+    assert codex.LIFECYCLE not in codex.CASES
+    monkeypatch.setattr(codex, "_run", lambda *_: pytest.fail("unexpected paid call"))
+    for options in ("--case all --rounds 20", "--case L06", "--case L06 --rounds 21",
+                    "--case L06 --rounds 5 --rotate-after 5", "--case L06 --rounds 10 --expect-session fresh"):
+        with pytest.raises(SystemExit):
+            codex.main(["--live", *options.split()])
+    for n in (0, 1, 21):
+        with pytest.raises(probe.Rejected, match="invalid_schedule"):
+            probe.SessionTrace("L06", n)
+
+
+def test_lifecycle_rotation_only_allows_the_immediate_predecessor():
+    from uuid import uuid4
+
+    old, new = str(uuid4()), str(uuid4())
+    trace = probe.SessionTrace("L06", 10, 5)
+    turns = [{"revision": n} for n in range(1, 11)]
+    for n, turn in enumerate(turns, 1):
+        if n in (6, 7):
+            with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+                trace.begin(turn.copy(), old)
+        current = old if n <= 5 else new
+        trace.begin(turn, None if n in (1, 6) else current)
+        trace.finish(turn, current)
+    trace.verify(turns, "resume")
+    assert old not in json.dumps(turns) and new not in json.dumps(turns)
+    turns[-1]["resumed_session"] = False
+    with pytest.raises(probe.Rejected, match="session_mode_mismatch"):
+        trace.verify(turns, "resume")
+
+
+def test_lifecycle_keeps_checkpoints_on_timeout(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        pytest.skip("Mac-only file lock")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("VORTOONE_WORKER_HOME", raising=False)
+    monkeypatch.setattr(codex.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    def timeout(cmd, **options):
+        assert cmd[-3:] == ["resume", "10", "5"]
+        turns = [{"revision": n, "verified": True} for n in range(1, 7)]
+        (codex.Path(cmd[5]) / "progress.json").write_text(json.dumps({"turns": turns}))
+        raise subprocess.TimeoutExpired(cmd, 60, output="sensitive CLI diagnostic")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    out = tmp_path / "report.json"
+    assert codex.main(["--live", "--case", "L06", "--expect-session", "resume", "--rounds", "10",
+                       "--rotate-after", "5", "--out", str(out)]) == 1
+    case = json.loads(out.read_text())["results"]["L06"]
+    assert case["stage"] == "process_timeout" and not case["accepted"] and "sensitive" not in out.read_text()
+    assert case["lifecycle"]["verified_rounds"] == 6 and list(case["lifecycle"]["cumulative"]) == ["5"]
+
+
 @pytest.fixture
 def synthetic_runtime(tmp_path, monkeypatch):
     """Nothing here resolves to a user's CODEX_HOME, including the decoy files."""
@@ -416,7 +470,7 @@ def test_verified_increment_ignores_repeated_counts_and_previous_checkout(synthe
     _count(case, [170, 75, 21], [70, 45, 6])
     _count(case, [170, 75, 21], [70, 45, 6])
     _count(case, [200, 85, 30], [30, 10, 9])
-    second, _ = _observe(case, (200, 85, 30), resumed=True, prior=proof)
+    second, next_proof = _observe(case, (200, 85, 30), resumed=True, prior=proof)
     assert second["prior_prefix_matches"] and second["turn_cwd_matches"]
     assert second["usage_basis"] == "verified_cumulative_delta"
     assert second["cli_usage"]["input_tokens"] == 200
@@ -424,6 +478,22 @@ def test_verified_increment_ignores_repeated_counts_and_previous_checkout(synthe
                                "uncached_input_tokens": 45}
     assert len(second["total_token_usage"]) == len(second["last_token_usage"]) == 4
     assert second["last_token_usage"][-1] == [30, 10, 9, None, None]
+    _record(case, "turn_context", cwd=str(case.root / "current"))
+    _record(case, "compacted", message="private")
+    keys = ("input_tokens", "cached_input_tokens", "output_tokens")
+    _record(case, "event_msg", type="token_count", info={"total_token_usage": dict(zip(keys, (250, 120, 40))),
+                                                         "last_token_usage": dict(zip(keys, (50, 35, 10))),
+                                                         "model_context_window": 1000})
+    _count(case, [250, 120, 40], [1000, 0, 0])  # Repeated snapshot is not a new request.
+    third, continuation = _observe(case, (250, 120, 40), resumed=True, prior=next_proof)
+    assert third["usage"]["uncached_input_tokens"] == 15 and third["context_window"] == 1000
+    assert third["compactions"] == 1 and third["prior_prefix_matches"] and continuation
+    assert third["last_request_input_tokens"] == 50 and "compactions" not in first
+    _record(case, "turn_context", cwd=str(case.root / "current"))
+    _count(case, [300, 160, 50], [50, 40, 10])
+    fourth, _ = _observe(case, (300, 160, 50), resumed=True, prior=continuation)
+    assert fourth["compactions"] == 0 and fourth["context_window"] is None
+    assert fourth["usage"]["uncached_input_tokens"] == 10
 
 
 @pytest.mark.parametrize("defect", ["first_cli", "missing", "rewritten", "reset", "last", "cli", "bad_cache", "bad_type"])
