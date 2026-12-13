@@ -112,3 +112,14 @@ def test_none_of_these_reach_the_phone_bridge(case):
     org = "/api/app/organizations/o/routines/r"
     for path in (org, f"{org}/runs", f"{org}/run", f"{org}/stop", f"{org}/hook", f"{org}/hook/test"):
         assert not _allowed_path(path), path
+
+
+@pytest.mark.parametrize("who, sees", [("owner", {"owners", "team"}), ("manager", {"team"}), ("admin", {"team"}),
+                                       ("plain", set())])
+def test_the_list_shows_what_each_person_may_manage(case, who, sees):
+    rows = case["people"][who].get(f"{case['base']}/routines").json()["routines"]
+    assert {row["id"] for row in rows} == {case[key] for key in sees}
+    if who in ("manager", "admin"):
+        row, = rows
+        assert row["canManage"] is True and row["canTakeOver"] is False
+        assert row["createdByUserId"] == case["people"]["creator"].member_id
