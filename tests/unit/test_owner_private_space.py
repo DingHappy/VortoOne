@@ -133,3 +133,19 @@ def test_the_export_needs_the_service_stopped(tmp_path, monkeypatch):
     with pytest.raises(PrivateSpaceError, match="停止"):
         export_owner_space(str(tmp_path), str(out))
     assert not out.exists()
+
+
+def test_leftovers_of_retired_features_and_the_owners_dismissals_go_with_the_owner(tmp_path):
+    state = _home(tmp_path)
+    for name in ("followups.json", "review_threads.json", "web_advanced_agents.json", "decisions.json"):
+        (state / name).write_text("{}")
+    for name in ("teams", "states", "task_scans"):
+        (state / name).mkdir()
+        (state / name / "old.json").write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    for name in ("followups.json", "review_threads.json", "web_advanced_agents.json", "decisions.json",
+                 "teams/old.json", "states/old.json", "task_scans/old.json"):
+        assert f".vortoone/{name}" in names
+    assert inventory(str(tmp_path))[MIXED] == ["audit.log"]
