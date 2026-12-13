@@ -67,6 +67,8 @@ _OWNER = {
     "tui_history": "终端界面历史（已退役入口留下的）",
     "dual_pipeline_runs.json": "已退役的开发流水线记录",
     "computer-outbox": "放给所有者电脑取走的文件",
+    "session_events": "主助理会话的事件记录（只有所有者能连 /ws；成员的会话在各自的个人空间里）",
+    "notices.jsonl": "老位置的通知台账（现在写在 logs/ 下），推给所有者的通知",
     "decisions.json": "「等你处理」里点掉的项（主助理的早晚报和决策中心只给所有者看）",
     # 已退役功能留下的，没有代码再写；那些功能当年只有所有者能用
     "followups.json": "已退役的跟进事项",
@@ -90,7 +92,6 @@ _TEAM = {
 _MACHINE = {
     ".gitignore": "状态目录自己的忽略清单",
     "runtime.lock": "运行锁",
-    "logs": "日志",
     "worktrees": "git 工作副本",
     "worktree_bindings.json": "工作副本的路径绑定",
     "isolated_deliveries": "交付用的临时副本",
@@ -123,8 +124,9 @@ _MIXED = {
     "desktop-artifacts": "Desktop 制品",
     "artifact-trash": "制品回收站",
     "desktop-artifact-trash": "Desktop 制品回收站",
-    "notices.jsonl": "通知台账",
-    "session_events": "会话事件（所有者和成员的会话都有）",
+    # 不只是本机日志：通知台账（推给所有者的正文）、未送达和免打扰暂存、通知反馈、任务通知记录、
+    # 记忆遥测、决策影子记录都在这里。搬家不带它（绑在这台电脑上），但交接时不能整项留给新所有者
+    "logs": "日志，以及通知台账、通知反馈、记忆遥测等按人走的记录",
     "goals": "目标",
     "dispatches": "巡视派发记录",
     "runs": "运行记录",

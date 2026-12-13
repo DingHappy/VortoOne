@@ -55,8 +55,9 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 
 
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
-    for name in home_move.LEFT_BEHIND - {home_move.MARKER}:
+    for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs"}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
+    assert classify("logs") == MIXED                      # 搬家不带，但里面有推给所有者的通知正文
     assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == MIXED
 
 
@@ -149,3 +150,18 @@ def test_leftovers_of_retired_features_and_the_owners_dismissals_go_with_the_own
                  "teams/old.json", "states/old.json", "task_scans/old.json"):
         assert f".vortoone/{name}" in names
     assert inventory(str(tmp_path))[MIXED] == ["audit.log"]
+
+
+def test_the_owners_session_events_go_with_him_and_logs_hold_the_handover(tmp_path):
+    state = _home(tmp_path)
+    (state / "session_events" / "sid-1").mkdir(parents=True)
+    (state / "session_events" / "sid-1" / "0.jsonl").write_text('{"text": "主助理的回合"}')
+    (state / "notices.jsonl").write_text('{"text": "推给所有者的通知"}')
+    (state / "logs").mkdir()
+    (state / "logs" / "notices.jsonl").write_text('{"text": "推给所有者的通知"}')
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/session_events/sid-1/0.jsonl" in names and ".vortoone/notices.jsonl" in names
+    assert not any(name.startswith(".vortoone/logs/") for name in names)
+    assert manifest["not_included"]["mixed"] == ["audit.log", "logs"]
