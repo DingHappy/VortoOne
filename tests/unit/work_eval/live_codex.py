@@ -16,7 +16,9 @@ import sys
 import time
 from unittest.mock import patch
 
-from evals.work.codex import CASES, LIFECYCLE, MILESTONES, REPO, SESSION_EXPECTATIONS, TWO_TURNS, selection
+from evals.work.codex import (
+    CASES, DEVELOPMENT, LIFECYCLE, MILESTONES, REPO, SESSION_EXPECTATIONS, STRATEGIES, TWO_TURNS, selection,
+)
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
 FIXED = SOURCE.replace("+", "*")
@@ -79,7 +81,13 @@ def project(root, case=None):
     repo.mkdir()
     (root / ".gitconfig").write_text("[user]\n name = Tester\n email = tester@example.invalid\n")
     (repo / ".gitignore").write_text(".vortoone/\n")
-    if case == "L04":
+    if case == DEVELOPMENT:
+        from tests.unit.work_eval.checkout_flow import FILES
+        for name, source in FILES.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+    elif case == "L04":
         (repo / "pricing.py").write_text(PRICING)
         (repo / "checkout.py").write_text(CHECKOUT)
     elif case == "L05":
@@ -135,6 +143,27 @@ def check_cleanup(repo, base, actual, facts):
     return range(doc.lineno, doc.end_lineno + 1)
 
 
+def checkout_evidence(repo, base, head, revision, facts):
+    """Compare the full cumulative patch with a fixed checkout fixture. Never import its code."""
+    from tests.unit.work_eval.checkout_flow import FILES, TARGETS, check
+    paths = set(TARGETS[:revision])
+    changed = git(repo, "diff", "--no-renames", "--name-only", "-z", base, head).split(b"\0")
+    require(set(changed) == {b"", *(path.encode() for path in paths)}, "unexpected_files")
+    files = FILES.copy()
+    for name in sorted(paths):
+        require(git(repo, "ls-tree", head, "--", name).startswith(b"100644 blob "), "unexpected_files")
+        require(int(git(repo, "cat-file", "-s", f"{head}:{name}")) <= 16_384, "unexpected_size")
+        files[name] = git(repo, "cat-file", "blob", f"{head}:{name}").decode("utf-8")
+    facts.update(file=TARGETS[revision - 1], content_matches=False,
+                 sha256=sha256(json.dumps(files, sort_keys=True).encode()).hexdigest())
+    try:
+        targets = check(files, revision)
+    except (ValueError, SyntaxError, RecursionError):
+        raise Rejected("content_mismatch") from None
+    facts["content_matches"] = True
+    return targets
+
+
 def verify(repo, base, head, case, messages, review, facts):
     """Compare Git objects, including mode and exact bytes. Never run a generated program."""
     filename = {"L02": "total.py", "L04": "pricing.py"}.get(case, "app.txt")
@@ -148,20 +177,23 @@ def verify(repo, base, head, case, messages, review, facts):
     require(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", head), "invalid_commit")
     facts.update(commit=head, file=filename)
     require(git(repo, "show", "-s", "--format=%P", head).decode().strip() == base, "wrong_base")
-    require(git(repo, "diff", "--name-only", "-z", base, head) == filename.encode() + b"\0"
-            and git(repo, "ls-tree", head, "--", filename).startswith(b"100644 blob "), "unexpected_files")
-    actual = git(repo, "cat-file", "blob", f"{head}:{filename}")
-    facts["sha256"] = sha256(actual).hexdigest()
-    if case == "L04":
-        targets = [check_cleanup(repo, base, actual, facts)]
+    if case == DEVELOPMENT:
+        targets = checkout_evidence(repo, base, head, len(messages), facts)
     else:
-        facts["content_matches"] = actual == expected.encode()
-        require(facts["content_matches"], "content_mismatch")
-        targets = [[line] for line in range(2, 2 + len(messages))]
+        require(git(repo, "diff", "--name-only", "-z", base, head) == filename.encode() + b"\0"
+                and git(repo, "ls-tree", head, "--", filename).startswith(b"100644 blob "), "unexpected_files")
+        actual = git(repo, "cat-file", "blob", f"{head}:{filename}")
+        facts["sha256"] = sha256(actual).hexdigest()
+        if case == "L04":
+            targets = [(filename, check_cleanup(repo, base, actual, facts))]
+        else:
+            facts["content_matches"] = actual == expected.encode()
+            require(facts["content_matches"], "content_mismatch")
+            targets = [(filename, [line]) for line in range(2, 2 + len(messages))]
     items = review.get("items", [])
     locations = {item["messageId"]: item.get("evidence") for item in items}
-    facts["matched_lines"] = [line for mid, lines in zip(messages, targets) for line in lines
-                              if locations.get(mid) == {"file": filename, "line": line}]
+    facts["matched_lines"] = [line for mid, (name, lines) in zip(messages, targets) for line in lines
+                              if locations.get(mid) == {"file": name, "line": line}]
     require(review.get("revision") == len(messages) and len(items) == len(messages)
             and len(facts["matched_lines"]) == len(messages) and not any(i.get("concern") for i in items),
             "evidence_mismatch")
@@ -197,6 +229,10 @@ def project_metrics(case, revision, prompt, before, after):
                "L04": ("pricing.py", PRICING), "L05": ("flags.py", FLAGS if revision == 1 else MOBILE)}
     if case == LIFECYCLE:
         targets[case] = ("flags.py", lifecycle_flags(revision - 1))
+    if case == DEVELOPMENT:
+        from tests.unit.work_eval.checkout_flow import TARGETS, expected as reference
+        path = TARGETS[revision - 1]
+        targets[case] = (path, reference(revision - 1)[path])
     filename, expected = targets[case]
     facts = {"project_utf8_bytes": 0, "target_snapshot_count": 0, "current_snapshot_count": 0,
              "cache_hits": None, "cache_misses": None}
@@ -306,7 +342,7 @@ def _trace_bytes(root, runtime, session):
 def _token_events(raw, cwd, session):
     """No event text, identifier, path or arbitrary keys are exported."""
     totals, latest, contexts = [], [], []
-    compactions, window = 0, None
+    boundaries, window = [], None
 
     def numbers(value):
         return [v if type(v) is int and 0 <= v < 2**63 else None
@@ -320,7 +356,7 @@ def _token_events(raw, cwd, session):
         if not isinstance(payload, dict):
             continue
         if event.get("type") == "compacted":
-            compactions += 1
+            boundaries.append(len(totals))
         if event.get("type") == "session_meta" and payload.get("id") != session:
             raise ValueError
         if event.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
@@ -335,7 +371,7 @@ def _token_events(raw, cwd, session):
                 totals.append(total)
                 latest.append(numbers(info.get("last_token_usage")))
     return {"total_token_usage": totals, "last_token_usage": latest,
-            "compactions": compactions, "context_window": window,
+            "compaction_offsets": boundaries, "context_window": window,
             "turn_cwd_matches": all(contexts) if contexts else None}
 
 
@@ -372,14 +408,18 @@ def account_usage(turn, root, runtime, session, cwd, proof):
                 return None
             appended = data[proof[1]:]
         observed = _token_events(appended, cwd, session)
-        window, compactions = observed.pop("context_window"), observed.pop("compactions")
+        window, boundaries = observed.pop("context_window"), observed.pop("compaction_offsets")
         turn.update(observed)
+        # A native marker can exist even if a CLI reports no valid token delta.
+        # Keep its position separate from the verified cost of that delivery.
+        if "compact_limit" in turn:
+            turn["compaction_offsets"] = boundaries
         checked = _delta(proof[3] if resumed else [0, 0, 0], observed, cli)
         if not checked:
             return None
         delta, size = checked
         if turn["turn_cwd_matches"] is True:
-            turn.update(last_request_input_tokens=size, context_window=window, compactions=compactions)
+            turn.update(last_request_input_tokens=size, context_window=window, compactions=len(boundaries))
         if resumed:
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
@@ -433,7 +473,9 @@ async def delivery(client, channel, root, thread, message, turn):
 class SessionTrace:
     """Only the immediate predecessor in this case may be resumed. Never export IDs."""
     def __init__(self, case, rounds=0, rotate_after=0):
-        if case == LIFECYCLE:
+        if case == DEVELOPMENT:
+            require(rounds == 6 and rotate_after in (0, 3), "invalid_schedule")
+        elif case == LIFECYCLE:
             require(rounds in MILESTONES and rotate_after in (0, *MILESTONES[:-1]) and rotate_after < rounds,
                     "invalid_schedule")
         else:
@@ -478,7 +520,27 @@ class SessionTrace:
                         "session_mode_mismatch")
 
 
-async def scenario(case, repo, settings, result, timeout, expect_session="auto", rounds=0, rotate_after=0):
+def compact_once(workers, turn, previous, runtime, thread):
+    """Limit only the fourth development turn, inside the isolated evaluation process."""
+    original = workers._run_worker_process
+    size = previous.get("last_request_input_tokens")
+
+    async def run(worker, argv, env, *args, **kwargs):
+        if (not thread or kwargs.get("durable_codex_session") != thread or argv[-3:] != ["resume", thread, "-"]
+                or env.get("HOME") != str(runtime) or env.get("CODEX_HOME") != str(runtime)
+                or "compact_limit" in turn or type(size) is not int or size < 18_000):
+            turn["failure"] = "invalid_compact_boundary"
+            raise Rejected(turn["failure"])
+        limit = size * 95 // 100
+        turn["compact_limit"] = limit
+        flags = ["-c", f"model_auto_compact_token_limit={limit}", "-c", 'model_auto_compact_token_limit_scope="total"']
+        return await original(worker, [*argv[:-3], *flags, *argv[-3:]], env, *args, **kwargs)
+
+    return patch.object(workers, "_run_worker_process", run)
+
+
+async def scenario(case, repo, settings, result, timeout, expect_session="auto", rounds=0, rotate_after=0,
+                   strategy=None):
     from src.agents import external_workers as workers
     from src.agents.principal import OWNER, Principal
     from src.gateway.main_conversation import claim_main_chat
@@ -497,9 +559,16 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
+    if case == DEVELOPMENT:
+        require(strategy in STRATEGIES and not rounds and not rotate_after and expect_session == "resume",
+                "invalid_schedule")
+        rounds, rotate_after = 6, 3 if strategy == "rotate" else 0
+        result["strategy"] = strategy
+    else:
+        require(strategy is None, "invalid_schedule")
     sessions = SessionTrace(case, rounds, rotate_after)
     result["expect_session"] = expect_session if sessions.rounds > 1 else "fresh"
-    if case == LIFECYCLE:
+    if case in (LIFECYCLE, DEVELOPMENT):
         result.update(rounds=rounds, rotate_after=rotate_after or None, rotation_applied=False)
 
     usage_proof = None
@@ -514,7 +583,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 or kwargs.get("model") != settings["model"] or kwargs.get("reasoning_effort") != settings["effort"]):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
-        if case == LIFECYCLE:
+        if case in (LIFECYCLE, DEVELOPMENT):
             profile = kwargs.get("work_profile")
             runtime = getattr(profile, "runtime", None)
             if (not kwargs.get("channel_stages") or not runtime
@@ -524,8 +593,8 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 turn["failure"] = "unexpected_invocation"
                 raise Rejected(turn["failure"])
         sessions.begin(turn, kwargs.get("resume_session_id"))
-        if (case == LIFECYCLE and expect_session == "resume" and sessions.completed not in (0, rotate_after)
-                and not turn["resume_requested"]):
+        if (case in (LIFECYCLE, DEVELOPMENT) and expect_session == "resume"
+                and sessions.completed not in (0, rotate_after) and not turn["resume_requested"]):
             turn["failure"] = "session_mode_mismatch"
             raise Rejected(turn["failure"])
         context = context_metrics(case, prompt, kwargs.get("system", ""))
@@ -534,7 +603,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
         turn["context"] = context
         kwargs["timeout"] = min(kwargs["timeout"], timeout)
         start = time.monotonic()
-        run = await real(prompt, cwd, **kwargs)
+        with ExitStack() as intervention:
+            if strategy == "compact" and turn["revision"] == 4:
+                intervention.enter_context(compact_once(workers, turn, result["turns"][2], runtime, sessions.last))
+            run = await real(prompt, cwd, **kwargs)
         turn["seconds"] = round(time.monotonic() - start, 2)
         record_metrics(turn, run)
         diagnostics["answered"] = bool(run.final_text)
@@ -600,6 +672,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                     message = await say(REPLY, replyTo=reference)
                 elif case == "L04":
                     message = await say(CLEANUP)
+                elif case == DEVELOPMENT:
+                    from tests.unit.work_eval.checkout_flow import REQUESTS
+                    body = REQUESTS[number - 1]
+                    message = await say(body, threadId=messages[0]) if messages else await say(body)
                 elif case == LIFECYCLE:
                     body = f"@alex 请修改 flags.py，仅将 FEATURE_{number:02d} 从 False 改为 True，其余内容保持不变。"
                     message = await say(body, threadId=messages[0]) if messages else await say(body)
@@ -629,7 +705,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 result["stage"] = "verify"
                 verify(repo, base, head, case, messages, dispatch.get("requirementReview", {}), turn)
                 require(git(repo, "rev-parse", "main").decode().strip() == base, "main_changed")
-                if case == LIFECYCLE:
+                if case in (LIFECYCLE, DEVELOPMENT):
                     turn["verified"] = True
                     turn.pop("diagnostics")
                     checkpoint = repo.parent / "progress.tmp"
@@ -644,13 +720,21 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
             require(result["main_unchanged"], "main_changed")
             result["stage"] = "sessions"
             sessions.verify(result["turns"], expect_session)
+            if case == DEVELOPMENT:
+                result["strategy_verified"] = all(
+                    (t.get("compactions") == 1 and "compact_limit" in t)
+                    if strategy == "compact" and t["revision"] == 4 else t.get("compactions") == 0
+                    for t in result["turns"])
+                require(result["strategy_verified"], "unverified_intervention")
 
 
 def main():
-    mode, tmp, case, model, effort, seconds, expect_session, count, split = sys.argv[1:]
+    mode, tmp, case, model, effort, seconds, expect_session, count, split, *options = sys.argv[1:]
+    if len(options) != int(case == DEVELOPMENT):
+        raise SystemExit(2)
     rounds, rotate_after = int(count), int(split)
     root = Path(tmp).resolve()
-    if (mode not in ("--live", "--check") or case not in (*CASES, LIFECYCLE, "check") or
+    if (mode not in ("--live", "--check") or case not in (*CASES, LIFECYCLE, DEVELOPMENT, "check") or
             expect_session not in SESSION_EXPECTATIONS or
             root != Path.home().resolve() or not root.name.startswith("work-codex-") or any(root.iterdir())):
         raise SystemExit(2)
@@ -678,7 +762,7 @@ def main():
         except (OSError, subprocess.SubprocessError):
             result["source_head"] = None
         repo = project(root, case)
-        task = scenario(case, repo, settings, result, int(seconds), expect_session, rounds, rotate_after)
+        task = scenario(case, repo, settings, result, int(seconds), expect_session, rounds, rotate_after, *options)
         asyncio.run(asyncio.wait_for(task, int(seconds)))
         for turn in result["turns"]:
             turn.pop("diagnostics", None)

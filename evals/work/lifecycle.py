@@ -1,4 +1,4 @@
-"""Aggregate verified L06 deliveries without treating missing telemetry as zero."""
+"""Aggregate verified multi-turn deliveries without treating missing telemetry as zero."""
 
 _BASES = {"cli_fresh", "verified_cumulative_delta"}
 
@@ -49,7 +49,8 @@ def summarize(turns, rounds):
             break
         verified.append(turn)
     cumulative, segments = {}, {}
-    for start, end in ((1, 5), (6, 10), (11, 20)):
+    windows = ((1, 3), (4, 6)) if rounds == 6 else ((1, 5), (6, 10), (11, 20))
+    for start, end in windows:
         if end > len(verified):
             break
         cumulative[str(end)] = _window(verified[:end])
