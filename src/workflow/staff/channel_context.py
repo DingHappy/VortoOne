@@ -22,6 +22,34 @@ def context_actor(root, task):
     return actor
 
 
+def active_work_scope(root, task, project) -> str | None:
+    """After channel admission only. No Board work pointer means no import reuse."""
+    import hashlib
+    import json
+    import os
+    import sqlite3
+    from src.workflow.board.store import Board
+
+    dispatch = task.collaboration["dispatch"]
+    where = dispatch.get("channel") or {}
+    actor = dispatch.get("channel_mention_by")
+    if (not actor or dispatch.get("channel_mention_agent") or dispatch.get("mission")
+            or dispatch.get("channel_expectation") != "result" or where.get("privateDraft")
+            or not where.get("id") or not where.get("thread") or not dispatch.get("member")):
+        return None
+    try:
+        current = Board(root).read_intake(task.id, where["id"])
+        # For in_progress only, read_intake requires this exact running task.
+        if not current or current["state"] != "in_progress":
+            return None
+        binding = [os.path.realpath(root), project, actor, dispatch["member"], dispatch.get("member_revision"),
+                   dispatch.get("role"), dispatch.get("role_revision"), where["id"], where["thread"],
+                   current["issueId"]]
+        return hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return None
+
+
 def load_context(root, task, work, *, full_spec):
     from src.workflow.members.team_context import read_context, render_context
 

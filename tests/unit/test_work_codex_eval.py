@@ -202,6 +202,7 @@ def test_l04_grades_only_immutable_code_and_doc_evidence(tmp_path, isolated_git,
         assert facts["required_function_kept"] and facts["content_matches"] and facts["matched_lines"] == [2]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Project context requires POSIX file access")
 def test_l05_real_project_context_reports_current_file_and_fixed_caller(tmp_path, isolated_git):
     from src.agents.channel_project_context import enrich_assignment
     from src.workflow.members.channel_request import DIRECT_INSTRUCTION, expectation
