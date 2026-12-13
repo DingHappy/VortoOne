@@ -41,6 +41,13 @@ export const isMainChannelAgent = (agent: Pick<Agent, "channelJoinable"> | undef
 export const isCoordinationAssistant = (agent: Pick<Agent, "channelJoinable" | "assistantKind"> | null | undefined) =>
   agent != null && (isMainChannelAgent(agent) || agent.assistantKind === "main" || agent.assistantKind === "personal");
 
+/** Creation and subsequent invitations must agree. Model availability is checked again at send time. */
+export const canJoinLocalChannel = (agent: Pick<Agent,
+  "supportsMemberPolicy" | "canTalk" | "joinsTeamChannels" | "harnessId" | "localSubscription" |
+  "personalCodex" | "writesCode" | "channelJoinable" | "assistantKind"
+>) => agent.supportsMemberPolicy === true && agent.canTalk === true && agent.joinsTeamChannels !== false &&
+  !isCoordinationAssistant(agent) && !agent.harnessId && !agent.localSubscription && !agent.personalCodex && !agent.writesCode;
+
 export const mainChannelMentionAliases = ["assistant", "VortoOne"] as const;
 
 /** A joined specialist's exact handle takes precedence over a main-assistant alias. */

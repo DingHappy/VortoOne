@@ -23,7 +23,7 @@ type Row = ComposerSuggestion & { inChannel: boolean; rank: number; hay: string 
  * `kind`: a channel's or a DM's (`mentionReaches`).
  * `everyone`: the person may mention everyone here (`offersEveryone`), so `@todos`, in their language, comes first.
  */
-export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "dm" = "channel", everyone = false) {
+export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "dm" = "channel", everyone = false, membersOnly = false) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -74,7 +74,7 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
             };
           }),
       ];
-      const all = rows.filter((s) => !q || s.hay.includes(q));
+      const all = rows.filter((s) => (!membersOnly || (members && s.inChannel)) && (!q || s.hay.includes(q)));
       const here = t("mentions.inChannel");
       const rest = t("mentions.inWorkspace");
       const sorted = all.sort(
@@ -96,6 +96,6 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
       };
       return [everyoneRow, ...listed];
     },
-    [dir, members, kind, org.role, org.teamChannels, me.user.id, t, everyone, i18n.language],
+    [dir, members, membersOnly, kind, org.role, org.teamChannels, me.user.id, t, everyone, i18n.language],
   );
 }

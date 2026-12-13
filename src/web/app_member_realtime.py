@@ -96,8 +96,8 @@ async def watch_inbox(socket, root: str, actor: Principal, session_valid: Callab
                     before = previous.get(item_id)
                     request = item.get("request")
                     new = before is None and item["doneAt"] is None
-                    alert = new and (item["readAt"] is None or work_alert and item["kind"] in KINDS
-                                     and item["kind"] != "mission_blocked")
+                    can_alert = item["kind"] != "mission_blocked" or bool(item["source"].get("ciRunId"))
+                    alert = new and (item["readAt"] is None or work_alert and item["kind"] in KINDS and can_alert)
                     if not alert and not (projected(item) and item != before):
                         continue
                     if request and not await asyncio.to_thread(_request_visible, root, actor, request):

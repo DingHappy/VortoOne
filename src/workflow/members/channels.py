@@ -66,6 +66,14 @@ class Access:
     privileged: bool
     permissions: frozenset[str]
 
+    @property
+    def editable_permissions(self):
+        # The existing editor still controls who can @ an agent. Applying the
+        # local policy after resolving ACLs keeps grants from enabling tools.
+        if "local_answers" in self.permissions:
+            return (self.permissions - {"local_answers"}) | {"talk_to_agents"}
+        return self.permissions
+
 
 class TeamChannels:
     def __init__(self, root: str, owner_id: str, owner_name: str = "我"):
@@ -97,6 +105,10 @@ class TeamChannels:
                                         joined=joined, privileged=privileged)
         permissions = rules.channel_permissions(person, held, posts, channel["overrides"], owner=owner,
                                                 creator=joined and channel["creator"] == person)
+        # The normal permission also grants drafts, delegation, tools and background
+        # processing. Keep the original ACL, but issue a narrower right here.
+        if channel.get("local_only") and "talk_to_agents" in permissions:
+            permissions = (permissions - {"talk_to_agents"}) | {"local_answers"}
         return Access(visible, visible and joined, privileged, permissions)
 
     def _find(self, state, actor, channel_id, *, archived=None, joined=False, permission=None):
@@ -119,11 +131,12 @@ class TeamChannels:
                 "audienceRoleIds": channel["audience_roles"], "department": channel["kind"] == "department",
                 "categoryId": channel.get("category_id"), "position": position,
                 "autoContinue": channel.get("auto_continue", False),
+                "localOnly": channel.get("local_only", False),
                 "isMember": access.joined,
                 "canRead": access.joined, "seenAsAdmin": access.privileged and not access.joined,
                 "createdAt": channel["created"], "createdByUserId": self.history.person_id(channel["creator"]),
                 "can": {"post": access.joined and "post" in flags,
-                        "callAgents": access.joined and "talk_to_agents" in flags,
+                        "callAgents": access.joined and "talk_to_agents" in access.editable_permissions,
                         "manage": "manage_channels" in flags}}
 
     @staticmethod
@@ -320,23 +333,28 @@ class TeamChannels:
             raise Refused("只能添加持有此频道所需身份组的成员")
         channel["joined"].setdefault(person, joined_at)
 
-    def create(self, actor, name, topic, visibility, roles, initial_people, *, category_id=None, initial_agents=()):
+    def create(self, actor, name, topic, visibility, roles, initial_people, *, category_id=None, initial_agents=(),
+               local_only=False):
         title, metadata = normalize_channel(name, topic, name_limit=80)
         with self.registry._change() as state:
             owner, held = MemberRegistry._actor(state, actor)
             if not rules.has("chat.create_channel", held, MemberRegistry._posts(state), owner=owner):
                 raise Refused("没有创建频道的权限")
-            if initial_agents:
+            if initial_agents or local_only:
                 self._require_owner(state, actor)
             self._check_channel_category(state, actor, category_id)
             self._unique_name(state, actor, title)
             kind, audience = self._audience(state, visibility, roles)
+            if type(local_only) is not bool or local_only and kind != "private":
+                raise ValueError("仅用本机模型的频道必须设为私密且不指定身份组")
             stamp = _stamp(datetime.now(timezone.utc))
             channel_id = "ch_" + uuid.uuid4().hex
             person = self._actor_key(actor)
             channel = {"id": channel_id, "title": title, "channel": metadata, "kind": kind,
                        "audience_roles": audience, "creator": person, "created": stamp, "archived": None,
                        "joined": {}, "overrides": [], "category_id": category_id}
+            if local_only:
+                channel["local_only"] = True
             self._add_person(state, channel, person, stamp)
             for person in initial_people:
                 self._add_person(state, channel, self._person_key(person), stamp)
@@ -348,6 +366,10 @@ class TeamChannels:
     def update(self, actor, channel_id, change):
         with self.registry._change() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, permission="manage_channels")
+            if "localOnly" in change:
+                raise Refused("频道的本机模型限制只能在创建时设置")
+            if channel.get("local_only") and change.get("autoContinue"):
+                raise Refused("仅用本机模型的频道不能自动接力")
             if "autoContinue" in change:
                 if not actor.is_owner or actor.id != self.owner_id:
                     raise Refused("只有工作区所有者能更改频道自动接力")
@@ -366,6 +388,8 @@ class TeamChannels:
                 visibility = change.get("visibility", "public" if channel["kind"] == "public" else "private")
                 roles = change.get("audienceRoleIds", [] if visibility == "public" else channel["audience_roles"])
                 kind, audience = self._audience(state, visibility, roles)
+                if channel.get("local_only") and kind != "private":
+                    raise Refused("仅用本机模型的频道必须保持私密")
                 channel.update(kind=kind, audience_roles=audience)
                 if kind == "department":
                     for person in list(channel["joined"]):
@@ -475,6 +499,16 @@ class TeamChannels:
         state = self.registry.snapshot()
         channel, _ = self._find(state, actor, channel_id, archived=False, joined=True)
         return set(channel.get("agents") or {})
+
+    def require_standard_processing(self, actor, channel_id):
+        channel, _ = self._find(self.registry.snapshot(), actor, channel_id, archived=False, joined=True)
+        if channel.get("local_only"):
+            raise Refused("这个频道仅支持本机模型单条问答，无法使用此功能")
+
+    def includes_local_channel(self, actor, channel_ids):
+        state = self.registry.snapshot()
+        return any(self._find(state, actor, channel_id, archived=False)[0].get("local_only")
+                   for channel_id in channel_ids)
 
     def can_call_agents(self, actor, channel_id):
         state = self.registry.snapshot()
@@ -782,7 +816,7 @@ class TeamChannels:
             rest = [item for item in channel["overrides"] if item["target"] != target]
             old = next((item for item in channel["overrides"] if item["target"] == target), {"allow": [], "deny": []})
             changed = (set(old["allow"]) ^ allowed) | (set(old["deny"]) ^ denied)
-            if not changed <= access.permissions:
+            if not changed <= access.editable_permissions:
                 raise Refused("只能修改自己在这个频道持有的权限")
             if allowed or denied:
                 if len(rest) >= MAX_OVERRIDES:
@@ -914,12 +948,15 @@ class TeamChannels:
         return message
 
     def post_with_receipt(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None,
-                          opened=False, media=None, card=None, person_request=None, codex_choice_digest=None):
+                          opened=False, media=None, card=None, person_request=None, codex_choice_digest=None,
+                          include_processing_policy=False):
         from src.workflow.board.store import Board
 
         with self.registry._locked_state() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
             author = self._actor_key(actor)
+            if channel.get("local_only") and (media or card or person_request or codex_choice_digest):
+                raise Refused("仅用本机模型的频道只支持文字消息和单条问答")
             group_allowed = self._may_mention_group(state, actor)
             work_ref = person_request.get("workRef") if person_request else None
             replay = work_ref and client_id and self.history.has_client_message(channel_id, author, client_id)
@@ -936,6 +973,8 @@ class TeamChannels:
                     recipients.add(author)
         if created:
             self._notify_post_mentions(channel, author, text, recipients, human=group_allowed)
+        if include_processing_policy:
+            return message, created, channel.get("local_only", False)
         return message, created
 
     @staticmethod
@@ -1188,6 +1227,9 @@ def check_channels(state):
                        for key, value in channel.get("agents", {}).items())):
             raise Damaged("频道权限记录无效")
         auto_continue = channel.get("auto_continue", False)
+        if "local_only" in channel and (
+                channel["local_only"] is not True or channel["kind"] != "private" or auto_continue):
+            raise Damaged("本机模型限制记录无效")
         auto_continue_since = channel.get("auto_continue_since")
         try:
             marker_valid = isinstance(auto_continue_since, str) and _before(auto_continue_since) == auto_continue_since

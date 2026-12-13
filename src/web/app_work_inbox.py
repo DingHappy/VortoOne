@@ -40,6 +40,8 @@ def _missions(root, actor, cards, state):
         source = {"channelId": mission["channel_id"], "threadId": mission["thread_id"],
                   "messageId": card["message_id"], "missionId": mission["id"]}
         actions = []
+        if card.get("ci_run_id"):
+            source["ciRunId"] = card["ci_run_id"]
         if kind != "mission_blocked":
             mission_id = mission["id"]
             if mission_id not in drive:

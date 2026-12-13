@@ -118,6 +118,12 @@ async def test_product_writes_a_spec_the_owner_approves_and_dev_starts_in_the_ta
             seen = (await member.get(card_url)).json()
             assert seen["canDecide"] is False
             assert (await member.post(f"{card_url}/approve", json={})).status_code == 403
+        local = await owner.post(f"{team.base}/channels", json={
+            "name": "local", "visibility": "private", "localOnly": True})
+        assert local.status_code == 201
+        denied = await owner.post(f"{card_url}/approve", json={"targetChannelId": local.json()["id"]})
+        assert denied.status_code == 403
+        assert (await owner.get(card_url)).json()["state"] == "pending"
         approved = await owner.post(f"{card_url}/approve", json={})
         assert approved.status_code == 200, approved.text
         assert approved.json()["state"] == "approved" and approved.json()["targetChannelId"] == dev_channel_id

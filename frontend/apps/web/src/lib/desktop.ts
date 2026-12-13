@@ -101,10 +101,14 @@ export function desktopNotice(
   agentName?: (agentId: string) => string | undefined,
 ): { title: string; body: string; path: string; phoneId?: string } | null {
   if (isWorkWaitingKind(n.kind)) {
-    if (n.doneAt || n.kind === "mission_blocked") return null;
+    if (n.doneAt) return null;
+    // A failed, explicitly watched run may alert its subscriber. Keep repository, commit and logs off the lock screen.
+    const ci = n.kind === "mission_blocked";
+    if (ci && (!n.source.ciRunId || n.count > 1)) return null;
     return {
       title: t("desktopNotice.waiting"),
-      body: t(n.kind === "mission_decision" ? "notifications.work.pushDecision" : "notifications.work.pushReview"),
+      body: ci ? t("notifications.work.pushCi") :
+        t(n.kind === "mission_decision" ? "notifications.work.pushDecision" : "notifications.work.pushReview"),
       path: `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}&work=true`,
     };
   }
