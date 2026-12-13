@@ -240,7 +240,9 @@ def project_metrics(case, revision, prompt, before, after):
         facts.update(cache_hits=after[0] - before[0], cache_misses=after[1] - before[1])
     if case in ("L05", LIFECYCLE):
         facts["caller_path_count"] = 0
-    guide = getattr(channel_project_context, "_GUIDE", "")
+    if case == DEVELOPMENT:
+        facts.update(reference_full=0, reference_excerpts=0)
+    guides = [getattr(channel_project_context, k, "") for k in ("_GUIDE", "_MULTI_GUIDE")]
     for match in re.finditer(r"<vortocode_untrusted_memory>\n([^\n]+)\n</vortocode_untrusted_memory>\n", prompt):
         try:
             item = json.loads(match[1])
@@ -249,8 +251,11 @@ def project_metrics(case, revision, prompt, before, after):
         if not isinstance(item, dict) or item.get("path") != filename:
             continue
         start = match.start()
-        if guide and prompt[:start].endswith(guide):
-            start -= len(guide)
+        start -= max((len(g) for g in guides if g and prompt[:start].endswith(g)), default=0)
+        if case == DEVELOPMENT:
+            from tests.unit.work_eval.checkout_reads import reference_facts
+            for key, count in reference_facts(item.get("references", [])).items():
+                facts[key] += count
         facts["project_utf8_bytes"] += len(prompt[start:match.end()].encode())
         if isinstance(item.get("fullText"), str):
             facts["target_snapshot_count"] += 1
@@ -391,7 +396,7 @@ def _delta(previous, observations, cli):
     return [value - old for value, old in zip(current, previous)], size
 
 
-def account_usage(turn, root, runtime, session, cwd, proof):
+def account_usage(turn, root, runtime, session, cwd, proof, reads=None):
     """A per-case prefix digest stays in memory only. An unverifiable resume has no billable estimate."""
     resumed = turn["resumed_session"]
     reported = turn["cli_usage"] if resumed else turn["usage"]
@@ -423,6 +428,8 @@ def account_usage(turn, root, runtime, session, cwd, proof):
         if resumed:
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
+        if reads is not None and turn["turn_cwd_matches"] is True:
+            turn["reference_reads"] = reads.observe(appended, turn["events"]["command"])
         return runtime, len(data), sha256(data).digest(), cli
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
@@ -540,7 +547,7 @@ def compact_once(workers, turn, previous, runtime, thread):
 
 
 async def scenario(case, repo, settings, result, timeout, expect_session="auto", rounds=0, rotate_after=0,
-                   strategy=None):
+                   strategy=None, background="auto"):
     from src.agents import external_workers as workers
     from src.agents.principal import OWNER, Principal
     from src.gateway.main_conversation import claim_main_chat
@@ -559,13 +566,18 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
+    reads = None
     if case == DEVELOPMENT:
+        from tests.unit.work_eval.checkout_reads import CheckoutReads
+        reads = CheckoutReads()
+        require(background in ("off", "auto"), "invalid_schedule")
+        result["background"] = background
         require(strategy in STRATEGIES and not rounds and not rotate_after and expect_session == "resume",
                 "invalid_schedule")
         rounds, rotate_after = 6, 3 if strategy == "rotate" else 0
         result["strategy"] = strategy
     else:
-        require(strategy is None, "invalid_schedule")
+        require(strategy is None and background == "auto", "invalid_schedule")
     sessions = SessionTrace(case, rounds, rotate_after)
     result["expect_session"] = expect_session if sessions.rounds > 1 else "fresh"
     if case in (LIFECYCLE, DEVELOPMENT):
@@ -623,7 +635,8 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
         else:
             sessions.finish(turn, run.session_id)
             runtime = getattr(kwargs.get("work_profile"), "runtime", None)
-            usage_proof = await asyncio.to_thread(account_usage, turn, root, runtime, run.session_id, cwd, usage_proof)
+            usage_proof = await asyncio.to_thread(account_usage, turn, root, runtime, run.session_id, cwd,
+                                                  usage_proof, reads)
         return run
 
     headers = {"Authorization": "Bearer " + os.environ["VORTOONE_API_TOKEN"], "Origin": "http://testserver"}
@@ -648,6 +661,9 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
         messages = []
         prior = None
         with patch.object(workers, "run_personal_codex", observe), ExitStack() as experiment:
+            if background == "off":
+                from src.agents import channel_project_context
+                experiment.enter_context(patch.object(channel_project_context, "project_context", return_value=""))
             if rotate_after:
                 # The control may discard one eligible link. Never supply a thread or force a resume.
                 from src.workflow.staff.codex_work_continuity import WorkContinuity
@@ -730,7 +746,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
 
 def main():
     mode, tmp, case, model, effort, seconds, expect_session, count, split, *options = sys.argv[1:]
-    if len(options) != int(case == DEVELOPMENT):
+    if len(options) != (2 if case == DEVELOPMENT else 0):
         raise SystemExit(2)
     rounds, rotate_after = int(count), int(split)
     root = Path(tmp).resolve()
