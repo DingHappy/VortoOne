@@ -26,13 +26,26 @@ def team(home, tmp_path_factory):
     (state / "web_sessions").mkdir(exist_ok=True)
     (state / "web_sessions" / "sid-1.json").write_text('{"messages": ["前任和主助理的私聊"]}')
     (state / "home_context.md").write_text("团队背景")
+    owner, base = home["owner"], home["base"]
+    channel = owner.post(f"{base}/channels", json={"name": "general", "visibility": "public"},
+                         headers=ORIGIN).json()["id"]
+    said = owner.post(f"{base}/channels/{channel}/messages", json={"body": "前任在频道里说的话"}, headers=ORIGIN)
+    assert said.status_code == 200, said.text
     outside = tmp_path_factory.mktemp("outside")
-    return {**home, "export": str(outside / "former-owner.tar.gz"), "backups": str(outside / "backups")}
+    return {**home, "channel": channel, "said": said.json()["id"], "export": str(outside / "former-owner.tar.gz"), "backups": str(outside / "backups")}
 
 
 def _run(team, *extra):
     return main(["owner-handover", "--export", team["export"], "--backup-dir", team["backups"],
                  "--url", "https://team.example", *extra])
+
+
+def _author(team, browser):
+    shown = browser.get(f"{team['base']}/channels/{team['channel']}/messages")
+    assert shown.status_code == 200, shown.text
+    rows = shown.json()
+    rows = rows.get("messages", rows) if isinstance(rows, dict) else rows
+    return next(row["author"] for row in rows if row["id"] == team["said"])
 
 
 def _audit(root):
@@ -71,6 +84,12 @@ def test_the_whole_handover(team, capsys):
                    printed["new_owner_token"]):
         assert secret not in written
 
+    # 频道里前任说的话不再显示成新所有者的（座位 id 不变）
+    owner_id = team["owner"].get("/api/app/me").json()["user"]["id"]
+    before = _author(team, team["owner"])
+    assert before["type"] == "person" and before["id"] != owner_id
+    assert printed["history"]["messages"] == 1
+
     # 新所有者凭链接认领；前任用原来的邮箱接受邀请，成为普通成员
     OwnerAccount(root).claim(printed["claim_link"].split("=", 1)[1], "新所有者", "new@example.com", PASSWORD)
     assert OwnerAccount(root).profile()["email"] == "new@example.com"
@@ -81,6 +100,11 @@ def test_the_whole_handover(team, capsys):
     assert browser.post(f"/api/app/invitations/{invite}/accept", json={}).status_code == 200
     joined = [m for m in MemberRegistry(root).snapshot()["members"].values() if m.get("email") == FORMER]
     assert len(joined) == 1 and "admins" not in (joined[0].get("groups") or [])
+    [(former_id, _)] = [(key, m) for key, m in MemberRegistry(root).snapshot()["members"].items()
+                        if m.get("email") == FORMER]
+    assert former_id == before["id"]                                # 回来后原来的发言归回他名下
+    assert browser.post(f"{team['base']}/channels/{team['channel']}/join").status_code == 204
+    assert _author(team, browser) == {"type": "person", "id": former_id}
 
 
 def test_nothing_happens_while_something_runs_as_the_owner(team, capsys):
@@ -106,3 +130,50 @@ def test_the_export_and_the_backups_are_kept_apart(team, capsys):
     assert _run(team, "--yes") == 2
     assert "备份目录" in json.loads(capsys.readouterr().out)["error"]
     assert OwnerAccount(team["root"]).profile()["email"] == FORMER
+
+
+def test_only_an_owner_email_invitation_can_reserve_a_member_id(team):
+    from src.agents.principal import MEMBER, OWNER, Principal
+    from src.utils.ids import workspace_owner_id
+
+    root = team["root"]
+    registry = MemberRegistry(root)
+    owner = Principal(OWNER, workspace_owner_id(root), root)
+    member_id = next(iter(registry.snapshot()["members"]))
+    with pytest.raises(ValueError):
+        registry.invite(owner, member_id="m_" + "1" * 12)                       # 没写邮箱
+    with pytest.raises(ValueError):
+        registry.invite(owner, email="x@example.com", member_id="owner")        # 不是成员标识的样子
+    with pytest.raises(ValueError):
+        registry.invite(owner, email="x@example.com", member_id=member_id)      # 已经有人用了
+    with pytest.raises(ValueError):
+        registry.invite(Principal(MEMBER, member_id, root), email="x@example.com", member_id="m_" + "2" * 12)
+
+
+def test_rekeying_moves_pins_reactions_confirmations_and_the_owners_proxy(tmp_path):
+    import sqlite3
+
+    from src.workflow.members.channel_history import hand_over_authorship
+
+    path = tmp_path / "channel-messages.sqlite3"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            CREATE TABLE messages (id TEXT, author TEXT);
+            CREATE TABLE pins (message TEXT, author TEXT);
+            CREATE TABLE message_reactions (message TEXT, reaction TEXT, person TEXT);
+            CREATE TABLE channel_consensus (message TEXT, confirmed_by TEXT);
+            INSERT INTO messages VALUES ('1', 'owner'), ('2', 'agent:personal-proxy:owner'), ('3', 'm_aaaaaaaaaaaa'),
+                                        ('4', 'agent:staff-1');
+            INSERT INTO pins VALUES ('1', 'owner'), ('3', 'm_aaaaaaaaaaaa');
+            INSERT INTO message_reactions VALUES ('3', 'ok', 'owner'), ('3', 'ok', 'm_aaaaaaaaaaaa');
+            INSERT INTO channel_consensus VALUES ('1', 'owner');
+        """)
+    new = "m_" + "b" * 12
+    assert hand_over_authorship(path, new) == {"messages": 2, "pins": 1, "reactions": 1, "consensus": 1}
+    with sqlite3.connect(path) as conn:
+        assert dict(conn.execute("SELECT id, author FROM messages")) == {
+            "1": new, "2": "agent:personal-proxy:" + new, "3": "m_aaaaaaaaaaaa", "4": "agent:staff-1"}
+        assert sorted(conn.execute("SELECT author FROM pins")) == [("m_aaaaaaaaaaaa",), (new,)]
+        assert sorted(conn.execute("SELECT person FROM message_reactions")) == [("m_aaaaaaaaaaaa",), (new,)]
+        assert list(conn.execute("SELECT confirmed_by FROM channel_consensus")) == [(new,)]
+    assert hand_over_authorship(tmp_path / "missing.sqlite3", new)["messages"] == 0

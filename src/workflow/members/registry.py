@@ -697,15 +697,25 @@ class MemberRegistry:
     # ── 邀请 ──────────────────────────────────────────────────────────────────
 
     def invite(self, actor: Principal, *, groups: Iterable[str] = (), days: int = INVITE_DAYS_DEFAULT,
-               note: str = "", email: str = "", now: Optional[datetime] = None) -> Tuple[str, str]:
+               note: str = "", email: str = "", now: Optional[datetime] = None,
+               member_id: str = "") -> Tuple[str, str]:
         """发一份邀请，返回（邀请 id，令牌）。令牌只在这里出现一次，登记里只留它的摘要。
 
-        写了 email 的邀请只有那个邮箱的账号能接受；同一个邮箱只留最新的一份邀请。"""
+        写了 email 的邀请只有那个邮箱的账号能接受；同一个邮箱只留最新的一份邀请。
+        ``member_id`` 只给所有者转让用：给前任预留成员标识，他接受后频道里原来的发言归回他名下。"""
         address = login_name(email) if email else ""
         if type(days) is not int or not 1 <= days <= INVITE_DAYS_MAX:
             raise ValueError(f"邀请有效期是 1 到 {INVITE_DAYS_MAX} 天")
+        if member_id and not (address and actor.is_owner and is_member_id(member_id)):
+            raise ValueError("预留成员标识只给写了邮箱的所有者邀请")
         with self._change() as state:
-            return self._issue_invitation(state, actor, address, groups, days, note, now or _now())
+            if member_id in state["members"]:
+                raise ValueError("成员标识已占用")
+            invitation_id, token = self._issue_invitation(state, actor, address, groups, days, note,
+                                                          now or _now())
+            if member_id:
+                state["invitations"][invitation_id]["member"] = member_id
+            return invitation_id, token
 
     def _issue_invitation(self, state: Dict[str, Any], actor: Principal, address: str, groups: Iterable[str],
                           days: int, note: str, moment: datetime) -> Tuple[str, str]:
@@ -1044,6 +1054,9 @@ class MemberRegistry:
             raise Missing("邀请不存在或已失效")
         if len(state["members"]) >= MAX_MEMBERS:
             raise ValueError("成员数已到上限")
+        reserved = state["invitations"][found].get("member")
+        if is_member_id(reserved) and reserved not in state["members"]:
+            member_id = reserved             # 所有者转让时给前任预留的标识
         if member_id in state["members"]:
             raise ValueError("成员标识已占用")
         wanted = str(state["invitations"][found].get("email") or "")

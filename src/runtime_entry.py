@@ -335,7 +335,8 @@ def run_owner_handover(args) -> int:
         "new_owner_token": done["token"],
         "next": "把 new_owner_token 换进服务器的 VORTOONE_API_TOKEN 后重启服务；认领链接交给新所有者，邀请链接交给前任",
         "backup": done["backup"], "export": done["export"], "exported_files": done["exported_files"],
-        "cleared": done["cleared"], "phones_revoked": done["phones_revoked"], "audit_recorded": done["audit_recorded"],
+        "cleared": done["cleared"], "history": done["history"],
+        "phones_revoked": done["phones_revoked"], "audit_recorded": done["audit_recorded"],
     }, ensure_ascii=False))
     return 0
 
