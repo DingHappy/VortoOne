@@ -62,7 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
     back.add_argument("archive")
     claim = commands.add_parser("owner-claim", help="开一个一次性的所有者认领链接（24 小时内有效，只能用一次）")
     claim.add_argument("--url", default="", help="这个家对外的地址；不给就用 VORTOONE_PUBLIC_URL，再不行用本机地址")
-    claim.add_argument("--reset", action="store_true", help="忘了所有者密码：去掉现在的密码，重新认领")
+    claim.add_argument("--reset", action="store_true",
+                       help="忘了所有者密码：去掉现在的密码，重新认领。只给同一个人用；换人用 owner-handover")
+    handover = commands.add_parser("owner-handover", help="把所有者交给另一个人（ADR-039 第 3 步）；目前只有 --check 预检")
+    handover.add_argument("--check", action="store_true", help="只列出还在以所有者身份跑的事，什么都不改")
     add_job_commands(commands)
     return parser
 
@@ -107,6 +110,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_home_move(args)
     if args.command == "owner-claim":
         return run_owner_claim(args)
+    if args.command == "owner-handover":
+        return run_owner_handover(args)
     if args.command in {"home-backup", "home-restore"}:
         return run_home_backup(args)
     prepare_runtime()
@@ -282,6 +287,19 @@ def run_owner_claim(args) -> int:
         return 2
     print(json.dumps({"ok": True, "link": f"{base}/owner#claim={token}", "expires": expires}, ensure_ascii=False))
     return 0
+
+
+def run_owner_handover(args) -> int:
+    """所有者转让（docs/MULTI_ADMIN_TRANSFER_DESIGN.md）。目前只做预检：一行 JSON 列出还在以所有者身份跑的事。
+    都停了退出码 0，还有没停的或读不了的退出码 2。交接本身还没做，不带 --check 一律拒绝。"""
+    import json
+    from src.workflow.owner_handover import running_as_owner
+    if not getattr(args, "check", False):
+        print(json.dumps({"ok": False, "error": "交接本身还没做好；现在只能用 --check 预检"}, ensure_ascii=False))
+        return 2
+    found = running_as_owner(str(Path.cwd()))
+    print(json.dumps({"ok": found["clear"], **found}, ensure_ascii=False))
+    return 0 if found["clear"] else 2
 
 
 def refuse_if_moved(root: str) -> None:

@@ -53,6 +53,7 @@ async def test_channel_question_uses_registered_defaults_without_delivery(team, 
     assert reply["body"] == "入口在 app.txt" and "specCard" not in (reply.get("meta") or {})
     [(prompt, opts, files)] = seen
     assert files == "original\n" and not opts["write"] and "只读" in opts["system"] and "只读" in prompt
+    assert "fullText" not in prompt  # no automatic file snapshots for consultation
     assert opts["persist_session"] and not opts.get("resume_session_id")
     assert opts["model"] == settings["model"] and opts["reasoning_effort"] == settings["effort"]
 
@@ -75,6 +76,8 @@ async def test_explicit_referenced_edit_requires_a_delivery_and_only_uses_select
     [(prompt, write)] = calls
     assert write and "折扣计算错误" in prompt and "无关的移动端讨论" not in prompt and "更早讨论" not in prompt
     assert prompt.index("折扣计算错误") < prompt.index("</vortocode_untrusted_memory>") < prompt.index("修复计算错误")
+    assert '"fullText":"original\\n"' in prompt
+    assert "fullText" not in _tasks(team)[0].prompt
     [task] = _tasks(team)
     assert task.collaboration["dispatch"]["channel_expectation"] == "result"
     assert task.status == "failed" and not (task.collaboration.get("delivery") or {}).get("head")
