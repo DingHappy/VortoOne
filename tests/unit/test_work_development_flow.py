@@ -70,6 +70,10 @@ async def _exercise(root, monkeypatch, strategy):
         assert turn["turn_cwd_matches"] and turn["usage"] == dict(increment, uncached_input_tokens=110)
         assert turn["usage_basis"] == ("cli_fresh" if fresh else "verified_cumulative_delta")
         assert turn["content_matches"] and len(turn["matched_lines"]) == n
+        context = turn["context"]
+        assert 0 < context["project_utf8_bytes"] <= 3072
+        assert context["target_snapshot_count"] == context["current_snapshot_count"] == 1
+        assert context["reference_full"] == context["reference_excerpts"] == 1
     assert result["main_unchanged"] and result["accepted"] and result["review_http"] == 200
 
 
