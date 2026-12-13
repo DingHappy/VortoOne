@@ -1,7 +1,7 @@
 import type { WikiPageSummary } from "@vortoone/client";
 import { keys, useWikiPage, useWikiReads, useWikiTrash, useWikiTree } from "@vortoone/client";
 import { relativeTime } from "@vortoone/client/lib/format";
-import { can } from "@vortoone/client/lib/permissions";
+import { can, narrowsWikiAudience } from "@vortoone/client/lib/permissions";
 import {
   isImportedPage,
   outlineOf,
@@ -253,7 +253,7 @@ function WikiNav({
   const { org } = useOrg();
   const writes = can(org, "edit_wiki");
   // Who sees a folder: people who write the wiki and manage roles (the server checks the same).
-  const choosesAudience = writes && can(org, "manage_roles");
+  const choosesAudience = writes && narrowsWikiAudience(org);
   // "" is the wiki's root: every page and folder.
   const [audienceFolder, setAudienceFolder] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ folder: string; count: number } | null>(null);

@@ -135,8 +135,12 @@ NOT_ENFORCED: frozenset = frozenset({
 # 批准（第 2 步 6a、6b）：频道里的规格书、规格变更、测试结论、研讨拍板、共识、取消 Mission 草稿、看板验收和推送交付
 # 认它；本机 Codex 的话题交付验收、仓库没有远端时的本地合入、团队背景的提议和专员提议（6c 定为不开放：
 # 都在所有者和主助理的私聊里，批准就给 agent 登记权限）只认所有者。
+# 管理频道（第 7 批）：改频道、归档、开关自动接力、删别人建的看板卡认它；永久删除频道、建频道时直接拉 agent 进来
+# （2026-11-22 定：仅所有者拉人）仍只有所有者能做。修改空间设置另管 Wiki 页面和文件夹的可见范围（只能收紧、只能动
+# 自己看得到的）；永久清空 Wiki 回收站仍只有所有者能做。
 PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines", "roles.approve",
-                                        "computers.manage_connections", "computers.manage_credentials"})
+                                        "computers.manage_connections", "computers.manage_credentials",
+                                        "chat.manage_channels"})
 
 
 _NO_ADMIN: "ContextVar[bool]" = ContextVar("vortoone_no_member_admin", default=False)
@@ -151,11 +155,19 @@ def without_member_admin(blocked: bool, action):
         _NO_ADMIN.reset(token)
 
 
+def admin_blocked(actor: Principal) -> bool:
+    """这个成员此刻的管理动作不认（经手机桥来的请求，ADR-039 P4）。所有者不受影响。"""
+    return actor.is_member and _NO_ADMIN.get()
+
+
+def may_manage(root: str, actor: Principal, item: str) -> bool:
+    """管理动作的判定：``may()`` 再加上 P4——经手机桥来的成员不认。"""
+    return not admin_blocked(actor) and may(root, actor, item)
+
+
 def may_approve(root: str, actor: Principal) -> bool:
     """拍板与验收（ADR-039 决定 6）：所有者，或持有「批准」的成员，经手机桥来的成员除外。"""
-    if actor.is_member and _NO_ADMIN.get():
-        return False
-    return may(root, actor, "roles.approve")
+    return may_manage(root, actor, "roles.approve")
 
 
 def approver_label(root: str, actor: Principal) -> str:

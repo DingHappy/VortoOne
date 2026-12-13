@@ -62,11 +62,54 @@ def test_message_task_binds_exact_source_and_live_channel_acl(home):
     assert reader.get(issues).json()["issues"] == [] and reader.get(detail).status_code == 404
 
 
+async def test_channel_draft_carries_long_source_once_and_keeps_trailing_criteria(home, monkeypatch):
+    owner = home["owner"]
+    channel = _create(home, "channel-draft-budget")
+    agent = home["agent"]["id"]
+    assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    source = "原始需求" + "资料" * 1480 + "仅限内部使用。"
+    message = _message(owner, channel, source)
+    route = f"{channel}/messages/{message}/task"
+    prompts = []
+
+    async def execute(task, _work, _role, _staff, check):
+        check()
+        prompts.append(task.prompt)
+        return "准备好了"
+
+    monkeypatch.setattr(home["service"], "execute", execute)
+    assignee = {"type": "agent", "id": agent}
+    result = _submission(owner, route, assignee=assignee, criteria=["逐项说明", "末条约束"])
+    await _finish(home["pool"], result["dispatch"]["taskId"])
+    [prompt] = prompts
+    assert prompt.count("原始需求") == 1 and source in prompt and "逐项说明" in prompt and "末条约束" in prompt
+
+
+def test_rejects_over_budget_channel_draft_before_creating_work(home):
+    from src.web import app_views
+    from src.workflow.board.store import Board
+
+    owner = home["owner"]
+    channel = _create(home, "channel-draft-overflow")
+    agent = home["agent"]["id"]
+    assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    message = _message(owner, channel, "首条材料" + "长文" * 760 + "文末限制")
+    route = f"{channel}/messages/{message}/task"
+    body = {"clientId": "too-long", "title": "整理材料", "assignee": {"type": "agent", "id": agent},
+            "description": "定制要求" + "内容" * 1220, "criteria": ["最后一项不能省略" * 8]}
+    rejected = owner.post(route, json=body)
+    assert rejected.status_code == 400 and "过长" in rejected.text
+    assert not Board(home["root"]).issues() and not TaskLedger(home["root"]).list() and not home["pool"].jobs
+    assert _submission(owner, route, assignee={"type": "person", "id": app_views.owner_id(home["root"])},
+                       description=body["description"], criteria=body["criteria"])["issue"]["number"] == 1
+
+
 async def test_agent_message_task_uses_one_run_and_projects_its_result(home, monkeypatch):
     owner = home["owner"]
     channel = _create(home, "agent-board")
     assert owner.post(f"{channel}/members", json={"agentId": home['agent']['id']}).status_code == 204
-    message = _message(owner, channel, "只把这一条带入任务")
+    source = "只把这一条带入任务" + "材料" * 520 + "限定范围在最后"
+    message = _message(owner, channel, source)
     _message(owner, channel, "切勿读取其他频道消息")
     route = f"{channel}/messages/{message}/task"
     assignee = {"type": "agent", "id": home["agent"]["id"]}
@@ -74,7 +117,7 @@ async def test_agent_message_task_uses_one_run_and_projects_its_result(home, mon
 
     async def execute(task, _work, _role, _staff, check):
         check()
-        assert "只把这一条带入任务" in task.prompt and "请生成清单" in task.prompt
+        assert source in task.prompt and "请生成清单" in task.prompt
         assert "切勿读取其他频道消息" not in task.prompt
         return "合成任务结果"
 

@@ -9,7 +9,7 @@ import { ApiError, keys, useRoles, useWikiAction, useWikiHistory, useWikiPage } 
 import { errorText } from "@vortoone/client/lib/errors";
 import { fileIcon } from "@vortoone/client/lib/files";
 import { relativeTime, whenAt } from "@vortoone/client/lib/format";
-import { can } from "@vortoone/client/lib/permissions";
+import { can, narrowsWikiAudience } from "@vortoone/client/lib/permissions";
 import { type AudienceChoice, EVERYONE } from "@vortoone/client/lib/who-sees";
 import { isImportedPage, leafTitle, wikiImportOf } from "@vortoone/client/lib/wiki";
 import {
@@ -908,7 +908,7 @@ export function WikiReader({
           },
         ] satisfies MenuEntry[])
       : []),
-    ...(choosesAudience && can(org, "manage_roles")
+    ...(choosesAudience && narrowsWikiAudience(org)
       ? ([
           { kind: "item", id: "audience", label: t("wiki.audience"), icon: "eye", run: () => setAccessOpen(true) },
         ] satisfies MenuEntry[])

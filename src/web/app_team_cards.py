@@ -88,5 +88,7 @@ def channel_block(root: str, service, actor, channel_id: str, agent_id: str) -> 
         reports_to = f"{people[responsible]}（负责你的人）" if people.get(responsible) else ""
     reports = [str(every_agent[other].get("name") or "") for other, boss in lines.items()
                if boss == agent_id and other in every_agent]
+    agent = every_agent.get(agent_id) or {}
     return team_block(channel_name=str(name), channel_card=channel_card or None, me=me, others=others,
-                      lead=lead, reports_to=reports_to, reports=reports)
+                      lead=lead, reports_to=reports_to, reports=reports,
+                      compact=bool(agent.get("localSubscription") and agent.get("writesCode")))

@@ -33,7 +33,7 @@ _EXTERNAL_GIT_HELPERS = (r"^(filter\..+\.(clean|smudge|process)|diff\.external|"
 
 
 def personal_git(cwd, *args: str, check: bool = True, stdin: Optional[str] = None,
-                 binary: bool = False) -> subprocess.CompletedProcess:
+                 binary: bool = False, timeout: Optional[float] = None) -> subprocess.CompletedProcess:
     """Host-side Git for the private Codex path. No hooks, signing or lazy fetching."""
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
@@ -41,7 +41,7 @@ def personal_git(cwd, *args: str, check: bool = True, stdin: Optional[str] = Non
     return subprocess.run(["git", "--no-pager", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", "-c",
                            "core.fsmonitor=false", "-c", "commit.gpgSign=false", "-c", "submodule.recurse=false",
                            "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args], env=env, input=data,
-                          capture_output=True, text=not binary, check=check)
+                          capture_output=True, text=not binary, check=check, timeout=timeout)
 
 
 def require_personal_git(cwd) -> None:

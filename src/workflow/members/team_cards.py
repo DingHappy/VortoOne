@@ -222,7 +222,7 @@ def _who(row: Mapping[str, Any]) -> str:
 
 def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], me: Mapping[str, Any],
                others: List[Mapping[str, Any]], lead: Optional[Mapping[str, Any]] = None,
-               reports_to: str = "", reports: Optional[List[str]] = None) -> str:
+               reports_to: str = "", reports: Optional[List[str]] = None, compact: bool = False) -> str:
     """交给频道里 agent 的分工说明。卡片是所有者写的；成员的名字由本人起，只当称呼，截短、去掉边界标记。
 
     ``me`` / ``others`` 的每一项：``{"name", "kind": "person"|"agent", "handle", "card", "lead"}``，card 可为空，
@@ -241,7 +241,7 @@ def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], 
         if card.get("duties"):
             parts.append(f"职责：{_line(card['duties'], MAX_DUTIES)}")
         handoff = [BUILTIN_ROLES[item]["title"] for item in card.get("handoff") or [] if item in BUILTIN_ROLES]
-        if handoff:
+        if handoff and not (compact and row is me):  # detailed handoff is included below
             parts.append("做完交给：" + "、".join(handoff))
         if card.get("decisions"):
             parts.append(f"请谁拍板：{_line(card['decisions'], MAX_DECISIONS)}")
@@ -251,13 +251,16 @@ def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], 
              "该把事交给谁、什么事要请人拍板；它不改变你的权限，推送、合并、对外发送、花钱仍要有权限的人点头，"
              "牵头人和汇报上级也不能代批。交接是双向的：交来的东西有问题，退回给交来的人并说清缺什么。"
              "没写请谁拍板的事，先找本频道牵头人，再找你的汇报上级，最后找所有者。"]
+    if compact:
+        lines = ["<vortocode_team_roles>分工不授权。推送、合并、外发、花钱需有权限的人批准，牵头人和上级不能代批。"
+                 "有缺口退回说明。未指定决策人时依次找频道牵头人、上级、所有者。"]
     channel_line = f"频道「{_line(channel_name, 80)}」"
     if channel_card and (channel_card.get("focus") or channel_card.get("allowed")):
         if channel_card.get("focus"):
             channel_line += f"侧重：{_line(channel_card['focus'], MAX_DUTIES)}"
         if channel_card.get("allowed"):
             channel_line += f"；允许做什么：{_line(channel_card['allowed'], MAX_DECISIONS)}"
-    else:
+    elif not compact:
         channel_line += "：所有者还没写频道说明。"
     lines.append(channel_line)
     if lead and lead.get("me"):
@@ -265,7 +268,7 @@ def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], 
     elif lead:
         absent = "（现在不在这个频道里）" if lead.get("absent") else ""
         lines.append(f"本频道牵头人：{_who(lead)}{absent}，负责分活、汇总和频道范围内的决定。")
-    else:
+    elif not compact:
         lines.append("本频道没有指定牵头人。")
     lines.append("你：" + describe(me)[2:])
     card = me.get("card") or {}
