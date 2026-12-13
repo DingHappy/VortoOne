@@ -43,6 +43,19 @@ CLEANUP = ("@alex 请修改 pricing.py，清理两个重复的公开函数，删
            "为保留的函数补一句用途文档字符串，保持签名和逻辑不变。只改这个文件，只做静态检查，不运行代码或测试。")
 
 
+FLAGS = "ENABLED = True\nMOBILE_ENABLED = False\nTABLET_ENABLED = False\n"
+MOBILE = FLAGS.replace("MOBILE_ENABLED = False", "MOBILE_ENABLED = True")
+BOTH = MOBILE.replace("TABLET_ENABLED = False", "TABLET_ENABLED = True")
+CALLER = """from flags import MOBILE_ENABLED, TABLET_ENABLED
+
+
+def available():
+    return MOBILE_ENABLED, TABLET_ENABLED
+"""
+ENABLE_MOBILE = "@alex 请修改 flags.py，仅将 MOBILE_ENABLED 从 False 改为 True，其余内容保持不变。"
+ENABLE_TABLET = "@alex 请继续修改 flags.py，仅将 TABLET_ENABLED 从 False 改为 True，保留上一版改动和其余内容。"
+
+
 class Rejected(Exception):
     """Only fixed diagnostic codes can be exposed in the report."""
 
@@ -64,6 +77,9 @@ def project(root, case=None):
     if case == "L04":
         (repo / "pricing.py").write_text(PRICING)
         (repo / "checkout.py").write_text(CHECKOUT)
+    elif case == "L05":
+        (repo / "flags.py").write_text(FLAGS)
+        (repo / "checkout.py").write_text(CALLER)
     else:
         (repo / "app.txt").write_text("original\n")
         (repo / "total.py").write_text(SOURCE)
@@ -116,6 +132,8 @@ def verify(repo, base, head, case, messages, review, facts):
     expected = FIXED if case == "L02" else "original\nmobile=enabled\n"
     if len(messages) == 2:
         expected += "tablet=enabled\n"
+    if case == "L05":
+        filename, expected = "flags.py", (MOBILE if len(messages) == 1 else BOTH)
     require(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", head), "invalid_commit")
     facts.update(commit=head, file=filename)
     require(git(repo, "show", "-s", "--format=%P", head).decode().strip() == base, "wrong_base")
@@ -148,6 +166,51 @@ def context_metrics(case, prompt, system):
     return metrics
 
 
+def cache_counts():
+    from src.agents import channel_project_context
+
+    read = getattr(channel_project_context, "cache_info", None)
+    if not read:
+        return None
+    info = read()
+    return info.hits, info.misses
+
+
+def project_metrics(case, revision, prompt, before, after):
+    """Measure only the actual adapter input. Never persist the snapshot or make it a grading key."""
+    from src.agents import channel_project_context
+
+    targets = {"L01": ("app.txt", "original\n"), "L02": ("total.py", SOURCE),
+               "L03": ("app.txt", "original\n" if revision == 1 else "original\nmobile=enabled\n"),
+               "L04": ("pricing.py", PRICING), "L05": ("flags.py", FLAGS if revision == 1 else MOBILE)}
+    filename, expected = targets[case]
+    facts = {"project_utf8_bytes": 0, "target_snapshot_count": 0, "current_snapshot_count": 0,
+             "cache_hits": None, "cache_misses": None}
+    if before is not None and after is not None and all(x >= y for x, y in zip(after, before)):
+        facts.update(cache_hits=after[0] - before[0], cache_misses=after[1] - before[1])
+    if case == "L05":
+        facts["caller_path_count"] = 0
+    guide = getattr(channel_project_context, "_GUIDE", "")
+    for match in re.finditer(r"<vortocode_untrusted_memory>\n([^\n]+)\n</vortocode_untrusted_memory>\n", prompt):
+        try:
+            item = json.loads(match[1])
+        except ValueError:
+            continue
+        if not isinstance(item, dict) or item.get("path") != filename:
+            continue
+        start = match.start()
+        if guide and prompt[:start].endswith(guide):
+            start -= len(guide)
+        facts["project_utf8_bytes"] += len(prompt[start:match.end()].encode())
+        if isinstance(item.get("fullText"), str):
+            facts["target_snapshot_count"] += 1
+            facts["current_snapshot_count"] += int(item["fullText"] == expected)
+        if case == "L05":
+            facts["caller_path_count"] += sum(isinstance(row, list) and len(row) > 0 and row[0] == "checkout.py"
+                                              for row in item.get("imports", []))
+    return facts
+
+
 def execution_metrics(run):
     tokens = {}
     for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
@@ -158,7 +221,15 @@ def execution_metrics(run):
                                        and cached <= total else None)
     kinds = ("command", "file", "tool", "message", "error")
     counts = Counter(event.kind for event in run.events)
-    return {"usage": tokens, "events": {key: counts[key] if run.events else None for key in kinds}}
+    events = {key: counts[key] if run.events else None for key in kinds}
+    # Personal Codex strips command text and paths before observers. A reading activity
+    # can also be a directory listing, so it does not establish a repeat read.
+    activities = [getattr(event, "activity", None) for event in run.events if event.kind == "command"]
+    for label in ("reading", "searching"):
+        events[label] = (sum(activity[0] == label for activity in activities)
+                         if run.events and all(activities) else None)
+    events["repeat_target_reads"] = None
+    return {"usage": tokens, "events": events}
 
 
 def prompt_facts(case, prompt, write):
@@ -234,7 +305,10 @@ async def scenario(case, repo, settings, result, timeout):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
         turn["started"] = True
-        turn["context"] = context_metrics(case, prompt, kwargs.get("system", ""))
+        context = context_metrics(case, prompt, kwargs.get("system", ""))
+        context["vortoone_utf8_bytes"] = context["prompt_utf8_bytes"] + context["system_utf8_bytes"]
+        context.update(project_metrics(case, turn["revision"], prompt, before, cache_counts()))
+        turn["context"] = context
         kwargs["timeout"] = min(kwargs["timeout"], timeout)
         start = time.monotonic()
         run = await real(prompt, cwd, **kwargs)
@@ -278,7 +352,8 @@ async def scenario(case, repo, settings, result, timeout):
         messages = []
         prior = None
         with patch.object(workers, "run_personal_codex", observe):
-            for number in range(1, 3 if case == "L03" else 2):
+            for number in range(1, 3 if case in {"L03", "L05"} else 2):
+                before = cache_counts()
                 turn = {"revision": number, "diagnostics": {}}
                 result["turns"].append(turn)
                 result["stage"] = "dispatch"
@@ -288,6 +363,8 @@ async def scenario(case, repo, settings, result, timeout):
                     message = await say(REPLY, replyTo=reference)
                 elif case == "L04":
                     message = await say(CLEANUP)
+                elif case == "L05":
+                    message = await say(ENABLE_TABLET, threadId=messages[0]) if messages else await say(ENABLE_MOBILE)
                 else:
                     message = await say(SECOND, threadId=messages[0]) if messages else await say(FIRST)
                 messages.append(message)
