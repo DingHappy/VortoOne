@@ -803,6 +803,32 @@ class Board:
                              ("canceled" if canceled else "failed", issue_id))
                 self._intake_stage(conn, issue_id, "canceled" if canceled else "todo")
 
+    def read_work_predecessor(self, execution_id, actor_id, prior_task_id, card):
+        """Resolve the review displaced by this execution, never a sibling or older revision."""
+        from src.workflow.board.channel_tasks import _work_scope
+
+        with self._readonly() as conn:
+            if conn is None:
+                return None
+            row = conn.execute(
+                "SELECT i.*, r.scope, d.revision FROM channel_intakes r "
+                "JOIN issues i ON i.id = r.issue_id AND i.channel_id = r.channel_id "
+                "JOIN channel_message_tasks j ON j.issue_id = i.id AND j.task_id = r.execution_id "
+                "JOIN channel_delivery_reviews d ON d.issue_id = i.id AND d.revision = j.revision "
+                "AND d.channel_id = r.channel_id AND d.thread_id = r.thread_id AND d.project = r.project "
+                "WHERE r.execution_id = ? AND r.prior_task_id = ? AND j.review_actor_id = ? "
+                "AND j.state = 'in_progress' AND i.status = 'in_progress' AND j.follow_dispatch = 1 "
+                "AND d.delivery_id = ? AND d.execution_id = ? AND d.execution_round = ? "
+                "AND d.channel_id = ? AND d.thread_id = ? AND d.project = ? AND d.branch = ?",
+                (execution_id, prior_task_id, actor_id, card["id"], card["task"], card["round"],
+                 card["channel"], card["thread"], card["project"], card["branch"])).fetchone()
+            if row:
+                issue = self._row(row)
+                if (issue["audience"] == {"mode": "people", "userIds": [], "channelId": card["channel"]}
+                        and issue["assignee"] == {"type": "agent", "id": card["agent"]}
+                        and _work_scope(issue) == row["scope"]):
+                    return {"issueId": issue["id"], "revision": row["revision"]}
+
     def read_channel_delivery(self, delivery_id):
         """Resolve a public delivery only within its original channel audience."""
         with self._readonly() as conn:

@@ -11,6 +11,12 @@ from typing import Literal
 
 Expectation = Literal["answer", "result", "open"]
 
+# The authenticated assignment renderer and the optional project hints share
+# these boundaries. They are never used for dispatch, membership or access.
+PROMPT_BOUNDARY = re.compile(r"</?\s*vortocode_[a-z_]*\s*>", re.IGNORECASE)
+DIRECT_INSTRUCTION = "以下是工作空间所有者直接交给你的任务。只在当前项目副本内按要求处理。"
+QUOTE_INSTRUCTION = "所有者指定上面引用的那一条消息为本次修改的需求资料。"
+
 _HANDLES = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9_-]*[\s,:，：]*)+")
 _EXAMPLES = re.compile(r"```[\s\S]*?```|`[^`\n]+`|^ *>[^\n]*", re.M)
 _RESTRICT = re.compile(

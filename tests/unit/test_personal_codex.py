@@ -259,6 +259,44 @@ async def test_progress_is_reserved_only_for_opted_in_channels(fixture, enabled)
         assert not run.reported_stage
 
 
+async def test_channel_resume_requires_sealed_home_and_keeps_stages_out_of_the_answer(fixture, monkeypatch):
+    from src.agents import codex_work_runtime as native
+
+    runtime = fixture.root.resolve() / "native-account"
+    runtime.mkdir(mode=0o700)
+    profile = SimpleNamespace(runtime=runtime, thread=_SESSION, identity="login", seal="success")
+    options = dict(channel_stages=True, write=True, persist_session=True, resume_session_id=_SESSION,
+                   model="gpt-fixture")
+    async def send(**overrides):
+        return await workers.run_personal_codex("continue", str(fixture.project), **{**options, **overrides})
+
+    monkeypatch.setattr(native, "prepare_runtime", lambda home, cwd: "login")
+    monkeypatch.setattr(native, "check_runtime", lambda home, thread, seal: seal == "success")
+    assert not (await send()).started
+    options["work_profile"] = profile
+    assert not (await send(write=False)).started
+    assert not (await send(resume_session_id=_OTHER_SESSION)).started
+    assert not (await send(channel_stages=False)).started
+    assert not (await send(persist_session=False)).started
+    profile.identity = "changed"
+    assert not (await send()).started
+    profile.identity, profile.seal = "login", "changed"
+    assert not (await send()).started
+    assert not (fixture.root / "launch").exists()
+    profile.seal = "success"
+    _messages(fixture, "【VortoOne进展】正在核对改动")
+    run = await send()
+    assert run.session_id == _SESSION and run.ok and run.final_text == "Synthetic answer"
+    launch = json.loads((fixture.root / "launch").read_text())
+    assert launch["home"] == str(runtime)
+    assert launch["argv"][-3:] == ["resume", _SESSION, "-"]
+    assert 'cli_auth_credentials_store="file"' in launch["argv"]
+    assert launch["cwd"] == str(fixture.project.resolve())
+    permissions = next(flag for flag in launch["argv"] if flag.startswith("permissions."))
+    for denied in (runtime, fixture.home.resolve()):
+        assert f'{json.dumps(str(denied))}="deny"' in permissions
+
+
 async def test_normal_progress_heading_remains_a_valid_answer(fixture):
     (fixture.root / "only-messages").touch()
     _messages(fixture, "【进展】已按要求整理表格")
