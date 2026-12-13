@@ -150,7 +150,7 @@
 
 `roles.approve`，第 2 步第 6 批。
 
-> **6a 已做（频道里的拍板）**：`app_members.may_approve`（所有者，或持有「批准」的成员；经手机桥来的成员不认，由 `_team_call` 记下）接到规格书的批准与退回（`app_specs.view/approve/reject`）、规格变更（`view_change/_pending_change`）、测试结论的验收与退回（`app_verdicts.view/_pending`）、研讨拍板（`app_discussions._may_decide`，发起人照旧能拍板）。批准后叫开发开工按批准的人算发起人和额度；频道消息写「某某（有批准权限）已批准」。六个写接口记团队审计（`spec.approved/rejected/change_forwarded/change_declined`、`delivery.accepted/rejected`）。研讨的拍板、停止、退回不打团队审计标签：发起研讨的成员拍板不是管理动作，原有的决定审计照旧。`app_proposals._row` 是团队背景的提议，第 1c 批定了背景归所有者，**不开放**。共识与 Mission 草稿随后也做了：`channel_consensus.board/for_message/decide` 和 `MissionDrafts.cancel` 收一个 web 层判好的 `approves`（`workflow/` 不导入 web 层），共识写入记 `channel.consensus_updated`，「放进团队背景」仍是给所有者的提议；草案的 `canCancelDraft` 也给有批准权限的人，Mission 的手机桥请求同样不认成员的批准。**6b 已做（看板验收与推送交付）**：看板上频道工作的验收（`app_board.review_options` 的 `canAccept`、`app_channel_tasks.review/waiting_reviews`、`channel_tasks.review_message_task` 收 web 层判好的 `approves` 和称呼）认「批准」，有批准权限的人的待办里也列出别人发起、等验收的工作；本机 Codex 的话题交付仍只由原所有者验收。推送交付把「谁批准」和「谁执行」分开：所有者或持有「批准」的成员点头，推送总由所有者的电脑用它自己的 Git 凭据执行；成员要先经新接口 `GET …/delivery-cards/{card_id}/plan` 核对去向并带回指纹，只能推送并开 PR；仓库没有远端时的本地合入改的是所有者正在用的分支，仍归所有者（`delivery.owner_local_merge`）。推送记团队审计 `delivery.pushed`，决定审计补 `approved_by`、`executed_on`；频道消息写「某某（有批准权限）批准推送，由所有者的电脑执行」。看板的验收接口不打团队审计标签：同一个接口还承载发起人的退回和邀请复核，原有的决定审计照旧记验收人。还没做：agent 的提议与 `_waiting_for`（6c，内核「只有主人写入路由」）。
+> **6a 已做（频道里的拍板）**：`app_members.may_approve`（所有者，或持有「批准」的成员；经手机桥来的成员不认，由 `_team_call` 记下）接到规格书的批准与退回（`app_specs.view/approve/reject`）、规格变更（`view_change/_pending_change`）、测试结论的验收与退回（`app_verdicts.view/_pending`）、研讨拍板（`app_discussions._may_decide`，发起人照旧能拍板）。批准后叫开发开工按批准的人算发起人和额度；频道消息写「某某（有批准权限）已批准」。六个写接口记团队审计（`spec.approved/rejected/change_forwarded/change_declined`、`delivery.accepted/rejected`）。研讨的拍板、停止、退回不打团队审计标签：发起研讨的成员拍板不是管理动作，原有的决定审计照旧。`app_proposals._row` 是团队背景的提议，第 1c 批定了背景归所有者，**不开放**。共识与 Mission 草稿随后也做了：`channel_consensus.board/for_message/decide` 和 `MissionDrafts.cancel` 收一个 web 层判好的 `approves`（`workflow/` 不导入 web 层），共识写入记 `channel.consensus_updated`，「放进团队背景」仍是给所有者的提议；草案的 `canCancelDraft` 也给有批准权限的人，Mission 的手机桥请求同样不认成员的批准。**6b 已做（看板验收与推送交付）**：看板上频道工作的验收（`app_board.review_options` 的 `canAccept`、`app_channel_tasks.review/waiting_reviews`、`channel_tasks.review_message_task` 收 web 层判好的 `approves` 和称呼）认「批准」，有批准权限的人的待办里也列出别人发起、等验收的工作；本机 Codex 的话题交付仍只由原所有者验收。推送交付把「谁批准」和「谁执行」分开：所有者或持有「批准」的成员点头，推送总由所有者的电脑用它自己的 Git 凭据执行；成员要先经新接口 `GET …/delivery-cards/{card_id}/plan` 核对去向并带回指纹，只能推送并开 PR；仓库没有远端时的本地合入改的是所有者正在用的分支，仍归所有者（`delivery.owner_local_merge`）。推送记团队审计 `delivery.pushed`，决定审计补 `approved_by`、`executed_on`；频道消息写「某某（有批准权限）批准推送，由所有者的电脑执行」。看板的验收接口不打团队审计标签：同一个接口还承载发起人的退回和邀请复核，原有的决定审计照旧记验收人。**6c 定为不开放**：专员提议（新建 agent、岗位、部门、开通单，`_decide_staff_proposal`、`_agent_proposal_call`，以及 `_waiting_for` 里给所有者列的那部分）都由所有者发起——所有者的主助理在主要聊天里提，或所有者在 Desktop 的表单里提——卡片和待批都在所有者和主助理的私聊里，批准一条就给 agent 登记身份和权限，内核用「只有主人写入路由」和落盘的主人回执守着。决定 7 说管理员看不到任何人的个人空间，决定 8 说管理员不能给出超过自己的权限，所以「批准」不覆盖它们；团队背景的提议（`missions._proposal_call`）按第 1c 批归所有者。这四个函数实际归 D 类（所有者自己的资源），表里保留原行并标明，不改代码，由 `tests/unit/test_admin_proposals_batch6c.py` 钉住：有批准权限的成员和默认管理员看不到、批不了，待办里也不出现。成员自己的私人助理的提议（ADR-032）照旧由成员本人决定，不受影响。第 6 批到此结束。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -167,10 +167,10 @@
 | `web/app_specs.py` | `view_change` |  | `roles.approve` |  |
 | `web/app_verdicts.py` | `_pending` |  | `roles.approve` | 验收或退回 |
 | `web/app_verdicts.py` | `view` |  | `roles.approve` |  |
-| `web/routers/app_api/_common.py` | `_waiting_for` |  | `roles.approve` | agent 提议的待批 |
-| `web/routers/app_api/agents.py` | `_agent_proposal_call` |  | `roles.approve` | agent 的提议卡 |
-| `web/routers/app_api/approvals.py` | `_decide_staff_proposal` |  | `roles.approve` |  |
-| `web/routers/app_api/missions.py` | `_proposal_call` |  | `roles.approve` | 团队背景的提议 |
+| `web/routers/app_api/_common.py` | `_waiting_for` |  | `roles.approve` | agent 提议的待批。6c：不开放，归所有者（见上） |
+| `web/routers/app_api/agents.py` | `_agent_proposal_call` |  | `roles.approve` | agent 的提议卡。6c：不开放，归所有者（见上） |
+| `web/routers/app_api/approvals.py` | `_decide_staff_proposal` |  | `roles.approve` | 6c：不开放，归所有者（见上） |
+| `web/routers/app_api/missions.py` | `_proposal_call` |  | `roles.approve` | 团队背景的提议。6c：不开放，第 1c 批定了背景归所有者 |
 | `workflow/board/channel_tasks.py` | `review_message_task` |  | `roles.approve` | 验收 |
 | `workflow/members/channel_consensus.py` | `board` |  | `roles.approve` | 待确认的共识 |
 | `workflow/members/channel_consensus.py` | `decide` |  | `roles.approve` | 确认或撤回共识 |
