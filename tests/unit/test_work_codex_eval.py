@@ -269,3 +269,93 @@ def test_l05_both_revisions_preserve_callers_edits_and_evidence(tmp_path, isolat
         else:
             probe.verify(repo, base, head, "L05", messages, review, facts)
             assert facts["content_matches"] and facts["matched_lines"] == [2, 3][:revision]
+
+
+@pytest.mark.parametrize("case", ["L03", "L05"])
+@pytest.mark.parametrize("resumed", [True, False])
+def test_native_session_observation_separates_actual_identity_from_expected_mode(case, resumed):
+    from uuid import uuid4
+
+    trace = probe.SessionTrace(case)
+    first, second = str(uuid4()), str(uuid4())
+    turns = [{"revision": number} for number in (1, 2)]
+    trace.begin(turns[0], None)
+    trace.finish(turns[0], first)
+    trace.begin(turns[1], first if resumed else None)
+    trace.finish(turns[1], first if resumed else second)
+    assert turns[0]["new_session"] and not turns[0]["resumed_session"] and not turns[0]["resume_requested"]
+    assert turns[1]["resume_requested"] == turns[1]["resumed_session"] == resumed
+    assert turns[1]["new_session"] == (not resumed)
+    trace.verify(turns, "auto")
+    trace.verify(turns, "resume" if resumed else "fresh")
+    with pytest.raises(probe.Rejected, match="session_mode_mismatch"):
+        trace.verify(turns, "fresh" if resumed else "resume")
+    assert first not in json.dumps(turns) and second not in json.dumps(turns)
+
+
+@pytest.mark.parametrize("case", sorted(codex.CASES))
+def test_rejects_preexisting_session_and_cross_case_resumes_before_invocation(case):
+    from uuid import uuid4
+
+    request = {"revision": 1}
+    other = str(uuid4())
+    with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+        probe.SessionTrace(case).begin(request, other)
+    assert "started" not in request and other not in json.dumps(request)
+    trace = probe.SessionTrace(case)
+    first, second = {"revision": 1}, {"revision": 2}
+    trace.begin(first, None)
+    created = str(uuid4())
+    trace.finish(first, created)
+    with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+        trace.begin(second, other if case in codex.TWO_TURNS else created)
+    assert "started" not in second and created not in json.dumps([first, second])
+
+
+@pytest.mark.parametrize("request_resume", [True, False])
+def test_mismatched_native_session_response_cannot_be_retried(request_resume):
+    from uuid import uuid4
+
+    trace = probe.SessionTrace("L05")
+    first, second = {"revision": 1}, {"revision": 2}
+    created, unexpected = str(uuid4()), str(uuid4())
+    trace.begin(first, None)
+    trace.finish(first, created)
+    trace.begin(second, created if request_resume else None)
+    with pytest.raises(probe.Rejected, match="session_mismatch"):
+        trace.finish(second, unexpected if request_resume else created)
+    assert second["new_session"] is None and second["resumed_session"] is None
+    assert unexpected not in json.dumps(second) and created not in json.dumps(second)
+    with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+        trace.begin({"revision": 2}, None)
+
+
+def test_missing_or_malformed_receipt_and_duplicate_calls_are_rejected():
+    from uuid import uuid4
+
+    for value in (None, "", "not-a-native-id"):
+        trace = probe.SessionTrace("L03")
+        first = {"revision": 1}
+        trace.begin(first, None)
+        with pytest.raises(probe.Rejected, match="session_mismatch"):
+            trace.finish(first, value)
+    trace = probe.SessionTrace("L03")
+    first, second = {"revision": 1}, {"revision": 2}
+    trace.begin(first, None)
+    with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+        trace.begin({"revision": 1}, None)
+    trace.finish(first, str(uuid4()))
+    trace.begin(second, None)
+    trace.finish(second, str(uuid4()))
+    for revision in (2, 3):
+        with pytest.raises(probe.Rejected, match="unexpected_invocation"):
+            trace.begin({"revision": revision}, None)
+
+
+def test_session_cli_never_accepts_a_native_id_or_implicitly_launches(monkeypatch):
+    monkeypatch.setattr(codex, "_run", lambda *_: pytest.fail("unexpected child"))
+    assert codex.main(["--case", "L03", "--expect-session", "resume"]) == 0
+    with pytest.raises(SystemExit):
+        codex.main(["--live", "--case", "L04", "--expect-session", "resume"])
+    with pytest.raises(SystemExit):
+        codex.main(["--live", "--case", "L05", "--expect-session", "arbitrary-id"])

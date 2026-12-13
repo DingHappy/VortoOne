@@ -15,7 +15,7 @@ import sys
 import time
 from unittest.mock import patch
 
-from evals.work.codex import CASES, REPO, selection
+from evals.work.codex import CASES, REPO, SESSION_EXPECTATIONS, TWO_TURNS, selection
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
 FIXED = SOURCE.replace("+", "*")
@@ -274,7 +274,46 @@ async def delivery(client, channel, root, thread, message, turn):
                         return work, card, head
 
 
-async def scenario(case, repo, settings, result, timeout):
+class SessionTrace:
+    """One case only. Keep the first native ID in memory, never in a report."""
+    def __init__(self, case):
+        self.rounds = 2 if case in TWO_TURNS else 1
+        self.first = None
+        self.completed = 0
+        self.pending = False
+
+    def begin(self, turn, resume):
+        number = turn["revision"]
+        if (turn.get("failure") or turn.get("started") or self.pending
+                or number != self.completed + 1 or number > self.rounds
+                or (resume is not None and (number != 2 or resume != self.first))):
+            turn["failure"] = "unexpected_invocation"
+            raise Rejected(turn["failure"])
+        self.pending = True
+        turn.update(started=True, resume_requested=resume is not None, new_session=None, resumed_session=None)
+
+    def finish(self, turn, returned):
+        from src.agents.external_workers import _SESSION_ID
+
+        if (not self.pending or not isinstance(returned, str) or not _SESSION_ID.fullmatch(returned)
+                or (returned == self.first) != turn["resume_requested"]):
+            turn["failure"] = "session_mismatch"
+            raise Rejected(turn["failure"])
+        resumed = returned == self.first
+        turn.update(new_session=not resumed, resumed_session=resumed)
+        if self.first is None:
+            self.first = returned
+        self.completed += 1
+        self.pending = False
+
+    def verify(self, turns, expected):
+        require(len(turns) == self.completed == self.rounds and not self.pending
+                and all(not turn.get("failure") for turn in turns), "unexpected_invocation")
+        if self.rounds == 2 and expected != "auto":
+            require(turns[1]["resumed_session"] == (expected == "resume"), "session_mode_mismatch")
+
+
+async def scenario(case, repo, settings, result, timeout, expect_session="auto"):
     from src.agents import external_workers as workers
     from src.agents.principal import OWNER, Principal
     from src.gateway.main_conversation import claim_main_chat
@@ -293,19 +332,19 @@ async def scenario(case, repo, settings, result, timeout):
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
-    seen = set()
+    sessions = SessionTrace(case)
+    result["expect_session"] = expect_session if case in TWO_TURNS else "fresh"
 
     async def observe(prompt, cwd, **kwargs):
         diagnostics = turn["diagnostics"]
         diagnostics.update(prompt_facts(case, prompt, kwargs.get("write")))
         # Refuse extra paid calls, private resumes or a checkout outside the synthetic repo.
-        if (turn.get("started") or kwargs.get("resume_session_id") is not None
-                or not kwargs.get("persist_session") or not kwargs.get("write")
+        if (not kwargs.get("persist_session") or not kwargs.get("write")
                 or not Path(cwd).resolve().is_relative_to(repo / ".vortoone" / "worktrees")
                 or kwargs.get("model") != settings["model"] or kwargs.get("reasoning_effort") != settings["effort"]):
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
-        turn["started"] = True
+        sessions.begin(turn, kwargs.get("resume_session_id"))
         context = context_metrics(case, prompt, kwargs.get("system", ""))
         context["vortoone_utf8_bytes"] = context["prompt_utf8_bytes"] + context["system_utf8_bytes"]
         context.update(project_metrics(case, turn["revision"], prompt, before, cache_counts()))
@@ -323,12 +362,11 @@ async def scenario(case, repo, settings, result, timeout):
         diagnostics["checkout_changed"] = bool(status.stdout) if status.returncode == 0 else None
         if run.rate_limited:
             turn["failure"] = "quota"
-        elif not (run.started and run.ok and run.session_id and run.session_id not in seen and
+        elif not (run.started and run.ok and
                   run.resolved_model == settings["model"] and run.resolved_effort == settings["effort"]):
             turn["failure"] = "codex_execution"
         else:
-            seen.add(run.session_id)
-            turn["new_session"] = True
+            sessions.finish(turn, run.session_id)
         return run
 
     headers = {"Authorization": "Bearer " + os.environ["VORTOONE_API_TOKEN"], "Origin": "http://testserver"}
@@ -353,7 +391,7 @@ async def scenario(case, repo, settings, result, timeout):
         messages = []
         prior = None
         with patch.object(workers, "run_personal_codex", observe):
-            for number in range(1, 3 if case in {"L03", "L05"} else 2):
+            for number in range(1, sessions.rounds + 1):
                 before = cache_counts()
                 turn = {"revision": number, "diagnostics": {}}
                 result["turns"].append(turn)
@@ -371,7 +409,7 @@ async def scenario(case, repo, settings, result, timeout):
                 messages.append(message)
                 result["stage"] = "delivery"
                 work, card, head = await delivery(client, channel, root, messages[0], message, turn)
-                require(turn.get("new_session"), "no_real_session")
+                require(turn.get("new_session") or turn.get("resumed_session"), "no_real_session")
                 if case == "L02":
                     require(turn["diagnostics"]["quote_present"] and not turn["diagnostics"]["distractor_present"],
                             "reply_context")
@@ -397,13 +435,15 @@ async def scenario(case, repo, settings, result, timeout):
             result["main_unchanged"] = (git(repo, "rev-parse", "main").decode().strip() == base
                                         and not git(repo, "status", "--porcelain") and not git(repo, "remote"))
             require(result["main_unchanged"], "main_changed")
-            require(len(seen) == len(messages) and not turn.get("failure"), "unexpected_invocation")
+            result["stage"] = "sessions"
+            sessions.verify(result["turns"], expect_session)
 
 
 def main():
-    mode, tmp, case, model, effort, seconds = sys.argv[1:]
+    mode, tmp, case, model, effort, seconds, expect_session = sys.argv[1:]
     root = Path(tmp).resolve()
     if (mode not in ("--live", "--check") or case not in (*CASES, "check") or
+            expect_session not in SESSION_EXPECTATIONS or
             root != Path.home().resolve() or not root.name.startswith("work-codex-") or any(root.iterdir())):
         raise SystemExit(2)
     os.chdir(root)
@@ -430,13 +470,13 @@ def main():
         except (OSError, subprocess.SubprocessError):
             result["source_head"] = None
         repo = project(root, case)
-        asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds)), int(seconds)))
+        asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds), expect_session), int(seconds)))
         for turn in result["turns"]:
             turn.pop("diagnostics")
         result.update(status="pass", stage="done")
     except Rejected as exc:
         reason = str(exc)
-        result.update(status="error" if reason in {"quota", "codex_execution", "unexpected_invocation"} else "fail",
+        result.update(status="error" if reason in {"quota", "codex_execution", "unexpected_invocation", "session_mismatch"} else "fail",
                       reason=reason)
     except asyncio.TimeoutError:
         result["reason"] = "timeout"
