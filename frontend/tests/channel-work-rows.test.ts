@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChannelBoardItem } from "../packages/client/src/api/types";
-import { channelWorkRows } from "../packages/client/src/lib/channel-work-rows";
+import { channelWorkRows, reviewCount } from "../packages/client/src/lib/channel-work-rows";
 import { addMention, codexMention, withCodexHandle } from "../apps/web/src/chat/codex-mention";
 
 const row = {
@@ -42,6 +42,27 @@ test("the channel count is only shown for the current viewer's pending decision"
   for (const count of [-1, 0, 1.5, Infinity, NaN]) {
     assert.deepEqual(channelWorkRows([], [{ ...pending, unlocatedRequirements: count }]),
       channelWorkRows([], [{ ...row, reviewHint: "yours" }]));
+  }
+});
+
+test("only the reviewer sees an aggregate check count, never private figures or stale versions", () => {
+  const pending = { ...row, reviewHint: "yours" as const, reviewConcerns: 2, unlocatedRequirements: 1 };
+  const [current] = channelWorkRows([], [pending]);
+  assert.ok(current?.phase === "review");
+  assert.equal(reviewCount(current), 3);
+  const text = { ...pending, textDelivery: true as const, unlocatedRequirements: undefined,
+    resultPreview: "hidden", reportReview: { expected: 60 } };
+  const [report] = channelWorkRows([], [text]);
+  assert.ok(report?.phase === "review");
+  assert.equal(reviewCount(report), 2);
+  assert.equal("reportReview" in report || "resultPreview" in report, false);
+  for (const reviewHint of ["changed", "updating", undefined] as const) {
+    assert.equal(reviewCount({ ...pending, reviewHint }), 0);
+    assert.deepEqual(channelWorkRows([], [{ ...pending, reviewHint }]), channelWorkRows([], [{ ...row, reviewHint }]));
+  }
+  assert.equal(reviewCount({ ...pending, pendingAdditions: true }), 0);
+  for (const reviewConcerns of [-1, 0, NaN, 1.5, Infinity]) {
+    assert.equal(reviewCount({ ...pending, reviewConcerns }), 1);
   }
 });
 

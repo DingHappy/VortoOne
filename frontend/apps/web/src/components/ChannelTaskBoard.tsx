@@ -1,4 +1,5 @@
 import type { ChannelBoard, ChannelBoardItem } from "@vortoone/client";
+import { reviewCount } from "@vortoone/client/lib/channel-work-rows";
 import { formatFullDate, relativeTime } from "@vortoone/client/lib/format";
 import { Button, Chip, type ChipTone, EmptyState, Icon, type IconName } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
@@ -156,13 +157,16 @@ function ChannelTaskRow({
   const status = STATE[state];
   const hasTime = !item.textDelivery && Number.isFinite(Date.parse(updatedAt));
   const privateDraft = item.kind === "assignment" && !task;
+  const count = task && item.kind === "assignment" && state === "in_review" &&
+    item.deliveryRevision && item.deliveryRevision > 0 && Number.isSafeInteger(item.deliveryRevision) ? reviewCount(item) : 0;
 
   return (
     <li className="channel-task-board__row" data-state={state}>
       <div className="channel-task-board__row-head">
         <h4>{title}</h4>
         <Chip icon={status.icon} tone={status.tone}>
-          {item.kind === "run" && state === "todo" ? t("channelBoard.queued") : t(`channelBoard.status.${state}`)}
+          {count ? t("projectProgress.checkRequirements", { count, version: item.deliveryRevision })
+            : item.kind === "run" && state === "todo" ? t("channelBoard.queued") : t(`channelBoard.status.${state}`)}
         </Chip>
       </div>
       <div className="channel-task-board__row-meta">

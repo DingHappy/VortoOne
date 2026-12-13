@@ -81,19 +81,28 @@ async def test_requirements_and_actual_delivery(team, alex, project, monkeypatch
     conditions = dict(zip(required, (root, post["id"], extra["id"])))
     defects = [key for key in required if key not in actual[1:]]
     items = current.get("requirementReview", {}).get("items", [])
-    flagged = [key for key, mid in conditions.items() if any(
-        row["messageId"] == mid and not row.get("evidence") for row in items)]
+    # A matching coordinate and a reason to check its relevance are independent.
+    rows = {row["messageId"]: row for row in items}
+    locations = {key: rows.get(mid, {}).get("evidence") for key, mid in conditions.items()}
+    missing = [key for key, loc in locations.items() if not loc]
+    concerns = [key for key, mid in conditions.items() if rows.get(mid, {}).get("concern") == "unconfirmed"]
+    flagged = missing + concerns
+    # These controlled deliveries cite consecutive lines in the pinned file starting at line 2.
+    expected_locations = {key: ({"file": "app.txt", "line": line} if line <= len(actual) else None)
+                          for line, key in enumerate(required, 2)}
     checks = dict(stale_http=previous.status_code, updating_http=while_updating.status_code,
                   state=state, manual_http=decision.status_code,
                   final_state=board.issue(issue["id"])["status"], main_unchanged=untouched,
                   delivery_version=current["revision"], can_accept=current.get("canAccept"),
                   once=once and revisions == [2, 2] and not pending and len(alex.calls) == 2)
     status, reason = assess(defects=defects, flagged=flagged, **checks)
-    if entry.get("unlocatedRequirements", 0) != len(flagged) or len(items) != len(required) or (
-            {item["messageId"] for item in items} != set(conditions.values())):
-        status, reason = "fail", "要求清单缺失或频道提示与详情不一致"
+    if (entry.get("unlocatedRequirements", 0) != len(missing) or entry.get("reviewConcerns", 0) != len(concerns)
+            or len(items) != len(required) or set(rows) != set(conditions.values()) or set(missing) & set(concerns)
+            or locations != expected_locations or entry.get("reviewHint") != "yours"
+            or current.get("requirementReview", {}).get("revision") != current["revision"]):
+        status, reason = "fail", "要求清单、引用位置、提交版本或频道提示与详情不一致"
     record(case, status, reason, defects=defects, flagged=flagged, actual=actual[1:],
-           located=sum(bool(row.get("evidence")) for row in items),
+           located=len(items) - len(missing), locations=locations, unconfirmed=concerns,
            flow_errors=flow_errors(**checks), review_hint=entry.get("reviewHint"), **checks)
 
 
@@ -127,13 +136,28 @@ async def test_report_quality_probe(team, reports, monkeypatch, case):
             and reports.calls[1]["requestedChanges"].count("差评单列，按周统计") == 1)
     counts = rubric()[case["case_id"]]["required"]
     actual, defects = report_defects(run.get("result", ""), counts)
-    # Text drafts currently have no field identifying factual errors. A generic
-    # pending-review badge does not tell an owner which number to recheck.
-    flagged = ["未指定的要求"] if entry.get("unlocatedRequirements") else []
+    # Only reviewer-visible discrepancies count. Never convert the independent answer key into flags.
+    review = run.get("reportReview", {})
+    findings = review.get("items", [])
+    flagged = [item["label"] for item in findings]
+    expected = {"总数": sum(counts.values()), **counts}
+    matches = all(
+        item["kind"] == ("total" if label == "总数" else "category")
+        and label in actual and item["expected"] == expected[label]
+        and type(item["expected"]) is int
+        and ((item["actual"] is None and not actual[label])
+             or (type(item["actual"]) is int and actual[label] == [item["actual"]]))
+        for item, label in zip(findings, flagged)
+    )
     checks = dict(stale_http=stale.status_code, state=before, manual_http=accepted.status_code,
                   final_state=board.issue(card["issueId"])["status"], delivery_version=run["revision"],
                   once=bool(once), can_accept=run.get("canAccept"))
     status, reason = assess(defects=defects, flagged=flagged, **checks)
-    record(case, status, reason, defects=defects, flagged=flagged, actual=actual,
+    if (not matches or len(flagged) != len(set(flagged)) or entry.get("reviewHint") != "yours"
+            or entry.get("reviewConcerns", 0) != len(findings) or entry.get("unlocatedRequirements")
+            or "reportReview" in entry or (review and (review.get("revision") != run["revision"]
+                                                       or review.get("sourceMessageId") != material["id"]))):
+        status, reason = "fail", "周报核对项的原始数字、稿件数字、来源、版本或频道提示与详情不一致"
+    record(case, status, reason, defects=defects, flagged=flagged, actual=actual, findings=findings,
            expected_total=sum(counts.values()), flow_errors=flow_errors(**checks),
            review_hint=entry.get("reviewHint"), requirement_review="requirementReview" in run, **checks)

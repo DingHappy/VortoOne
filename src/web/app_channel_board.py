@@ -63,7 +63,10 @@ def _review_hint(board, actor, issue, run):
     if options.get("canAccept"):
         review = options.get("requirementReview", {})
         missing = review.get("unavailableCount", 0) + sum("evidence" not in row for row in review.get("items", []))
-        return {"reviewHint": "yours", **({"unlocatedRequirements": missing} if missing else {})}
+        concerns = sum(row.get("concern") == "unconfirmed" for row in review.get("items", []))
+        concerns += len(options.get("reportReview", {}).get("items", []))
+        return {"reviewHint": "yours", **({"unlocatedRequirements": missing} if missing else {}),
+                **({"reviewConcerns": concerns} if concerns else {})}
     return None
 
 

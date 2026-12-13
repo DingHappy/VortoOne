@@ -3588,6 +3588,8 @@ export interface ChannelBoardItem {
   deliveryRevision?: number;
   reviewHint?: "yours" | "updating" | "changed";
   unlocatedRequirements?: number;
+  /** Additional checks on located references or private draft figures. No details in channel lists. */
+  reviewConcerns?: number;
   id: string;
   title: string;
   state: "todo" | "in_progress" | "in_review" | "done" | "failed" | "paused" | "canceled";
@@ -3655,10 +3657,25 @@ export interface ChannelRequirement {
   kind: "original" | "addition" | "followup";
   /** A location within the submitted changes, not a decision on the requirement. */
   evidence?: { file: string; line: number };
+  concern?: "unconfirmed";
+}
+
+export interface ChannelReportReview {
+  revision: number;
+  sourceMessageId: string;
+  sourceThreadId?: string;
+  items: {
+    kind: "total" | "category";
+    label: string;
+    expected: number;
+    /** A missing figure is distinct from zero. */
+    actual: number | null;
+  }[];
 }
 
 export interface ChannelMessageTaskDispatch {
   textDelivery?: true;
+  reportReview?: ChannelReportReview;
   requirementReview?: {
     revision: number;
     items: ChannelRequirement[];

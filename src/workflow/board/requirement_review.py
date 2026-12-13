@@ -4,6 +4,7 @@ from __future__ import annotations
 from hashlib import sha256
 
 from src.workflow.board.channel_tasks import _current_receipt, channel_delivery_id, task_origin
+from src.workflow.board.reference_targets import unconfirmed_target
 from src.workflow.members.channel_request import message_request, review_retry
 from src.workflow.members.registry import Missing
 
@@ -119,6 +120,8 @@ def review_items(history, task):
         item = {"messageId": row["id"], "request": message_request(row["body"]), "kind": record["kind"]}
         if evidence := record.get("evidence"):
             item["evidence"] = {"file": evidence["file"], "line": evidence["line"]}
+            if unconfirmed_target(item["request"], evidence):
+                item["concern"] = "unconfirmed"
         items.append(item)
     result = {"revision": receipt["channelRevision"], "items": items}
     if reply in sources and sources[reply]["thread"] == where["thread"]:

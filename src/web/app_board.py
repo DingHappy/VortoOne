@@ -102,7 +102,10 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
     channel_delivery = bool(dispatch.get("channelDeliveryId"))
     if dispatch.get("pendingAdditions"):
         return {"pendingAdditions": True}
-    if reviewer_only or (channel_delivery and owner and reviewer):
+    text_review = dispatch.get("textDelivery") and (owner or (reviewer and who.id == job["actor_id"]))
+    if text_review and job["revision"] != dispatch.get("revision"):
+        return {}
+    if reviewer_only or text_review or (channel_delivery and owner and reviewer):
         from src.workflow.board.channel_tasks import channel_delivery_id, submitted_task
 
         try:
@@ -132,6 +135,15 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
         if dispatch.get("textDelivery"):
             from src.workflow.tasks.collaboration import MAX_ROUNDS
             options["canRequestChanges"] = reviewer and dispatch.get("revision", MAX_ROUNDS) < MAX_ROUNDS
+        if text_review:
+            from src.web import app_channels
+            from src.workflow.board.channel_reports import report_review
+
+            review = report_review(board, app_channels.channels(board.root), task)
+            if not reviewer_only and (board.read_message_task(issue_id) != job or board.additions_pending(issue_id)):
+                return {}
+            if review:
+                options["reportReview"] = review
         if channel_delivery and options["canAccept"]:
             from src.web import app_channels
             from src.workflow.board.requirement_review import review_items
