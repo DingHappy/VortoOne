@@ -115,6 +115,36 @@ def candidates(root, service, actor, channel_id, message_id):
         return {"candidates": [{"type": kind, "id": key, "name": name} for (kind, key), name in roster.items()]}
 
 
+def _draft_prompt(issue, source):
+    """Use the same uncut input before reservation and again at assignment."""
+    from src.workflow.staff.service import ASSIGNMENT_PROMPT_LIMIT
+
+    description = issue["description"].strip()
+    source = source.replace("\0", "").strip()
+    lines = [f"看板任务：{issue['title'].strip()}"]
+    if description:
+        lines.extend(("", description))
+    if issue.get("criteria"):
+        # The API supplies strings. The persisted issue also has ids and review flags.
+        lines.extend(("", "验收项："))
+        for item in issue["criteria"]:
+            text = item if isinstance(item, str) else item["text"]
+            lines.append("- " + text.strip())
+    if issue.get("dueDate"):
+        lines.extend(("", "截止：" + issue["dueDate"]))
+    if source and source != description:
+        lines.extend(("", "原频道消息：", source))
+    prompt = "\n".join(lines)
+    if len(prompt) > ASSIGNMENT_PROMPT_LIMIT:
+        raise ValueError("任务说明、验收项和原频道消息合计过长，请精简后再派给智能体。")
+    # The number is assigned by the board transaction. Never displace a requirement to include it.
+    if issue.get("number"):
+        label = f" #{issue['number']}"
+        if len(prompt) + len(label) <= ASSIGNMENT_PROMPT_LIMIT:
+            prompt = prompt.replace("看板任务", "看板任务" + label, 1)
+    return prompt
+
+
 def reserve(root, service, actor, channel_id, message_id, client_id, body, *, text_delivery=False):
     fingerprint = sha256(json.dumps([channel_id, message_id, body], sort_keys=True).encode()).hexdigest()
     board = Board(root)
@@ -123,6 +153,8 @@ def reserve(root, service, actor, channel_id, message_id, client_id, body, *, te
         if (target["type"], target["id"]) not in roster:
             raise Refused("这位负责人不在频道里，或你无法分派给他")
         fields = body if body["description"].strip() else {**body, "description": text.replace("\0", "")[:MAX_DESCRIPTION]}
+        if target["type"] == "agent" and not text_delivery:
+            _draft_prompt(fields, text)
         return board.create_from_message(app_board._actor_of(actor), fields, source,
                                          client_id=client_id, fingerprint=fingerprint, text_delivery=text_delivery)
 
@@ -160,13 +192,14 @@ def launch(root, service, actor, issue, submission):
                 "operation": "从频道消息分派任务", "channel": channel_id, "message": message_id,
                 "initiator": actor.id, "task": task_id, "agent": handle}, durable=True)
 
-        assignment = "根据任务说明和验收项完成工作。原频道消息只用于理解任务背景。"
-        prompt = app_board.handoff_text(current)[:2900] + "\n\n原频道消息：\n" + text[:1000]
         if task_id.startswith("task-report-"):
             from src.workflow.board.channel_reports import report_prompt
             prompt = report_prompt(service, actor, origin, text)
             assignment = ("按原请求交付一份可供验收的完整文字稿。标明资料来源和统计口径，只用提供的资料，"
                           "缺资料时列出待补项，不编造事实或数字，不对外发送。修订时保留此前要求并返回完整新版。")
+        else:
+            prompt = _draft_prompt(current, text)
+            assignment = "根据任务说明和验收项完成工作。原频道消息只用于理解任务背景。"
         return get_staff_service(root).assign_channel_draft(
             f"private-channel-draft:{task_id}",
             {"member": handle, "prompt": prompt.replace("\0", "").strip(),
