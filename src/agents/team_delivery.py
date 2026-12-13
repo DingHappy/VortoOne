@@ -311,7 +311,7 @@ def branch_diff(repo_root: str, branch: str, limit: Optional[int] = 12000) -> st
     return diff[:limit] + f"\n…（改动太长，只给了前 {limit} 个字符）"
 
 
-def describe(delivery: Dict[str, Any], project: str) -> str:
+def describe(delivery: Dict[str, Any], project: str, *, compact: bool = False) -> str:
     """给协调人看的交付说明（代码拼的事实）。"""
     if delivery.get("error"):
         return f"【交付】没有交付：{delivery['error']}"
@@ -321,12 +321,14 @@ def describe(delivery: Dict[str, Any], project: str) -> str:
     shown = "、".join(files[:_MAX_FILES_SHOWN]) + (f" 等 {len(files)} 个" if len(files) > _MAX_FILES_SHOWN else "")
     verified = delivery.get("verified")
     status = "通过" if verified is True else "没通过" if verified is False else "没跑"
-    lines = [f"【交付】分支 {delivery.get('branch')}（{project} 仓库的本地分支，未推送、未合并）",
+    header = [f"【交付】分支 {delivery.get('branch')}（{project} 仓库的本地分支，未推送、未合并）",
              *([f"副本起点 {delivery['base'][:12]}"] if delivery.get("base") else []),
              *([f"提交 {delivery['head']}"] if delivery.get("head") else []),
              *([f"接着上一件的分支 {delivery['continues']} 改的：这个分支里也有那一件的改动，合这一个就够了；"
-                "不要那一件的话，先删掉那个分支再交代"] if delivery.get("continues") else []),
-             f"改动文件（{len(files)}）：{shown}",
+                "不要那一件的话，先删掉那个分支再交代"] if delivery.get("continues") else [])]
+    if compact and delivery.get("head"):
+        header = [f"上版提交 {delivery['head'][:12]}（本地，未推送、未合并）"]
+    lines = [*header, f"改动文件（{len(files)}）：{shown}",
              f"验证：{status}" + (f"（{delivery['verify_cmd']}）" if delivery.get("verify_cmd") else "")
              + (f"；另有 {delivery['preexisting_failures']} 个测试在改动前的代码上同样失败，不计入本次改动"
                 if delivery.get("preexisting_failures") else "")
