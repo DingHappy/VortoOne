@@ -9,7 +9,7 @@
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
-拆开了的项归 ``split``，按下一层的清单逐个归类（目前是 ``members/``，见 ``MEMBERS``）。还有一类 ``rows``：
+拆开了的项归 ``split``，按下一层的清单逐个归类（``members/`` 见 ``MEMBERS``，``logs/`` 见 ``LOGS``）。还有一类 ``rows``：
 一项本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（任务台账里所有者私下交代的事，
 频道记录里所有者和成员之间的私信）。逐条认不出归谁的记录列为「拿不准」，同样拦下。
 
@@ -124,9 +124,6 @@ _MIXED = {
     "desktop-artifacts": "Desktop 制品",
     "artifact-trash": "制品回收站",
     "desktop-artifact-trash": "Desktop 制品回收站",
-    # 不只是本机日志：通知台账（推给所有者的正文）、未送达和免打扰暂存、通知反馈、任务通知记录、
-    # 记忆遥测、决策影子记录都在这里。搬家不带它（绑在这台电脑上），但交接时不能整项留给新所有者
-    "logs": "日志，以及通知台账、通知反馈、记忆遥测等按人走的记录",
     "goals": "目标",
     "dispatches": "巡视派发记录",
     "runs": "运行记录",
@@ -159,8 +156,24 @@ MEMBERS: Dict[str, tuple] = {
     "context_proposals.json": (ROWS, "团队背景提议：所有者私聊里提的单独导出；频道里来的、成员发起的留下"),
 }
 
+# logs/ 的下一层：不只是本机日志。搬家不带它（绑在这台电脑上），但推给所有者的通知正文不能留给新所有者。
+# 成员的通知进各自的收件箱（members/inbox），决策模型也只问所有者那一路，所以这几样只有所有者的。
+LOGS: Dict[str, tuple] = {
+    "notices.jsonl": (OWNER, "通知台账：推给所有者的通知正文"),
+    "undelivered.jsonl": (OWNER, "没送达所有者的通知"),
+    "quiet_held.jsonl": (OWNER, "免打扰时段替所有者压着的通知"),
+    "notice_dedup.json": (OWNER, "推给所有者的通知去重记录（带正文指纹）"),
+    "notice_feedback.json": (OWNER, "所有者对通知的提醒反馈"),
+    "decision_shadow.jsonl": (OWNER, "决策模型对所有者通知的影子判断"),
+    "task_notified.json": (MACHINE, "哪些任务已经推过（只有任务 id）"),
+    "memory_metrics.json": (MACHINE, "记忆与压缩的计数（不记正文）"),
+    "remediation.json": (MACHINE, "自愈处置的记录"),
+    "im_hello.json": (MACHINE, "IM 重启问候的时间戳"),
+}
+
 CATALOG: Dict[str, tuple] = {
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
+    "logs": (SPLIT, "按 LOGS 逐项归类"),
     "calendar.sqlite3": (ROWS, "日程：每人一份，所有者的（principal = owner）单独导出"),
     "profile-avatars": (ROWS, "头像：每人一个文件，所有者的单独导出"),
     "app_prefs.json": (ROWS, "界面偏好：每人一行，所有者的那行和他登记过的用户名单独导出；团队图留下"),
@@ -184,12 +197,20 @@ def classify(name: str) -> str | None:
     return MACHINE if name.endswith(".lock") else None
 
 
-def classify_member_entry(name: str) -> str | None:
-    """members/ 下一项的归类；清单里没有的返回 None。锁文件一律算机器上的。"""
-    found = MEMBERS.get(name.rstrip("/"))
+SPLITS: Dict[str, Dict[str, tuple]] = {"members": MEMBERS, "logs": LOGS}
+
+
+def classify_entry(parent: str, name: str) -> str | None:
+    """拆开了的项（``members``、``logs``）下一项的归类；清单里没有的返回 None。锁文件一律算机器上的。"""
+    found = SPLITS[parent].get(name.rstrip("/"))
     if found is not None:
         return found[0]
     return MACHINE if name.endswith(".lock") else None
+
+
+def classify_member_entry(name: str) -> str | None:
+    """members/ 下一项的归类；清单里没有的返回 None。"""
+    return classify_entry("members", name)
 
 
 def inventory(root: str) -> Dict[str, List[str]]:
@@ -202,7 +223,7 @@ def inventory(root: str) -> Dict[str, List[str]]:
         kind = classify(path.name)
         if kind == SPLIT and path.is_dir() and not path.is_symlink():
             for child in sorted(path.iterdir()):
-                found[classify_member_entry(child.name) or "unclassified"].append(f"{path.name}/{child.name}")
+                found[classify_entry(path.name, child.name) or "unclassified"].append(f"{path.name}/{child.name}")
         elif kind == SPLIT:
             found["unclassified"].append(path.name)          # 该是目录却不是：不猜
         else:
@@ -469,10 +490,13 @@ def owner_preferences(state: Path, owner_id: str) -> Dict[str, Any]:
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
-    for name in sorted(n for n, (kind, _) in CATALOG.items() if kind == OWNER):
+    names = [n for n, (kind, _) in CATALOG.items() if kind == OWNER]
+    names += [f"{parent}/{n}" for parent, entries in SPLITS.items() for n, (kind, _) in entries.items() if kind == OWNER]
+    for name in sorted(names):
         top = state / name
-        if top.is_symlink():
-            skipped.append(name)
+        if top.is_symlink() or (top.parent != state and top.parent.is_symlink()):
+            if os.path.lexists(top):
+                skipped.append(name)
             continue
         if top.is_file():
             files.append(top)

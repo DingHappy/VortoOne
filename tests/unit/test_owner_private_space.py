@@ -57,7 +57,7 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
     for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs"}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
-    assert classify("logs") == MIXED                      # 搬家不带，但里面有推给所有者的通知正文
+    assert classify("logs") == SPLIT                      # 搬家不带，但里面有推给所有者的通知正文
     assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == MIXED
 
 
@@ -152,16 +152,39 @@ def test_leftovers_of_retired_features_and_the_owners_dismissals_go_with_the_own
     assert inventory(str(tmp_path))[MIXED] == ["audit.log"]
 
 
-def test_the_owners_session_events_go_with_him_and_logs_hold_the_handover(tmp_path):
+def test_the_owners_session_events_and_notices_go_with_him_and_machine_logs_stay(tmp_path):
     state = _home(tmp_path)
     (state / "session_events" / "sid-1").mkdir(parents=True)
     (state / "session_events" / "sid-1" / "0.jsonl").write_text('{"text": "主助理的回合"}')
     (state / "notices.jsonl").write_text('{"text": "推给所有者的通知"}')
-    (state / "logs").mkdir()
-    (state / "logs" / "notices.jsonl").write_text('{"text": "推给所有者的通知"}')
+    logs = state / "logs"
+    logs.mkdir()
+    for name in ("notices.jsonl", "undelivered.jsonl", "notice_feedback.json", "decision_shadow.jsonl"):
+        (logs / name).write_text('{"text": "推给所有者的通知"}')
+    (logs / "memory_metrics.json").write_text('{"recalls": 3}')
+    (logs / "task_notified.json").write_text('["task-1"]')
+    (logs / "server.out").write_text("?")
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     manifest = export_owner_space(str(tmp_path), str(out))
     names = _names(out)
     assert ".vortoone/session_events/sid-1/0.jsonl" in names and ".vortoone/notices.jsonl" in names
-    assert not any(name.startswith(".vortoone/logs/") for name in names)
-    assert manifest["not_included"]["mixed"] == ["audit.log", "logs"]
+    assert sorted(name for name in names if name.startswith(".vortoone/logs/")) == [
+        ".vortoone/logs/decision_shadow.jsonl", ".vortoone/logs/notice_feedback.json",
+        ".vortoone/logs/notices.jsonl", ".vortoone/logs/undelivered.jsonl"]
+    assert manifest["not_included"]["mixed"] == ["audit.log"]
+    assert manifest["not_included"]["unclassified"] == ["logs/server.out"]
+    found = inventory(str(tmp_path))
+    assert "logs/memory_metrics.json" in found[MACHINE] and "logs/notices.jsonl" in found[OWNER]
+
+
+def test_a_linked_logs_folder_is_not_followed(tmp_path):
+    state = _home(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "notices.jsonl").write_text("别处的通知")
+    (state / "logs").symlink_to(elsewhere)
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    assert not any(name.startswith(".vortoone/logs/") for name in _names(out))
+    assert manifest["skipped_links"] == ["logs/notices.jsonl"]
+    assert inventory(str(tmp_path))["unclassified"] == ["logs"]
