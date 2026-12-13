@@ -44,7 +44,8 @@ const chipTone = {
   rejected: "neutral",
 } as const;
 
-export function MemberRoutinesPage() {
+/** `onTeam`: for someone who manages routines, the way to the ones members made (ADR-039). */
+export function MemberRoutinesPage({ onTeam }: { onTeam?: () => void } = {}) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
@@ -83,6 +84,7 @@ export function MemberRoutinesPage() {
           title={t("routines.memberProposals.title")}
           actions={
             <>
+              {onTeam && <Button onClick={onTeam}>{t("routines.team.show")}</Button>}
               {rows.length > 0 && (
                 <Button
                   disabled={proposals.isFetching}

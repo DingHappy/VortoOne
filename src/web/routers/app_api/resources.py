@@ -742,10 +742,25 @@ async def usage(org_id: str):
     return _listing(lambda: {"usage": views.usage(root)})
 
 
-@router.get(_ORG + "/routines", member=member_auth.empty({'routines': []}))
-async def routines(org_id: str):
+@router.get(_ORG + "/routines", member=member_auth.ALLOW)
+async def routines(org_id: str, request: Request):
+    """所有者看全部。持有「管理例行工作」的成员只看成员建的那些（ADR-039 第 2 步第 5 批），别的成员看到空表。"""
     root = _pkg()._root(org_id)
-    return _listing(lambda: {"routines": views.routines(root)})
+    who = _who(request, root)
+    if who is None:
+        return {"routines": []}
+    if not who.is_member:
+        return _listing(lambda: {"routines": views.routines(root)})
+    if not _member_may(request, root, who, "roles.manage_routines"):
+        return {"routines": []}
+
+    def team():
+        from src.workflow.staff.routines import Routines
+        ids = {row["id"] for row in Routines(root).list() if row.get("initiator") and not row["retired"]}
+        # 接手只给所有者；能管的就是这些，按钮跟 canManage 走。
+        return {"routines": [{**row, "canManage": True, "canTakeOver": False}
+                             for row in views.routines(root) if row["id"] in ids]}
+    return _listing(team)
 
 
 def _routine_actor(request: Request, root: str, routine_id: str, *, read: bool = False):

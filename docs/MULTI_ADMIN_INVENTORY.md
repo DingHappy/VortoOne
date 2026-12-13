@@ -120,7 +120,7 @@
 
 第 2 步第 5 批。
 
-> **5a 已做（例行工作）**：`resources.py:_routine_actor` 统一判断。持有「管理例行工作」的成员能看运行记录、立即运行、停止、启停、删除、管 webhook，但只限成员建的例行工作（带 `initiator`，每次运行仍按创建者自己的权限核对）；所有者自己的例行工作按所有者的权限跑，对其他人回 `routine.owner_only`。这些写操作记进团队审计（`routine.started/stopped/updated/deleted`）。`create_routine`、`duplicate_routine` 产出的是所有者自己的例行工作，成员走原有的 `POST …/routines/proposals`，不改。批准提议（`routine_proposal_reviews`、`decide_routine_proposal`）和接手（`_routine_takeover`）走内核「只有主人写入路由」的规矩，留到第 6 批。Desktop 里给管理者的团队例行工作列表下一个 PR 补；agent 管理（`agents.py`、`chat.py` 的运行与汇报线、`import_skill`）是 5b。
+> **5a 已做（例行工作）**：`resources.py:_routine_actor` 统一判断。持有「管理例行工作」的成员能看运行记录、立即运行、停止、启停、删除、管 webhook，但只限成员建的例行工作（带 `initiator`，每次运行仍按创建者自己的权限核对）；所有者自己的例行工作按所有者的权限跑，对其他人回 `routine.owner_only`。这些写操作记进团队审计（`routine.started/stopped/updated/deleted`）。`create_routine`、`duplicate_routine` 产出的是所有者自己的例行工作，成员走原有的 `POST …/routines/proposals`，不改。批准提议（`routine_proposal_reviews`、`decide_routine_proposal`）和接手（`_routine_takeover`）走内核「只有主人写入路由」的规矩，留到第 6 批。`GET …/routines` 对管理者只列成员建的那些（`canManage` 为真、`canTakeOver` 为假），Desktop 在「我的提议」页加了「团队的例行工作」入口，改内容、复制只给所有者；agent 管理（`agents.py`、`chat.py` 的运行与汇报线、`import_skill`）是 5b。
 
 > **5b 已做（agent 管理）**：持有「管理所有 agent」的成员改分工表里**他看得到的**团队 agent 和频道的卡（`_team_card_refusal`、`_team_cards_view` 的 `editableKinds`），在他名册里的团队 agent 之间设汇报关系（`set_agent_lines`）；人的角色卡由所有者写（ADR-038），所有者的主助理不在成员名册里，两者都回 `team_card.owner_only` / `agent_lines.owner_only`。写操作记进团队审计（`agent.role_card_updated/removed`、`agent.reports_to_changed`）。按「所有者看得到全部」（V 类）不开放：`agent_brain`（只有主助理能在这里选模型）、`active_runs` / `task_manager` / `task_manager_steps`（全家的运行里有所有者私聊）、`stop_reason`（停别人的运行）、`import_skill`（个人技能只给主助理）。
 
