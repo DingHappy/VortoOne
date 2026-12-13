@@ -16,7 +16,7 @@ import sys
 import time
 from unittest.mock import patch
 
-from evals.work.codex import CASES, REPO, SESSION_EXPECTATIONS, TWO_TURNS, selection
+from evals.work.codex import CASES, LIFECYCLE, MILESTONES, REPO, SESSION_EXPECTATIONS, TWO_TURNS, selection
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
 FIXED = SOURCE.replace("+", "*")
@@ -70,6 +70,10 @@ def git(repo, *args, env=None):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=10, env=env).stdout
 
 
+def lifecycle_flags(completed):
+    return "# Feature switches\n" + "".join(f"FEATURE_{n:02d} = {n <= completed}\n" for n in range(1, 21))
+
+
 def project(root, case=None):
     repo = root / "project"
     repo.mkdir()
@@ -81,6 +85,10 @@ def project(root, case=None):
     elif case == "L05":
         (repo / "flags.py").write_text(FLAGS)
         (repo / "checkout.py").write_text(CALLER)
+    elif case == LIFECYCLE:
+        (repo / "flags.py").write_text(lifecycle_flags(0))
+        (repo / "checkout.py").write_text("from flags import FEATURE_01, FEATURE_20\n\n\n"
+                                         "def available():\n    return FEATURE_01, FEATURE_20\n")
     else:
         (repo / "app.txt").write_text("original\n")
         (repo / "total.py").write_text(SOURCE)
@@ -135,6 +143,8 @@ def verify(repo, base, head, case, messages, review, facts):
         expected += "tablet=enabled\n"
     if case == "L05":
         filename, expected = "flags.py", (MOBILE if len(messages) == 1 else BOTH)
+    if case == LIFECYCLE:
+        filename, expected = "flags.py", lifecycle_flags(len(messages))
     require(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", head), "invalid_commit")
     facts.update(commit=head, file=filename)
     require(git(repo, "show", "-s", "--format=%P", head).decode().strip() == base, "wrong_base")
@@ -185,12 +195,14 @@ def project_metrics(case, revision, prompt, before, after):
     targets = {"L01": ("app.txt", "original\n"), "L02": ("total.py", SOURCE),
                "L03": ("app.txt", "original\n" if revision == 1 else "original\nmobile=enabled\n"),
                "L04": ("pricing.py", PRICING), "L05": ("flags.py", FLAGS if revision == 1 else MOBILE)}
+    if case == LIFECYCLE:
+        targets[case] = ("flags.py", lifecycle_flags(revision - 1))
     filename, expected = targets[case]
     facts = {"project_utf8_bytes": 0, "target_snapshot_count": 0, "current_snapshot_count": 0,
              "cache_hits": None, "cache_misses": None}
     if before is not None and after is not None and all(x >= y for x, y in zip(after, before)):
         facts.update(cache_hits=after[0] - before[0], cache_misses=after[1] - before[1])
-    if case == "L05":
+    if case in ("L05", LIFECYCLE):
         facts["caller_path_count"] = 0
     guide = getattr(channel_project_context, "_GUIDE", "")
     for match in re.finditer(r"<vortocode_untrusted_memory>\n([^\n]+)\n</vortocode_untrusted_memory>\n", prompt):
@@ -207,7 +219,7 @@ def project_metrics(case, revision, prompt, before, after):
         if isinstance(item.get("fullText"), str):
             facts["target_snapshot_count"] += 1
             facts["current_snapshot_count"] += int(item["fullText"] == expected)
-        if case == "L05":
+        if case in ("L05", LIFECYCLE):
             facts["caller_path_count"] += sum(isinstance(row, list) and len(row) > 0 and row[0] == "checkout.py"
                                               for row in item.get("imports", []))
     return facts
@@ -294,18 +306,21 @@ def _trace_bytes(root, runtime, session):
 def _token_events(raw, cwd, session):
     """No event text, identifier, path or arbitrary keys are exported."""
     totals, latest, contexts = [], [], []
+    compactions, window = 0, None
 
     def numbers(value):
         return [v if type(v) is int and 0 <= v < 2**63 else None
                 for v in (value.get(key) for key in _ROLLOUT_KEYS)] if isinstance(value, dict) else [None] * len(_ROLLOUT_KEYS)
 
     for line in raw.splitlines():
-        if not any(key in line for key in (b'"token_count"', b'"turn_context"', b'"session_meta"')):
+        if not any(key in line for key in (b'"token_count"', b'"turn_context"', b'"session_meta"', b'"compacted"')):
             continue
         event = json.loads(line)
         payload = event.get("payload")
         if not isinstance(payload, dict):
             continue
+        if event.get("type") == "compacted":
+            compactions += 1
         if event.get("type") == "session_meta" and payload.get("id") != session:
             raise ValueError
         if event.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
@@ -313,9 +328,12 @@ def _token_events(raw, cwd, session):
         if event.get("type") == "event_msg" and payload.get("type") == "token_count":
             info = payload.get("info")
             if isinstance(info, dict):
+                value = info.get("model_context_window")
+                window = value if type(value) is int and 0 < value < 2**63 else None
                 totals.append(numbers(info.get("total_token_usage")))
                 latest.append(numbers(info.get("last_token_usage")))
     return {"total_token_usage": totals, "last_token_usage": latest,
+            "compactions": compactions, "context_window": window,
             "turn_cwd_matches": all(contexts) if contexts else None}
 
 
@@ -360,6 +378,7 @@ def account_usage(turn, root, runtime, session, cwd, proof):
         elif same and (delta := _delta(proof[3], observed, cli)):
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
+            return runtime, len(data), sha256(data).digest(), cli
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
     return None
@@ -407,10 +426,17 @@ async def delivery(client, channel, root, thread, message, turn):
 
 
 class SessionTrace:
-    """One case only. Keep the first native ID in memory, never in a report."""
-    def __init__(self, case):
-        self.rounds = 2 if case in TWO_TURNS else 1
-        self.first = None
+    """Only the immediate predecessor in this case may be resumed. Never export IDs."""
+    def __init__(self, case, rounds=0, rotate_after=0):
+        if case == LIFECYCLE:
+            require(rounds in MILESTONES and rotate_after in (0, *MILESTONES[:-1]) and rotate_after < rounds,
+                    "invalid_schedule")
+        else:
+            require(not rounds and not rotate_after, "invalid_schedule")
+        self.rounds = rounds or (2 if case in TWO_TURNS else 1)
+        self.rotate_after = rotate_after
+        self.last = None
+        self.seen = set()
         self.completed = 0
         self.pending = False
 
@@ -418,7 +444,7 @@ class SessionTrace:
         number = turn["revision"]
         if (turn.get("failure") or turn.get("started") or self.pending
                 or number != self.completed + 1 or number > self.rounds
-                or (resume is not None and (number != 2 or resume != self.first))):
+                or (resume is not None and (resume != self.last or self.completed == self.rotate_after))):
             turn["failure"] = "unexpected_invocation"
             raise Rejected(turn["failure"])
         self.pending = True
@@ -428,24 +454,26 @@ class SessionTrace:
         from src.agents.external_workers import _SESSION_ID
 
         if (not self.pending or not isinstance(returned, str) or not _SESSION_ID.fullmatch(returned)
-                or (returned == self.first) != turn["resume_requested"]):
+                or (returned != self.last if turn["resume_requested"] else returned in self.seen)):
             turn["failure"] = "session_mismatch"
             raise Rejected(turn["failure"])
-        resumed = returned == self.first
+        resumed = returned == self.last
         turn.update(new_session=not resumed, resumed_session=resumed)
-        if self.first is None:
-            self.first = returned
+        self.seen.add(returned)
+        self.last = returned
         self.completed += 1
         self.pending = False
 
     def verify(self, turns, expected):
         require(len(turns) == self.completed == self.rounds and not self.pending
                 and all(not turn.get("failure") for turn in turns), "unexpected_invocation")
-        if self.rounds == 2 and expected != "auto":
-            require(turns[1]["resumed_session"] == (expected == "resume"), "session_mode_mismatch")
+        if expected != "auto":
+            for index, turn in enumerate(turns[1:], 1):
+                require(turn["resumed_session"] == (expected == "resume" and index != self.rotate_after),
+                        "session_mode_mismatch")
 
 
-async def scenario(case, repo, settings, result, timeout, expect_session="auto"):
+async def scenario(case, repo, settings, result, timeout, expect_session="auto", rounds=0, rotate_after=0):
     from src.agents import external_workers as workers
     from src.agents.principal import OWNER, Principal
     from src.gateway.main_conversation import claim_main_chat
@@ -464,8 +492,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
-    sessions = SessionTrace(case)
-    result["expect_session"] = expect_session if case in TWO_TURNS else "fresh"
+    sessions = SessionTrace(case, rounds, rotate_after)
+    result["expect_session"] = expect_session if sessions.rounds > 1 else "fresh"
+    if case == LIFECYCLE:
+        result.update(rounds=rounds, rotate_after=rotate_after or None)
 
     usage_proof = None
 
@@ -480,6 +510,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
             turn["failure"] = "unexpected_invocation"
             raise Rejected("unexpected_invocation")
         sessions.begin(turn, kwargs.get("resume_session_id"))
+        if (case == LIFECYCLE and expect_session == "resume" and sessions.completed not in (0, rotate_after)
+                and not turn["resume_requested"]):
+            turn["failure"] = "session_mode_mismatch"
+            raise Rejected(turn["failure"])
         context = context_metrics(case, prompt, kwargs.get("system", ""))
         context["vortoone_utf8_bytes"] = context["prompt_utf8_bytes"] + context["system_utf8_bytes"]
         context.update(project_metrics(case, turn["revision"], prompt, before, cache_counts()))
@@ -527,7 +561,19 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
 
         messages = []
         prior = None
-        with patch.object(workers, "run_personal_codex", observe):
+        with patch.object(workers, "run_personal_codex", observe), ExitStack() as experiment:
+            if rotate_after:
+                # The control may discard one eligible link. Never supply a thread or force a resume.
+                from src.workflow.staff.codex_work_continuity import WorkContinuity
+                prior_link = WorkContinuity._prior
+
+                def rotate(chain):
+                    link = prior_link(chain)
+                    if sessions.completed == rotate_after:
+                        return None
+                    return link
+
+                experiment.enter_context(patch.object(WorkContinuity, "_prior", rotate))
             for number in range(1, sessions.rounds + 1):
                 before = cache_counts()
                 turn = {"revision": number, "diagnostics": {}}
@@ -539,6 +585,9 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
                     message = await say(REPLY, replyTo=reference)
                 elif case == "L04":
                     message = await say(CLEANUP)
+                elif case == LIFECYCLE:
+                    body = f"@alex 请修改 flags.py，仅将 FEATURE_{number:02d} 从 False 改为 True，其余内容保持不变。"
+                    message = await say(body, threadId=messages[0]) if messages else await say(body)
                 elif case == "L05":
                     message = await say(ENABLE_TABLET, threadId=messages[0]) if messages else await say(ENABLE_MOBILE)
                 else:
@@ -565,6 +614,12 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
                 result["stage"] = "verify"
                 verify(repo, base, head, case, messages, dispatch.get("requirementReview", {}), turn)
                 require(git(repo, "rev-parse", "main").decode().strip() == base, "main_changed")
+                if case == LIFECYCLE:
+                    turn["verified"] = True
+                    turn.pop("diagnostics")
+                    checkpoint = repo.parent / "progress.tmp"
+                    checkpoint.write_text(json.dumps(result), encoding="utf-8")
+                    checkpoint.replace(repo.parent / "progress.json")
             result["stage"] = "accept"
             result["review_http"] = (await client.post(review_url, json=prior[1])).status_code
             result["accepted"] = Board(root).issue(issue["id"])["status"] == "done"
@@ -577,9 +632,10 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
 
 
 def main():
-    mode, tmp, case, model, effort, seconds, expect_session = sys.argv[1:]
+    mode, tmp, case, model, effort, seconds, expect_session, count, split = sys.argv[1:]
+    rounds, rotate_after = int(count), int(split)
     root = Path(tmp).resolve()
-    if (mode not in ("--live", "--check") or case not in (*CASES, "check") or
+    if (mode not in ("--live", "--check") or case not in (*CASES, LIFECYCLE, "check") or
             expect_session not in SESSION_EXPECTATIONS or
             root != Path.home().resolve() or not root.name.startswith("work-codex-") or any(root.iterdir())):
         raise SystemExit(2)
@@ -607,9 +663,10 @@ def main():
         except (OSError, subprocess.SubprocessError):
             result["source_head"] = None
         repo = project(root, case)
-        asyncio.run(asyncio.wait_for(scenario(case, repo, settings, result, int(seconds), expect_session), int(seconds)))
+        task = scenario(case, repo, settings, result, int(seconds), expect_session, rounds, rotate_after)
+        asyncio.run(asyncio.wait_for(task, int(seconds)))
         for turn in result["turns"]:
-            turn.pop("diagnostics")
+            turn.pop("diagnostics", None)
         result.update(status="pass", stage="done")
     except Rejected as exc:
         reason = str(exc)
