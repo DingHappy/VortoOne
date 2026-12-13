@@ -49,8 +49,8 @@ def test_the_roles_page_learns_which_keys_are_not_enforced_yet(home):
     """ADR-039 决定 9：界面只承诺服务端兑现得了的，没接上的权限项由服务端点名。"""
     body = home["client"].get(f"{home['base']}/roles").json()
     assert "manage_billing" in body["notEnforced"] and "approve_actions" not in body["notEnforced"]
-    assert body["partlyEnforced"] == ["approve_actions", "configure", "manage_connectors", "manage_credentials",
-                                      "manage_routines"]
+    assert body["partlyEnforced"] == ["approve_actions", "configure", "manage_channels", "manage_connectors",
+                                      "manage_credentials", "manage_routines"]
     for enforced in ("review_memory", "invite_people", "view_usage", "view_audit"):     # 第 2 步第 2、3 批接上了
         assert enforced not in body["notEnforced"], enforced
 
