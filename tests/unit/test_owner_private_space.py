@@ -14,7 +14,7 @@ from src.utils import state_dir as state_dir_module
 from src.utils.state_dir import state_dir
 from src.workflow import home_move, owner_private_space as space
 from src.workflow.owner_private_space import (
-    MACHINE, MIXED, OWNER, ROWS, SPLIT, TEAM, PrivateSpaceError, classify, classify_entry, export_owner_space,
+    CREDENTIAL, MACHINE, MIXED, OWNER, ROWS, SPLIT, TEAM, PrivateSpaceError, classify, classify_entry, export_owner_space,
     inventory,
 )
 
@@ -36,7 +36,7 @@ def _home(tmp_path):
     (state / "memory" / "repo.md").write_text("主助理记住的事")
     (state / "sessions.db").write_bytes(b"sqlite")
     (state / "board.sqlite3").write_bytes(b"team board")
-    (state / "audit.log").write_text("团队审计和所有者的操作记在一起")
+    (state / "audit.log").write_text("审计：团队的和所有者的操作，留存不删")
     (state / "mobile-devices").mkdir()
     (state / "mobile-devices" / "key").write_text("secret")
     (state / "runtime.lock").write_text("")
@@ -67,8 +67,8 @@ def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
     (state / "something-new.json").write_text("{}")
     found = inventory(str(tmp_path))
     assert found[OWNER] == ["memory", "sessions.db", "web_sessions"]
-    assert found[TEAM] == ["board.sqlite3"]
-    assert found[MIXED] == ["audit.log"]
+    assert found[TEAM] == ["audit.log", "board.sqlite3"]
+    assert found[MIXED] == []
     assert found[MACHINE] == ["mobile-devices", "runtime.lock"]
     assert found["unclassified"] == ["something-new.json"]
 
@@ -86,7 +86,7 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
         manifest = json.loads(archive.extractfile("manifest.json").read())
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
     assert manifest["included"] == ["memory", "sessions.db", "web_sessions"]
-    assert manifest["not_included"]["mixed"] == ["audit.log"] and manifest["not_included"]["unclassified"] == []
+    assert manifest["not_included"]["mixed"] == [] and manifest["not_included"]["unclassified"] == []
     assert manifest["person_dms"] == {"conversations": 0, "messages": 0, "attachments": 0}
     assert result["files"] == 3 and result["path"] == str(out)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before   # 家里一样不改
@@ -151,7 +151,7 @@ def test_leftovers_of_retired_features_and_the_owners_dismissals_go_with_the_own
     for name in ("followups.json", "review_threads.json", "web_advanced_agents.json", "decisions.json",
                  "teams/old.json", "states/old.json", "task_scans/old.json"):
         assert f".vortoone/{name}" in names
-    assert inventory(str(tmp_path))[MIXED] == ["audit.log"]
+    assert inventory(str(tmp_path))[MIXED] == []
 
 
 def test_the_owners_session_events_and_notices_go_with_him_and_machine_logs_stay(tmp_path):
@@ -173,7 +173,7 @@ def test_the_owners_session_events_and_notices_go_with_him_and_machine_logs_stay
     assert sorted(name for name in names if name.startswith(".vortoone/logs/")) == [
         ".vortoone/logs/decision_shadow.jsonl", ".vortoone/logs/notice_feedback.json",
         ".vortoone/logs/notices.jsonl", ".vortoone/logs/undelivered.jsonl"]
-    assert manifest["not_included"]["mixed"] == ["audit.log"]
+    assert manifest["not_included"]["mixed"] == []
     assert manifest["not_included"]["unclassified"] == ["logs/server.out"]
     found = inventory(str(tmp_path))
     assert "logs/memory_metrics.json" in found[MACHINE] and "logs/notices.jsonl" in found[OWNER]
@@ -192,7 +192,7 @@ def test_a_linked_logs_folder_is_not_followed(tmp_path):
     assert inventory(str(tmp_path))["unclassified"] == ["logs"]
 
 
-def test_the_owners_drive_goes_with_him_and_agent_artifacts_hold_the_handover(tmp_path):
+def test_the_owners_drive_and_the_agent_artifacts_only_he_can_list_go_with_him(tmp_path):
     state = _home(tmp_path)
     for name in ("desktop-artifacts", "desktop-artifact-trash", "artifacts"):
         (state / name / "a1").mkdir(parents=True)
@@ -202,8 +202,8 @@ def test_the_owners_drive_goes_with_him_and_agent_artifacts_hold_the_handover(tm
     names = _names(out)
     assert ".vortoone/desktop-artifacts/a1/meta.json" in names
     assert ".vortoone/desktop-artifact-trash/a1/meta.json" in names
-    assert not any(name.startswith(".vortoone/artifacts/") for name in names)
-    assert manifest["not_included"]["mixed"] == ["artifacts", "audit.log"]
+    assert ".vortoone/artifacts/a1/meta.json" in names
+    assert manifest["not_included"]["mixed"] == []
 
 
 # 代码会写、但不在状态目录忽略清单里的项（第 3 步第 12 个 PR 补上）。以后再加新项，运行时会归「未归类」
@@ -214,7 +214,7 @@ WRITTEN_ELSEWHERE = {
     "person-mentions.disabled": TEAM, "person-mention-drafts.disabled": TEAM, "person-mention-proxy.disabled": TEAM,
     "android-control": MACHINE, "channel-locks": MACHINE, "mobile-v2": MACHINE, "model_credentials.json": MACHINE,
     "resident_projects.json": MACHINE, "usage": MACHINE,
-    "browser-profile": MIXED, "website-connections": MIXED, "connectors": MIXED, "im_inbox": MIXED,
+    "browser-profile": CREDENTIAL, "website-connections": CREDENTIAL, "connectors": CREDENTIAL, "im_inbox": OWNER,
 }
 
 
@@ -231,9 +231,9 @@ def test_the_assistants_goals_and_patrols_go_with_the_owner_and_relay_duty_stays
     out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
     manifest = export_owner_space(str(tmp_path), str(out))
     names = _names(out)
-    assert ".vortoone/goals/g1.json" in names and ".vortoone/dispatches/watch.json" in names
-    assert not any(name.startswith((".vortoone/duty/", ".vortoone/runs/")) for name in names)
-    assert classify("duty") == MACHINE and manifest["not_included"]["mixed"] == ["audit.log", "runs"]
+    assert {".vortoone/goals/g1.json", ".vortoone/dispatches/watch.json", ".vortoone/runs/run-1.json"} <= set(names)
+    assert not any(name.startswith(".vortoone/duty/") for name in names)
+    assert classify("duty") == MACHINE and manifest["not_included"]["mixed"] == []
 
 
 # 跑全量单元测试时状态目录里真实出现、原先清单里没有的项（第 3 步第 14 个 PR 补上）。
@@ -243,7 +243,7 @@ SEEN_IN_TESTS = {
     "home_context.md": TEAM, "team_memory.json": TEAM,
     "app-turn-receipts.sqlite3": MACHINE, "model.env": MACHINE, "model_prices.json": MACHINE,
     "models_dev_prices.json": MACHINE,
-    "assistant.json": ROWS, "custom_connectors.json": MIXED, "assistants.yaml": MACHINE,
+    "assistant.json": ROWS, "custom_connectors.json": TEAM, "assistants.yaml": MACHINE,
 }
 
 
@@ -308,7 +308,7 @@ def test_the_owners_routines_and_claude_code_sessions_leave_row_by_row(tmp_path)
     assert manifest["not_included"]["cli_sessions_unsure"] == ["staff/cli_sessions.json#agent-1",
                                                                "staff/cli_sessions.json#no-separator"]
     assert ".vortoone/staff/routines.json" not in _names(out)
-    assert classify_entry("staff", "routines.json") == ROWS and classify_entry("staff", "proposals.json") == MIXED
+    assert classify_entry("staff", "routines.json") == ROWS and classify_entry("staff", "proposals.json") == TEAM
 
 
 def test_unreadable_or_linked_staff_rows_are_not_guessed(tmp_path):
@@ -409,3 +409,32 @@ def test_an_unreadable_or_linked_assistant_file_is_not_guessed(tmp_path):
     (state / "assistant.json").symlink_to(tmp_path / "elsewhere.json")
     with pytest.raises(PrivateSpaceError):
         space.owner_assistant(state)
+
+
+
+# 原先拆不开的项，按规则定下来（第 3 步第 20 个 PR）。
+SETTLED_BY_RULE = {
+    "artifacts": OWNER, "artifact-trash": OWNER, "runs": OWNER, "im_inbox": OWNER, "projects": OWNER,
+    "audit.log": TEAM, "audit-archive": TEAM, "custom_connectors.json": TEAM,
+    "browser-profile": CREDENTIAL, "website-connections": CREDENTIAL, "connectors": CREDENTIAL,
+}
+
+
+def test_what_could_not_be_split_is_settled_by_rule_and_nothing_is_left_mixed():
+    assert {name: classify(name) for name in SETTLED_BY_RULE} == SETTLED_BY_RULE
+    assert classify_entry("staff", "proposals.json") == TEAM
+    assert [name for name, (kind, _) in space.CATALOG.items() if kind == MIXED] == []
+    assert [name for table in space.SPLITS.values() for name, (kind, _) in table.items() if kind == MIXED] == []
+
+
+def test_login_state_and_tokens_are_neither_exported_nor_handed_on(tmp_path):
+    state = _home(tmp_path)
+    for name in ("browser-profile", "connectors"):
+        (state / name).mkdir()
+        (state / name / "secret").write_text("某个人的登录态")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    assert not any(name.startswith((".vortoone/browser-profile/", ".vortoone/connectors/")) for name in _names(out))
+    assert inventory(str(tmp_path))[CREDENTIAL] == ["browser-profile", "connectors"]
+    assert manifest["not_included"]["credentials_revoked_at_handover"] == ["browser-profile", "connectors"]
+    assert manifest["not_included"]["mixed"] == []
