@@ -13,10 +13,10 @@ import pytest
 from src.utils.state_dir import state_dir
 from src.workflow import owner_private_space as space
 from src.workflow.owner_private_space import (
-    MACHINE, MIXED, MEMBERS, OWNER, ROWS, TEAM, PrivateSpaceError, classify_member_entry, export_owner_space, inventory,
+    MACHINE, MIXED, MEMBERS, OWNER, ROWS, TEAM, PrivateSpaceError, classify_member_entry, clear_owner_space, export_owner_space, inventory,
 )
 from src.workflow.members.channel_attachments import ChannelAttachments
-from tests.unit.test_app_person_dms import _open, _send
+from tests.unit.test_app_person_dms import _open, _path, _send
 from tests.unit.test_member_agents import _join, home  # noqa: F401  (夹具)
 
 
@@ -145,3 +145,24 @@ def test_a_linked_attachment_folder_stops_the_export(home, tmp_path):
     folder.symlink_to(tmp_path / "elsewhere")
     with pytest.raises(PrivateSpaceError, match="链接"):
         export_owner_space(home["root"], home["root"] + "-owner.tar.gz")
+
+
+def test_clearing_removes_the_owners_dms_and_their_attachments_and_keeps_the_members(home):
+    owner, root = home["owner"], home["root"]
+    first, second = _join(home, "first@example.test", "First"), _join(home, "second@example.test", "Second")
+    with_owner = _open(home, first, owner.get("/api/app/me").json()["user"]["id"])
+    _send(home, first, with_owner, "给所有者的私信")
+    between = _open(home, first, second.member_id)
+    _send(home, first, between, "成员之间的私信")
+    mine = _attach(root, with_owner, "私信里给所有者的附件")
+    theirs = _attach(root, between, "成员之间私信的附件")
+
+    result = clear_owner_space(root)
+    assert result["rows"]["person_dms"] == 1 and result["rows"]["attachments"] == 1
+    assert space.owner_person_dms(state_dir(root)) == []
+    folder = state_dir(root) / "members" / "channel_attachments"
+    assert not (folder / f"{mine}.bin").exists() and (folder / f"{theirs}.bin").exists()
+    index = json.loads((folder / "index.json").read_text())["items"]
+    assert mine not in index and theirs in index
+    shown = first.get(_path(home, between, "messages"))
+    assert shown.status_code == 200 and "成员之间的私信" in shown.text

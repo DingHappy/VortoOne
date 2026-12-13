@@ -12,7 +12,7 @@ import pytest
 from src.utils.state_dir import state_dir
 from src.workflow import owner_private_space as space
 from src.workflow.owner_private_space import (
-    ROWS, PrivateSpaceError, classify, export_owner_space, owner_calendar, owner_preferences,
+    ROWS, PrivateSpaceError, classify, clear_owner_space, export_owner_space, owner_calendar, owner_preferences,
 )
 from tests.unit.test_app_profile_avatar import _upload
 from tests.unit.test_member_login import _join, home  # noqa: F401  (夹具)
@@ -90,3 +90,18 @@ def test_a_linked_avatar_folder_stops_the_export(home, tmp_path):
     folder.symlink_to(tmp_path / "elsewhere")
     with pytest.raises(PrivateSpaceError, match="链接"):
         export_owner_space(home["root"], home["root"] + "-owner.tar.gz")
+
+
+def test_clearing_removes_the_owners_calendar_avatar_and_preferences_and_keeps_the_members(home):
+    owner_id, member_id = _everyone_sets_up(home)
+    root = home["root"]
+    state = state_dir(root)
+    result = clear_owner_space(root)
+    assert result["rows"]["calendar_events"] == 1 and result["rows"]["preferences"] == 2
+    assert owner_calendar(state)["events"] == [] and owner_calendar(state)["stays"] == 1
+    assert not (state / "profile-avatars" / f"{owner_id}.image").exists()
+    assert (state / "profile-avatars" / f"{member_id}.image").exists()
+    prefs = json.loads((state / "app_prefs.json").read_text())
+    assert owner_id not in prefs["people"] and member_id in prefs["people"]
+    assert prefs["handleOwners"] == {"ana": member_id}
+    assert owner_preferences(state, owner_id) == {"person": None, "handles": [], "unsure": []}

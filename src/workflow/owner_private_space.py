@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import tarfile
 import time
@@ -838,3 +839,180 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     except (OSError, ValueError) as error:
         raise PrivateSpaceError("导出失败") from error
     return {**manifest, "path": str(target)}
+
+
+# ── 清除（第 6 节第 5 项的第一部分）──────────────────────────────────────────────
+
+def _unsure(root: str, state: Path) -> List[str]:
+    """拆分时认不出的项。有一项，清除就不动手：认不出的不能当成「不是所有者的」留下，也不能当成「是」删掉。"""
+    present = inventory(root)
+    found = list(present[MIXED]) + list(present["unclassified"])
+    found += owner_tasks(state)["unsure"] + owner_voice(state)["unsure"]
+    owner_id = workspace_owner_id(root)
+    found += owner_avatar(state, owner_id)["unsure"] + owner_preferences(state, owner_id)["unsure"]
+    found += owner_context_proposals(state)["unsure"] + owner_calendar(state)["unsure"]
+    found += owner_routines(state)["unsure"] + owner_cli_sessions(state)["unsure"] + owner_assistant(state)["unsure"]
+    try:
+        channels = {talk["channel"] for talk in owner_person_dms(state)}
+    except sqlite3.Error:
+        return found + ["members/channel-messages.sqlite3"]
+    return found + owner_dm_attachments(state, channels)["unsure"]
+
+
+def _whole_entries(state: Path) -> List[str]:
+    """整项要删的：所有者的、凭据。拆开目录下面的所有者项写成 ``logs/notices.jsonl``。"""
+    names = [n for n, (kind, _) in CATALOG.items() if kind in (OWNER, CREDENTIAL)]
+    names += [f"{parent}/{n}" for parent, entries in SPLITS.items() for n, (kind, _) in entries.items() if kind == OWNER]
+    return sorted(name for name in names if os.path.lexists(state / name))
+
+
+def _inside(state: Path, path: Path) -> bool:
+    """路径的每一级上层都在家里、都不是链接（链接本身可以删，删的是链接不是它指向的东西）。"""
+    relative = path.relative_to(state)
+    return all(not (state / parent).is_symlink() for parent in relative.parents if str(parent) != ".")
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
+
+
+def _clear(root: str) -> Dict[str, Any]:
+    state = state_dir(root)
+    if not state.is_dir() or state.is_symlink():
+        raise PrivateSpaceError("这里还没有家")
+    unsure = _unsure(root, state)
+    if unsure:
+        raise PrivateSpaceError("还有认不出归谁的项，不清除：" + "、".join(unsure[:10]))
+    entries = _whole_entries(state)
+    tasks = owner_tasks(state)
+    rows = tasks["files"] + owner_voice(state)["files"] + owner_avatar(state, workspace_owner_id(root))["files"]
+    rows += _owner_inbox_files(state)
+    targets = [state / name for name in entries] + rows
+    outside = [path.relative_to(state).as_posix() for path in targets if not _inside(state, path)]
+    if outside:
+        raise PrivateSpaceError("要删的东西有一层是链接，确定不了删的是家里的：" + "、".join(outside[:10]))
+    rows_cleared = _clear_rows(root, state)
+    for path in targets:
+        if os.path.lexists(path):
+            _remove(path)
+    outputs = state / "tasks" / "outputs"
+    for path in tasks["records"]:
+        folder = outputs / path.name[:-5]
+        if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
+            folder.rmdir()
+    return {"entries": entries, "files": len(rows), "rows": rows_cleared}
+
+
+def _rewrite_json(path: Path, value: Any) -> None:
+    """原地换掉一个 JSON 文件：同目录临时文件写好再替换，权限不变。"""
+    mode = path.stat().st_mode & 0o777
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.clear.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=1)
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _clear_rows(root: str, state: Path) -> Dict[str, int]:
+    """共用文件里所有者的那几条删掉，别人的原样留下。前面已经确认过没有拿不准的。"""
+    owner_id = workspace_owner_id(root)
+    cleared: Dict[str, int] = {}
+
+    channels = sorted({talk["channel"] for talk in owner_person_dms(state)})
+    attachments = owner_dm_attachments(state, set(channels))
+    if channels:
+        with closing(sqlite3.connect(state / "members" / "channel-messages.sqlite3")) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")       # 表情、置顶、共识跟着消息一起删
+            with conn:
+                for channel in channels:
+                    for table in ("messages", "read_markers", "channel_mutes", "person_direct_messages"):
+                        conn.execute(f"DELETE FROM {table} WHERE channel = ?", (channel,))
+    cleared["person_dms"] = len(channels)
+    if attachments["records"]:
+        index = state / "members" / "channel_attachments" / "index.json"
+        value = _load_json(index)
+        for record in attachments["records"]:
+            value["items"].pop(record["id"], None)
+        _rewrite_json(index, value)
+        for path in attachments["files"]:
+            path.unlink()
+    cleared["attachments"] = len(attachments["records"])
+
+    proposals = owner_context_proposals(state)["records"]
+    if proposals:
+        path = state / "members" / "context_proposals.json"
+        value = _load_json(path)
+        value["proposals"] = [item for item in value["proposals"] if item not in proposals]   # 按整条记录比对
+        _rewrite_json(path, value)
+    cleared["context_proposals"] = len(proposals)
+
+    calendar = owner_calendar(state)
+    if calendar["events"] or calendar["exceptions"]:
+        with closing(sqlite3.connect(state / "calendar.sqlite3")) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            with conn:
+                conn.execute("DELETE FROM series_exceptions WHERE principal = ?", (_CALENDAR_OWNER,))
+                conn.execute("DELETE FROM events WHERE principal = ?", (_CALENDAR_OWNER,))
+    cleared["calendar_events"] = len(calendar["events"])
+
+    preferences = owner_preferences(state, owner_id)
+    if preferences["person"] is not None or preferences["handles"]:
+        path = state / "app_prefs.json"
+        value = _load_json(path)
+        value["people"].pop(owner_id, None)
+        for handle in preferences["handles"]:
+            value["handleOwners"].pop(handle, None)
+        _rewrite_json(path, value)
+    cleared["preferences"] = int(preferences["person"] is not None) + len(preferences["handles"])
+
+    routines = owner_routines(state)["records"]
+    if routines:
+        path = state / "staff" / "routines.json"
+        value = _load_json(path)
+        mine = {item["id"] for item in routines}
+        value["routines"] = [item for item in value["routines"] if item.get("id") not in mine]
+        _rewrite_json(path, value)
+    cleared["routines"] = len(routines)
+
+    sessions = owner_cli_sessions(state)["records"]
+    if sessions:
+        path = state / "staff" / "cli_sessions.json"
+        value = _load_json(path)
+        for key in sessions:
+            value.pop(key, None)
+        _rewrite_json(path, value)
+    cleared["cli_sessions"] = len(sessions)
+
+    settings = owner_assistant(state)["settings"]
+    if settings:
+        path = state / "assistant.json"
+        value = _load_json(path)
+        for key in settings:
+            value.pop(key, None)
+        _rewrite_json(path, value)
+    cleared["assistant_settings"] = len(settings)
+    return cleared
+
+
+def clear_owner_space(root: str) -> Dict[str, Any]:
+    """交接时从家里删掉所有者私人的东西和凭据（导出之后）。要先停服务。
+
+    整项删 ``owner`` 与 ``credential`` 两类，再删按条拆出来的所有者文件（任务与交付、任务评审、主助理私聊的语音、
+    头像、收件箱）；``team``、``machine`` 不动。有认不出的项、要删的东西有一层是链接，都不动手。
+    共用文件里所有者的那几条（私信、日程、偏好……）在第二部分删。"""
+    try:
+        with home_maintenance(root, require_stopped=True):
+            return _clear(root)
+    except (HomeIdentityError, HomeMaintenanceError) as error:
+        raise PrivateSpaceError("清除前无法确认服务已停止") from error
