@@ -737,6 +737,10 @@ class StaffService:
             if after is not None:
                 after(current)
         def failed(error):
+            if dispatch.get('mission'):
+                from src.workflow.members.mission_runs import StepStopped
+                if isinstance(error, StepStopped):
+                    return stopped(cancelled=True)
             reason = str(error).strip()[:240]
             if member['engine'] != 'codex' or type(error) is not ValueError or not reason:
                 reason = f'专员执行失败：{type(error).__name__}: {reason}'

@@ -36,6 +36,10 @@ class WrongStatus(ValueError):
     """The mission is not in a state that allows this action."""
 
 
+class StepStopped(WrongStatus):
+    """The current worker observed an explicit stop before the pool cancelled it."""
+
+
 class BadOption(ValueError):
     """The chosen option is not one the agent offered."""
 
@@ -139,9 +143,10 @@ class MissionRuns:
     def require_live_step(self, mission_id, task_id):
         """Recheck on execution and, under the same lock as stop/close, before publishing."""
         step = self.by_task(task_id)
-        if (not step or step["mission_id"] != mission_id or step["finished"] is not None
-                or step["stop_requested"]):
-            raise WrongStatus("这一步已停止或结束，不能继续执行")
+        if not step or step["mission_id"] != mission_id or step["finished"] is not None:
+            raise WrongStatus("这一步已结束，不能继续执行")
+        if step["stop_requested"]:
+            raise StepStopped("这一步已停止，不能继续执行")
 
     def waiting_for_decision(self, mission_id, task_id):
         with self.history.database() as conn:
@@ -222,8 +227,8 @@ class MissionRuns:
                 return
             step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ? AND finished IS NULL",
                                 (task_id,)).fetchone()
-            if step is None:
-                return
+            if step is None or step["stop_requested"]:
+                return  # A stop, close or explicit resume may have already set the mission state.
             conn.execute("UPDATE mission_steps SET stop_requested = 1 WHERE task_id = ?", (task_id,))
             self._pause(conn, step["mission_id"], "stopped")
 

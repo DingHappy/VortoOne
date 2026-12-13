@@ -247,6 +247,7 @@ async def test_stop_before_assignment_or_execution_prevents_worker(mission, monk
         assert not _steps(mission)
     else:
         [task] = _steps(mission)
+        assert task.status == "cancelled"
         grant = TeamGrant(mission.root, mission.channel_id, mission.thread, "helper", mission.agent, task.id)
         assert app_team_tools._handle(grant, "post", {"text": "迟到的消息"})["isError"]
     assert not _agent_replies(mission, mission.owner, mission.thread)
@@ -614,6 +615,40 @@ async def test_a_cancel_nobody_asked_for_is_an_interruption(mission):
     mission.seen.release.set()
 
 
+async def test_channel_cancel_while_worker_rechecks_mission(mission, monkeypatch):
+    """Wake a worker as soon as the stop flag lands, before another event-loop turn."""
+    from src.workflow.members.mission_runs import MissionRuns
+
+    entered, wake = asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    budget = mission.service.wait_for_budget
+    mark = MissionRuns.request_step_stop
+
+    async def gated(*args):
+        entered.set()
+        await wake.wait()
+        await budget(*args)
+
+    def mark_then_wake(store, task_id):
+        mark(store, task_id)
+        loop.call_soon_threadsafe(wake.set)
+
+    monkeypatch.setattr(mission.service, "wait_for_budget", gated)
+    monkeypatch.setattr(MissionRuns, "request_step_stop", mark_then_wake)
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await asyncio.wait_for(entered.wait(), 5)
+        [first] = _steps(mission)
+        url = f"{mission.base}/runs/{first.id}/cancel"
+        response = await owner.post(url)
+        assert response.status_code == 204, response.text
+        await _settled(mission, "paused")
+        assert _steps(mission)[0].status == "cancelled"
+        await _until(lambda: app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled")
+        assert not mission.seen.prompts
+        assert (await owner.post(url)).status_code == 409
+
+
 async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission):
     mission.seen.release = asyncio.Event()
     mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
@@ -626,9 +661,8 @@ async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission)
         assert stopped.status_code == 204, stopped.text
         mission.seen.release.set()
         await _until(lambda: _steps(mission)[0].status == "cancelled")
-        await asyncio.sleep(0.3)
+        await _until(lambda: app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled")
     assert _get(mission)["status"] == "paused" and len(_steps(mission)) == 1
-    assert app_missions.runs(mission.root).by_task(first.id)["outcome"] == "cancelled"
     assert not any("重启" in row["body"] for row in _agent_replies(mission, mission.owner, mission.thread))
 
 

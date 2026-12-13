@@ -1220,7 +1220,6 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
         if not app_staff.owner_proof(request):
             return _error(403, "owner_proof_required", _NEEDS_OWNER)
         try:
-            from src.web import app_missions
             from src.workflow.tasks.tasks import TaskLedger, is_private_managed_codex
             task = TaskLedger(root).load(run_id)
             if is_private_managed_codex(task):
@@ -1238,7 +1237,6 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
                 if not stopped and task.status == "queued":
                     stopped = get_staff_service(root).runner.cancel(run_id)
                 return Response(status_code=204) if stopped else _error(409, "run_finished", "这件事已经不在进行")
-            await asyncio.to_thread(app_missions.runs(root).request_step_stop, run_id)   # Mission 的一步：记下是人要停的
             stopped = app_staff.stop(root, run_id)
         except (ValueError, OSError) as error:
             return _error(409, "staff_unavailable", str(error))
