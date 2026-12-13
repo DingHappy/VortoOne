@@ -155,7 +155,7 @@ MEMBERS: Dict[str, tuple] = {
     "channel-messages.sqlite3": (ROWS, "频道记录是团队的；所有者和成员之间的私信单独导出"),
     "inbox": (ROWS, "收件箱按人一个文件：owner.* 是所有者的，其余是各成员的"),
     "channel_attachments": (ROWS, "附件：所有者和成员之间私信里的单独导出；频道里的、成员之间私信里的留下"),
-    "context_proposals.json": (MIXED, "团队背景提议：所有者发起的和成员发起的记在一起"),
+    "context_proposals.json": (ROWS, "团队背景提议：所有者私聊里提的单独导出；频道里来的、成员发起的留下"),
 }
 
 CATALOG: Dict[str, tuple] = {
@@ -360,6 +360,33 @@ def owner_dm_attachments(state: Path, owner_dms: set) -> Dict[str, Any]:
     return found
 
 
+def owner_context_proposals(state: Path) -> Dict[str, Any]:
+    """团队背景提议逐条归类：所有者私聊里让 agent 提的（没有发起成员，也不是从频道里来的）带走；
+    频道里来的、成员发起的数个数。文件读不了、发起人写坏的列进 ``unsure``。"""
+    path = state / "members" / "context_proposals.json"
+    found: Dict[str, Any] = {"records": [], "stays": 0, "unsure": []}
+    if path.is_symlink() or (state / "members").is_symlink():
+        raise PrivateSpaceError("团队背景提议被换成了链接，不导出")
+    if not path.exists():
+        return found
+    try:
+        proposals = json.loads(path.read_text(encoding="utf-8")).get("proposals")
+    except (OSError, ValueError, AttributeError):
+        proposals = None
+    if not isinstance(proposals, list):
+        found["unsure"].append("members/context_proposals.json")
+        return found
+    for item in proposals:
+        initiator = item.get("initiator") if isinstance(item, dict) else ""
+        if not isinstance(item, dict) or not (initiator is None or is_member_id(initiator)):
+            found["unsure"].append(f"members/context_proposals.json#{item.get('id') if isinstance(item, dict) else '?'}")
+        elif initiator is None and not item.get("source"):
+            found["records"].append(item)
+        else:
+            found["stays"] += 1
+    return found
+
+
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
@@ -414,6 +441,7 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         raise PrivateSpaceError("频道记录读不了，没法导出私信") from error
     attachments = owner_dm_attachments(state, {talk["channel"] for talk in dms})
     files += attachments["files"]
+    proposals = owner_context_proposals(state)
     present = inventory(root)
     manifest = {
         "format": FORMAT, "version": VERSION, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -422,8 +450,10 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         "person_dms": {"conversations": len(dms), "messages": sum(len(talk["messages"]) for talk in dms),
                        "attachments": len(attachments["records"])},
         "tasks": {"owner": len(tasks["records"]), "member": tasks[MEMBER], "team": tasks[TEAM]},
+        "context_proposals": len(proposals["records"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
-                         "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"]},
+                         "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"],
+                         "context_proposals_unsure": proposals["unsure"]},
     }
     try:
         with private_archive(target) as output, tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -436,6 +466,10 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
             info = tarfile.TarInfo("person-dms.json")
             info.size, info.mtime, info.mode = len(talks), int(time.time()), 0o600
             archive.addfile(info, io.BytesIO(talks))
+            data = json.dumps({"proposals": proposals["records"]}, ensure_ascii=False, indent=1).encode("utf-8")
+            info = tarfile.TarInfo("context-proposals.json")
+            info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
+            archive.addfile(info, io.BytesIO(data))
             for path in files:
                 add_regular_file(archive, path, f".vortoone/{PurePosixPath(path.relative_to(state).as_posix())}")
     except FileExistsError as error:
