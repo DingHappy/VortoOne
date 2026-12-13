@@ -345,12 +345,14 @@ class TeamChannels:
             state["channels"][channel_id] = channel
             return self._describe(channel, self._access(state, actor, channel), self._position(state, actor, channel))
 
-    def update(self, actor, channel_id, change):
+    def update(self, actor, channel_id, change, *, member_relay=False):
+        """member_relay：管这个频道的成员能不能开关自动接力，由 web 层判定（经手机桥来的不行，ADR-039 P4）。
+        接力每一步仍按发起人自己的分派与对话权限核对（channel_relays），不借所有者的。"""
         with self.registry._change() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, permission="manage_channels")
             if "autoContinue" in change:
-                if not actor.is_owner or actor.id != self.owner_id:
-                    raise Refused("只有工作区所有者能更改频道自动接力")
+                if not (actor.is_member and member_relay) and actor.id != self.owner_id:
+                    raise Refused("只有所有者和管理这个频道的人能更改频道自动接力")
                 enabled = change["autoContinue"]
                 if type(enabled) is not bool:
                     raise ValueError("频道自动接力设置无效")

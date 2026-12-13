@@ -20,6 +20,7 @@ from src.workflow.members.channels import is_team_channel
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import Damaged, Refused
 from ._common import (
+    _record_admin_action,
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
@@ -357,9 +358,15 @@ async def place_team_channel(org_id: str, channel_id: str, body: _ChannelPlaceme
 
 @router.patch(_ORG + "/channels/{channel_id}", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def update_team_channel(org_id: str, channel_id: str, body: _TeamChannelChange, request: Request):
-    return _team_response(await _team_call(request, org_id, lambda service, actor:
-        service.update(actor, channel_id, body.model_dump(exclude_none=True)) or Response(status_code=204),
+    change = body.model_dump(exclude_none=True)
+    response = _team_response(await _team_call(request, org_id, lambda service, actor: service.update(
+        actor, channel_id, change, member_relay=not app_members.admin_blocked(actor)) or Response(status_code=204),
         channel_id=channel_id))
+    done = not isinstance(response, Response) or 200 <= response.status_code < 300
+    if "autoContinue" in change and done:       # 开关自动接力是管理动作（ADR-039 第 7 批）
+        await asyncio.to_thread(_record_admin_action, request, "chat.manage_channels", "channel.changed",
+                                _ORG + "/channels/{channel_id}")
+    return response
 
 
 @router.get(_ORG + "/channels/{channel_id}/card", member=member_auth.ALLOW_TEAM_CHANNEL)

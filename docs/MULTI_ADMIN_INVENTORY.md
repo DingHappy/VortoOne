@@ -179,18 +179,19 @@
 
 ### A7 频道与 Wiki 管理（8 个函数）
 
-原第 2 步没有列，新增第 7 批。
+原第 2 步没有列，新增第 7 批。第 7 批已做：能撤回、能收紧的按权限项放行；找不回来的和拉 agent 进频道仍归所有者。
+经手机桥来的成员都不认（P4）；成员做的管理动作记团队审计（`channel.changed`、`issue.deleted`、`wiki.changed`）。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
-| `web/app_board.py` | `delete` |  | `chat.manage_channels` | 删看板卡：建卡人或所有者 |
-| `web/routers/app_api/chat.py` | `create_team_channel.create` | POST ORG/channels | `chat.manage_channels` | 把 agent 放进频道（2026-11-22 定：仅所有者拉人） |
-| `web/routers/app_api/chat.py` | `delete_team_channel.delete` | POST ORG/channels/{channel_id}/delete | `chat.manage_channels` | 删频道 |
-| `workflow/members/channels.py` | `TeamChannels.update` |  | `chat.manage_channels` | 频道自动接力 |
-| `workflow/wiki.py` | `Wiki._change` |  | `space.edit_settings` | 移动页面并收紧可见范围 |
-| `workflow/wiki.py` | `Wiki._require_folder_owner` |  | `space.edit_settings` | Wiki 文件夹可见范围；WikiReader 已有 configure 标志 |
-| `workflow/wiki.py` | `Wiki.narrow_audience` |  | `space.edit_settings` |  |
-| `workflow/wiki.py` | `Wiki.purge` |  | `space.edit_settings` | 永久删除页面 |
+| `web/app_board.py` | `delete` |  | `chat.manage_channels` | 第 7 批：建卡人，或管理频道的人删别人建的卡（记审计） |
+| `web/routers/app_api/chat.py` | `create_team_channel.create` | POST ORG/channels | `chat.manage_channels` | 第 7 批：不开放，建频道时直接拉 agent 进来仍只有所有者（2026-11-22 定） |
+| `web/routers/app_api/chat.py` | `delete_team_channel.delete` | POST ORG/channels/{channel_id}/delete | `chat.manage_channels` | 第 7 批：不开放，永久删除找不回来；管理频道的人可以归档 |
+| `workflow/members/channels.py` | `TeamChannels.update` |  | `chat.manage_channels` | 第 7 批：管理这个频道的人能开关自动接力；接力每一步仍按发起人自己的权限核对 |
+| `workflow/wiki.py` | `Wiki._change` |  | `space.edit_settings` | 第 7 批：移动页面并收紧可见范围 |
+| `workflow/wiki.py` | `Wiki._require_folder_owner` |  | `space.edit_settings` | 第 7 批：只能动自己看得到的文件夹，只能收紧，不能借此把自己加进去 |
+| `workflow/wiki.py` | `Wiki.narrow_audience` |  | `space.edit_settings` | 第 7 批：只能收紧，页面要自己看得到 |
+| `workflow/wiki.py` | `Wiki.purge` |  | `space.edit_settings` | 第 7 批：不开放，永久删除找不回来；成员能删进回收站和恢复 |
 
 ### V 所有者看得到全部（10 个函数）
 

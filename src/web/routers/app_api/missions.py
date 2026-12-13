@@ -14,6 +14,7 @@ from src.web import app_board, app_channels, app_members, app_prefs, app_staff, 
 from src.workflow.members.channel_threads import ThreadArchived
 from src.workflow.members.mission_runs import ACT  # 拍板人三类（ADR-038 第 7 步）
 from ._common import (
+    _record_admin_action,
     _via_bridge,
     _NOT_MEMBER,
     _ORG,
@@ -946,7 +947,12 @@ async def review_channel_issue(org_id: str, issue_id: str, body: _ChannelWorkDec
 @router.delete(_ORG + "/issues/{issue_id}", status_code=204, member=member_auth.ALLOW)
 async def delete_issue(org_id: str, issue_id: str, request: Request):
     result = await _board(org_id, request, lambda root, who: app_board.delete(root, who, issue_id), edit=True)
-    return result if isinstance(result, JSONResponse) else Response(status_code=204)
+    if isinstance(result, JSONResponse):
+        return result
+    if result:                                  # 删的是别人的卡：管理动作，记团队审计（ADR-039 第 7 批）
+        await asyncio.to_thread(_record_admin_action, request, "chat.manage_channels", "issue.deleted",
+                                _ORG + "/issues/{issue_id}")
+    return Response(status_code=204)
 
 
 @router.post(_ORG + "/issues/{issue_id}/share", member=member_auth.ALLOW)
