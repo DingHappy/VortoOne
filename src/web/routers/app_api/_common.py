@@ -595,7 +595,7 @@ def _wiki_for(root: str, actor):
             owner_id,
             people,
             "edit_wiki" in keys,
-            "configure" in keys,
+            "configure" in keys and not app_members.admin_blocked(actor),   # 经手机桥来的不认（ADR-039 P4）
             TeamChannels.readable_public_names(state, actor),
             known_roles=known_roles,
             role_members=role_members,

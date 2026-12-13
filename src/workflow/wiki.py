@@ -518,9 +518,17 @@ class Wiki:
         if not self.reader.can_write:
             _fail("forbidden", "没有编辑 Wiki 的权限", status=403)
 
-    def _require_folder_owner(self) -> None:
-        if not self.reader.actor.is_owner:
-            _fail("forbidden", "只有所有者能管理 Wiki 文件夹的可见范围", status=403)
+    def _require_folder_owner(self, folder: str | None = None, rules: dict[str, Any] | None = None) -> None:
+        """所有者；或能管设置的成员（ADR-039 第 7 批），而且看得到这个文件夹——看不到的他不能动，也就不能借此把
+        自己加进去。所有者看得到全部，不用核对。"""
+        if self.reader.actor.is_owner:
+            return
+        if not self.reader.can_manage:
+            _fail("forbidden", "只有所有者和管理设置的成员能管理 Wiki 文件夹的可见范围", status=403)
+        if folder is not None:
+            people = _folder_people(folder, rules or {}, self.reader.role_members)
+            if people is not None and self.reader.actor.id not in people:
+                _fail("not_found", "没有这个 Wiki 文件夹", status=404)
 
     @staticmethod
     def _folder_rules(conn) -> dict[str, dict[str, Any]]:
@@ -575,6 +583,7 @@ class Wiki:
         folder = _folder(folder)
         with self._database() as conn:
             rules = self._folder_rules(conn)
+            self._require_folder_owner(folder, rules)
             self._check_folder(folder, rules, self._all(conn))
             return {"own": self._folder_view(folder, rules) if folder in rules else None,
                     "above": self._folder_view(folder, rules, include_self=False)}
@@ -592,10 +601,11 @@ class Wiki:
 
         with self._database(write=True) as conn:
             rules, pages = self._folder_rules(conn), self._all(conn)
+            self._require_folder_owner(folder, rules)
             self._check_folder(folder, rules, pages)
             people = _expand_acl(audience, self.reader.role_members)
             current = _folder_people(folder, rules, self.reader.role_members)
-            owner = {self.reader.actor.id}
+            owner = {self.reader.owner_id}             # 只豁免所有者（他本来看得到全部）；改的人不能借此把自己加进去
             if current is not None and (people is None or people - owner - current):
                 _fail("wiki_audience_expansion", "此处只能收紧文件夹可见范围", status=409)
             existing_rule = rules.get(folder)
@@ -1016,8 +1026,8 @@ class Wiki:
             after = self.reader.member_readers(page | {"folder": folder}, rules)
             if before is not None and (after is None or after - before):
                 _fail("wiki_audience_expansion", "移动页面会扩大可见范围", status=409)
-            if before != after and not self.reader.actor.is_owner:
-                _fail("forbidden", "只有所有者能移动页面并收紧可见范围", status=403)
+            if before != after and not (self.reader.actor.is_owner or self.reader.can_manage):
+                _fail("forbidden", "只有所有者和管理设置的成员能移动页面并收紧可见范围", status=403)
             page["folder"] = folder
         if "title" in data:
             page["title"] = _title(data["title"])
@@ -1041,8 +1051,9 @@ class Wiki:
             return self._change(conn, page, {attribute: value})
 
     def narrow_audience(self, slug: str, data: dict) -> dict:
-        if not self.reader.actor.is_owner:
-            _fail("forbidden", "只有所有者能更改 Wiki 页面的可见范围", status=403)
+        """所有者，或能管设置的成员（ADR-039 第 7 批）：只能收紧，页面要他看得到（_page 核对）。"""
+        if not (self.reader.actor.is_owner or self.reader.can_manage):
+            _fail("forbidden", "只有所有者和管理设置的成员能更改 Wiki 页面的可见范围", status=403)
         _fields(data, {"audience", "agentIds", "editors", "agentEditorIds"})
         if "audience" not in data:
             _fail("invalid", "必须提供 Wiki 页面的可见范围")
@@ -1065,7 +1076,7 @@ class Wiki:
             previous = page["audience"]
             prev_people = _expand_acl(previous, self.reader.role_members)
             if prev_people is not None:
-                if new_people is None or new_people - {self.reader.actor.id} - prev_people:
+                if new_people is None or new_people - {self.reader.owner_id} - prev_people:
                     _fail("wiki_audience_expansion", "此处只能收紧页面可见范围", status=409)
             changed_aud = audience != previous
             changed_ed = editors != page.get("editors")

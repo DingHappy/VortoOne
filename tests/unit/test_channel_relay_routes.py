@@ -35,20 +35,23 @@ def test_auto_continue_defaults_off_and_persists_across_channel_edits(home):
     assert enabled_since() > marker
 
 
-def test_only_owner_can_change_auto_continue_even_with_channel_management_rights(home):
+def test_channel_managers_change_auto_continue_and_others_cannot(home):
+    """ADR-039 第 7 批：管理这个频道的人也能开关自动接力（接力每一步仍按发起人自己的权限核对）。"""
     owner, manager = home["owner"], _join(home)
+    plain = _join(home, "plain@example.test", "小李")
     registry = MemberRegistry(home["root"])
     group = registry.create_group(OWNER_P, "频道维护", items=["chat.manage_channels"])
     registry.set_member_groups(OWNER_P, manager.member_id, [group])
-    url = _create(home, "manager-room", visibility="private", people=[manager.member_id])
-    assert manager.patch(url, json={"topic": "成员可以维护说明"}).status_code == 200
-    assert manager.patch(url, json={"autoContinue": True, "topic": "不能部分保存"}).status_code == 403
-    assert owner.get(f"{url}/card").json()["topic"] == "成员可以维护说明"
-    assert owner.get(f"{url}/card").json()["autoContinue"] is False
-
-    assert owner.patch(url, json={"autoContinue": True}).status_code == 200
-    assert manager.patch(url, json={"autoContinue": False}).status_code == 403
+    url = _create(home, "manager-room", visibility="private", people=[manager.member_id, plain.member_id])
+    assert manager.patch(url, json={"autoContinue": True, "topic": "成员可以维护说明"}).status_code == 200
     assert owner.get(f"{url}/card").json()["autoContinue"] is True
+    assert plain.patch(url, json={"autoContinue": False, "topic": "不能部分保存"}).status_code == 403
+    card = owner.get(f"{url}/card").json()
+    assert card["autoContinue"] is True and card["topic"] == "成员可以维护说明"
+
+    assert manager.patch(url, json={"autoContinue": False}).status_code == 200
+    assert owner.get(f"{url}/card").json()["autoContinue"] is False
+    assert owner.patch(url, json={"autoContinue": True}).status_code == 200
 
 
 def test_auto_continue_rejects_coercion_and_archived_channels(home):

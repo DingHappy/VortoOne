@@ -263,15 +263,19 @@ def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> D
     return _view(board, updated, who, detail=True)
 
 
-def delete(root: str, who: Principal, issue_id: str) -> None:
+def delete(root: str, who: Principal, issue_id: str) -> bool:
+    """删卡：建卡的人，或管理频道的人（所有者恒有，ADR-039 第 7 批）。返回删的是不是别人的卡（要记团队审计）。"""
+    from src.web import app_members
     from src.workflow.members.registry import Refused
     board = Board(root)
     issue = _visible(root, who, board.issue(issue_id))
-    if not who.is_owner and (issue.get("createdBy") or {}).get("id") != who.id:
-        raise Refused("只有建卡的人和所有者能删这张卡")
+    others = (issue.get("createdBy") or {}).get("id") != who.id
+    if others and not app_members.may_manage(root, who, "chat.manage_channels"):
+        raise Refused("只有建卡的人和管理频道的人能删这张卡")
     board.delete(issue_id)
     if message_channel(issue):
         inbox_events.notify_members(root, (workspace_owner_id(root), issue["createdBy"]["id"]))
+    return others
 
 
 def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[str, Any]:
