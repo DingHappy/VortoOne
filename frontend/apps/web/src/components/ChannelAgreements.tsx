@@ -1,5 +1,6 @@
 import { type ChannelAgreement, type ChannelAgreementDecision, keys } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
+import { approves } from "@vortoone/client/lib/permissions";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Select, Textarea } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -131,7 +132,7 @@ export function ChannelAgreements({ channelId, entries, onOpenMessage }: {
                       {t("channelBoard.openMessage")}
                     </Button>
                   )}
-                  {org.role === "owner" && (
+                  {approves(org) && (
                     <Button size="sm" onClick={() => setSelected(entry)}>
                       {t(pending ? "consensus.review" : "consensus.edit")}
                     </Button>
