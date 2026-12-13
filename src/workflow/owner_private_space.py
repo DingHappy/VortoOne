@@ -46,6 +46,14 @@ FORMAT = "vortoone-owner-private-space"
 VERSION = 1
 
 _OWNER = {
+    # 所有者手写的、只为他自己跑的
+    "cron.yaml": "定时作业：所有者写的提示词，以所有者的名义跑，结果推给所有者",
+    "HEARTBEAT.md": "主助理值班的检查单，结果推给所有者",
+    # 已经没有代码读的旧配置：当年只有所有者能写，交还给他
+    "BACKLOG.md": "旧的待办（后台开发流水线已退役）",
+    "commands": "旧终端界面的自定义命令（终端界面已退役）",
+    "pipelines": "旧流水线的配置（工序流水线已退役）",
+    "settings.json": "旧的外部 harness 设置（现在各引擎读自己目录里的）",
     "sessions.db": "主助理的会话、消息与长期记忆（成员的在各自的个人空间里）",
     "sessions.db-wal": "sessions.db 的预写日志（SQLite 的一部分，里面是还没并进去的消息）",
     "sessions.db-shm": "sessions.db 的共享内存索引",
@@ -96,6 +104,14 @@ _OWNER = {
     "web_advanced_agents.json": "已退役的高级 agent 设置",
 }
 _TEAM = {
+    # 手写的配置：管这个家里的 agent 怎么干活，跟着座位留下，新所有者自己核对
+    "permissions.yaml": "工具权限：deny 硬拦、allow 免确认（清掉会把 deny 一起去掉）",
+    "hooks.yaml": "Hook 配置（信任记录在家外面，按这台电脑的用户记）",
+    "review-policy.yaml": "交付评审策略（只能加关卡）",
+    "verify.yaml": "开发 agent 的验证命令",
+    "agents": "自定义角色",
+    "skills": "agent 的技能",
+    "AGENTS.md": "给这个家里 agent 的本地指令",
     "board.sqlite3": "看板",
     "wiki": "Wiki",
     "workspace-branding": "空间的名字与 Logo",
@@ -112,6 +128,7 @@ _TEAM = {
     "person-mention-proxy.disabled": "关掉「@ 人」代答的开关",
 }
 _MACHINE = {
+    "assistants.yaml": "助手名册：这台机器上起哪几个 IM 助手服务（部署配置）",
     ".gitignore": "状态目录自己的忽略清单",
     "runtime.lock": "运行锁",
     "worktrees": "git 工作副本",
@@ -162,17 +179,10 @@ _MIXED = {
     "im_inbox": "IM 收到的文件：群聊里也有别人发的",
     "assistant.json": "主助理的名字、模型与外观，也存着团队的「共享频道背景」开关",
     "custom_connectors.json": "自定义连接器的登记（令牌在主目录的 connectors 里）",
-    "assistants.yaml": "助手名册（手写配置）",
     "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
     "projects": "已没有代码写的项目登记，当年是谁登的说不清",
     "task_reviews": "任务评审",
     "voice": "语音",
-    "settings.json": "外部 harness 的设置",
-    # 用户手写的配置：影响整个家，也影响主助理
-    "permissions.yaml": "权限配置", "hooks.yaml": "Hook 配置", "review-policy.yaml": "评审策略",
-    "verify.yaml": "验证配置", "cron.yaml": "例行配置", "pipelines": "流水线配置", "skills": "技能",
-    "commands": "命令", "agents": "自定义角色", "AGENTS.md": "agent 说明", "BACKLOG.md": "待办",
-    "HEARTBEAT.md": "心跳说明",
 }
 
 # members/ 的下一层（第 3 步第 3 个 PR 拆开）。所有者和 agent 的私聊不在这里：主要聊天在 web_sessions，
