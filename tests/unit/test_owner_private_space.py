@@ -14,7 +14,8 @@ from src.utils import state_dir as state_dir_module
 from src.utils.state_dir import state_dir
 from src.workflow import home_move, owner_private_space as space
 from src.workflow.owner_private_space import (
-    MACHINE, MIXED, OWNER, ROWS, SPLIT, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
+    MACHINE, MIXED, OWNER, ROWS, SPLIT, TEAM, PrivateSpaceError, classify, classify_entry, export_owner_space,
+    inventory,
 )
 
 
@@ -232,3 +233,31 @@ def test_the_assistants_goals_and_patrols_go_with_the_owner_and_relay_duty_stays
     assert ".vortoone/goals/g1.json" in names and ".vortoone/dispatches/watch.json" in names
     assert not any(name.startswith((".vortoone/duty/", ".vortoone/runs/")) for name in names)
     assert classify("duty") == MACHINE and manifest["not_included"]["mixed"] == ["audit.log", "runs"]
+
+
+# 跑全量单元测试时状态目录里真实出现、原先清单里没有的项（第 3 步第 14 个 PR 补上）。
+SEEN_IN_TESTS = {
+    "sessions.db-wal": OWNER, "sessions.db-shm": OWNER, "SOUL.md": OWNER, "assistant-avatar.png": OWNER,
+    "antigravity": OWNER,
+    "home_context.md": TEAM, "team_memory.json": TEAM,
+    "app-turn-receipts.sqlite3": MACHINE, "model.env": MACHINE, "model_prices.json": MACHINE,
+    "models_dev_prices.json": MACHINE,
+    "assistant.json": MIXED, "custom_connectors.json": MIXED, "assistants.yaml": MIXED,
+}
+
+
+def test_state_seen_in_a_full_test_run_is_classified():
+    assert {name: classify(name) for name in SEEN_IN_TESTS} == SEEN_IN_TESTS
+    for name in ("delivery-cards.sqlite3", "spec-cards.sqlite3", "discussions.sqlite3", "seat-waits.sqlite3",
+                 "agent-relays.sqlite3"):
+        assert classify_entry("members", name) == TEAM, name
+    assert classify_entry("logs", "notice-inbox.json") == OWNER
+    assert classify_entry("logs", "server.log") == MACHINE
+
+
+def test_the_conversation_database_leaves_with_its_write_ahead_log(tmp_path):
+    state = _home(tmp_path)
+    (state / "sessions.db-wal").write_bytes(b"pending messages")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    export_owner_space(str(tmp_path), str(out))
+    assert ".vortoone/sessions.db-wal" in _names(out)

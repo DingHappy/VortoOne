@@ -46,6 +46,13 @@ VERSION = 1
 
 _OWNER = {
     "sessions.db": "主助理的会话、消息与长期记忆（成员的在各自的个人空间里）",
+    "sessions.db-wal": "sessions.db 的预写日志（SQLite 的一部分，里面是还没并进去的消息）",
+    "sessions.db-shm": "sessions.db 的共享内存索引",
+    "sessions.db-journal": "sessions.db 的回滚日志",
+    "SOUL.md": "主助理的性格与说话方式",
+    "assistant-avatar.png": "主助理的头像", "assistant-avatar.jpeg": "主助理的头像",
+    "assistant-avatar.webp": "主助理的头像",
+    "antigravity": "外部 Antigravity 引擎的状态（所有者的个人订阅，ADR-038）",
     "web_sessions": "主助理的聊天存盘",
     "main_chat.json": "哪一段是主要聊天",
     "memory": "主助理的记忆文件",
@@ -97,6 +104,8 @@ _TEAM = {
     "pipeline_runs": "流水线运行记录",
     "published_urls.json": "渠道数据",
     "signals_state.json": "信号采集状态",
+    "home_context.md": "团队背景：每个 agent 每次对话最前面的那段",
+    "team_memory.json": "团队记忆：所有者挑出来让所有 agent 都知道的事",
     "person-mentions.disabled": "关掉「@ 人」的开关",
     "person-mention-drafts.disabled": "关掉「@ 人」草稿的开关",
     "person-mention-proxy.disabled": "关掉「@ 人」代答的开关",
@@ -130,6 +139,10 @@ _MACHINE = {
     "model_credentials.json": "装好的模型凭据",
     "resident_projects.json": "常驻电脑上的项目登记（运维写的）",
     "usage": "每天的模型用量（只记数字）",
+    "app-turn-receipts.sqlite3": "对话回合的受理记录（不存正文）",
+    "model.env": "模型连接配置",
+    "model_prices.json": "本机的模型价格表",
+    "models_dev_prices.json": "从 models.dev 取来的价格表",
     "harness_quotas.json": "外部 harness 的额度",
     "ops_heartbeats.json": "运维心跳",
     "moved.json": "搬走标记",
@@ -147,6 +160,9 @@ _MIXED = {
     "website-connections": "agent 浏览器的网站授权",
     "connectors": "连接器令牌（如 GitHub），是某个人的账号",
     "im_inbox": "IM 收到的文件：群聊里也有别人发的",
+    "assistant.json": "主助理的名字、模型与外观，也存着团队的「共享频道背景」开关",
+    "custom_connectors.json": "自定义连接器的登记（令牌在主目录的 connectors 里）",
+    "assistants.yaml": "助手名册（手写配置）",
     "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
     "projects": "已没有代码写的项目登记，当年是谁登的说不清",
     "task_reviews": "任务评审",
@@ -174,6 +190,11 @@ MEMBERS: Dict[str, tuple] = {
     "inbox": (ROWS, "收件箱按人一个文件：owner.* 是所有者的，其余是各成员的"),
     "channel_attachments": (ROWS, "附件：所有者和成员之间私信里的单独导出；频道里的、成员之间私信里的留下"),
     "context_proposals.json": (ROWS, "团队背景提议：所有者私聊里提的单独导出；频道里来的、成员发起的留下"),
+    "delivery-cards.sqlite3": (TEAM, "频道里的交付卡"),
+    "spec-cards.sqlite3": (TEAM, "频道里的规格卡"),
+    "discussions.sqlite3": (TEAM, "频道里的讨论"),
+    "seat-waits.sqlite3": (TEAM, "频道里等 agent 空位的记录"),
+    "agent-relays.sqlite3": (TEAM, "频道里 agent 之间的接力"),
 }
 
 # logs/ 的下一层：不只是本机日志。搬家不带它（绑在这台电脑上），但推给所有者的通知正文不能留给新所有者。
@@ -189,6 +210,8 @@ LOGS: Dict[str, tuple] = {
     "memory_metrics.json": (MACHINE, "记忆与压缩的计数（不记正文）"),
     "remediation.json": (MACHINE, "自愈处置的记录"),
     "im_hello.json": (MACHINE, "IM 重启问候的时间戳"),
+    "notice-inbox.json": (OWNER, "所有者收件箱里通知的已读、完成与推迟"),
+    "server.log": (MACHINE, "服务的运行日志（运维看的）"),
 }
 
 CATALOG: Dict[str, tuple] = {
