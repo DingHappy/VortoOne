@@ -1,6 +1,9 @@
 """Work identity, project binding and prior deliveries are independent of native threads."""
+import os
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from src.agents import channel_project_context
 from src.workflow.board.store import Board
@@ -55,6 +58,7 @@ def test_compact_team_brief_preserves_responsibility_and_limits():
                                           "你做完交给测试", "Lee", "项目负责人", "Alexis"])
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Project context requires POSIX file access")
 async def test_new_task_in_same_work_reuses_imports_but_not_target_or_other_work(team, project, alex, monkeypatch):
     (project / "flags.py").write_text("mobile = False\ntablet = False\n")
     (project / "client.py").write_text("from flags import mobile, tablet\n")
