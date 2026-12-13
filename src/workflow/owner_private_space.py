@@ -181,8 +181,6 @@ _MIXED = {
     "custom_connectors.json": "自定义连接器的登记（令牌在主目录的 connectors 里）",
     "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
     "projects": "已没有代码写的项目登记，当年是谁登的说不清",
-    "task_reviews": "任务评审",
-    "voice": "语音",
 }
 
 # members/ 的下一层（第 3 步第 3 个 PR 拆开）。所有者和 agent 的私聊不在这里：主要聊天在 web_sessions，
@@ -246,6 +244,8 @@ STAFF: Dict[str, tuple] = {
 }
 
 CATALOG: Dict[str, tuple] = {
+    "task_reviews": (ROWS, "后台任务分支的评审：跟着任务走，所有者任务的带走（见 owner_tasks）"),
+    "voice": (ROWS, "语音消息的录音：主助理私聊里的带走，团队频道里的留下（见 owner_voice）"),
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
     "staff": (SPLIT, "按 STAFF 逐项归类"),
     "logs": (SPLIT, "按 LOGS 逐项归类"),
@@ -420,7 +420,62 @@ def owner_tasks(state: Path) -> Dict[str, Any]:
                         found["unsure"].append(f"tasks/outputs/{folder.name}/{path.name}")
                     else:
                         found["files"].append(path)
+    reviews = state / "task_reviews"
+    if reviews.is_symlink():
+        raise PrivateSpaceError("任务评审被换成了链接，不导出")
+    if reviews.is_dir():
+        for path in sorted(reviews.iterdir()):
+            kind = kinds.get(path.name[:-5]) if path.name.endswith(".json") else None
+            if path.is_symlink() or not path.is_file() or kind is None:
+                found["unsure"].append(f"task_reviews/{path.name}")
+            elif kind == OWNER:
+                found["files"].append(path)
     found["files"] = found["records"] + found["files"]
+    return found
+
+
+_VOICE_INDEX = "main_index.json"    # 主助理私聊里语音条的索引（只有所有者能和主助理说话）
+
+
+def owner_voice(state: Path) -> Dict[str, Any]:
+    """语音录音逐条归类：每条录音一份记录（``<id>.json``）和音频（``<id>.audio``）。``scope`` 是 ``main``
+    的是主助理私聊里的（只有所有者能发），连同索引带走；``team`` 且在团队频道里的留下。认不出的列进 ``unsure``。"""
+    directory = state / "voice"
+    found: Dict[str, Any] = {"files": [], "stays": 0, "unsure": []}
+    if directory.is_symlink():
+        raise PrivateSpaceError("语音目录被换成了链接，不导出")
+    if not directory.is_dir():
+        return found
+    names = {path.name for path in directory.iterdir()}
+    for path in sorted(directory.iterdir()):
+        name = path.name
+        if name.startswith(".") and (name.endswith(".tmp") or name == ".lock"):
+            continue
+        if path.is_symlink() or not path.is_file():
+            found["unsure"].append(f"voice/{name}")
+        elif name == _VOICE_INDEX:
+            found["files"].append(path)
+        elif name.endswith(".audio"):
+            if f"{name[:-6]}.json" not in names:
+                found["unsure"].append(f"voice/{name}")
+        elif not name.endswith(".json"):
+            found["unsure"].append(f"voice/{name}")
+        else:
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                record = None
+            audio = directory / f"{name[:-5]}.audio"
+            if not isinstance(record, dict) or record.get("id") != name[:-5]:
+                found["unsure"].append(f"voice/{name}")
+            elif record.get("scope") == "main":
+                found["files"].append(path)
+                if audio.is_file() and not audio.is_symlink():
+                    found["files"].append(audio)
+            elif record.get("scope") == "team" and is_team_channel(str(record.get("channel") or "")):
+                found["stays"] += 1
+            else:
+                found["unsure"].append(f"voice/{name}")
     return found
 
 
@@ -688,6 +743,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     files += _owner_inbox_files(state)
     tasks = owner_tasks(state)
     files += tasks["files"]
+    voice = owner_voice(state)
+    files += voice["files"]
     try:
         dms = owner_person_dms(state)
     except sqlite3.Error as error:
@@ -716,7 +773,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         "avatar": bool(avatar["files"]),
         "preferences": preferences["person"] is not None or bool(preferences["handles"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
-                         "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"],
+                         "tasks_unsure": tasks["unsure"], "voice_unsure": voice["unsure"],
+                         "attachments_unsure": attachments["unsure"],
                          "context_proposals_unsure": proposals["unsure"],
                          "routines_unsure": routines["unsure"], "cli_sessions_unsure": cli_sessions["unsure"],
                          "calendar_unsure": calendar["unsure"], "avatars_unsure": avatar["unsure"],
