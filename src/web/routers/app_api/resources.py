@@ -18,6 +18,7 @@ from ._common import (
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
+    _admin,
     _body,
     _channel_agent,
     _error,
@@ -747,11 +748,36 @@ async def routines(org_id: str):
     return _listing(lambda: {"routines": views.routines(root)})
 
 
-@router.get(_ORG + "/routines/{routine_id}/runs")
+def _routine_actor(request: Request, root: str, routine_id: str, *, read: bool = False):
+    """例行工作的管理动作（ADR-039 第 2 步第 5 批）：返回 ``(发起人, None)`` 或 ``(None, 拒绝)``。
+
+    所有者（要所有者证明）管全部。持有「管理例行工作」（``roles.manage_routines``）的成员只管成员建的那些：
+    它们带着 ``initiator``，每次运行都按创建者自己的权限核对（``Routines.check_creator``）。所有者自己的例行工作
+    按所有者的权限跑（主助理、他的电脑），改它、跑它、看它的记录、拿它的 webhook 都只给所有者。"""
+    from src.workflow.staff.routines import Routines
+    who = _who(request, root)
+    if who is None:
+        return None, _error(403, "forbidden", _NOT_MEMBER)
+    if not who.is_member:
+        if not read and not app_staff.owner_proof(request):   # 运行记录本来就不要所有者证明
+            return None, _error(403, "owner_proof_required", "例行工作的管理需要已认证的所有者")
+        return who, None
+    if not _member_may(request, root, who, "roles.manage_routines"):
+        return None, _error(403, "forbidden", "例行工作要有「管理例行工作」权限")
+    item = next((row for row in Routines(root).list() if row["id"] == routine_id and not row["retired"]), None)
+    if item is None:
+        return None, _error(404, "not_found", "没有这条例行工作")
+    if not item.get("initiator"):
+        return None, _error(403, "routine.owner_only", "所有者自己的例行工作只有所有者能动")
+    return who, None
+
+
+@router.get(_ORG + "/routines/{routine_id}/runs", member=member_auth.ALLOW)
 async def routine_runs(org_id: str, routine_id: str, request: Request, response: Response):
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "只有所有者能读取例行工作记录")
+    _, refused = await asyncio.to_thread(lambda: _routine_actor(request, root, routine_id, read=True))
+    if refused is not None:
+        return refused
     response.headers["Cache-Control"] = "no-store"
 
     def read():
@@ -1009,14 +1035,15 @@ def _routine_row(root: str, routine_id: str):
     return next((row for row in views.routines(root) if row["id"] == routine_id), None)
 
 
-@router.post(_ORG + "/routines/{routine_id}/run")
+@router.post(_ORG + "/routines/{routine_id}/run", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.started"))
 async def run_routine(org_id: str, routine_id: str, request: Request):
     """立即运行一次，留在事件循环线程把任务登记进执行池。"""
     from src.workflow.staff.routines import RoutineRunRejected, Routines
     root = _pkg()._root(org_id)
-    actor = member_auth.principal(request, root)
-    if not actor.is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "立即运行例行工作需要已认证的所有者")
+    actor, refused = _routine_actor(request, root, routine_id)
+    if refused is not None:
+        return refused
     try:
         Routines(root).run_now(routine_id, owner=actor.id)
         return _routine_row(root, routine_id)
@@ -1041,8 +1068,9 @@ def _hook_routine(root: str, routine_id: str):
 async def _hook_call(org_id: str, routine_id: str, request: Request, action):
     from src.workflow.staff.routine_hooks import HookDamaged, RoutineHooks
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "webhook 设置只有已认证的所有者能看能改")
+    _, refused = await asyncio.to_thread(_routine_actor, request, root, routine_id)
+    if refused is not None:
+        return refused
     try:
         if await asyncio.to_thread(_hook_routine, root, routine_id) is None:
             return _error(404, "not_found", "没有这条 webhook 触发的例行工作")
@@ -1052,17 +1080,19 @@ async def _hook_call(org_id: str, routine_id: str, request: Request, action):
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/routines/{routine_id}/hook")
+@router.get(_ORG + "/routines/{routine_id}/hook", member=member_auth.ALLOW)
 async def routine_hook(org_id: str, routine_id: str, request: Request):
     return await _hook_call(org_id, routine_id, request, lambda hooks, origin: hooks.view(routine_id, origin))
 
 
-@router.post(_ORG + "/routines/{routine_id}/hook/address")
+@router.post(_ORG + "/routines/{routine_id}/hook/address", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.updated"))
 async def new_routine_hook_address(org_id: str, routine_id: str, request: Request):
     return await _hook_call(org_id, routine_id, request, lambda hooks, origin: hooks.new_address(routine_id, origin))
 
 
-@router.post(_ORG + "/routines/{routine_id}/hook/secret")
+@router.post(_ORG + "/routines/{routine_id}/hook/secret", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.updated"))
 async def new_routine_hook_secret(org_id: str, routine_id: str, request: Request):
     def make(hooks, origin):
         secret, hook = hooks.new_secret(routine_id, origin)
@@ -1070,7 +1100,8 @@ async def new_routine_hook_secret(org_id: str, routine_id: str, request: Request
     return await _hook_call(org_id, routine_id, request, make)
 
 
-@router.delete(_ORG + "/routines/{routine_id}/hook/secret")
+@router.delete(_ORG + "/routines/{routine_id}/hook/secret", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.updated"))
 async def remove_routine_hook_secret(org_id: str, routine_id: str, request: Request):
     return await _hook_call(org_id, routine_id, request, lambda hooks, origin: hooks.remove_secret(routine_id, origin))
 
@@ -1078,16 +1109,17 @@ async def remove_routine_hook_secret(org_id: str, routine_id: str, request: Requ
 _HOOK_SAMPLE = '{"text":"这是一次测试调用","test":true}'
 
 
-@router.post(_ORG + "/routines/{routine_id}/hook/test")
+@router.post(_ORG + "/routines/{routine_id}/hook/test", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.started"))
 async def test_routine_hook(org_id: str, routine_id: str, request: Request):
     """「测试」：用一份样例内容叫一次，agent 会被告知这是测试。暂停着的也能试。"""
     import uuid
     from src.workflow.staff.routine_hooks import HookDamaged, RoutineHooks
     from src.workflow.staff.routines import RoutineRunRejected, Routines
     root = _pkg()._root(org_id)
-    actor = member_auth.principal(request, root)
-    if not actor.is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "webhook 设置只有已认证的所有者能看能改")
+    actor, refused = _routine_actor(request, root, routine_id)
+    if refused is not None:
+        return refused
     if _hook_routine(root, routine_id) is None:
         return _error(404, "not_found", "没有这条 webhook 触发的例行工作")
     hooks = RoutineHooks(root)
@@ -1338,18 +1370,26 @@ def _routine_write(root: str, routine_id: str, **change):
         return _error(409, "conflict", str(error))
 
 
-@router.patch(_ORG + "/routines/{routine_id}")
-async def patch_routine(org_id: str, routine_id: str, body: Dict[str, Any]):
+@router.patch(_ORG + "/routines/{routine_id}", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.updated"))
+async def patch_routine(org_id: str, routine_id: str, body: Dict[str, Any], request: Request):
     """只接启用与停用。改名、改排期、改交代的话要经主助理提议、主人批准，不能从这里直接改。"""
     root = _pkg()._root(org_id)
+    _, refused = await asyncio.to_thread(_routine_actor, request, root, routine_id)
+    if refused is not None:
+        return refused
     if set(body) != {"active"} or type(body["active"]) is not bool:
         return _error(400, "unsupported", "这里只能启用或停用；其它修改请交给助理提议")
     return await asyncio.to_thread(_routine_write, root, routine_id, enabled=body["active"])
 
 
-@router.delete(_ORG + "/routines/{routine_id}")
-async def delete_routine(org_id: str, routine_id: str):
+@router.delete(_ORG + "/routines/{routine_id}", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.deleted"))
+async def delete_routine(org_id: str, routine_id: str, request: Request):
     root = _pkg()._root(org_id)
+    _, refused = await asyncio.to_thread(_routine_actor, request, root, routine_id)
+    if refused is not None:
+        return refused
     result = await asyncio.to_thread(_routine_write, root, routine_id, retire=True)
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
@@ -1358,11 +1398,13 @@ class _StopRoutine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-@router.post(_ORG + "/routines/{routine_id}/stop")
+@router.post(_ORG + "/routines/{routine_id}/stop", member=member_auth.ALLOW,
+              route_class_override=_admin("roles.manage_routines", "routine.stopped"))
 async def stop_routine(org_id: str, routine_id: str, body: _StopRoutine, request: Request):
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "停止例行执行需要已认证的所有者")
+    _, refused = await asyncio.to_thread(_routine_actor, request, root, routine_id)
+    if refused is not None:
+        return refused
     try:
         if not app_staff.stop_routine(root, routine_id):
             return _error(409, "routine.not_running", "这条例行工作没有正在执行的任务")
