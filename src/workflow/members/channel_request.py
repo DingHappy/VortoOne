@@ -26,6 +26,12 @@ _REPLY = re.compile(
     r"^(?:(?:先|请|帮我|帮忙|麻烦|你|再|能不能|可以|给我)\s*)*"
     r"(?:看看|看一下|讲解|解释|分析|评估|讨论|聊聊|对比|比较|审阅|说明|回答|总结|给出建议|查一下|检查一下)"
     r"|^(?:please +)?(?:explain|discuss|summari[sz]e|compare|review|assess|describe|tell me|look at)\b", re.I)
+# A narrow, explicit reference can select the object of an action. The verb
+# must still be in the new author's prose, immediately after the reference.
+_REFERENCE = re.compile(
+    r"^(?:(?:请|麻烦|帮我|帮忙|你|再|继续|先|直接)\s*)*"
+    r"(?:按照?|根据|参照)\s*(?:(?:我|你)?(?:刚才)?(?:回复|引用)的(?:这条|那条)?|(?:这|那)条)"
+    r"(?:消息|留言|说明|需求|反馈)\s*[,，]?\s*")
 _ACTION = re.compile(
     r"^(?:(?:请|麻烦|帮我|帮忙|你|再|继续|先|直接)\s*)*"
     r"(?:(?:在|给|为|把|将|对)[^，。；！？\n]{1,100}?)?"
@@ -68,14 +74,24 @@ def review_retry(body: str) -> list[str]:
     return requests
 
 
+def referenced_action(body: str) -> bool:
+    """Only explicit references followed by an action. Still subject to expectation's read-only rules."""
+    prose = message_request(authored_prose(body))
+    reference = _REFERENCE.match(prose)
+    return bool(reference and _ACTION.match(prose[reference.end():]))
+
+
 def expectation(body: str) -> Expectation:
     """Narrow explicit limits first. Keep mixed or underspecified work open."""
     prose = message_request(authored_prose(body))
-    if _RESTRICT.search(prose):
+    # Classify the author's words after the reference, including questions
+    # separated from it by a comma. Never classify the selected message itself.
+    request = _REFERENCE.sub("", prose, count=1)
+    if _RESTRICT.search(request):
         return "answer"
     if review_retry(prose):
         return "result"
-    first, *rest = re.split(r"[。，,；;\n]|\.\s", prose, maxsplit=1)
+    first, *rest = re.split(r"[。，,；;\n]|\.\s", request, maxsplit=1)
     # A later instruction can turn a discussion into an assignment. A question
     # about a possible change, on its own, must never be treated as that change.
     if _QUESTION.search(first.strip()) or _REPLY.match(first):
@@ -86,6 +102,6 @@ def expectation(body: str) -> Expectation:
             if tail.startswith(("处理", "再处理")):
                 return "open"
         return "answer"
-    if _ACTION.match(prose):
+    if _ACTION.match(request):
         return "result"
     return "open"

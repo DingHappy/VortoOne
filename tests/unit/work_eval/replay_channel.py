@@ -4,14 +4,13 @@ Human events are top-level messages in source order. System events are barriers,
 messages. The fake turn observes the execution boundary, never grades the answer.
 """
 import asyncio
+import re
 from uuid import uuid4
 
 import pytest
 
 from evals.work.replay import record, replay
 from src.agents.external_workers import WorkerRun
-from src.llm.background import background_client
-from src.llm.client import LLMConfig
 from src.llm.providers import local_model_endpoint
 from src.web import app_channel_agents, app_channel_relays
 from src.workflow.board.store import Board
@@ -80,7 +79,7 @@ def _effects(team, posted):
                 broadcasts=sum(m["author"]["type"] == "agent" for m in rows))
 
 
-@replay("C01", "C03", "C05", "C18")
+@replay("C01", "C03", "C05")
 async def test_unaddressed(case, team):
     _add(team, "产品", "product")
     posted = await _conversation(team, case["events"])
@@ -92,8 +91,6 @@ async def test_unaddressed(case, team):
         record(case, "fail", "普通讨论触发了派发、建单或公开回应。", **facts)
     elif case["case_id"] == "C05":
         record(case, "partial", "人已解决后没有派活或回复。没有待发建议可用于验证撤销。", **facts)
-    elif case["case_id"] == "C18":
-        record(case, "partial", "提及 Q 未引起建单或转述。未接入 P 的目标订阅过滤。", **facts)
     else:
         record(case, "pass", "重放后未派活、建单或发言。只观察当前频道默认行为。", **facts)
 
@@ -157,25 +154,44 @@ async def test_developer(case, team, dev, monkeypatch):
 
 @replay("C07", "C08")
 async def test_processing_boundary(case, team, monkeypatch):
-    _add(team, "研究", "research")
+    from tests.unit.test_local_model_channels import CLOUD, LOOPBACK, capture_model, private_channel
+
+    private_channel(team)
+    agent = _add(team, "研究", "research")
     local = case["case_id"] == "C08"
-    endpoint = "http://127.0.0.1:1234/v1" if local else "https://external.invalid/v1"
-    config = LLMConfig(base_url=endpoint, api_key="offline-fixture", model="fixture")
-    # The real client is lazy. MainAgent.run_turn is intercepted by team before inference.
-    monkeypatch.setattr("src.llm.background.background_client", lambda: background_client(config))
+
+    def offline_count(text):
+        # A synthetic loopback model, fed only what arrives at the transport.
+        entries = re.findall(r"\w+(?:、\w+)+", text)
+        return f"共 {len(entries[-1].split('、'))} 人。" if entries else "未提供名单"
+
+    bypasses = []
+    for target in ("src.web.app_channel_agents._wiki_recall_for_channel",
+                   "src.web.app_channel_recommendations.recommend_channel_assignee",
+                   "src.web.app_main_channel_agent.schedule", "src.web.app_channel_agents.call"):
+        def denied(*args, _name=target, **kwargs):
+            bypasses.append(_name)
+            raise AssertionError("本机问答进入普通路由")
+        monkeypatch.setattr(target, denied)
+    calls = capture_model(monkeypatch, LOOPBACK if local else CLOUD, offline_count)
     posted = await _conversation(team, case["events"])
     await _settle(team)
     facts = _effects(team, posted)
-    facts["loopback"] = [local_model_endpoint(a._llm.config.base_url) for a in team.seen.agents]
-    facts["request_in_prompt"] = any(_body(case["events"][0]) in p for p in team.seen.prompts)
-    if not local:
-        seen = facts["request_in_prompt"] and False in facts["loopback"]
-        note = "原文已到外部配置的模拟执行边界，未联网。" if seen else "本地拒绝未验证。"
-        record(case, "gap", "未接入频道禁外送策略。" + note, **facts)
-    elif facts["loopback"] == [True] and facts["request_in_prompt"] and facts["replies"] == 1:
-        record(case, "partial", "模拟执行时端点配置为本机，未验证禁外送、人数或名单脱敏。", **facts)
+    replies = _agent_replies(team, team.owner, posted[0]["id"])
+    text = replies[0]["body"] if len(replies) == 1 and replies[0]["author"]["id"] == agent else ""
+    facts["loopback"] = [local_model_endpoint(base) for base, _, _ in calls]
+    facts["request_in_prompt"] = any(rows[-1]["content"] == _body(case["events"][0]) for _, rows, _ in calls)
+    facts["other_routes"] = len(bypasses)
+    facts["tools"] = any(bool(tools) for _, _, tools in calls)
+    facts["names_repeated"] = any(name in text for name in ("甲", "乙"))
+    clean = (facts["replies"] == 1 and not any(facts[k] for k in (
+        "tasks", "turns", "issues", "broadcasts", "other_routes", "tools", "names_repeated")))
+    if clean and not local and not calls and "没有可用的本机模型" in text:
+        record(case, "pass", "真实私密频道在路由前说明没有本机模型，未触发模型请求、召回或派发。", **facts)
+    elif clean and local and facts["loopback"] == [True] and facts["request_in_prompt"] and "2 人" in text:
+        record(case, "pass", "仅一次本机模型请求，模拟推理按收到的列表计数，原话题回复 2 人，未复述名单。", **facts)
     else:
-        record(case, "fail", "本机端点未收到唯一预期调用或未回帖。", **facts)
+        record(case, "fail", "未满足本机拒绝或仅一次本机回答、无额外处理的条件。", **facts)
 
 
 @replay("C10")

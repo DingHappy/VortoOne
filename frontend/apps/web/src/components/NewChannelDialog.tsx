@@ -2,6 +2,7 @@ import { keys, type OrgRole, useAgents, useChannels, useRoles } from "@vortoone/
 import {
   accessInput,
   accessValid,
+  canJoinLocalChannel,
   isMainChannelAgent,
   type ChannelAccess,
   type ChannelAccessMode,
@@ -23,6 +24,8 @@ import {
   Locked,
   RoleMark,
   Select,
+  SettingRow,
+  Switch,
   Token,
   TokenList,
 } from "@vortoone/ui";
@@ -249,7 +252,8 @@ export function NewChannelDialog({
   const nameComposing = useRef(false);
   const teamChannels = org.teamChannels === true;
   const canAddInitialAgents = teamChannels && org.role === "owner" && org.initialChannelAgents === true;
-  const mainCanJoin = useAgents(org.id, open && canAddInitialAgents).data?.some(isMainChannelAgent) === true;
+  const agents = useAgents(org.id, open && canAddInitialAgents).data;
+  const mainCanJoin = agents?.some(isMainChannelAgent) === true;
   const peopleOnly = teamChannels && !canAddInitialAgents;
   const name = channelTitle(draftName, teamChannels);
   const [topic, setTopic] = useState("");
@@ -258,6 +262,10 @@ export function NewChannelDialog({
   );
   const [categoryId, setCategoryId] = useState<string | null>(category);
   const [selected, setSelected] = useState<Set<PickKey>>(new Set());
+  const [localOnly, setLocalOnly] = useState(false);
+  const localOption = teamChannels && org.role === "owner" && org.localModelChannels === true && access.mode === "private";
+  const incompatible = [...selected].some((key) => key.startsWith("agent:") &&
+    !agents?.some((agent) => key === `agent:${agent.id}` && canJoinLocalChannel(agent)));
   const [touched, setTouched] = useState(false);
   const create = useMutation({
     mutationFn: async () => {
@@ -266,6 +274,7 @@ export function NewChannelDialog({
         name,
         topic: topic.trim() || undefined,
         ...accessInput(access),
+        ...(localOnly ? { localOnly: true as const } : {}),
         ...(teamChannels
           ? {
               userIds: initialMembers.flatMap(({ userId }) => userId ? [userId] : []),
@@ -293,6 +302,7 @@ export function NewChannelDialog({
     setDraftName("");
     nameComposing.current = false;
     setTopic("");
+    setLocalOnly(false);
     setAccess(roleIds?.length ? { mode: "roles", roleIds } : { mode: "public", roleIds: [] });
     setCategoryId(category);
     setSelected(new Set());
@@ -319,7 +329,7 @@ export function NewChannelDialog({
           e.preventDefault();
           if (nameComposing.current) return;
           setTouched(true);
-          if (!invalid && !duplicate && accessValid(access)) create.mutate();
+          if (!invalid && !duplicate && accessValid(access) && (!localOnly || (localOption && !incompatible))) create.mutate();
         }}
       >
         <Locked when={create.isPending}>
@@ -368,13 +378,28 @@ export function NewChannelDialog({
             >
               <CategorySelect value={categoryId} onChange={setCategoryId} canCreate={can(org, "manage_channels")} />
             </Field>}
-            {(org.teamChannels || !(solo && access.mode === "public")) && (
+            {!localOnly && (org.teamChannels || !(solo && access.mode === "public")) && (
               <ChannelAccessChoice value={access} onChange={setAccess} idPrefix="ch" showError={touched} />
+            )}
+            {(localOption || localOnly) && (
+              <SettingRow
+                title={t("newChannel.localModelOnly")}
+                htmlFor="ch-local-model"
+                status={<span id="ch-local-help">{t(incompatible ? "newChannel.localModelConflict" : "newChannel.localModelHelp")}</span>}
+              >
+                <Switch
+                  id="ch-local-model"
+                  aria-describedby="ch-local-help"
+                  checked={localOnly}
+                  disabled={!localOnly && incompatible}
+                  onCheckedChange={setLocalOnly}
+                />
+              </SettingRow>
             )}
             <PeoplePicker
               label={t(modeKey(org, "newChannel.members"))}
               searchLabel={t(peopleOnly ? "newChannel.membersSearchPeople" : "newChannel.membersSearch")}
-              hint={canAddInitialAgents
+              hint={localOnly ? t("newChannel.localModelMembers") : canAddInitialAgents
                 ? t(mainCanJoin ? "newChannel.membersMainAssistantHint" : "newChannel.membersAgentsHint")
                 : undefined}
               emptyText={(q) => q.trim() ? t("newChannel.membersEmpty", { q: q.trim() }) : t("newChannel.membersNone")}
@@ -382,13 +407,14 @@ export function NewChannelDialog({
               onChange={setSelected}
               channel
               peopleOnly={peopleOnly}
+              localOnly={localOnly}
             />
             {create.isError && <p role="alert" className="ac-field__error">{errorText(t, create.error)}</p>}
           </DialogBody>
         </Locked>
         <DialogFooter bar note={t("newChannel.selected", { count: selected.size })}>
           <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" disabled={create.isPending} loading={create.isPending}>
+          <Button type="submit" variant="primary" disabled={create.isPending || (localOnly && (!localOption || incompatible))} loading={create.isPending}>
             {name ? t("newChannel.create", { name }) : t(modeKey(org, "newChannel.title"))}
           </Button>
         </DialogFooter>

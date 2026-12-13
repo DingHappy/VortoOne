@@ -34,6 +34,16 @@ def is_streamed_channel(channel_id: str) -> bool:
     return is_team_channel(channel_id) or is_person_dm(channel_id) or is_channel(channel_id)
 
 
+def require_local_agents(root: str, handles) -> None:
+    """Check every channel enrolment path, including multi-channel edits."""
+    eligible = {row["handle"] for row in views.agents(root)
+                if row.get("supportsMemberPolicy") and row["canTalk"] and not (
+                    row.get("harnessId") or row.get("personalCodex") or row.get("localSubscription")
+                    or row.get("writesCode"))}
+    if not set(handles) <= eligible:
+        raise Refused("仅用本机模型的频道只能添加已启用的原生智能体")
+
+
 def channel_agents(root: str, *, include_main: bool = False) -> dict:
     """Return roster metadata. Specialist routing and recommendations leave out the main assistant."""
     main_id = views.main_agent_id(root)

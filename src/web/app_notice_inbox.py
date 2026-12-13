@@ -427,6 +427,8 @@ def push_candidates(root, member_id, *, waiting=(), mentions=(), work=(), now=No
                     "text": "有一件事在等你批准，打开 VortoOne 查看"})
     for item in work:
         label = {"mission_decision": "待决定", "mission_delivery": "待验收", "work_review": "待复核"}.get(item["kind"])
+        if item["kind"] == "mission_blocked" and item["source"].get("ciRunId"):
+            label = "的构建需要查看"
         if label:
             source = item["source"]
             out.append({"id": item["id"], "category": "replies", "urgent": False,

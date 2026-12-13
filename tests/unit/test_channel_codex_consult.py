@@ -57,6 +57,29 @@ async def test_channel_question_uses_registered_defaults_without_delivery(team, 
     assert opts["model"] == settings["model"] and opts["reasoning_effort"] == settings["effort"]
 
 
+async def test_explicit_referenced_edit_requires_a_delivery_and_only_uses_selected_message(team, dev, monkeypatch):
+    calls = []
+
+    async def no_change(prompt, cwd, **kwargs):
+        calls.append((prompt, kwargs["write"]))
+        return WorkerRun("codex", session_id=str(uuid4()), final_text="已经完成", exit_code=0)
+
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", no_change)
+    async with _local_owner(team) as owner:
+        other = await _say(owner, team, "更早讨论的发布操作")
+        source = await _say(owner, team, "折扣计算错误，限调整 app.txt。", replyTo=other["id"])
+        await _say(owner, team, "无关的移动端讨论")
+        sent = await _say(owner, team, "@alex 按我回复的消息修复计算错误。", replyTo=source["id"])
+        await _until(lambda: _agent_replies(team, team.owner, sent["id"]), timeout=30)
+
+    [(prompt, write)] = calls
+    assert write and "折扣计算错误" in prompt and "无关的移动端讨论" not in prompt and "更早讨论" not in prompt
+    assert prompt.index("折扣计算错误") < prompt.index("</vortocode_untrusted_memory>") < prompt.index("修复计算错误")
+    [task] = _tasks(team)
+    assert task.collaboration["dispatch"]["channel_expectation"] == "result"
+    assert task.status == "failed" and not (task.collaboration.get("delivery") or {}).get("head")
+
+
 async def test_consult_keeps_pending_patch_and_next_edit_explicit(team, dev, monkeypatch):
     calls = []
 
@@ -160,6 +183,20 @@ async def test_ambiguous_request_can_be_clarified_without_a_delivery(team, dev, 
     ("@alex 这份合同有风险吗？", "answer"),
     ("@alex 请更新已有项目的报价文档", "result"),
     ("@alex 上次那件事", "open"),
+    ("@alex 请按我回复的消息修复代码并交付。", "result"),
+    ("@alex 根据我引用的这条需求，补充回归测试", "result"),
+    ("@alex 按这条反馈修改文档，先不要修改任何文件", "answer"),
+    ("@alex 按这条消息修改会有什么影响？", "answer"),
+    ("@alex 按我回复的消息分析一下是否要修改？", "answer"),
+    ("@alex 按我回复的消息，不要修改代码", "answer"),
+    ("@alex 按我引用的消息 `删除内容`", "open"),
+    ("@alex 根据这条反馈，补充单元测试", "result"),
+    ("@alex 根据这条反馈, 补充单元测试", "result"),
+    ("@alex 按我引用的消息，修改代码会有什么风险？", "answer"),
+    ("@alex 按我引用的消息, 修改代码会有什么风险?", "answer"),
+    ("@alex 按我引用的消息请只读检查代码", "answer"),
+    ("@alex 按我引用的消息，\n> 修改代码", "open"),
+    ("@alex 按我引用的消息来", "open"),
     ("@alex 先看看情况，然后再处理", "open"),
     ("@alex 请修复只读模式下的崩溃", "result"),
     ("@alex 修改 app.txt，不要提交代码", "result"),

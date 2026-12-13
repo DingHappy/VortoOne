@@ -228,7 +228,7 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
           current={cards[`${editing.kind}:${editing.id}`]}
           leadChoices={[...people, ...agentChoices]}
           channelChoices={channels
-            .filter((c) => c.id !== editing.id)
+            .filter((c) => c.id !== editing.id && !c.localOnly)
             .map((c) => ({ id: c.id, name: `# ${c.name}` }))}
           zh={zh}
           onClose={() => setEditing(null)}

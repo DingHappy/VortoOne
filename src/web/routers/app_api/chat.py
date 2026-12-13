@@ -243,6 +243,7 @@ class _TeamChannelCreate(BaseModel):
     userIds: list[str] = Field(default_factory=list, max_length=500)
     agentIds: list[str] = Field(default_factory=list, max_length=500)
     categoryId: str | None = None
+    localOnly: StrictBool = False
 
 
 class _CategoryName(BaseModel):
@@ -342,8 +343,10 @@ async def create_team_channel(org_id: str, body: _TeamChannelCreate, request: Re
                 if refused is not None:
                     return refused
                 staff_ids.append(staff_id)
+            if body.localOnly:
+                app_channels.require_local_agents(root, staff_ids)
         return service.create(actor, body.name, body.topic, body.visibility, body.audienceRoleIds, body.userIds,
-                              category_id=body.categoryId, initial_agents=staff_ids)
+                              category_id=body.categoryId, initial_agents=staff_ids, local_only=body.localOnly)
 
     return await _team_call(request, org_id, create)
 
@@ -459,8 +462,13 @@ async def add_team_channel_member(org_id: str, channel_id: str, body: _ChannelPe
     staff, refused = await asyncio.to_thread(_channel_agent, _pkg()._root(org_id), body.agentId, include_main=True)
     if refused is not None:
         return refused
-    return _team_response(await _team_call(request, org_id, lambda service, actor:
-        _team_receipt(lambda: service.set_agent(actor, channel_id, staff, True)), channel_id=channel_id))
+
+    def add(service, actor):
+        if service.includes_local_channel(actor, [channel_id]):
+            app_channels.require_local_agents(service.registry.root, [staff])
+        return _team_receipt(lambda: service.set_agent(actor, channel_id, staff, True))
+
+    return _team_response(await _team_call(request, org_id, add, channel_id=channel_id))
 
 
 @router.delete(_ORG + "/channels/{channel_id}/members/agents/{agent_id}", status_code=204)
@@ -867,6 +875,7 @@ async def confirm_channel_recommendation(org_id: str, channel_id: str, body: _Ch
     from src.web import app_channel_dispatch
 
     def resolve(service, actor):
+        service.require_standard_processing(actor, channel_id)
         service.roster(actor, channel_id)
         return service, actor
 
@@ -988,6 +997,10 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             return _error(400, "invalid", "团队频道目前支持文字、GIF、引用和线程回复")
         media = None
         if wanted_media:
+            allowed = await _team_call(request, org_id, lambda service, actor:
+                                       service.require_standard_processing(actor, channel_id))
+            if isinstance(allowed, Response):
+                return allowed
             media = await _gif_for_message(org_id, wanted_media)
             if isinstance(media, JSONResponse):
                 return media
@@ -1003,16 +1016,25 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
                 _check_codex_choice(choice, _personal_codex_catalog())
                 # Pin the exact selection for clientId retries without putting model settings into shared chat.
                 digest = hashlib.sha256(choice.model_dump_json().encode()).hexdigest()
-            return service.post_with_receipt(
+            posted, created, local = service.post_with_receipt(
                 actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
                 reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
-                codex_choice_digest=digest,
+                codex_choice_digest=digest, include_processing_policy=True,
                 person_request=body.personRequests[0].model_dump(exclude_none=True) if body.personRequests else None)
+            return posted, created, (service, actor) if local else None
 
         receipt = await _team_call(request, org_id, post)
         if not isinstance(receipt, tuple):
             return receipt
-        posted, created = receipt
+        posted, created, local = receipt
+        if local:
+            # Do not enter the normal dispatch path, including its main chat bootstrap.
+            if created and "@" in text:
+                from starlette.background import BackgroundTask
+                from src.web.app_local_channel import answer
+
+                return JSONResponse(posted, background=BackgroundTask(answer, *local, channel_id, posted))
+            return posted
         driving = None
         if posted.get("threadId"):
             driving = await _note_goal_message(request, org_id, posted, wake=created and not body.personRequests)
@@ -1481,6 +1503,10 @@ async def send_voice(org_id: str, channel_id: str, request: Request):
             return _error(403, "owner_proof_required", "团队频道需要已认证的同源会话")
         if not await _can_read_team(root, who, channel_id):
             return _error(404, "not_found", "没有这个频道")
+        allowed = await _team_call(request, org_id, lambda service, actor:
+                                   service.require_standard_processing(actor, channel_id))
+        if isinstance(allowed, Response):
+            return allowed
     try:
         fields, upload = app_voice.parse_form(request.headers.get("content-type", ""), await _upload_body(request))
         wanted = app_voice.check_fields(fields)

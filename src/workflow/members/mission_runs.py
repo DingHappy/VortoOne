@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 
 from src.agents import identity_groups as rules
-from src.workflow.members import channel_threads, person_mentions
+from src.workflow.members import channel_threads, mission_ci, person_mentions
 from src.workflow.members.channel_history import _stamp
 from src.workflow.members.mission_drafts import MissionDrafts, _draft_rows, _has_table, setter_of
 from src.workflow.members.registry import MemberRegistry, Missing, Refused
@@ -264,6 +264,8 @@ class MissionRuns:
     def _claim_next(self, conn, row, mission_id, trigger, *, launch_ready=False):
         if row is None or row["current_status"] != "active" or self._open_step(conn, mission_id):
             return None
+        if mission_ci.get(conn, mission_id):
+            return None                         # 只等签名 CI 结果，不派 Agent
         if _has_table(conn, "mission_decisions") and any(_open_cards(conn, mission_id)):
             return None                         # 等人拍板或验收
         if row["run_steps"] >= MAX_STEPS:
@@ -363,7 +365,7 @@ class MissionRuns:
             paused = []
             for row in idle:
                 mission_id, task_id = row["mission_id"], row["task_id"]
-                if any(_open_cards(conn, mission_id)):
+                if mission_ci.get(conn, mission_id) or any(_open_cards(conn, mission_id)):
                     continue
                 self._pause(conn, mission_id, "continuation_interrupted")
                 if task_id:
@@ -456,6 +458,7 @@ class MissionRuns:
         """不再派下一步；正在做的这一步做完为止。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row = self._row(conn, state, actor, mission_id, ACT)
+            mission_ci.check_control(conn, actor, mission_id)
             if row["current_status"] == "paused":
                 return dict(row)
             if row["current_status"] != "active":
@@ -467,6 +470,9 @@ class MissionRuns:
         """暂停 → 进行中，重新计步；没有正在做的一步就登记下一步。返回 (草案行, 新一步的任务 id 或 None)。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row = self._row(conn, state, actor, mission_id, ACT)
+            watch = mission_ci.check_control(conn, actor, mission_id)
+            if watch and watch["received"]:
+                raise WrongStatus("只有订阅者可恢复尚未结束的 CI 等待")
             if row["current_status"] not in ("paused", "awaiting_close"):
                 raise WrongStatus("只有暂停或等收尾的任务能继续")
             conn.execute("UPDATE mission_runs SET status = 'active', paused_at = NULL, pause_reason = NULL, steps = 0"
@@ -475,7 +481,8 @@ class MissionRuns:
                 conn.execute("UPDATE mission_deliveries SET status = 'superseded' WHERE mission_id = ?"
                              " AND status = 'pending'", (mission_id,))      # 不验收直接继续：那份交付作废
             waiting = _has_table(conn, "mission_decisions") and _open_cards(conn, mission_id)[0]
-            task_id = None if self._open_step(conn, mission_id) or waiting else self._claim(conn, mission_id, "resume")
+            blocked = watch or self._open_step(conn, mission_id) or waiting
+            task_id = None if blocked else self._claim(conn, mission_id, "resume")
             return dict(self.drafts._load(conn, mission_id)), task_id
 
     def stop(self, actor, mission_id):
@@ -484,6 +491,7 @@ class MissionRuns:
             row = self._row(conn, state, actor, mission_id, ACT)
             if row["current_status"] not in ("active", "paused"):
                 raise WrongStatus("只有进行中或暂停的任务能停止")
+            mission_ci.check_control(conn, actor, mission_id)
             self._pause(conn, mission_id, "stopped")
             step = self._mark_stop(conn, mission_id)
             return dict(self.drafts._load(conn, mission_id)), (step["task_id"] if step else None)
@@ -492,6 +500,7 @@ class MissionRuns:
         """已开始的任务收尾：标为完成或取消。返回 (草案行, 正在做的那一步的任务 id)。同样的请求重复发不报错。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row = self._row(conn, state, actor, mission_id, CLOSE)
+            mission_ci.check_control(conn, actor, mission_id)
             if row["started_at"] is None:
                 raise WrongStatus("还没开始的草案请直接取消")
             if row["current_status"] in ("done", "canceled"):
@@ -697,6 +706,17 @@ class MissionCards:
                 role = self.runs.role_of(conn, actor, row)
                 if role not in ACT or channel_threads.read(conn, row["thread_id"]).archived_at:
                     continue
+                if (row["current_status"] == "awaiting_close" and role == "owner"
+                        and not current["channels"][channel].get("local_only")):
+                    watch = mission_ci.get(conn, row["id"])
+                    if watch and watch["recipient"] == actor.id and watch["conclusion"] not in (None, "success"):
+                        try:
+                            self.history.find(conn, channel, row["thread_id"])
+                        except Missing:
+                            continue
+                        card = {"id": "ci-" + row["id"], "created": watch["received"],
+                                "message_id": row["thread_id"], "ci_run_id": str(watch["run_id"])}
+                        result.append(("mission_blocked", dict(row), card, watch["summary"]))
                 cards = []
                 if has_decisions:
                     cards.extend(("mission_decision", dict(card), "question") for card in conn.execute(
@@ -996,7 +1016,8 @@ class MissionPeople:
             row = self.drafts._load(conn, mission_id)
             if row is None or row["current_status"] != "active" or self.runs.role_of(conn, actor, row) not in ACT:
                 return False
-            return self.runs._open_step(conn, mission_id) is None and not any(_open_cards(conn, mission_id))
+            return (not mission_ci.get(conn, mission_id) and self.runs._open_step(conn, mission_id) is None
+                    and not any(_open_cards(conn, mission_id)))
 
 
 

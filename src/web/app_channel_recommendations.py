@@ -78,6 +78,8 @@ def candidates_in_channel(root: str, service, actor, channel_id: str, draft: str
     from src.workflow.members.registry import Refused
 
     card = service.card(actor, channel_id)
+    if card.get("localOnly"):
+        raise Refused("仅用本机模型的频道不支持推荐或转派")
     if not card["can"]["post"]:
         raise Refused("加入频道并取得发言权限后才能使用接手建议")
     agents = app_channels.channel_agents(root) if card["can"]["callAgents"] else {}

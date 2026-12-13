@@ -166,7 +166,9 @@ def read_context(root, actor, where, *, full_spec=True, state=None, legacy_hando
     channel = where["id"]
     authorization = service.registry.while_actor_current(actor) if state is None else nullcontext(state)
     with authorization as current, service.history.database() as conn:
-        service._find(current, actor, channel, archived=False, joined=True)
+        record, _ = service._find(current, actor, channel, archived=False, joined=True)
+        if record.get("local_only"):
+            raise Refused("本机问答消息不能进入任务上下文")
         if conn is not None:
             conn.execute("BEGIN")
         if message := where.get("message"):

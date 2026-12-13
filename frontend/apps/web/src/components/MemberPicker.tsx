@@ -1,5 +1,5 @@
 import { listsAgent } from "@vortoone/client/lib/audience";
-import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
+import { canJoinLocalChannel, isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { joinsChannels } from "@vortoone/client/lib/right-hand";
 import { Checkbox, InfoHint, SearchField, Token, TokenList } from "@vortoone/ui";
 import { useState } from "react";
@@ -27,7 +27,7 @@ export function useMemberRows(
   query: string,
   exclude: Set<PickKey> = new Set(),
   keep?: Set<PickKey>,
-  { channel = false, peopleOnly = false }: { channel?: boolean; peopleOnly?: boolean } = {},
+  { channel = false, peopleOnly = false, localOnly = false }: { channel?: boolean; peopleOnly?: boolean; localOnly?: boolean } = {},
 ) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -46,6 +46,7 @@ export function useMemberRows(
       .filter((a) => {
         if (peopleOnly || (!listsAgent(org, a) && !keep?.has(`agent:${a.id}`))) return false;
         if (!channel) return true;
+        if (localOnly) return org.role === "owner" && canJoinLocalChannel(a);
         return org.teamChannels
           ? org.role === "owner" &&
               (isMainChannelAgent(a) || (a.joinsTeamChannels ?? (a.supportsMemberPolicy === true && a.canTalk === true)))
@@ -111,6 +112,7 @@ export function PeoplePicker({
   onChange,
   channel = false,
   peopleOnly = false,
+  localOnly = false,
 }: {
   label: string;
   searchLabel: string;
@@ -122,11 +124,12 @@ export function PeoplePicker({
   /** Picking a channel's members: `useMemberRows`'s `channel`. */
   channel?: boolean;
   peopleOnly?: boolean;
+  localOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const rows = useMemberRows(query, undefined, selected, { channel, peopleOnly });
-  const all = useMemberRows("", undefined, selected, { channel, peopleOnly });
+  const rows = useMemberRows(query, undefined, selected, { channel, peopleOnly, localOnly });
+  const all = useMemberRows("", undefined, selected, { channel, peopleOnly, localOnly });
   const picked = all.filter((r) => selected.has(r.key));
   const toggle = (key: PickKey, on: boolean) => {
     const next = new Set(selected);
