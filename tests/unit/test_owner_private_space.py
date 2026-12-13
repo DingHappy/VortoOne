@@ -188,3 +188,17 @@ def test_a_linked_logs_folder_is_not_followed(tmp_path):
     assert not any(name.startswith(".vortoone/logs/") for name in _names(out))
     assert manifest["skipped_links"] == ["logs/notices.jsonl"]
     assert inventory(str(tmp_path))["unclassified"] == ["logs"]
+
+
+def test_the_owners_drive_goes_with_him_and_agent_artifacts_hold_the_handover(tmp_path):
+    state = _home(tmp_path)
+    for name in ("desktop-artifacts", "desktop-artifact-trash", "artifacts"):
+        (state / name / "a1").mkdir(parents=True)
+        (state / name / "a1" / "meta.json").write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/desktop-artifacts/a1/meta.json" in names
+    assert ".vortoone/desktop-artifact-trash/a1/meta.json" in names
+    assert not any(name.startswith(".vortoone/artifacts/") for name in names)
+    assert manifest["not_included"]["mixed"] == ["artifacts", "audit.log"]

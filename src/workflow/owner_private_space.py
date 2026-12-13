@@ -69,6 +69,8 @@ _OWNER = {
     "computer-outbox": "放给所有者电脑取走的文件",
     "session_events": "主助理会话的事件记录（只有所有者能连 /ws；成员的会话在各自的个人空间里）",
     "notices.jsonl": "老位置的通知台账（现在写在 logs/ 下），推给所有者的通知",
+    "desktop-artifacts": "所有者的 Drive：他上传的文件和文档（成员看不到，要所有者证明）",
+    "desktop-artifact-trash": "所有者 Drive 的回收站",
     "decisions.json": "「等你处理」里点掉的项（主助理的早晚报和决策中心只给所有者看）",
     # 已退役功能留下的，没有代码再写；那些功能当年只有所有者能用
     "followups.json": "已退役的跟进事项",
@@ -120,10 +122,9 @@ _MIXED = {
     "staff": "agent 与岗位登记（团队），以及所有者批准的提议",
     "audit.log": "审计：团队审计和所有者个人的操作记在一起",
     "audit-archive": "审计归档",
-    "artifacts": "制品：可能来自私聊，也可能来自频道",
-    "desktop-artifacts": "Desktop 制品",
-    "artifact-trash": "制品回收站",
-    "desktop-artifact-trash": "Desktop 制品回收站",
+    # agent 发布的制品不记出处（私聊、频道任务都写这里），链接可能贴进了频道，没法逐条拆
+    "artifacts": "agent 发布的制品：不记是在私聊还是频道里发的",
+    "artifact-trash": "agent 发布的制品的回收站",
     "goals": "目标",
     "dispatches": "巡视派发记录",
     "runs": "运行记录",
