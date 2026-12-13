@@ -1,4 +1,13 @@
-# VortoOne 评测 harness（B1）
+# VortoOne 评测
+
+| 题集 | 入口 | 说明 |
+| --- | --- | --- |
+| [Work Eval](work/README.md) | `python -m evals.work` | 离线回放 24 个频道协作场景和 6 个交付对照 |
+| [私人助手](../docs/ASSISTANT_EVALS.md) | `python -m evals --suite assistant --list` | 列出本地题库，调用模型需要显式开启 |
+| [公开标准集](../docs/STANDARD_ASSISTANT_CALIBRATION.md) | `python -m evals.standard --help` | 标准集校准与运行选项 |
+
+<details>
+<summary>历史记录 · 旧开发流水线评测 B1（已退役，以下命令仅供追溯）</summary>
 
 把手工 dogfood（#113/#114/#116/#117 等）固化成**可重复的真机评测**：对每个源自真实历练史的
 场景，在一次性 scratch git 仓库里直接驱动隔离 dev 流水线，再用**确定性评分器**从 git 事实（而非
@@ -225,11 +234,11 @@ python -m evals --compare-latest --baseline-on-green
 **沙箱**：cron 的 `command:` 作业走统一执行入口、按无人值守语义要求隔离（`require_isolation=True`）。
 沙箱不可用时**fail-closed 拒绝执行**，不会偷偷在宿主机裸跑；通报里带沙箱证据（用了哪个后端）。
 
-## 私人助手题库（2026-10-12）
+</details>
 
-以下14题与100分评分用于产品工程回归，不作为标准私人助手能力成绩。公开标准能力测试的运行入口为 `python -m evals.standard`，目前固定 ToolSandbox 5题 + LongMemEval-S 20题单次校准，接入和裁判限制见[标准集校准](../docs/STANDARD_ASSISTANT_CALIBRATION.md)。
+## 私人助手题库
 
-除默认的 10 个开发任务外，新增独立的 14 题私人助手集：
+本地题库用于产品工程回归。公开标准能力测试的运行入口为 `python -m evals.standard`，接入和裁判限制见[标准集校准](../docs/STANDARD_ASSISTANT_CALIBRATION.md)。
 
 ```bash
 python -m evals --suite assistant --list
