@@ -204,7 +204,9 @@ def review(root, actor, issue_id, decision, *, owner_proof):
             "agent": handles.get(decision.agentId) if action == "peer" else task.collaboration["dispatch"]["member"]},
             durable=True)
 
-    review_message_task(board, actor, issue_id, channel_id, handles, decision, get_staff_service(root), audit)
+    review_message_task(board, actor, issue_id, channel_id, handles, decision, get_staff_service(root), audit,
+                        approves=app_members.may_approve(root, actor),
+                        approver=app_members.approver_label(root, actor))
     return app_board.get(root, actor, issue["number"])
 
 
@@ -219,8 +221,9 @@ def waiting_reviews(root, actor):
 
     service = app_channels.channels(root)
     board = Board(root)
+    approves = app_members.may_approve(root, actor)     # 有批准权限的人也看别人发起、等验收的工作（ADR-039 决定 6）
     try:
-        candidates = board.waiting_message_tasks(actor_id=actor.id if actor.is_member else None)
+        candidates = board.waiting_message_tasks(actor_id=actor.id if actor.is_member and not approves else None)
     except (BoardError, sqlite3.Error) as error:
         raise Damaged("频道工作提交记录不可用") from error
     for issue, job in candidates:
@@ -252,7 +255,7 @@ def waiting_reviews(root, actor):
         agent = task.collaboration["dispatch"]["member"]
         peer = peer_for(root, task, revision)
         actions = []
-        if actor.is_owner:
+        if approves:
             if any(not criterion["done"] for criterion in issue["criteria"]):
                 actions.append("check")
             elif not peer_in_progress(peer) and not review_verification_blocker(root, task, basis, issue):

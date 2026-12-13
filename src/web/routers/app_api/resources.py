@@ -15,6 +15,7 @@ from src.web import app_channels, app_members, app_notice_inbox, app_prefs, app_
 from src.workflow.members.channels import ChannelAgentAskConflict, is_team_channel
 from src.workflow.members.registry import Damaged, MemberRegistry, Refused, is_member_id
 from ._common import (
+    _via_bridge,
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
@@ -154,8 +155,9 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
         with MemberRegistry(root).while_actor_current(who) as state:
             return call(who.id, state)
 
+    bridged = _via_bridge(request)          # 经手机桥来的成员看不到要他验收的别人的工作（ADR-039 P4）
     try:
-        result = await asyncio.to_thread(run)
+        result = await asyncio.to_thread(app_members.without_member_admin, bridged, run)
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
     except Refused:
         return _error(403, "forbidden", "只有在册成员能查看自己的收件箱")

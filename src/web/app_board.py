@@ -94,7 +94,10 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
 
     if not job["follow_dispatch"] or dispatch["state"] != "in_review":
         return {}
+    from src.web import app_members
+
     owner = who.is_owner
+    approves = app_members.may_approve(board.root, who)    # 验收：所有者，或持有「批准」的成员（ADR-039 决定 6）
     reviewer = who.id == review_actor(job)
     if (reviewer_only and not (owner and (reviewer or dispatch.get("textDelivery")))) or not can_edit(board.root, who):
         return {}
@@ -127,7 +130,8 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
     else:
         if basis:
             options["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source") if key in basis}
-        options["canAccept"] = owner and (not channel_delivery or reviewer)
+        # 本机 Codex 的话题交付仍只由原所有者验收
+        options["canAccept"] = (owner and reviewer) if channel_delivery else approves
         options["canRequestChanges"] = not channel_delivery and reviewer
         if dispatch.get("textDelivery"):
             from src.workflow.tasks.collaboration import MAX_ROUNDS

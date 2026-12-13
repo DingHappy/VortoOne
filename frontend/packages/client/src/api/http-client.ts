@@ -1575,6 +1575,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ChannelCodexReceipt>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/codex-session`),
       deliveryCard: (orgId, channelId, id) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}`),
+      deliveryCardPlan: (orgId, channelId, id) =>
+        request<DeliveryPlan>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/plan`),
       publishDelivery: (orgId, channelId, id, confirmation) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/publish`, {
           method: "POST",

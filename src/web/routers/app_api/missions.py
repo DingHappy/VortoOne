@@ -858,6 +858,8 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
         return _error(403, "forbidden", _NOT_MEMBER)
     if edit and not app_board.can_edit(root, who):
         return _error(403, "forbidden", "你没有编辑看板的权限")
+    bridged = _via_bridge(request)          # 经手机桥来的成员不按「批准」验收（ADR-039 P4）
+    plain, action = action, (lambda root, who: app_members.without_member_admin(bridged, lambda: plain(root, who)))
     try:
         if dispatch:
             await _pkg()._dispatch_ready(root)
@@ -868,7 +870,9 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
             # Card details may carry task conversation summaries. Apply the same owner proof as chat.
             if not who.is_owner or app_staff.owner_proof(request):
                 try:
-                    result = await asyncio.to_thread(_issue_card, root, who, result)
+                    shown = result
+                    result = await asyncio.to_thread(app_members.without_member_admin, bridged,
+                                                     lambda: _issue_card(root, who, shown))
                 except (Damaged, OSError):
                     if not edit:
                         raise
