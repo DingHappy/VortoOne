@@ -122,6 +122,21 @@ CREATE TABLE IF NOT EXISTS mission_runs (
     resume_tasks INTEGER NOT NULL DEFAULT 0 CHECK(resume_tasks IN (0, 1)),
     steps INTEGER NOT NULL DEFAULT 0 CHECK(steps >= 0)
 );
+CREATE TABLE IF NOT EXISTS mission_ci (
+    mission_id TEXT PRIMARY KEY NOT NULL REFERENCES mission_runs(mission_id) ON DELETE CASCADE,
+    recipient TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    head_sha TEXT NOT NULL,
+    workflow_id INTEGER NOT NULL,
+    run_id INTEGER NOT NULL,
+    attempt INTEGER NOT NULL,
+    run_number INTEGER,
+    conclusion TEXT,
+    summary TEXT,
+    received TEXT,
+    digest TEXT,
+    UNIQUE (repository, run_id, attempt)
+);
 CREATE TABLE IF NOT EXISTS mission_steps (
     mission_id TEXT NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
     number INTEGER NOT NULL CHECK(number > 0),

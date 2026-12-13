@@ -178,6 +178,9 @@ async def set_agent_channels(org_id: str, agent_id: str, request: Request):
             return _error(404, "not_found", "没有这个角色")
 
     def replace(service, actor):
+        from src.web import app_channels
+        if wanted and service.includes_local_channel(actor, wanted):
+            app_channels.require_local_agents(root, [staff])
         service.replace_agent_channels(actor, staff, wanted)
         return {"channels": service.agent_channels(actor, staff)}
     return await _team_call(request, org_id, replace)

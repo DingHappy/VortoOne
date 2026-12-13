@@ -865,6 +865,7 @@ function ChannelView({
   const isMember = channel.isMember;
   // Older servers allow administrators to read without joining. Team homes return their access explicitly.
   const teamChannel = channel.canRead !== undefined;
+  const localOnly = channel.localOnly === true;
   const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
   const nativeMain = !thread && isMainChannelAgent(dmAgent) && org.role === "owner" &&
     canOpenDesktopModelSettings(me.desktopManaged);
@@ -880,7 +881,7 @@ function ChannelView({
   const canAttachFiles = !chrome?.locked && !teamChannel && (!personalCodex || Boolean(personalCodexAttachmentAgent));
   const readable = channel.canRead ?? (isMember || (!chrome && can(org, "administrator")));
   const members = useChannelMembers(org.id, channel.id, readable);
-  const teamAssistant = teamChannel && org.teamChannels === true;
+  const teamAssistant = !localOnly && teamChannel && org.teamChannels === true;
   const needsPublicRoster = teamAssistant && isMember && org.role !== "owner" && members.data?.some(
     (member) => member.type === "agent" && !dir.agentById.has(member.id),
   );
@@ -1065,9 +1066,9 @@ function ChannelView({
   // A DM with an agent: its tasks (ADR 0128), from the pill in the header; one panel too, any other one closes it.
   const [tasksOpen, setTasksOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
-  const canOpenBoard = teamChannel && !chrome && !thread && readable;
+  const canOpenBoard = !localOnly && teamChannel && !chrome && !thread && readable;
   const [taskMessage, setTaskMessage] = useState<MessageType | null>(null);
-  const canConvertMessage = teamChannel && isMember && readable && !adjustThreadId && !org.deletion
+  const canConvertMessage = !localOnly && teamChannel && isMember && readable && !adjustThreadId && !org.deletion
     && channel.can?.post !== false && can(org, "edit_wiki") && (thread ? thread.channelKind === "channel" : !chrome);
   useEffect(() => {
     if (panel || profile || searchOpen) setTasksOpen(false);
@@ -1185,6 +1186,7 @@ function ChannelView({
     chrome?.task ? undefined : members.data,
     chrome?.dmAgentId || chrome?.dmPersonId ? "dm" : "channel",
     offersEveryone(org, Boolean(chrome?.dmAgentId || chrome?.dmPersonId)),
+    localOnly,
   );
   const canCreatePersonRequest = authConfig.data?.personMentions === true && teamAssistant &&
     !chrome?.dmAgentId && !chrome?.dmPersonId && !chrome?.task && !missionReply;
@@ -1945,7 +1947,7 @@ function ChannelView({
     </span>
   ) : undefined;
   // "/" commands, for the DM agent or the channel's suggested agent.
-  const commandAgent = dmAgent ?? suggestedAgent;
+  const commandAgent = localOnly ? undefined : dmAgent ?? suggestedAgent;
   const navigateTo = useNavigate();
   const commandPrefix = dmAgent || !commandAgent ? "" : `@${commandAgent.handle} `;
   const cg = agentGrammar(commandAgent?.name ?? "");
@@ -1979,7 +1981,7 @@ function ChannelView({
   const threadMission = useThreadMission(org.id, thread?.id);
   const homeMission = threadMission.data && isOpenMission(threadMission.data) ? threadMission.data : null;
   // 话题目标只在团队频道里设（ADR-038 第 7 步）
-  const goalsHere = org.teamChannels === true && channel.id.startsWith("ch_") && !chrome?.dmAgentId;
+  const goalsHere = !localOnly && org.teamChannels === true && channel.id.startsWith("ch_") && !chrome?.dmAgentId;
   if (commandAgent && !homeMission && goalsHere) {
     commands.push({
       key: "mission",
@@ -2257,6 +2259,7 @@ function ChannelView({
   }, [target?.id, once]);
   const showsAssignmentRecommendation =
     !target &&
+    !localOnly &&
     teamChannel &&
     !thread &&
     !chrome?.dmAgentId &&
@@ -2283,7 +2286,7 @@ function ChannelView({
       setKeyAsk({ text, key, draft: editor.value, interrupt: opts?.interrupt });
       return;
     }
-    if (!missionReply && !personRequest && attached.length === 0 && parseMissionCommand(text)) {
+    if (!localOnly && !missionReply && !personRequest && attached.length === 0 && parseMissionCommand(text)) {
       void runCommand(text);
       return;
     }
@@ -2671,12 +2674,12 @@ function ChannelView({
       openThread: inThread ? undefined : (id, focus) => now().openThread(id, focus),
       openConsultation: (id, group) => now().openConsultation(id, group),
       seeRequest: (id) => now().seeRequest(id),
-      requestCorrection: (message, text) => now().requestCorrection(message, text),
-      handoffToAgent: (message, targetHandle, text) => now().handoffToAgent(message, targetHandle, text),
+      requestCorrection: localOnly ? undefined : (message, text) => now().requestCorrection(message, text),
+      handoffToAgent: localOnly ? undefined : (message, targetHandle, text) => now().handoffToAgent(message, targetHandle, text),
       jumpTo: (messageId) => now().jumpTo(messageId),
       replyToMission: (missionId, label) => now().replyToMission(missionId, label),
     };
-  }, [channelSpecialists, mainAssistant, inThread, replies, canConvertMessage]);
+  }, [channelSpecialists, mainAssistant, inThread, replies, canConvertMessage, localOnly]);
 
   // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
@@ -2772,7 +2775,13 @@ function ChannelView({
               {/* Under the header: the conversation, and the members beside it (the header spans both, as Discord's). */}
               <div className="channel__body">
                 <div className="channel__col">
-                  {teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} messages={messages.data} />}
+                  {localOnly && readable && (
+                    <div className="channel__local-model">
+                      <Icon name="lock" size={14} />
+                      <span>{t("newChannel.localModelNote")}</span>
+                    </div>
+                  )}
+                  {!localOnly && teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} messages={messages.data} />}
                   {isMember && (
                     <ChannelPinnedBar
                       channelId={channel.id}
@@ -2787,7 +2796,7 @@ function ChannelView({
                       onClose={arrival.close}
                     />
                   )}
-                  {!chrome && isMember && !arriving && (
+                  {!localOnly && !chrome && isMember && !arriving && (
                     <ChannelWelcome channelId={channel.id} messages={messages.data} agents={channelAgents} />
                   )}
 
@@ -3018,7 +3027,7 @@ function ChannelView({
                       )}
                       <div className="channel__composer">
                         <ConnectionBanner status={status} />
-                        {!chrome?.intro && !org.deletion && !editingPiTask && (
+                        {!localOnly && !chrome?.intro && !org.deletion && !editingPiTask && (
                           <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId}
                             usePiHere={usePiHere} />
                         )}
@@ -5782,7 +5791,8 @@ function ChannelDetails({
                       maxLength={250}
                     />
                   </Field>
-                  {(channel.can ? channel.can.manage : org.role === "owner") && typeof channel.autoContinue === "boolean" && (
+                  {!channel.localOnly && (channel.can ? channel.can.manage : org.role === "owner")
+                    && typeof channel.autoContinue === "boolean" && (
                     <SettingRow
                       title={t("channelRelay.autoContinue")}
                       htmlFor={autoContinueId}
@@ -5807,7 +5817,7 @@ function ChannelDetails({
               )}
               {section === "permissions" && (
                 <DialogBody className="channel-category__fields">
-                  {channel.name !== "general" && (
+                  {!channel.localOnly && channel.name !== "general" && (
                     <ChannelAccessChoice value={access} onChange={changeAccess} idPrefix="channel-edit" showError />
                   )}
                   <ChannelPermissions channelId={channel.id} />
@@ -5936,7 +5946,7 @@ function AddMembersDialog({
     },
   });
   // Who was in before Adicionar, also while it closes: the ones being added keep their rows.
-  const rows = useMemberRows(q, useHeldWhile(exclude, add.isPending || !open), undefined, { channel: true });
+  const rows = useMemberRows(q, useHeldWhile(exclude, add.isPending || !open), undefined, { channel: true, localOnly: channel.localOnly });
   const searchLabel = t(org.teamChannels && org.role !== "owner" ? "newChannel.membersSearchPeople" : "channelMembers.addSearch");
   // An address nobody here has: invite them to the workspace and this channel (ADR 0090).
   const offer = useInviteOffer(q);

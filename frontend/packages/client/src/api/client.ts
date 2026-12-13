@@ -956,7 +956,7 @@ export interface ApiClient {
     ): Promise<ChannelMessageTaskResult>;
     createChannel(
       orgId: string,
-      input: ChannelInput & { name: string; categoryId?: string | null; userIds?: string[]; agentIds?: string[] },
+      input: ChannelInput & { name: string; categoryId?: string | null; userIds?: string[]; agentIds?: string[]; localOnly?: true },
     ): Promise<Channel>;
     /** The sidebar's categories, in order (ADR 0080). */
     categories(orgId: string): Promise<ChannelCategory[]>;

@@ -13,6 +13,7 @@ from src.web import app_views as views
 from src.web import app_board, app_channels, app_members, app_prefs, app_staff, member_auth
 from src.workflow.members.channel_threads import ThreadArchived
 from src.workflow.members.mission_runs import ACT  # 拍板人三类（ADR-038 第 7 步）
+from . import ci
 from ._common import (
     _record_admin_action,
     _via_bridge,
@@ -185,6 +186,12 @@ def _mission_with_basis(drafts, actor, mission_id):
     if view["startedAt"] is None:
         return view
     root = drafts.channels.registry.root
+    if actor.id == view["ownerId"]:
+        from src.workflow.members import mission_ci
+        if info := mission_ci.detail(drafts, actor, mission_id):
+            view["ci"] = info
+            if view["status"] in ("active", "awaiting_close"):
+                view["pendingNote"] = info["summary"] or "等待已订阅的 CI 构建结束"
     view["canDrive"] = False
     if view["canAct"]:
         try:
@@ -430,6 +437,28 @@ def _may_drive(drafts, actor, row):
     require_drive(drafts, actor, row)
 
 
+@router.post(_ORG + "/missions/{mission_id}/ci")
+async def start_mission_ci(org_id: str, mission_id: str, body: ci.CIWatch, request: Request):
+    """为本人的话题目标订阅一次构建。成功只读摘要，失败私下提醒。"""
+    from src.workflow.members import mission_ci
+
+    if not ci.local_owner(org_id, request):
+        return _error(403, "forbidden", "仅本机所有者可订阅 CI")
+    if not ci.secret():
+        return _error(409, "ci.disabled", "尚未配置 GitHub CI 签名密钥")
+
+    def start(drafts, actor):
+        mission_ci.start(drafts, actor, mission_id, **body.model_dump())
+        return {"status": "waiting", "missionId": mission_id}
+
+    return await _mission_request(org_id, request, start, status=201)
+
+
+@router.post(_ORG + "/missions/{mission_id}/ci/event")
+async def mission_ci_event(org_id: str, mission_id: str, request: Request):
+    return await ci.deliver(org_id, mission_id, request, _mission_request)
+
+
 @router.post(_ORG + "/missions/{mission_id}/start", member=member_auth.ALLOW)
 async def start_mission(org_id: str, mission_id: str, request: Request):
     """开始：绑定的 agent 在话题里一步接一步做（主人 2026-11-23 定）。"""
@@ -471,8 +500,13 @@ async def resume_mission(org_id: str, mission_id: str, request: Request):
 
     def resume(drafts, actor):
         from src.web import app_missions
+        from src.workflow.members import mission_ci
         from src.workflow.members.mission_runs import MissionRuns
         row = drafts.get(actor, mission_id)
+        if mission_ci.detail(drafts, actor, mission_id):
+            # A paused CI subscription has no worker to re-authorize or restart.
+            MissionRuns(drafts).resume(actor, mission_id)
+            return _mission_full(drafts, actor, mission_id)
         if _mission_people(drafts).visible(actor, mission_id)[1] not in ACT:
             return _error(403, "forbidden", "你没有推进这个话题目标的权限")
         _may_drive(drafts, actor, row)
