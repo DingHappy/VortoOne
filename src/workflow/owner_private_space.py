@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
 
 from src.utils.home_archive import add_regular_file, private_archive
+from src.utils.ids import workspace_owner_id
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import state_dir
 from src.workflow.home_identity import HomeIdentityError
@@ -114,9 +115,6 @@ _MIXED = {
     "desktop-artifacts": "Desktop 制品",
     "artifact-trash": "制品回收站",
     "desktop-artifact-trash": "Desktop 制品回收站",
-    "calendar.sqlite3": "日程：每个人一份私人日程",
-    "profile-avatars": "每个人的头像",
-    "app_prefs.json": "每个人的界面偏好",
     "notices.jsonl": "通知台账",
     "session_events": "会话事件（所有者和成员的会话都有）",
     "goals": "目标",
@@ -160,6 +158,9 @@ MEMBERS: Dict[str, tuple] = {
 
 CATALOG: Dict[str, tuple] = {
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
+    "calendar.sqlite3": (ROWS, "日程：每人一份，所有者的（principal = owner）单独导出"),
+    "profile-avatars": (ROWS, "头像：每人一个文件，所有者的单独导出"),
+    "app_prefs.json": (ROWS, "界面偏好：每人一行，所有者的那行和他登记过的用户名单独导出；团队图留下"),
     "tasks": (ROWS, "任务台账：所有者私下交代的事单独导出（task_belongs）；频道里的、成员交代的留下"),
     **{name: (OWNER, why) for name, why in _OWNER.items()},
     **{name: (TEAM, why) for name, why in _TEAM.items()},
@@ -387,6 +388,81 @@ def owner_context_proposals(state: Path) -> Dict[str, Any]:
     return found
 
 
+_CALENDAR_OWNER = "owner"           # private_calendar.PrivateCalendar 给所有者记的 principal
+
+
+def owner_calendar(state: Path) -> Dict[str, Any]:
+    """日程逐条归类：所有者的日程和重复日程的例外带走，成员的（``member:<id>``）数个数，别的列进 ``unsure``。"""
+    path = state / "calendar.sqlite3"
+    found: Dict[str, Any] = {"events": [], "exceptions": [], "stays": 0, "unsure": []}
+    if path.is_symlink():
+        raise PrivateSpaceError("日程被换成了链接，不导出")
+    if not path.exists():
+        return found
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "events" not in tables:
+                return found
+            for principal, event_id, content in conn.execute(
+                    "SELECT principal, id, content FROM events ORDER BY principal, start, id"):
+                if principal == _CALENDAR_OWNER:
+                    found["events"].append({"id": event_id, "content": json.loads(content)})
+                elif isinstance(principal, str) and principal.startswith("member:") and is_member_id(principal[7:]):
+                    found["stays"] += 1
+                else:
+                    found["unsure"].append(f"calendar.sqlite3#{principal}/{event_id}")
+            if "series_exceptions" in tables:
+                found["exceptions"] = [
+                    {"series_id": series, "original_day": day, "event_id": event}
+                    for series, day, event in conn.execute(
+                        "SELECT series_id, original_day, event_id FROM series_exceptions WHERE principal = ?"
+                        " ORDER BY series_id, original_day", (_CALENDAR_OWNER,))]
+    except (sqlite3.Error, ValueError):
+        return {"events": [], "exceptions": [], "stays": 0, "unsure": ["calendar.sqlite3"]}
+    return found
+
+
+def owner_avatar(state: Path, owner_id: str) -> Dict[str, Any]:
+    """头像按人一个文件（``<人的 id>.image``）：所有者的带走，别人的留下；链接和不认识的文件列进 ``unsure``。"""
+    directory = state / "profile-avatars"
+    found: Dict[str, Any] = {"files": [], "stays": 0, "unsure": []}
+    if directory.is_symlink():
+        raise PrivateSpaceError("头像目录被换成了链接，不导出")
+    if not directory.is_dir():
+        return found
+    for path in sorted(directory.iterdir()):
+        if path.is_symlink() or not path.is_file() or not path.name.endswith(".image"):
+            found["unsure"].append(f"profile-avatars/{path.name}")
+        elif path.name == f"{owner_id}.image":
+            found["files"].append(path)
+        else:
+            found["stays"] += 1
+    return found
+
+
+def owner_preferences(state: Path, owner_id: str) -> Dict[str, Any]:
+    """界面偏好：所有者那一行（侧栏、语言、用户名、时区、状态）和登记在他名下的用户名带走，别人的和团队图留下。"""
+    path = state / "app_prefs.json"
+    found: Dict[str, Any] = {"person": None, "handles": [], "unsure": []}
+    if path.is_symlink():
+        raise PrivateSpaceError("界面偏好被换成了链接，不导出")
+    if not path.exists():
+        return found
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    people = data.get("people") if isinstance(data, dict) else None
+    handles = data.get("handleOwners", {}) if isinstance(data, dict) else None
+    if not isinstance(people, dict) or not isinstance(handles, dict):
+        found["unsure"].append("app_prefs.json")
+        return found
+    found["person"] = people.get(owner_id)
+    found["handles"] = sorted(handle for handle, who in handles.items() if who == owner_id)
+    return found
+
+
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
@@ -407,6 +483,13 @@ def _owner_files(state: Path) -> tuple:
             elif path.is_file():
                 files.append(path)
     return files, skipped
+
+
+def _add_json(archive: tarfile.TarFile, name: str, value: Any) -> None:
+    data = json.dumps(value, ensure_ascii=False, indent=1).encode("utf-8")
+    info = tarfile.TarInfo(name)
+    info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
+    archive.addfile(info, io.BytesIO(data))
 
 
 def export_owner_space(root: str, destination: str) -> Dict[str, Any]:
@@ -442,6 +525,11 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     attachments = owner_dm_attachments(state, {talk["channel"] for talk in dms})
     files += attachments["files"]
     proposals = owner_context_proposals(state)
+    owner_id = workspace_owner_id(root)
+    calendar = owner_calendar(state)
+    avatar = owner_avatar(state, owner_id)
+    files += avatar["files"]
+    preferences = owner_preferences(state, owner_id)
     present = inventory(root)
     manifest = {
         "format": FORMAT, "version": VERSION, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -451,25 +539,22 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
                        "attachments": len(attachments["records"])},
         "tasks": {"owner": len(tasks["records"]), "member": tasks[MEMBER], "team": tasks[TEAM]},
         "context_proposals": len(proposals["records"]),
+        "calendar": {"events": len(calendar["events"]), "exceptions": len(calendar["exceptions"])},
+        "avatar": bool(avatar["files"]),
+        "preferences": preferences["person"] is not None or bool(preferences["handles"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
                          "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"],
-                         "context_proposals_unsure": proposals["unsure"]},
+                         "context_proposals_unsure": proposals["unsure"],
+                         "calendar_unsure": calendar["unsure"], "avatars_unsure": avatar["unsure"],
+                         "preferences_unsure": preferences["unsure"]},
     }
     try:
         with private_archive(target) as output, tarfile.open(fileobj=output, mode="w:gz") as archive:
-            data = json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8")
-            info = tarfile.TarInfo("manifest.json")
-            info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
-            archive.addfile(info, io.BytesIO(data))
-            talks = json.dumps({"conversations": dms, "attachments": attachments["records"]},
-                               ensure_ascii=False, indent=1).encode("utf-8")
-            info = tarfile.TarInfo("person-dms.json")
-            info.size, info.mtime, info.mode = len(talks), int(time.time()), 0o600
-            archive.addfile(info, io.BytesIO(talks))
-            data = json.dumps({"proposals": proposals["records"]}, ensure_ascii=False, indent=1).encode("utf-8")
-            info = tarfile.TarInfo("context-proposals.json")
-            info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
-            archive.addfile(info, io.BytesIO(data))
+            _add_json(archive, "manifest.json", manifest)
+            _add_json(archive, "person-dms.json", {"conversations": dms, "attachments": attachments["records"]})
+            _add_json(archive, "context-proposals.json", {"proposals": proposals["records"]})
+            _add_json(archive, "calendar.json", {"events": calendar["events"], "exceptions": calendar["exceptions"]})
+            _add_json(archive, "preferences.json", {"person": preferences["person"], "handles": preferences["handles"]})
             for path in files:
                 add_regular_file(archive, path, f".vortoone/{PurePosixPath(path.relative_to(state).as_posix())}")
     except FileExistsError as error:
