@@ -15,7 +15,7 @@ from tests.unit.test_work_lifecycle import (
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Work continuation requires POSIX private directories")
-@pytest.mark.parametrize("strategy", ["continue", "rotate", "compact", "full"])
+@pytest.mark.parametrize("strategy", ["continue", "rotate", "compact", "full", "cache-session", "cache-auto", "cache-full"])
 def test_checkout_development(tmp_path, isolated_personal_codex_git, strategy):
     _run_isolated(tmp_path, isolated_personal_codex_git, "tests.unit.test_work_development_flow", strategy)
 
@@ -26,8 +26,12 @@ async def _exercise(root, monkeypatch, strategy):
 
     settings = _offline_settings(monkeypatch)
     calls, result, ages = [], {}, Counter()
-    background = "full" if strategy == "full" else "auto"
-    strategy = "continue" if strategy == "full" else strategy
+    if strategy.startswith("cache-"):
+        background = strategy
+        strategy = {"cache-session": "compact", "cache-auto": "rotate", "cache-full": "continue"}[background]
+    else:
+        background = "full" if strategy == "full" else "auto"
+        strategy = "continue" if strategy == "full" else strategy
     increment = {"input_tokens": 20000, "cached_input_tokens": 19890, "output_tokens": 15}
 
     async def process(worker, argv, env, **kwargs):
@@ -84,9 +88,17 @@ async def _exercise(root, monkeypatch, strategy):
         assert turn["usage_basis"] == ("cli_fresh" if fresh else "verified_cumulative_delta")
         assert turn["content_matches"] and len(turn["matched_lines"]) == n
         context = turn["context"]
+        if background.startswith("cache-"):
+            assert len(turn["boundaries"]) == len(turn["total_token_usage"])
+            minimal = background == "cache-session" and n in (2, 3, 6)
+            assert context["session_only"] == minimal
+            assert bool(context["team_bytes"]) != minimal
+            if minimal:
+                assert context["project_utf8_bytes"] == context["assignment_background_bytes"] == 0
+                continue
         assert 0 < context["project_utf8_bytes"] <= 3072
         assert context["target_snapshot_count"] == context["current_snapshot_count"] == 1
-        resend = fresh or background == "full" or (strategy == "compact" and n in (4, 5))
+        resend = fresh or background in ("full", "cache-full", "cache-session") or (strategy == "compact" and n in (4, 5))
         assert context["reference_excerpts"] == 1
         assert context["reference_full"] == int(resend)
         assert context["reference_reused"] == int(not resend)

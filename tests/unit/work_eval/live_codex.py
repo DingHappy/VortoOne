@@ -425,7 +425,7 @@ def account_usage(turn, root, runtime, session, cwd, proof, reads=None):
         turn.update(observed)
         # A native marker can exist even if a CLI reports no valid token delta.
         # Keep its position separate from the verified cost of that delivery.
-        if "compact_limit" in turn:
+        if boundaries or "compact_limit" in turn:
             turn["compaction_offsets"] = boundaries
         checked = _delta(proof[3] if resumed else [0, 0, 0], observed, cli)
         if not checked:
@@ -441,6 +441,12 @@ def account_usage(turn, root, runtime, session, cwd, proof, reads=None):
                 turn["reference_reads"] = reads.observe(appended, turn["events"]["command"])
             except (TypeError, ValueError, AttributeError):
                 turn["reference_reads"] = None  # A tool format change must not break the usage proof.
+            if "session_only" in turn.get("context", {}):
+                from tests.unit.work_eval.cache_probe import usage_boundaries
+                try:
+                    turn["boundaries"] = usage_boundaries(appended)
+                except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
+                    turn["boundaries"] = None
         return runtime, len(data), sha256(data).digest(), cli
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
@@ -597,12 +603,16 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
     base = git(repo, "rev-parse", "main").decode().strip()
     result.update(base=base, turns=[], accepted=False)
     real = workers.run_personal_codex
-    reads = None
+    reads = study = None
     if case == DEVELOPMENT:
         from tests.unit.work_eval.checkout_reads import CheckoutReads
         reads = CheckoutReads()
         require(background in BACKGROUNDS, "invalid_schedule")
         result["background"] = background
+        if background.startswith("cache-"):
+            from tests.unit.work_eval.cache_probe import CacheProbe
+            study = CacheProbe(root, background)
+            background = "auto" if background == "cache-auto" else "full"
         require(strategy in STRATEGIES and not rounds and not rotate_after and expect_session == "resume",
                 "invalid_schedule")
         rounds, rotate_after = 6, 3 if strategy == "rotate" else 0
@@ -640,7 +650,11 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
                 and sessions.completed not in (0, rotate_after) and not turn["resume_requested"]):
             turn["failure"] = "session_mode_mismatch"
             raise Rejected(turn["failure"])
+        parts = {}
+        if study:
+            prompt, parts = study.prepare(prompt, kwargs.get("system", ""), cwd, result["turns"], strategy)
         context = context_metrics(case, prompt, kwargs.get("system", ""))
+        context.update(parts)
         context["vortoone_utf8_bytes"] = context["prompt_utf8_bytes"] + context["system_utf8_bytes"]
         context.update(project_metrics(case, turn["revision"], prompt, before, cache_counts()))
         turn["context"] = context

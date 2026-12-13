@@ -16,7 +16,7 @@ TWO_TURNS = frozenset({"L03", "L05"})
 LIFECYCLE = "L06"  # Excluded from the seven paid turns of --case all.
 DEVELOPMENT = "L07"
 STRATEGIES = ("continue", "rotate", "compact")
-BACKGROUNDS = ("auto", "full", "off")
+BACKGROUNDS = ("auto", "full", "off", "cache-full", "cache-auto", "cache-session")
 MILESTONES = (5, 10, 20)
 SESSION_EXPECTATIONS = ("auto", "fresh", "resume")
 PREFERRED = "gpt-6.2-sol"
@@ -91,7 +91,7 @@ def main(argv=None):
                         help="仅 L06 对照实验，在指定轮后启动一次新会话，保留原 Work 和交付")
     parser.add_argument("--strategy", choices=STRATEGIES, help="仅 L07，六轮跨文件开发，第四轮续用、换会话或原生压缩")
     parser.add_argument("--background", choices=BACKGROUNDS, default="auto",
-                        help="仅 L07，auto 按生产策略复用，full 每轮发送完整可用资料，off 关闭副本背景")
+                        help="仅 L07，auto 按生产策略复用，full 每轮发送完整可用资料，off 关闭副本背景，cache-* 用同一合成团队记忆做对照")
     parser.add_argument("--timeout", type=int, default=240, help="每例最多执行秒数，含全部轮次")
     parser.add_argument("--out", type=Path, help="创建新的 JSON 文件，不覆盖已有文件")
     args = parser.parse_args(argv)
