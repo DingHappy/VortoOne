@@ -122,12 +122,18 @@ def _imports(root, target):
             text = _read(root, name)
         except (OSError, UnicodeError):
             continue
-        if text:
-            for line, symbol in imported_names(target, name, text):
-                if len(symbol) <= 96 and not _PRIVATE.search(symbol) and not redact_secret_like(symbol)[1]:
-                    rows.append([name, line, symbol])
-                    if len(rows) == 6:
-                        return rows
+        if not text:
+            continue
+        # Count locations, not aliases. A single broad import must not
+        # exhaust the budget or repeat a long path for each symbol.
+        sites: dict[int, list[str]] = {}
+        for line, symbol in imported_names(target, name, text):
+            if len(symbol) <= 96 and not _PRIVATE.search(symbol) and not redact_secret_like(symbol)[1]:
+                sites.setdefault(line, []).append(symbol)
+        for line, symbols in sites.items():
+            rows.append([name, line, ",".join(symbols)])
+            if len(rows) == 6:
+                return rows
     return rows
 
 
@@ -158,13 +164,15 @@ def project_context(root, assignment: str) -> str:
         imports = _imports(root, target)
     except (OSError, subprocess.SubprocessError):
         imports = []
+    # Preserve whole locations even when an unusually long import list
+    # or escaped source does not fit. Never send a partial file as fullText.
+    while imports and len(_render({"path": target, "imports": imports}).encode()) > MAX_BYTES:
+        imports.pop()
     if imports:
         item["imports"] = imports
-    # Drop the entire source before losing caller locations to JSON escaping.
     if len(_render(item).encode()) > MAX_BYTES:
         item.pop("fullText", None)
-    block = _render(item)
-    return block if len(item) > 1 and len(block.encode()) <= MAX_BYTES else ""
+    return _render(item) if len(item) > 1 else ""
 
 
 def enrich_assignment(root, assignment: str) -> str:

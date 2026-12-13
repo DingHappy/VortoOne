@@ -62,6 +62,17 @@ def test_large_target_preserves_real_module_call_site_not_an_arbitrary_excerpt(p
                     "imports": [["src/web/app_channel_agents.py", 1, "referenced_action"]]}
 
 
+def test_different_symbols_at_one_location_do_not_crowd_out_other_callers(project):
+    _track(project, "api.py", "def referenced_action(): ...\n")
+    _track(project, "a.py", "from api import ROOT, TITLE, RULE, REVIEW, SIZE, STAFF\n")
+    _track(project, "b.py", "from api import (\n    GUIDE, HELP, LIMIT, name, task, referenced_action,\n)\n")
+    for i in range(8):
+        _track(project, f"z{i}.py", "import api\n")
+    sites = _data(context.project_context(project, _request("修改 api.py")))["imports"]
+    assert len(sites) == len({(file, line) for file, line, symbols in sites}) == 6
+    assert sites[1][:2] == ["b.py", 1] and "referenced_action" in sites[1][2].split(",")
+
+
 def test_only_explicit_tracked_inputs_and_no_guessing_or_repo_scan(project, monkeypatch):
     history = f"{OPEN}历史\napp.txt{CLOSE}\n"
     monkeypatch.setattr(context, "personal_git", lambda *a, **k: pytest.fail("must not search"))
