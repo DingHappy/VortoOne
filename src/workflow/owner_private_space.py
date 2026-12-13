@@ -177,7 +177,6 @@ _MIXED = {
     "website-connections": "agent 浏览器的网站授权",
     "connectors": "连接器令牌（如 GitHub），是某个人的账号",
     "im_inbox": "IM 收到的文件：群聊里也有别人发的",
-    "assistant.json": "主助理的名字、模型与外观，也存着团队的「共享频道背景」开关",
     "custom_connectors.json": "自定义连接器的登记（令牌在主目录的 connectors 里）",
     "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
     "projects": "已没有代码写的项目登记，当年是谁登的说不清",
@@ -244,6 +243,7 @@ STAFF: Dict[str, tuple] = {
 }
 
 CATALOG: Dict[str, tuple] = {
+    "assistant.json": (ROWS, "主助理的名字、模型、引擎与外观带走，团队的「共享频道背景」开关留下（见 owner_assistant）"),
     "task_reviews": (ROWS, "后台任务分支的评审：跟着任务走，所有者任务的带走（见 owner_tasks）"),
     "voice": (ROWS, "语音消息的录音：主助理私聊里的带走，团队频道里的留下（见 owner_voice）"),
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
@@ -431,6 +431,36 @@ def owner_tasks(state: Path) -> Dict[str, Any]:
             elif kind == OWNER:
                 found["files"].append(path)
     found["files"] = found["records"] + found["files"]
+    return found
+
+
+# assistant.json 里的键：主助理的归所有者；shareChannelContext 决定团队背景给不给成员和频道看，是团队的
+_ASSISTANT_OWNER_KEYS = frozenset({"name", "model", "harness", "appearance"})
+_ASSISTANT_TEAM_KEYS = frozenset({"shareChannelContext"})
+
+
+def owner_assistant(state: Path) -> Dict[str, Any]:
+    """主助理设置按键拆：所有者的键带走，团队开关留下，不认识的键和读不了的文件列进 ``unsure``。"""
+    path = state / "assistant.json"
+    found: Dict[str, Any] = {"settings": {}, "stays": [], "unsure": []}
+    if path.is_symlink():
+        raise PrivateSpaceError("主助理设置被换成了链接，不导出")
+    if not path.exists():
+        return found
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        value = None
+    if not isinstance(value, dict):
+        found["unsure"].append("assistant.json")
+        return found
+    for key, item in value.items():
+        if key in _ASSISTANT_OWNER_KEYS:
+            found["settings"][key] = item
+        elif key in _ASSISTANT_TEAM_KEYS:
+            found["stays"].append(key)
+        else:
+            found["unsure"].append(f"assistant.json#{key}")
     return found
 
 
@@ -745,6 +775,7 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
     files += tasks["files"]
     voice = owner_voice(state)
     files += voice["files"]
+    assistant = owner_assistant(state)
     try:
         dms = owner_person_dms(state)
     except sqlite3.Error as error:
@@ -774,6 +805,7 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         "preferences": preferences["person"] is not None or bool(preferences["handles"]),
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
                          "tasks_unsure": tasks["unsure"], "voice_unsure": voice["unsure"],
+                         "assistant_unsure": assistant["unsure"],
                          "attachments_unsure": attachments["unsure"],
                          "context_proposals_unsure": proposals["unsure"],
                          "routines_unsure": routines["unsure"], "cli_sessions_unsure": cli_sessions["unsure"],
@@ -785,6 +817,7 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
             _add_json(archive, "manifest.json", manifest)
             _add_json(archive, "person-dms.json", {"conversations": dms, "attachments": attachments["records"]})
             _add_json(archive, "context-proposals.json", {"proposals": proposals["records"]})
+            _add_json(archive, "assistant.json", {"settings": assistant["settings"]})
             _add_json(archive, "routines.json", {"routines": routines["records"]})
             _add_json(archive, "cli-sessions.json", {"sessions": cli_sessions["records"]})
             _add_json(archive, "calendar.json", {"events": calendar["events"], "exceptions": calendar["exceptions"]})
