@@ -27,6 +27,7 @@ from ._common import (
     _PersonalCodexModel,
     _admin,
     _manager,
+    _member_may,
     _member_reauth_refusal,
     _check_codex_choice,
     _personal_codex_catalog,
@@ -116,13 +117,25 @@ class _TeamLinesChange(BaseModel):
     changes: list[_AgentLineChange] = Field(max_length=500)
 
 
-@router.put(_ORG + "/agent-lines")
+@router.put(_ORG + "/agent-lines", member=member_auth.ALLOW,
+            route_class_override=_admin("roles.manage_all", "agent.reports_to_changed"))
 async def set_agent_lines(org_id: str, body: _TeamLinesChange, request: Request, response: Response):
+    """管理所有 agent 的成员（ADR-039 第 2 步 5b）只能连他名册里的团队 agent；所有者的主助理不在其中。"""
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "设置团队图的汇报关系需要已认证的所有者")
-    response.headers["Cache-Control"] = "no-store"
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
     changes = [row.model_dump() for row in body.changes]
+    if not who.is_member:
+        if not app_staff.owner_proof(request):
+            return _error(403, "owner_proof_required", "设置团队图的汇报关系需要已认证的所有者")
+    elif not _member_may(request, root, who, "roles.manage_all"):
+        return _error(403, "forbidden", "设置汇报关系要有「管理所有 agent」权限")
+    else:
+        seen = {row["id"] for row in await asyncio.to_thread(app_members.member_agents, root, who)}
+        if any(row["agentId"] not in seen or row["reportsToAgentId"] not in (None, *seen) for row in changes):
+            return _error(403, "agent_lines.owner_only", "只能连你名册里的团队 agent")
+    response.headers["Cache-Control"] = "no-store"
     return await _members_call(lambda: app_members.set_agent_lines(root, changes))
 
 

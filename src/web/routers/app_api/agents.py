@@ -22,6 +22,7 @@ from ._common import (
     _NOT_MEMBER,
     _ORG,
     _PersonalCodexModel,
+    _admin,
     _check_codex_choice,
     _personal_codex_catalog,
     _body,
@@ -31,6 +32,7 @@ from ._common import (
     _known_agent,
     _lifecycle,
     _local_personal_codex_owner,
+    _member_may,
     _members_call,
     _no_store,
     _personal_codex_member,
@@ -1244,19 +1246,29 @@ class _TeamCardBody(BaseModel):
     card: Dict[str, Any]
 
 
-def _team_cards_view(root: str, who) -> Dict[str, Any]:
+# 管理所有 agent 的成员（ADR-039 第 2 步 5b）改得了他看得到的团队 agent 和频道的卡；人的角色卡由所有者写（ADR-038），
+# 所有者的主助理不在成员的名册里。
+_MANAGER_CARD_KINDS = ("agent", "channel")
+
+
+def _seen_subjects(root: str, who) -> tuple:
     from src.web import app_channels
+    return ({row["id"] for row in app_members.directory_agents(root, who)},
+            {row["id"] for row in app_channels.channels(root).list(who)})
+
+
+def _team_cards_view(root: str, who) -> Dict[str, Any]:
     from src.web.app_team_cards import effective_cards
     view = effective_cards(root)
     if who.is_owner:
-        return {**view, "editable": True}
-    seen_agents = {row["id"] for row in app_members.directory_agents(root, who)}
-    seen_channels = {row["id"] for row in app_channels.channels(root).list(who)}
+        return {**view, "editable": True, "editableKinds": ["person", *_MANAGER_CARD_KINDS]}
+    seen_agents, seen_channels = _seen_subjects(root, who)
     cards = {key: card for key, card in view["cards"].items()
              if key.startswith("person:")
              or (key.startswith("agent:") and key[6:] in seen_agents)
              or (key.startswith("channel:") and key[8:] in seen_channels)}
-    return {**view, "cards": cards, "editable": False}
+    kinds = list(_MANAGER_CARD_KINDS) if app_members.may(root, who, "roles.manage_all") else []
+    return {**view, "cards": cards, "editable": bool(kinds), "editableKinds": kinds}
 
 
 @router.get(_ORG + "/team-cards", member=member_auth.ALLOW)
@@ -1270,23 +1282,33 @@ async def get_team_cards(org_id: str, request: Request, response: Response):
     return await _members_call(lambda: _team_cards_view(root, who))
 
 
-def _team_card_refusal(request: Request, root: str):
-    who = member_auth.principal(request, root)
-    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
-        return _error(403, "forbidden", "只有已认证的所有者能改分工表")
+def _team_card_refusal(request: Request, root: str, kind: str, subject_id: str):
+    who = _who(request, root)
+    if who is None or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者或管理 agent 的成员能改分工表")
+    if not who.is_member:
+        if not app_staff.owner_proof(request):
+            return _error(403, "forbidden", "只有已认证的所有者或管理 agent 的成员能改分工表")
+    elif not _member_may(request, root, who, "roles.manage_all"):
+        return _error(403, "forbidden", "改分工表要有「管理所有 agent」权限")
+    elif kind not in _MANAGER_CARD_KINDS:
+        return _error(403, "team_card.owner_only", "人的角色卡由所有者写")
+    elif subject_id not in _seen_subjects(root, who)[_MANAGER_CARD_KINDS.index(kind)]:
+        return _error(403, "team_card.owner_only", "这张卡只有所有者能改")
     if not member_auth.same_origin(request):
         return _error(403, "forbidden", "跨源请求不能改分工表")
     return None
 
 
-@router.put(_ORG + "/team-cards/{kind}/{subject_id}")
+@router.put(_ORG + "/team-cards/{kind}/{subject_id}", member=member_auth.ALLOW,
+            route_class_override=_admin("roles.manage_all", "agent.role_card_updated"))
 async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCardBody, request: Request,
                         response: Response):
     from src.web.app_team_cards import effective_cards, subject_known
     from src.workflow.members.team_cards import TeamCards, check_card, check_subject
     root = _pkg()._root(org_id)
     response.headers["Cache-Control"] = "no-store"
-    refusal = _team_card_refusal(request, root)
+    refusal = await asyncio.to_thread(_team_card_refusal, request, root, kind, subject_id)
     if refusal is not None:
         return refusal
     subject = f"{kind}:{subject_id}"
@@ -1308,14 +1330,15 @@ async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCard
     return {"ok": True, "subject": subject, "card": view["cards"].get(subject)}
 
 
-@router.delete(_ORG + "/team-cards/{kind}/{subject_id}")
+@router.delete(_ORG + "/team-cards/{kind}/{subject_id}", member=member_auth.ALLOW,
+               route_class_override=_admin("roles.manage_all", "agent.role_card_removed"))
 async def delete_team_card(org_id: str, kind: str, subject_id: str, request: Request, response: Response):
     """删掉写过的卡：agent 回到按新建角色给的默认卡，所有者回到默认卡，其他人和频道回到「未定」。"""
     from src.web.app_team_cards import effective_cards
     from src.workflow.members.team_cards import TeamCards, check_subject
     root = _pkg()._root(org_id)
     response.headers["Cache-Control"] = "no-store"
-    refusal = _team_card_refusal(request, root)
+    refusal = await asyncio.to_thread(_team_card_refusal, request, root, kind, subject_id)
     if refusal is not None:
         return refusal
     subject = f"{kind}:{subject_id}"

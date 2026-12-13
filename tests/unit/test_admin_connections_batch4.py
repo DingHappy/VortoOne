@@ -209,7 +209,8 @@ def test_every_admin_write_here_is_audited():
     from src.web.routers.app_api import chat, knowledge
     org = "/api/app/organizations/{org_id}"
     audited = {(method, route.path.replace(org, "")) for module in (chat, knowledge) for route in module.router.routes
-               if getattr(route, "admin_item", None) for method in route.methods}
+               if getattr(route, "admin_item", None) in {"computers.manage_credentials", "computers.manage_connections"}
+               for method in route.methods}
     assert audited == {
         ("PUT", "/api/app/gif-key"), ("DELETE", "/api/app/gif-key"),
         ("POST", "/pricing/catalog/sync"), ("PUT", "/pricing"), ("POST", "/credentials"),

@@ -288,7 +288,6 @@
   "is_owner": 1
  },
  "src/web/routers/app_api/agents.py::_team_card_refusal": {
-  "is_owner": 1,
   "owner_connection": 1,
   "proof": 1
  },
@@ -527,7 +526,6 @@
   "proof": 1
  },
  "src/web/routers/app_api/chat.py::set_agent_lines": {
-  "is_owner": 1,
   "proof": 1
  },
  "src/web/routers/app_api/chat.py::stop_reason": {
