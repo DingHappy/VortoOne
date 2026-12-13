@@ -32,9 +32,6 @@
  "src/web/app_board.py::can_see": {
   "is_owner": 1
  },
- "src/web/app_board.py::delete": {
-  "is_owner": 1
- },
  "src/web/app_board.py::review_options": {
   "is_owner": 1
  },
@@ -932,9 +929,6 @@
   "is_owner": 1
  },
  "src/workflow/members/channels.py::TeamChannels.check_task_mention": {
-  "is_owner": 1
- },
- "src/workflow/members/channels.py::TeamChannels.update": {
   "is_owner": 1
  },
  "src/workflow/members/direct_messages.py::DirectMessages._viewer": {
