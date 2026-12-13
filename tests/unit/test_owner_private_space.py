@@ -14,7 +14,7 @@ from src.utils import state_dir as state_dir_module
 from src.utils.state_dir import state_dir
 from src.workflow import home_move, owner_private_space as space
 from src.workflow.owner_private_space import (
-    MACHINE, MIXED, OWNER, SPLIT, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
+    MACHINE, MIXED, OWNER, ROWS, SPLIT, TEAM, PrivateSpaceError, classify, export_owner_space, inventory,
 )
 
 
@@ -35,8 +35,7 @@ def _home(tmp_path):
     (state / "memory" / "repo.md").write_text("主助理记住的事")
     (state / "sessions.db").write_bytes(b"sqlite")
     (state / "board.sqlite3").write_bytes(b"team board")
-    (state / "tasks").mkdir()
-    (state / "tasks" / "t1.json").write_text("{}")
+    (state / "audit.log").write_text("团队审计和所有者的操作记在一起")
     (state / "mobile-devices").mkdir()
     (state / "mobile-devices" / "key").write_text("secret")
     (state / "runtime.lock").write_text("")
@@ -58,7 +57,7 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
     for name in home_move.LEFT_BEHIND - {home_move.MARKER}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
-    assert classify("members") == SPLIT and classify("tasks") == MIXED and classify("staff") == MIXED
+    assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == MIXED
 
 
 def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
@@ -67,7 +66,7 @@ def test_the_inventory_sorts_what_is_on_disk_and_flags_the_unknown(tmp_path):
     found = inventory(str(tmp_path))
     assert found[OWNER] == ["memory", "sessions.db", "web_sessions"]
     assert found[TEAM] == ["board.sqlite3"]
-    assert found[MIXED] == ["tasks"]
+    assert found[MIXED] == ["audit.log"]
     assert found[MACHINE] == ["mobile-devices", "runtime.lock"]
     assert found["unclassified"] == ["something-new.json"]
 
@@ -83,7 +82,7 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
         manifest = json.loads(archive.extractfile("manifest.json").read())
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
     assert manifest["included"] == ["memory", "sessions.db", "web_sessions"]
-    assert manifest["not_included"]["mixed"] == ["tasks"] and manifest["not_included"]["unclassified"] == []
+    assert manifest["not_included"]["mixed"] == ["audit.log"] and manifest["not_included"]["unclassified"] == []
     assert manifest["person_dms"] == {"conversations": 0, "messages": 0}
     assert result["files"] == 3 and result["path"] == str(out)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before   # 家里一样不改
