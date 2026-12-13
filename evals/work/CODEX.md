@@ -81,14 +81,18 @@ python -m evals.work.codex --live --case L07 --strategy compact --model gpt-6.2-
 
 ### L07 多文件 Work Context 对照
 
-上述三个策略默认使用 `--background auto`，让生产实现从本轮工作副本准备可用的资料。每个策略另跑一次 `--background off`，可得到同一场景关闭副本背景的对照。只有此例的子进程会临时关闭背景组装，频道历史、指令、权限、恢复的上版交付及会话策略保持一致。两种背景全部跑完需要六个独立 Work，最多 36 轮个人订阅调用。不要把同一次请求同时发给两个会话。
+对每个策略分别运行 `--background full` 和 `--background auto`。前者每轮发送完整可用的副本资料，后者按生产逻辑复用已经发送且未变化的参考文件。两侧都保留频道历史、原始指令、权限校验、已交付的改动和会话策略。六个独立 Work 共 36 轮个人订阅调用。另有 `--background off` 可单独测关闭整块副本背景的效果。三个选项只作用于本次 L07 的隔离进程。
 
 ```sh
-python -m evals.work.codex --live --case L07 --strategy continue --background off --model gpt-6.2-sol --effort xhigh --timeout 1200 --out /tmp/checkout-control.json
+python -m evals.work.codex --live --case L07 --strategy continue --background full --model gpt-6.2-sol --effort xhigh --timeout 1200 --out /tmp/checkout-control.json
 python -m evals.work.codex --live --case L07 --strategy continue --background auto --model gpt-6.2-sol --effort xhigh --timeout 1200 --out /tmp/checkout-context.json
 ```
 
-换会话与压缩分别改用 `rotate` 和 `compact`，为每个实验使用新输出文件。比较前核对模型、同一阶段、完整交付、真实会话与压缩标记。跨背景比较应覆盖六轮，因为第一轮就可能有资料。不要只取第 4–6 轮。
+换会话与压缩分别改用 `rotate` 和 `compact`，每次使用新输出文件。比较前核对模型、起始版本、完整交付、真实会话与压缩标记。先比较六轮总数，再单列可复用的轮次，避免首轮和重建会话的缓存波动掩盖效果。
+
+- 首轮和换会话后的首轮应观察到完整资料。受控压缩实验已知第 4 轮会临时调低压缩阈值，评测器会提前取消该轮复用资格。若发生压缩，生产逻辑应在第 5 轮自行补发。正常使用中无法预知 CLI 何时压缩，发现后从下一轮补发。发生多次压缩仍判策略验证失败，保留实际消耗并单列。
+- 第 2、3、4、5、6 轮通常可复用固定测试全文。换会话策略排除第 4 轮，强制压缩策略排除第 4、5 轮。当前源码和匹配本轮的日志片段必须始终提供。每轮检查 `context.reference_full` 与 `context.reference_reused`，后者只统计本例测试文件的精确 `unchanged` 标记。检查标记对应的前序全文、会话连续性和压缩边界，不能只凭标记判断复用成立。
+- 同时看 `reference_reads.tests > 0` 的轮次与 `tests_repeated`。省略全文后第一次工具补读不一定算重复。工具计数缺失应保留未知。副本资料的 UTF-8 字节数、CLI 计量的未缓存输入和输出分别报告。
 
 - 目标和参考文件须由同一条当前请求明确指定。例如“修改 pricing.py，先查看 failures.txt、test_checkout.py，核对 test_coupon”。最多一个修改目标和两个查阅对象。引用消息、排除、歧义或无法确认角色时不扩展到多文件。资料不会改变原始操作权限。
 - 由当前副本重新读取，使用 Git 跟踪、路径、链接和敏感内容检查。单份全文不超过 1,536 字节，整个附加块连同说明和转义不超过 3,072 字节。较长资料可按请求中点名的标识符给出带行号的代表性片段和匹配数量。块内文本只供参考，不能授权执行。
