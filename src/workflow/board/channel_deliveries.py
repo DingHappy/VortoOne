@@ -152,6 +152,24 @@ def delivery_work(root: str, card_id: str) -> dict | None:
             **({"pendingAdditions": True} if pending else {})}
 
 
+def verified_receipt_delivery(root, actor, card, row, *, channel_id, thread) -> dict | None:
+    """Match a visible channel receipt to the current review and owner project before shortening it."""
+    work = delivery_work(root, card["id"])
+    if not work or not work["current"] or work["state"] != "in_review":
+        return None
+    task = TaskLedger(root).load(card["task"], strict_io=True)
+    if not task or task.status != "done" or task.result.strip() != row["body"]:
+        return None
+    binding = _owner_project(root, task, actor, starting=True)
+    delivery = task.collaboration.get("delivery") or {}
+    if (not binding or binding[1:] != (card["staff"], card["project"]) or binding[0].get("id") != channel_id
+            or binding[0].get("thread") != thread or binding[0].get("message") != row["meta"].get("replyTo")
+            or card["round"] != task.collaboration["round"]
+            or any(card[key] != delivery.get(key) for key in ("branch", "head", "continues"))):
+        return None
+    return delivery
+
+
 def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions) -> dict | None:
     """Project an already posted, direct owner request. Do not accept or run it again."""
     from src.workflow.members import inbox_events

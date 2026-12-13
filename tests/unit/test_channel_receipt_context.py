@@ -66,7 +66,7 @@ async def test_quotes_consults_and_unverifiable_receipts_keep_original_history(t
     assert original in render(expected="answer", body="@alex 上一版改了什么？")
     assert original in render(expected="open")
     with monkeypatch.context() as patch:
-        patch.setattr(app_channel_tasks, "delivery_work", lambda *_: {**work, "current": False})
+        patch.setattr("src.workflow.board.channel_deliveries.delivery_work", lambda *_: {**work, "current": False})
         assert original in render()
     with monkeypatch.context() as patch:
         patch.setattr("src.workflow.board.channel_deliveries._owner_project", lambda *_, **kw: None)

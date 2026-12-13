@@ -101,8 +101,8 @@ def _context_rows(root, service, actor, channel_id, thread, *, skip, source):
 def _compact_receipt(root, actor, channel_id, thread, staff, agent_id, rows):
     """Only shorten a complete, visible system receipt. Never parse a marker in chat or model prose."""
     from src.agents.team_delivery import describe
-    from src.web import app_channel_tasks, app_deliveries
-    from src.workflow.board.channel_deliveries import _owner_project
+    from src.web import app_deliveries
+    from src.workflow.board.channel_deliveries import verified_receipt_delivery
 
     for index in reversed(range(len(rows))):
         row, line = rows[index]
@@ -118,18 +118,8 @@ def _compact_receipt(root, actor, channel_id, thread, staff, agent_id, rows):
         if (not card or card["state"] != "open" or card["agent"] != agent_id or card["staff"] != staff
                 or card["message"] != row["id"] or card["id"] != ref["id"]):
             return
-        work = app_channel_tasks.delivery_work(root, card["id"])
-        if not work or not work["current"] or work["state"] != "in_review":
-            return
-        task = TaskLedger(root).load(card["task"], strict_io=True)
-        if not task or task.status != "done" or task.result.strip() != row["body"]:
-            return
-        binding = _owner_project(root, task, actor, starting=True)
-        delivery = task.collaboration.get("delivery") or {}
-        if (not binding or binding[1:] != (staff, card["project"]) or binding[0].get("id") != channel_id
-                or binding[0].get("thread") != thread or binding[0].get("message") != row["meta"].get("replyTo")
-                or card["round"] != task.collaboration["round"]
-                or any(card[key] != delivery.get(key) for key in ("branch", "head", "continues"))):
+        delivery = verified_receipt_delivery(root, actor, card, row, channel_id=channel_id, thread=thread)
+        if not delivery:
             return
         receipt = describe(delivery, card["project"])
         body = row["body"]
