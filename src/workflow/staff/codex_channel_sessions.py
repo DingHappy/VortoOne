@@ -119,6 +119,9 @@ class ChannelCodexSession:
         if snapshot.ref.key != self.execution.ref.key or snapshot.ref.task_id != self.execution.ref.task_id:
             return False
         redacted = replace(snapshot, ref=replace(snapshot.ref, session_id="", turn_id=""))
+        if self.continuity is not None and redacted.result is not None:
+            usage = self.continuity.turn_usage(redacted.result.usage)
+            redacted = replace(redacted, result=replace(redacted.result, usage=usage))
         accepted = self.execution.publish(redacted)
         if accepted and snapshot.ref.session_id:
             self.remember(snapshot.ref.session_id)

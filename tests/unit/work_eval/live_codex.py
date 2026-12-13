@@ -213,9 +213,13 @@ def project_metrics(case, revision, prompt, before, after):
     return facts
 
 
+_TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
+_ROLLOUT_KEYS = (*_TOKEN_KEYS, "reasoning_output_tokens", "total_tokens")
+
+
 def execution_metrics(run):
     tokens = {}
-    for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+    for key in _TOKEN_KEYS:
         value = run.usage.get(key)
         tokens[key] = value if type(value) is int and value >= 0 else None
     total, cached = tokens["input_tokens"], tokens["cached_input_tokens"]
@@ -234,8 +238,15 @@ def execution_metrics(run):
     return {"usage": tokens, "events": events}
 
 
-_TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
-_ROLLOUT_KEYS = (*_TOKEN_KEYS, "reasoning_output_tokens", "total_tokens")
+def record_metrics(turn, run):
+    """Do not attribute raw resume totals to this turn, even if identity checks fail later."""
+    turn.update(execution_metrics(run))
+    if turn["resume_requested"]:
+        turn["cli_usage"] = turn["usage"]
+        turn["usage"] = dict.fromkeys(turn["cli_usage"])
+        turn["usage_basis"] = "resume_unverified"
+    else:
+        turn["usage_basis"] = "cli_fresh"
 
 
 def _trace_bytes(root, runtime, session):
@@ -286,7 +297,7 @@ def _token_events(raw, cwd, session):
 
     def numbers(value):
         return [v if type(v) is int and 0 <= v < 2**63 else None
-                for v in (value.get(key) for key in _ROLLOUT_KEYS)] if isinstance(value, dict) else [None] * 5
+                for v in (value.get(key) for key in _ROLLOUT_KEYS)] if isinstance(value, dict) else [None] * len(_ROLLOUT_KEYS)
 
     for line in raw.splitlines():
         if not any(key in line for key in (b'"token_count"', b'"turn_context"', b'"session_meta"')):
@@ -325,13 +336,9 @@ def _delta(previous, observations, cli):
 
 def account_usage(turn, root, runtime, session, cwd, proof):
     """A per-case prefix digest stays in memory only. An unverifiable resume has no billable estimate."""
-    cli = [turn["usage"][key] for key in _TOKEN_KEYS]
     resumed = turn["resumed_session"]
-    turn["usage_basis"] = "cli_fresh"
-    if resumed:
-        turn["cli_usage"] = turn["usage"]
-        turn["usage"] = dict.fromkeys(turn["cli_usage"])
-        turn["usage_basis"] = "resume_unverified"
+    reported = turn["cli_usage"] if resumed else turn["usage"]
+    cli = [reported[key] for key in _TOKEN_KEYS]
     if not runtime:
         return None
     try:
@@ -353,7 +360,7 @@ def account_usage(turn, root, runtime, session, cwd, proof):
         elif same and (delta := _delta(proof[3], observed, cli)):
             turn["usage"] = dict(zip(_TOKEN_KEYS, delta), uncached_input_tokens=delta[0] - delta[1])
             turn["usage_basis"] = "verified_cumulative_delta"
-    except (OSError, RuntimeError, TypeError, ValueError, AttributeError):
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
         pass  # Optional telemetry never changes delivery or causes another paid turn.
     return None
 
@@ -481,7 +488,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto")
         start = time.monotonic()
         run = await real(prompt, cwd, **kwargs)
         turn["seconds"] = round(time.monotonic() - start, 2)
-        turn.update(execution_metrics(run))
+        record_metrics(turn, run)
         diagnostics["answered"] = bool(run.final_text)
         # Measure the disposable checkout before VortoOne collects and removes it.
         # Do not retain filenames, file contents or the reply.

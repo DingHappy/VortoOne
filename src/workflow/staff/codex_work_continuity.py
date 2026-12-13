@@ -64,6 +64,7 @@ class WorkContinuity:
         self.slot = self.directory / "current.json"
         self.runtime = self.thread = self.seal = self.identity = None
         self.finished = None
+        self.previous_usage = {}
 
     def _reserve(self):
         import fcntl
@@ -140,6 +141,7 @@ class WorkContinuity:
                         self.slot.unlink()
                         self.runtime, self.identity = runtime, identity
                         self.thread, self.seal = prior["thread"], prior["seal"]
+                        self.previous_usage = prior.get("reported") or {}
                         return
             runtime = self.directory / str(uuid.uuid4())
             runtime.mkdir(mode=0o700)
@@ -159,13 +161,31 @@ class WorkContinuity:
             text = text.replace(roles + "\n", "", 1)
         return "同一工作的新一轮。此前要求不再重复执行，只用本轮新副本和当前要求，旧路径已失效。\n" + text
 
+    def turn_usage(self, usage):
+        """The verified CLI reports lifetime counts. Never attribute a whole thread to its latest task."""
+        from src.agents.backends.execution import ExecutionUsage
+
+        if not self.thread:
+            return usage
+        if not self.identity.startswith("0.172.0:") or not isinstance(self.previous_usage, dict):
+            return ExecutionUsage()
+        prior = ExecutionUsage.reported(self.previous_usage)
+        if (prior.input_tokens is None or prior.output_tokens is None or usage.input_tokens is None
+                or usage.output_tokens is None or usage.input_tokens <= prior.input_tokens
+                or usage.output_tokens < prior.output_tokens):
+            return ExecutionUsage()
+        return ExecutionUsage(usage.input_tokens - prior.input_tokens, usage.output_tokens - prior.output_tokens)
+
     def complete(self, run):
         if (not self.runtime or not run.ok or not run.session_id
                 or (self.thread and run.session_id != self.thread)):
             return
         try:
+            from src.agents.backends.execution import ExecutionUsage
             seal = native.seal_runtime(self.runtime, run.session_id)
-            self.finished = {"binding": self.binding, "task": self.task.id, "runtime": self.runtime.name,
+            total = ExecutionUsage.reported(getattr(run, "usage", {}))
+            self.finished = {"reported": {"input_tokens": total.input_tokens, "output_tokens": total.output_tokens},
+                             "binding": self.binding, "task": self.task.id, "runtime": self.runtime.name,
                              "identity": self.identity, "thread": run.session_id, "seal": seal}
         except (OSError, RuntimeError, ValueError):
             log.debug("本次原生线程不可续用")

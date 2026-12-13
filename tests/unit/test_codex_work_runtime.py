@@ -41,6 +41,74 @@ def case(tmp_path, monkeypatch):
     return state
 
 
+@pytest.mark.parametrize("missing, signed_in, allowed", [
+    (b"A default keychain could not be found.", True, True),
+    (b"User interaction is not allowed.", True, False),
+    (b"A default keychain could not be found.", False, False),
+])
+def test_isolated_home_needs_confirmed_file_login(case, monkeypatch, missing, signed_in, allowed):
+    original = work.workers._personal_codex_check
+
+    def probe(argv, *args):
+        if 'cli_auth_credentials_store="keyring"' in argv:
+            text = (b"Error checking login status: failed to load CLI auth from keyring: "
+                    b"Platform secure storage failure: " + missing)
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=text)
+        if 'cli_auth_credentials_store="file"' in argv and not signed_in:
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"Not logged in")
+        return original(argv, *args)
+
+    monkeypatch.setattr(work.workers, "_personal_codex_check", probe)
+    if allowed:
+        assert work.prepare_runtime(case.runtime, case.cwd)
+    else:
+        with pytest.raises(ValueError):
+            work.prepare_runtime(case.runtime, case.cwd)
+        assert not (case.runtime / "auth.json").is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX Work runtime")
+def test_work_lease_and_temporary_login_release(case):
+    from src.workflow.staff.codex_work_continuity import WorkContinuity
+
+    def holder():
+        result = WorkContinuity("", None, SimpleNamespace(path=case.runtime / "receipts" / "item"),
+                                {}, "a" * 64, "", "", "")
+        result.directory.mkdir(parents=True, exist_ok=True)
+        return result
+
+    first, second = holder(), holder()
+    first._reserve()
+    try:
+        with pytest.raises(ValueError, match="正被使用"):
+            second._reserve()
+        home = first.directory / str(uuid4())
+        work.prepare_runtime(home, case.cwd)
+        first._homes.add(home)
+    finally:
+        first.close()
+    assert not (home / "auth.json").is_symlink() and case.auth.read_bytes() == b"synthetic"
+    second._reserve()
+    second.close()
+
+
+def test_execution_usage_never_bills_the_previous_work_round_twice(case):
+    from src.agents.backends.execution import ExecutionUsage
+    from src.workflow.staff.codex_work_continuity import WorkContinuity
+
+    session = WorkContinuity("", None, SimpleNamespace(path=case.runtime / "receipts" / "item"),
+                             {}, "b" * 64, "", "", "")
+    lifetime = ExecutionUsage(54132, 334)
+    assert session.turn_usage(lifetime) == lifetime
+    session.thread, session.identity = case.thread, "0.172.0:identity"
+    assert session.turn_usage(lifetime) == ExecutionUsage()
+    session.previous_usage = {"input_tokens": 25061, "output_tokens": 212}
+    assert session.turn_usage(lifetime) == ExecutionUsage(29071, 122)
+    assert session.turn_usage(ExecutionUsage(1, 1)) == ExecutionUsage()
+    session.identity = "unverified"
+    assert session.turn_usage(lifetime) == ExecutionUsage()
+
+
 def _record(c):
     work.prepare_runtime(c.runtime, c.cwd)
     folder = c.runtime / "sessions" / "2026" / "12" / "13"

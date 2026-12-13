@@ -78,7 +78,7 @@ def prepare_runtime(runtime: Path, cwd: Path) -> str:
                 (file_login.stdout + b"\n" + file_login.stderr).splitlines() or before != identity()):
             raise ValueError
         server._protected_home(runtime, login)
-        return _digest("work-login-v1", binary, version, before)
+        return version + ":" + _digest("work-login-v1", binary, version, before)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         raise ValueError("无法核对频道 Codex 的隔离目录、版本或登录身份") from None
 
