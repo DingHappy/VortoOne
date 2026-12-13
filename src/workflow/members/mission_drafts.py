@@ -96,11 +96,12 @@ class MissionDrafts:
         if not actor.is_owner or actor.id != self.channels.owner_id:
             raise Refused("只有所有者可以访问这家的任务草案")
 
-    def _setter_or_owner(self, conn, actor, mission_id):
+    def _setter_or_owner(self, conn, actor, mission_id, *, approves=False):
+        """所有者、设这个目标的人，或持有「批准」的成员（approves，由 web 层判定，ADR-039 决定 6）。"""
         if actor.is_owner and actor.id == self.channels.owner_id:
             return
-        if not actor.is_member or setter_of(conn, mission_id) != actor.id:
-            raise Refused("只有所有者和设这个目标的人能这样做")
+        if not actor.is_member or (setter_of(conn, mission_id) != actor.id and not approves):
+            raise Refused("只有所有者、设这个目标的人和有批准权限的人能这样做")
 
     def _can_read(self, state, actor, channel_id):
         try:
@@ -179,13 +180,13 @@ class MissionDrafts:
         with self.channels.registry._locked_state() as state, self.channels.history.database() as conn:
             return dict(self._get_visible(conn, state, actor, identifier, by_thread=by_thread))
 
-    def cancel(self, actor, identifier, note):
-        """Cancel a draft once while the source access remains stable（所有者或设目标的人）。"""
+    def cancel(self, actor, identifier, note, *, approves=False):
+        """Cancel a draft once while the source access remains stable（所有者、设目标的人或有批准权限的人）。"""
         history = self.channels.history
         with self.channels.registry._locked_state() as state:
             with history.database() as conn:
                 draft = self._get_visible(conn, state, actor, identifier)
-                self._setter_or_owner(conn, actor, identifier)
+                self._setter_or_owner(conn, actor, identifier, approves=approves)
                 if draft["started_at"] is not None:
                     raise DraftClosed("这个任务已经开始，不再是草案")
                 if draft["closed_at"] is not None:

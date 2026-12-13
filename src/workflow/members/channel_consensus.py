@@ -48,13 +48,14 @@ def evidence(conn, channel, thread):
     return result
 
 
-def board(history, actor, channel):
+def board(history, actor, channel, *, approves):
+    """approves：这个人能不能拍板（所有者，或持有「批准」的成员，ADR-039 决定 6），由 web 层判定后传进来。"""
     with history.database() as conn:
         if conn is None:
             return {}
         entries = [{"messageId": r["message"], "threadId": r["thread"], "scope": r["scope"],
                     "text": r["body"], "revision": r["revision"]} for r in _active(conn, channel, all_topics=True)]
-        if actor.is_owner:
+        if approves:
             seen = (" AND NOT EXISTS (SELECT 1 FROM channel_consensus c WHERE c.message=m.id)"
                     if _exists(conn) else "")
             rows = conn.execute(
@@ -80,10 +81,10 @@ def board(history, actor, channel):
         return {"agreements": entries} if entries else {}
 
 
-def for_message(service, actor, channel, message):
+def for_message(service, actor, channel, message, *, approves):
     """Reopen a decision from its source, including a previously dismissed suggestion."""
-    if not actor.is_owner:
-        raise Refused("只有工作区所有者可以编辑共识")
+    if not approves:
+        raise Refused("只有所有者和有批准权限的人可以编辑共识")
     with service.registry._locked_state() as state:
         service._find(state, actor, channel, joined=True, archived=False, permission="post")
         with service.history.database() as conn:
@@ -98,12 +99,14 @@ def for_message(service, actor, channel, message):
                     "text": old["body"] if active else source["body"]}
 
 
-def decide(root, service, actor, channel, change):
-    """Confirm a specific source in its current location, or stage an owner-reviewed workspace proposal."""
+def decide(root, service, actor, channel, change, *, approves):
+    """Confirm a specific source in its current location, or stage an owner-reviewed workspace proposal.
+
+    「放进团队背景」只是提一条背景修改，仍由所有者决定（第 1c 批：背景归所有者）。"""
     from src.workflow.members.context_proposals import ContextProposals
 
-    if not actor.is_owner:
-        raise Refused("只有工作区所有者可以确认或撤回共识")
+    if not approves:
+        raise Refused("只有所有者和有批准权限的人可以确认或撤回共识")
     scope, text = change.scope, change.text.strip()
     if scope != "dismissed" and (not text or "\0" in text):
         raise ValueError("请填写共识内容")

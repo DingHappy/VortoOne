@@ -619,18 +619,23 @@ async def channel_consensus_for_message(org_id: str, channel_id: str, request: R
     from src.workflow.members import channel_consensus
 
     result = _team_response(await _team_call(request, org_id, lambda service, actor:
-        channel_consensus.for_message(service, actor, channel_id, messageId), channel_id=channel_id))
+        channel_consensus.for_message(service, actor, channel_id, messageId,
+                                      approves=app_members.may_approve(_pkg()._root(org_id), actor)),
+        channel_id=channel_id))
     return result if isinstance(result, Response) else _no_store(result)
 
 
-@router.post(_ORG + "/channels/{channel_id}/consensus", member=member_auth.ALLOW_TEAM_CHANNEL)
+@router.post(_ORG + "/channels/{channel_id}/consensus", member=member_auth.ALLOW_TEAM_CHANNEL,
+             route_class_override=_admin("roles.approve", "channel.consensus_updated"))
 async def decide_channel_consensus(org_id: str, channel_id: str, request: Request, body: _ConsensusDecision):
     from src.workflow.members import channel_consensus
     from src.workflow.members.context_proposals import ProposalError
 
     def decide(service, actor):
         try:
-            return channel_consensus.decide(_pkg()._root(org_id), service, actor, channel_id, body)
+            root = _pkg()._root(org_id)
+            return channel_consensus.decide(root, service, actor, channel_id, body,
+                                            approves=app_members.may_approve(root, actor))
         except channel_consensus.ConsensusChanged as error:
             return _error(409, "consensus.changed", str(error))
         except ProposalError as error:

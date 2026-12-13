@@ -167,7 +167,9 @@ def read(root, service, actor, channel_id, *, limit):
                                **links))
 
     from src.workflow.members import channel_consensus
-    agreements = channel_consensus.board(service.history, actor, channel_id)
+    from src.web import app_members
+    agreements = channel_consensus.board(service.history, actor, channel_id,
+                                         approves=app_members.may_approve(root, actor))
     items.sort(key=lambda item: (item["state"] in _OPEN_STATES, item["updatedAt"], item["id"]), reverse=True)
     for item in items[:limit]:
         if item.get("deliveryRevision") and item["id"] in reviews:

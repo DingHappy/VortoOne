@@ -49,6 +49,13 @@ export const can = (org: { permissions?: readonly string[] } | null | undefined,
 export const setsReportsTo = (org: { role?: string; permissions?: readonly string[] } | null | undefined) =>
   org?.role === "owner" || can(org, "manage_agents");
 
+/**
+ * Whether this person decides in channels: confirms agreements, approves specs, accepts deliveries (ADR-039). The
+ * owner, or who holds `approve_actions`; the server says the same per card.
+ */
+export const approves = (org: { role?: string; permissions?: readonly string[] } | null | undefined) =>
+  org?.role === "owner" || can(org, "approve_actions");
+
 /** Whether a way into a new agent shows: `create_agents`, in a workspace not being deleted (it takes none, ADR 0088). */
 export const makesAgents = (org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined) =>
   can(org, "create_agents") && !org?.deletion;
