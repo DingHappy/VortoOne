@@ -372,6 +372,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),
                 continue_from=continue_from, lead=shared + lead + supplied, context_scope=context_scope,
+                context_reuse=channel_session.continuity.references if channel_session and channel_session.continuity else None,
                 **({'topic_base': topic_base, 'topic_head': topic_head} if topic_base else {}),
                 **({'checkpoint': checkpoint, 'on_quota': keep_partial, 'verify': True} if spot else {}),
                 **({'codex_session': codex_session} if codex_session is not None else {}))

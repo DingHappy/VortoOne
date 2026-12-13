@@ -152,3 +152,45 @@ def test_filter_entire_reference_before_extracting_lines_and_budget_after_escapi
         assert payload["fullText"] == "value = 42\n"
         if "failure.txt" in _references(payload):
             _evidence(_references(payload)["failure.txt"], note.read_text())
+
+
+def test_reuse_is_per_reference_after_current_checkout_checks(project):
+    _track(project, "app.py", "value = 42\n")
+    note = _track(project, "note.txt", "long visible example\n" * 15)
+    _track(project, "test_app.py", "assert value == 42\n" * 12)
+    prompt = _request("请修改 app.py，先参考 note.txt、test_app.py")
+    scope = uuid4().hex
+
+    def send(prior):
+        plan = context.ReferenceReuse()
+        full = context.project_context(project, prompt, scope=scope, reuse=plan)
+        actual = plan.apply(full, prior)
+        assert len(actual.encode()) <= len(full.encode()) <= 3072
+        assert _data(actual)["fullText"] == "value = 42\n"
+        return _references(_data(actual)), plan.sent
+
+    refs, keys = send(())
+    assert len(keys) == 2 and all("fullText" in ref for ref in refs.values())
+    assert all(ref["unchanged"] for ref in send(keys)[0].values())
+    note.write_text("changed note\n" * 15)
+    refs, changed = send(keys)
+    assert refs["test_app.py"]["unchanged"] and refs["note.txt"]["fullText"] == note.read_text()
+    assert len(set(keys) & set(changed)) == 1
+    note.write_text("API_TOKEN=example\n")
+    refs, remaining = send(changed)
+    assert list(refs) == ["test_app.py"] and len(remaining) == 1
+
+
+def test_reuse_requires_unique_producer_block_and_a_byte_saving(project):
+    _track(project, "app.py", "value = 42\n")
+    _track(project, "a.txt", "x")
+    prompt = _request("请修改 app.py，先参考 a.txt")
+    for duplicate in (False, True):
+        plan = context.ReferenceReuse()
+        full = context.project_context(project, prompt, scope=uuid4().hex, reuse=plan)
+        message = full * (2 if duplicate else 1)
+        assert plan.apply(message, ()) == message
+        assert len(plan.sent) == int(not duplicate)
+        plan2 = context.ReferenceReuse()
+        context.project_context(project, prompt, scope=uuid4().hex, reuse=plan2)
+        assert plan2.apply(message, plan.sent) == message

@@ -7,6 +7,7 @@ import json
 import os
 from itertools import combinations
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -139,5 +140,83 @@ def check_runtime(runtime: Path, thread_id: str, seal: str) -> bool:
     """A read-only check can never seed or repair the trusted marker."""
     try:
         return hmac.compare_digest(_seal(runtime, thread_id, _rollout(runtime, thread_id)), seal)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return False
+
+
+def reference_start(runtime, thread_id, seal):
+    """A failed optional cursor check must not discard an otherwise valid resume."""
+    try:
+        stamp = _rollout(runtime, thread_id)
+        if hmac.compare_digest(_seal(runtime, thread_id, stamp), seal):
+            return stamp
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return None
+
+
+# Only fixed framing fields from this invocation of the isolated Work CLI.
+# Unknown formats (including a top-level compacted record) force a full refresh.
+_FRAME = re.compile(rb'^\{"timestamp":"[0-9T:.+Z-]{20,35}","ordinal":([0-9]{1,12}),'
+                    rb'"type":"([a-z_]+)","payload":\{(?:"type":"([a-z_]+)")?')
+_RECORDS = {b"session_meta", b"event_msg", b"turn_context", b"response_item", b"world_state", b"token_usage_record"}
+_EVENTS = {b"task_started", b"task_complete", b"item_completed", b"token_count", b"thread_settings_applied"}
+
+
+def _intact_frames(stream, first, remaining):
+    ordinal = None
+    milestones = []
+    used = False
+    while remaining:
+        prefix = stream.readline(min(160, remaining))
+        header = _FRAME.match(prefix)
+        if not header:
+            return False
+        remaining -= len(prefix)
+        end = prefix[-2:]
+        while not end.endswith(b"\n"):
+            chunk = stream.readline(min(8192, remaining))
+            if not chunk:
+                return False
+            remaining -= len(chunk)
+            end = (end + chunk)[-2:]
+        if end != b"}\n":
+            return False
+        number, kind, event = header.groups()
+        if ordinal is None and (int(number) == 0) != first:
+            return False
+        if kind not in _RECORDS or (ordinal is not None and int(number) != ordinal + 1):
+            return False
+        ordinal = int(number)
+        if kind == b"event_msg":
+            if event not in _EVENTS:
+                return False
+            if event == b"token_count" and milestones and milestones[-1] == b"turn_context":
+                used = True
+            if event in (b"task_started", b"task_complete"):
+                milestones.append(event)
+        elif kind in (b"session_meta", b"turn_context"):
+            milestones.append(kind)
+    expected = [b"task_started", b"turn_context", b"task_complete"]
+    return used and milestones == ([b"session_meta", *expected] if first else expected)
+
+
+def uncompacted_turn(runtime, thread_id, seal, start):
+    """Verify only new frame headers in a sealed Work. Never deserialize message content."""
+    try:
+        stamp = _rollout(runtime, thread_id)
+        offset = start[4] if start else 0
+        if ((start and stamp[:4] != start[:4]) or not 0 < stamp[4] - offset <= 4 * 1024 * 1024
+                or not hmac.compare_digest(_seal(runtime, thread_id, stamp), seal)):
+            return False
+        with os.fdopen(os.open(stamp[0], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (info.st_nlink != 1 or stamp[1:] != (info.st_dev, info.st_ino, info.st_uid, info.st_size,
+                                                   info.st_mtime_ns, info.st_ctime_ns)):
+                return False
+            stream.seek(offset)
+            if not _intact_frames(stream, not start, stamp[4] - offset):
+                return False
+        return check_runtime(runtime, thread_id, seal)
     except (OSError, RuntimeError, TypeError, ValueError):
         return False

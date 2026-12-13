@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from hashlib import sha256
 import json
 import os
@@ -17,7 +17,7 @@ import time
 from unittest.mock import patch
 
 from evals.work.codex import (
-    CASES, DEVELOPMENT, LIFECYCLE, MILESTONES, REPO, SESSION_EXPECTATIONS, STRATEGIES, TWO_TURNS, selection,
+    BACKGROUNDS, CASES, DEVELOPMENT, LIFECYCLE, MILESTONES, REPO, SESSION_EXPECTATIONS, STRATEGIES, TWO_TURNS, selection,
 )
 
 SOURCE = "def total(price, quantity):\n    return price + quantity\n"
@@ -241,8 +241,8 @@ def project_metrics(case, revision, prompt, before, after):
     if case in ("L05", LIFECYCLE):
         facts["caller_path_count"] = 0
     if case == DEVELOPMENT:
-        facts.update(reference_full=0, reference_excerpts=0)
-    guides = [getattr(channel_project_context, k, "") for k in ("_GUIDE", "_MULTI_GUIDE")]
+        facts.update(reference_full=0, reference_excerpts=0, reference_reused=0)
+    guides = [getattr(channel_project_context, k, "") for k in ("_GUIDE", "_MULTI_GUIDE", "_REUSE_GUIDE")]
     for match in re.finditer(r"<vortocode_untrusted_memory>\n([^\n]+)\n</vortocode_untrusted_memory>\n", prompt):
         try:
             item = json.loads(match[1])
@@ -254,8 +254,16 @@ def project_metrics(case, revision, prompt, before, after):
         start -= max((len(g) for g in guides if g and prompt[:start].endswith(g)), default=0)
         if case == DEVELOPMENT:
             from tests.unit.work_eval.checkout_reads import reference_facts
-            for key, count in reference_facts(item.get("references", [])).items():
-                facts[key] += count
+            refs = item.get("references")
+            if isinstance(refs, list):
+                for key, count in reference_facts(refs).items():
+                    facts[key] += count
+                # Only the fixture test has an identical full reference across revisions.
+                # Reject mixed payloads and numeric 1 (which compares equal to True).
+                facts["reference_reused"] += sum(
+                    isinstance(ref, dict) and ref.get("unchanged") is True
+                    and ref == {"path": "test_checkout.py", "unchanged": True} for ref in refs
+                )
         facts["project_utf8_bytes"] += len(prompt[start:match.end()].encode())
         if isinstance(item.get("fullText"), str):
             facts["target_snapshot_count"] += 1
@@ -530,6 +538,26 @@ class SessionTrace:
                         "session_mode_mismatch")
 
 
+def reference_control(background, strategy, sessions):
+    """L07 only. Discard reuse eligibility without changing the authorized session."""
+    if background == "off":
+        from src.agents import channel_project_context
+        return patch.object(channel_project_context, "project_context", return_value="")
+    from src.workflow.staff.codex_work_continuity import WorkContinuity
+    if background == "full":
+        return patch.object(WorkContinuity, "reusable_references", return_value=())
+    if strategy != "compact":
+        return nullcontext()
+    original = WorkContinuity.reusable_references
+
+    def eligible(chain):
+        # The test will force native compaction after the prompt is assembled.
+        # Only the fourth request is known in advance. Production handles the next one.
+        return () if sessions.completed == 3 else original(chain)
+
+    return patch.object(WorkContinuity, "reusable_references", eligible)
+
+
 def compact_once(workers, turn, previous, runtime, thread):
     """Limit only the fourth development turn, inside the isolated evaluation process."""
     original = workers._run_worker_process
@@ -573,7 +601,7 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
     if case == DEVELOPMENT:
         from tests.unit.work_eval.checkout_reads import CheckoutReads
         reads = CheckoutReads()
-        require(background in ("off", "auto"), "invalid_schedule")
+        require(background in BACKGROUNDS, "invalid_schedule")
         result["background"] = background
         require(strategy in STRATEGIES and not rounds and not rotate_after and expect_session == "resume",
                 "invalid_schedule")
@@ -664,9 +692,8 @@ async def scenario(case, repo, settings, result, timeout, expect_session="auto",
         messages = []
         prior = None
         with patch.object(workers, "run_personal_codex", observe), ExitStack() as experiment:
-            if background == "off":
-                from src.agents import channel_project_context
-                experiment.enter_context(patch.object(channel_project_context, "project_context", return_value=""))
+            if case == DEVELOPMENT:
+                experiment.enter_context(reference_control(background, strategy, sessions))
             if rotate_after:
                 # The control may discard one eligible link. Never supply a thread or force a resume.
                 from src.workflow.staff.codex_work_continuity import WorkContinuity

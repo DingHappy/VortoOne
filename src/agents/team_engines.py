@@ -369,7 +369,7 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
                 persistence["work_profile"] = continuity
                 if continuity.thread:
                     persistence["resume_session_id"] = continuity.thread
-                    prompt = continuity.prompt(prompt)
+                prompt = continuity.prompt(prompt)
             if check is not None:
                 check()
         run = await workers.run_personal_codex(prompt, workdir, write=not consult, system=system,

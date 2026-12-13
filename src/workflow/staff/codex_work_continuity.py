@@ -10,6 +10,7 @@ import tempfile
 import uuid
 
 from src.agents import codex_work_runtime as native
+from src.agents.channel_project_context import ReferenceReuse
 from src.workflow.board.channel_deliveries import previous_work_delivery
 from src.workflow.members.channel_request import DIRECT_INSTRUCTION, QUOTE_INSTRUCTION
 from src.workflow.staff.channel_context import active_work_scope, require_current_context
@@ -65,6 +66,9 @@ class WorkContinuity:
         self.runtime = self.thread = self.seal = self.identity = None
         self.finished = None
         self.previous_usage = {}
+        self.references = ReferenceReuse()
+        self._previous_refs: tuple[str, ...] = ()
+        self._start = None
 
     def _reserve(self):
         import fcntl
@@ -146,6 +150,12 @@ class WorkContinuity:
                 self.runtime, self.identity = runtime, identity
                 self.thread, self.seal = prior["thread"], prior["seal"]
                 self.previous_usage = prior.get("reported") or {}
+                if self.references.item and identity.startswith("0.172.0:"):
+                    self._start = native.reference_start(runtime, self.thread, self.seal)
+                    marks = prior.get("referenceDigests")
+                    if (self._start and isinstance(marks, list) and len(marks) <= 2
+                            and all(isinstance(m, str) and len(m) == 64 for m in marks)):
+                        self._previous_refs = tuple(marks)
                 return
             runtime = self.directory / str(uuid.uuid4())
             runtime.mkdir(mode=0o700)
@@ -155,11 +165,15 @@ class WorkContinuity:
         except (OSError, RuntimeError, LookupError, AttributeError, ValueError, TypeError):
             log.debug("频道工作无可核对的独立运行目录，本轮使用新会话")
 
+    def reusable_references(self) -> tuple[str, ...]:
+        return self._previous_refs if self.thread else ()
+
     def prompt(self, text):
+        text = self.references.apply(text, self.reusable_references())
         if not self.thread:
             return text
         # Drop only the identical role card assembled by the trusted producer.
-        # Keep the current files, owner instruction, visible messages and all references.
+        # Keep the current source, owner instruction, visible messages and all diagnostics.
         roles = _binding(self.task)
         if roles and text.count(roles) == 1:
             text = text.replace(roles + "\n", "", 1)
@@ -191,6 +205,10 @@ class WorkContinuity:
             self.finished = {"reported": {"input_tokens": total.input_tokens, "output_tokens": total.output_tokens},
                              "binding": self.binding, "task": self.task.id, "runtime": self.runtime.name,
                              "identity": self.identity, "thread": run.session_id, "seal": seal}
+            if (self.references.sent and self.identity.startswith("0.172.0:")
+                    and (not self.thread or self._start)
+                    and native.uncompacted_turn(self.runtime, run.session_id, seal, self._start)):
+                self.finished["referenceDigests"] = self.references.sent
         except (OSError, RuntimeError, ValueError):
             log.debug("本次原生线程不可续用")
 

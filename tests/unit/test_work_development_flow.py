@@ -15,7 +15,7 @@ from tests.unit.test_work_lifecycle import (
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Work continuation requires POSIX private directories")
-@pytest.mark.parametrize("strategy", ["continue", "rotate"])
+@pytest.mark.parametrize("strategy", ["continue", "rotate", "compact", "full"])
 def test_checkout_development(tmp_path, isolated_personal_codex_git, strategy):
     _run_isolated(tmp_path, isolated_personal_codex_git, "tests.unit.test_work_development_flow", strategy)
 
@@ -26,7 +26,15 @@ async def _exercise(root, monkeypatch, strategy):
 
     settings = _offline_settings(monkeypatch)
     calls, result, ages = [], {}, Counter()
-    increment = {"input_tokens": 240, "cached_input_tokens": 130, "output_tokens": 15}
+    background = "full" if strategy == "full" else "auto"
+    strategy = "continue" if strategy == "full" else strategy
+    increment = {"input_tokens": 20000, "cached_input_tokens": 19890, "output_tokens": 15}
+
+    async def process(worker, argv, env, **kwargs):
+        # Observe the real intervention without running the CLI.
+        return "model_auto_compact_token_limit=19000" in argv
+
+    monkeypatch.setattr(workers, "_run_worker_process", process)
 
     async def run(prompt, cwd, *, execution_ref, on_snapshot, model, reasoning_effort,
                   resume_session_id=None, work_profile=None, **kwargs):
@@ -48,7 +56,11 @@ async def _exercise(root, monkeypatch, strategy):
         calls.append(SimpleNamespace(thread=receipt.session_id, runtime=runtime, cwd=cwd))
         ages[receipt.session_id] += 1
         receipt.usage = {key: value * ages[receipt.session_id] for key, value in increment.items()}
-        _append_record(runtime, receipt.session_id, cwd, receipt.usage, increment)
+        compact = await workers._run_worker_process(
+            "codex", ["codex", "exec", "resume", resume_session_id, "-"],
+            {"HOME": str(runtime), "CODEX_HOME": str(runtime)}, durable_codex_session=resume_session_id,
+        ) if resume_session_id else False
+        _append_record(runtime, receipt.session_id, cwd, receipt.usage, increment, compact=compact)
         receipt.exit_code, receipt.final_text = 0, f"已修改。\n【对应】0 {path}:{lines.start}"
         receipt.observed_at += 0.001
         publish()
@@ -56,7 +68,8 @@ async def _exercise(root, monkeypatch, strategy):
 
     monkeypatch.setattr(workers, "run_personal_codex", run)
     repo = probe.project(root, "L07")
-    await asyncio.wait_for(probe.scenario("L07", repo, settings, result, 120, "resume", strategy=strategy), 120)
+    await asyncio.wait_for(probe.scenario("L07", repo, settings, result, 120, "resume",
+                                          strategy=strategy, background=background), 120)
     _check_progress(root, calls)
     turns = result["turns"]
     assert len(turns) == len({call.cwd for call in calls}) == len({turn["commit"] for turn in turns}) == 6
@@ -73,7 +86,12 @@ async def _exercise(root, monkeypatch, strategy):
         context = turn["context"]
         assert 0 < context["project_utf8_bytes"] <= 3072
         assert context["target_snapshot_count"] == context["current_snapshot_count"] == 1
-        assert context["reference_full"] == context["reference_excerpts"] == 1
+        resend = fresh or background == "full" or (strategy == "compact" and n in (4, 5))
+        assert context["reference_excerpts"] == 1
+        assert context["reference_full"] == int(resend)
+        assert context["reference_reused"] == int(not resend)
+        assert (context["project_utf8_bytes"] > 1500) == resend
+    assert result["strategy_verified"]
     assert result["main_unchanged"] and result["accepted"] and result["review_http"] == 200
 
 

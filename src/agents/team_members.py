@@ -92,7 +92,8 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
                               execute_backend=None, continue_from: str = "", lead: str = "",
                               codex_session=None, checkpoint: str = "", on_quota=None, verify=None,
-                              topic_base: str = "", topic_head: str = "", context_scope: str | None = None):
+                              topic_base: str = "", topic_head: str = "", context_scope: str | None = None,
+                              context_reuse=None):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
@@ -181,7 +182,8 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 if expected == "result" and codex_session is None:
                     from src.agents.channel_project_context import enrich_assignment
                     assignment = await await_thread(enrich_assignment, path, assignment,
-                                                    scope=None if checkpoint.strip() else context_scope)
+                                                    scope=None if checkpoint.strip() else context_scope,
+                                                    reuse=context_reuse)
             prompt += member_prompt(child, assignment=assignment)
             options = {'check': check} if check is not None else {}
             if execution_ref is not None:

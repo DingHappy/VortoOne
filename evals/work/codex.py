@@ -16,6 +16,7 @@ TWO_TURNS = frozenset({"L03", "L05"})
 LIFECYCLE = "L06"  # Excluded from the seven paid turns of --case all.
 DEVELOPMENT = "L07"
 STRATEGIES = ("continue", "rotate", "compact")
+BACKGROUNDS = ("auto", "full", "off")
 MILESTONES = (5, 10, 20)
 SESSION_EXPECTATIONS = ("auto", "fresh", "resume")
 PREFERRED = "gpt-6.2-sol"
@@ -89,8 +90,8 @@ def main(argv=None):
     parser.add_argument("--rotate-after", type=int, choices=MILESTONES[:-1], default=0,
                         help="仅 L06 对照实验，在指定轮后启动一次新会话，保留原 Work 和交付")
     parser.add_argument("--strategy", choices=STRATEGIES, help="仅 L07，六轮跨文件开发，第四轮续用、换会话或原生压缩")
-    parser.add_argument("--background", choices=("auto", "off"), default="auto",
-                        help="仅 L07，可在对照组关闭副本背景，保留频道历史和用户原始要求")
+    parser.add_argument("--background", choices=BACKGROUNDS, default="auto",
+                        help="仅 L07，auto 按生产策略复用，full 每轮发送完整可用资料，off 关闭副本背景")
     parser.add_argument("--timeout", type=int, default=240, help="每例最多执行秒数，含全部轮次")
     parser.add_argument("--out", type=Path, help="创建新的 JSON 文件，不覆盖已有文件")
     args = parser.parse_args(argv)
@@ -106,7 +107,7 @@ def main(argv=None):
             parser.error("L07 需明确指定 --strategy，每组仅在预定轮次干预")
         args.expect_session = "resume"
     elif args.strategy or args.background != "auto":
-        parser.error("--strategy 和 --background off 仅适用于 --live --case L07")
+        parser.error("--strategy 和非默认 --background 仅适用于 --live --case L07")
     if args.case == LIFECYCLE and args.live:
         if not args.rounds or args.rotate_after >= args.rounds or args.expect_session == "fresh":
             parser.error("L06 需指定 --rounds，仅支持 auto 或 resume，换会话须早于最后一轮")

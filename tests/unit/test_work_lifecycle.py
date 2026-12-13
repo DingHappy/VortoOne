@@ -29,17 +29,24 @@ def _run_isolated(tmp_path, isolated_personal_codex_git, module, *args):
     subprocess.run(command, env=env, check=True, cwd=Path(__file__).resolve().parents[2], timeout=150)
 
 
-def _append_record(runtime, session, cwd, total, last):
+def _append_record(runtime, session, cwd, total, last, *, compact=False):
     # Exercise production sealing and the eval's cumulative-usage checks on a real temporary file.
     sessions = runtime / "sessions"
     sessions.mkdir(mode=0o700, exist_ok=True)
     path = sessions / f"rollout-offline-{session}.jsonl"
     info = {"total_token_usage": total, "last_token_usage": last}
+    rows = []
+    ordinal = path.read_bytes().count(b"\n") if path.exists() else 0
+    if not ordinal:
+        rows.append(("session_meta", {"id": session}))
+    rows.extend([("event_msg", {"type": "task_started"}), ("turn_context", {"cwd": str(cwd)})])
+    if compact:
+        rows.append(("compacted", {}))
+    rows.extend([("event_msg", {"type": "token_count", "info": info}), ("event_msg", {"type": "task_complete"})])
     with path.open("a", encoding="utf-8") as stream:
-        if not stream.tell():
-            print(json.dumps({"type": "session_meta", "payload": {"id": session}}), file=stream)
-        print(json.dumps({"type": "turn_context", "payload": {"cwd": str(cwd)}}), file=stream)
-        print(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": info}}), file=stream)
+        for i, (kind, body) in enumerate(rows, ordinal):
+            frame = {"timestamp": "2026-12-13T11:02:03.000Z", "ordinal": i, "type": kind, "payload": body}
+            print(json.dumps(frame, separators=(",", ":")), file=stream)
     path.chmod(0o600)
 
 
