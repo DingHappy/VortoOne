@@ -83,7 +83,7 @@ def test_the_export_carries_only_the_owners_private_things(tmp_path):
         assert archive.extractfile(".vortoone/web_sessions/sid-1.json").read().decode() == '{"messages": ["私聊"]}'
     assert manifest["included"] == ["memory", "sessions.db", "web_sessions"]
     assert manifest["not_included"]["mixed"] == ["audit.log"] and manifest["not_included"]["unclassified"] == []
-    assert manifest["person_dms"] == {"conversations": 0, "messages": 0}
+    assert manifest["person_dms"] == {"conversations": 0, "messages": 0, "attachments": 0}
     assert result["files"] == 3 and result["path"] == str(out)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before   # 家里一样不改
     assert os.stat(out).st_mode & 0o077 == 0 or os.name == "nt"

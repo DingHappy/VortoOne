@@ -15,6 +15,7 @@ from src.workflow import owner_private_space as space
 from src.workflow.owner_private_space import (
     MACHINE, MIXED, MEMBERS, OWNER, ROWS, TEAM, PrivateSpaceError, classify_member_entry, export_owner_space, inventory,
 )
+from src.workflow.members.channel_attachments import ChannelAttachments
 from tests.unit.test_app_person_dms import _open, _send
 from tests.unit.test_member_agents import _join, home  # noqa: F401  (夹具)
 
@@ -44,7 +45,7 @@ def test_every_entry_under_members_has_a_class_and_unknown_ones_are_flagged(tmp_
     assert found[MACHINE] == ["members/.lock", "members/owner.json"]
     assert found[ROWS] == ["members/channel-messages.sqlite3"]
     assert found["unclassified"] == ["members/brand-new.json"]
-    assert classify_member_entry("channel_attachments") == MIXED and classify_member_entry("x.lock") == MACHINE
+    assert classify_member_entry("context_proposals.json") == MIXED and classify_member_entry("x.lock") == MACHINE
     assert all(kind in {OWNER, TEAM, MACHINE, MIXED, ROWS} for kind, _ in MEMBERS.values())
 
 
@@ -75,7 +76,7 @@ def test_the_export_carries_the_owners_dms_and_inbox_but_nothing_of_members(home
     talks = json.loads(files["person-dms.json"])["conversations"]
     assert [(talk["channel"], talk["with"]) for talk in talks] == [(with_owner, first.member_id)]
     assert [m["body"] for m in talks[0]["messages"]] == ["给所有者的私信", "所有者的回复"]
-    assert result["person_dms"] == {"conversations": 1, "messages": 2}
+    assert result["person_dms"] == {"conversations": 1, "messages": 2, "attachments": 0}
     everything = b"".join(files.values()).decode("utf-8", "replace")
     assert "成员之间的私信" not in everything
     assert files[".vortoone/members/inbox/owner.mentions.json"] == b'{"owner": true}'
@@ -94,3 +95,53 @@ def test_a_linked_message_store_stops_the_export(home, tmp_path):
     with pytest.raises(PrivateSpaceError, match="链接"):
         export_owner_space(home["root"], out)
     assert not os.path.exists(out)
+
+
+def _attach(root, channel, text):
+    return ChannelAttachments(root).save(channel_id=channel, uploader_id="owner", filename="a.txt", title=text,
+                                         mime_type="text/plain", data=text.encode())["id"]
+
+
+def test_attachments_go_with_the_conversation_they_were_sent_in(home):
+    owner, root = home["owner"], home["root"]
+    first, second = _join(home, "first@example.test", "First"), _join(home, "second@example.test", "Second")
+    with_owner = _open(home, first, owner.get("/api/app/me").json()["user"]["id"])
+    between = _open(home, first, second.member_id)
+    mine = _attach(root, with_owner, "私信里给所有者的附件")
+    _attach(root, between, "成员之间私信的附件")
+    _attach(root, "ch_" + "a" * 32, "团队频道的附件")
+    stranger = _attach(root, "agent-dm-1", "认不出的对话里的附件")
+    folder = state_dir(root) / "members" / "channel_attachments"
+    (folder / ("chatt_" + "f" * 32 + ".bin")).write_bytes(b"orphan")
+
+    result = export_owner_space(root, root + "-owner.tar.gz")
+    files = _package(root + "-owner.tar.gz")
+    assert files[f".vortoone/members/channel_attachments/{mine}.bin"] == "私信里给所有者的附件".encode()
+    listed = json.loads(files["person-dms.json"])["attachments"]
+    assert [(item["id"], item["channel_id"]) for item in listed] == [(mine, with_owner)]
+    everything = b"".join(files.values()).decode("utf-8", "replace")
+    for other in ("成员之间私信的附件", "团队频道的附件", "认不出的对话里的附件", "orphan"):
+        assert other not in everything
+    assert result["person_dms"]["attachments"] == 1
+    assert result["not_included"]["attachments_unsure"] == [
+        "members/channel_attachments/" + name for name in sorted([f"{stranger}.bin", "chatt_" + "f" * 32 + ".bin"])]
+
+
+def test_an_unreadable_attachment_index_holds_every_attachment_back(home):
+    owner, root = home["owner"], home["root"]
+    first = _join(home, "first@example.test", "First")
+    mine = _attach(root, _open(home, first, owner.get("/api/app/me").json()["user"]["id"]), "附件")
+    (state_dir(root) / "members" / "channel_attachments" / "index.json").write_text("{broken")
+    result = export_owner_space(root, root + "-owner.tar.gz")
+    assert result["not_included"]["attachments_unsure"] == [
+        "members/channel_attachments/index.json", f"members/channel_attachments/{mine}.bin"]
+    assert result["person_dms"]["attachments"] == 0
+
+
+def test_a_linked_attachment_folder_stops_the_export(home, tmp_path):
+    folder = state_dir(home["root"]) / "members" / "channel_attachments"
+    (tmp_path / "elsewhere").mkdir()
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(PrivateSpaceError, match="链接"):
+        export_owner_space(home["root"], home["root"] + "-owner.tar.gz")
