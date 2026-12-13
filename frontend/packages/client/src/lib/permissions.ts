@@ -43,10 +43,11 @@ export const can = (org: { permissions?: readonly string[] } | null | undefined,
   org?.permissions?.includes(permission) === true;
 
 /**
- * Whether "Reports to" is changeable here: the owner's alone, as the server's `agent-lines` route allows (an
- * authenticated owner); everyone else reads it.
+ * Whether "Reports to" is changeable here: the owner, or who manages all agents (ADR-039), between the team agents
+ * they see, as the server's `agent-lines` route allows; everyone else reads it.
  */
-export const setsReportsTo = (org: { role?: string } | null | undefined) => org?.role === "owner";
+export const setsReportsTo = (org: { role?: string; permissions?: readonly string[] } | null | undefined) =>
+  org?.role === "owner" || can(org, "manage_agents");
 
 /** Whether a way into a new agent shows: `create_agents`, in a workspace not being deleted (it takes none, ADR 0088). */
 export const makesAgents = (org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined) =>

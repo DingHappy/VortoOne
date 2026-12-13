@@ -127,7 +127,8 @@ NOT_ENFORCED: frozenset = frozenset({
     "material.upload", "space.manage_billing",
 })
 # 只在一部分接口里生效：修改空间设置管得了名字、时区、开关、Logo、存储、反馈和 Wiki 管理，
-# 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作只在提议例行工作时检查。
+# 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作管得了成员建的例行工作，
+# 所有者自己的例行工作、批准提议和接手仍只有所有者能做（第 2 步 5a）。
 # 管连接、管凭据（第 2 步第 4 批）：哪些工具给 agent、设默认密钥、动正在用的密钥仍只有所有者能做。
 PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines",
                                         "computers.manage_connections", "computers.manage_credentials"})
