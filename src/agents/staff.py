@@ -299,7 +299,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
         check_goal_agent(member, role)
     if role.get('project_binding'):
         from functools import partial
-        from contextlib import nullcontext
+        from contextlib import ExitStack, nullcontext
         from src.agents.team_members import execute_development
         from src.agents.team_engines import run_developer
         from src.workflow.staff.channel_context import require_current_context
@@ -309,11 +309,13 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
             require_current_context(root, task)
             work.update_staff_action(task.id, task.collaboration['round'],
                 lambda current: current.collaboration.update(delivery=delivery))
+            if channel_session is not None and channel_session.continuity is not None:
+                channel_session.continuity.record(delivery)
         from src.workflow.staff.executions import StaffExecution
         from src.agents.team_engines import CLI_WORKERS
         # 执行观测核对身份：本机 CLI 的执行器名是 claude / codex，与登记的框架名不同
         execution = StaffExecution(work, task, CLI_WORKERS.get(member['engine'], member['engine']))
-        with codex_session.reserve() if codex_session is not None else nullcontext():
+        with (codex_session.reserve() if codex_session is not None else nullcontext()), ExitStack() as cleanup:
             project = check_project(role)
             continue_from, lead, topic_base, topic_head = '', '', '', ''
             if _continues_conversation(task) and (codex_session is None or codex_session.thread_id() is None):
@@ -349,6 +351,16 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                 channel_session = ChannelCodexSession(root, task, member, role, execution)
             if consult and channel_session is None:
                 raise ValueError('只读咨询需要有效的频道项目会话')
+            context_scope = None
+            checkpoint = checkpoints.load(root, spot) if spot else ''
+            if channel_session is not None and not consult:
+                from src.workflow.staff.channel_context import active_work_scope
+                context_scope = await asyncio.to_thread(active_work_scope, root, task, project)
+                if context_scope and not checkpoint and topic_base:
+                    from src.workflow.staff.codex_work_continuity import WorkContinuity
+                    channel_session.continuity = WorkContinuity(
+                        root, task, channel_session, project, context_scope, continue_from, topic_base, topic_head)
+                    cleanup.callback(channel_session.continuity.close)
             done = await execute_development(work, task,
                 {**task.collaboration['dispatch'], 'model': member['model']}, member['engine'], project,
                 bool(supplied) or bool(task.collaboration.get('tainted')), record_delivery=record, check=check,
@@ -359,9 +371,9 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                                         **({'personal_codex': True, 'codex_session': codex_session,
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),
-                continue_from=continue_from, lead=shared + lead + supplied,
+                continue_from=continue_from, lead=shared + lead + supplied, context_scope=context_scope,
                 **({'topic_base': topic_base, 'topic_head': topic_head} if topic_base else {}),
-                **({'checkpoint': checkpoints.load(root, spot), 'on_quota': keep_partial, 'verify': True} if spot else {}),
+                **({'checkpoint': checkpoint, 'on_quota': keep_partial, 'verify': True} if spot else {}),
                 **({'codex_session': codex_session} if codex_session is not None else {}))
             if spot and getattr(done, 'status', '') == 'done':
                 checkpoints.clear(root, spot)             # 交付了：半成品已经在交付分支里

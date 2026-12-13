@@ -15,11 +15,12 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 
-def member_prompt(task: Any) -> str:
+def member_prompt(task: Any, *, assignment: str | None = None) -> str:
     """成员的要求。返工轮附上上一轮交回的内容和返工意见：成员每轮都是全新会话，记不得上一轮。
     真机 2026-11-04：返工时只给了最初的要求，研究员每轮从头重查、反复超时。"""
     expected = "；".join(task.collaboration.get("acceptance") or [])
-    base = f"{task.prompt}\n\n要交回：{expected}" if expected else task.prompt
+    request = task.prompt if assignment is None else assignment
+    base = f"{request}\n\n要交回：{expected}" if expected else request
     dispatch = task.collaboration.get('dispatch', {})
     if dispatch.get('materials'):
         import json
@@ -91,7 +92,7 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
                               execute_backend=None, continue_from: str = "", lead: str = "",
                               codex_session=None, checkpoint: str = "", on_quota=None, verify=None,
-                              topic_base: str = "", topic_head: str = ""):
+                              topic_base: str = "", topic_head: str = "", context_scope: str | None = None):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
@@ -173,10 +174,15 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                     raise ValueError("无法在当前主线上恢复上次交付和未完成的改动，请核对后再试")
                 else:
                     logger.info("检查点没能放到新副本上，从头做：%s", str(why)[:200])
+            assignment = child.prompt
             if references:
                 from src.agents.channel_references import INSTRUCTION
                 prompt += INSTRUCTION
-            prompt += member_prompt(child)
+                if expected == "result" and codex_session is None:
+                    from src.agents.channel_project_context import enrich_assignment
+                    assignment = await await_thread(enrich_assignment, path, assignment,
+                                                    scope=None if checkpoint.strip() else context_scope)
+            prompt += member_prompt(child, assignment=assignment)
             options = {'check': check} if check is not None else {}
             if execution_ref is not None:
                 options.update(execution_ref=execution_ref, on_snapshot=on_snapshot)

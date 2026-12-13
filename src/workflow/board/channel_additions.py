@@ -6,7 +6,7 @@ from hashlib import sha256
 from src.workflow.board.channel_deliveries import _owner_project
 from src.workflow.board.store import Board, WorkChanged
 from src.workflow.members import channel_threads
-from src.workflow.members.channel_request import message_request, requests_addition
+from src.workflow.members.channel_request import PROMPT_BOUNDARY, message_request, referenced_action, requests_addition
 from src.workflow.members.delivery_cards import DeliveryCards
 from src.workflow.staff.channel_context import context_actor
 from src.workflow.staff.service import ASSIGNMENT_PROMPT_LIMIT, channel_mention_task_id
@@ -48,7 +48,37 @@ def _original_request(board, service, conn, issue_id, where, actor):
     if ((row["thread"] or row["id"]) != where["thread"]
             or service.history.author(row["author"]) != {"type": "person", "id": actor.id}):
         raise WorkChanged(RECHECK)
-    return row["body"]
+    return service.history.message(row, row["author"], conn=conn)
+
+
+def _batch_quotes(service, conn, channel, inputs):
+    """Only keep visible, direct references outside the current batch. No ambient history."""
+    included = {item["id"] for item in inputs}
+    quotes, selected = {}, set()
+    for item in inputs:
+        target = (item.get("meta") or {}).get("replyTo")
+        if not target or target in included:
+            continue
+        if target not in quotes:
+            parent = service.history.find(conn, channel, target)
+            text = PROMPT_BOUNDARY.sub("", parent["body"]).strip()
+            if parent["sequence"] >= item["sequence"] or not text:
+                raise WorkChanged(RECHECK)
+            quotes[target] = text
+        if referenced_action(item["body"]):
+            selected.add(target)
+    # A casual reply must not be mistaken for material explicitly selected for modification.
+    return ([text for key, text in quotes.items() if key not in selected],
+            [text for key, text in quotes.items() if key in selected])
+
+
+def _check_budget(inputs, quotes):
+    # With 12 additions and an 80-character channel title, two independently wrapped
+    # reference groups cost up to 682 characters including the instructions and numbering.
+    overhead = 700 if all(quotes) else 600
+    size = sum(len(m["body"]) for m in inputs) + sum(len(q) for group in quotes for q in group)
+    if len(inputs) > 13 or size > ASSIGNMENT_PROMPT_LIMIT - overhead:
+        raise WorkChanged("本轮补充内容太长，请待本轮交付后再发。")
 
 
 def receive(root, service, actor, message, staff, agent_id, expected, *, override=False):
@@ -103,9 +133,9 @@ def receive(root, service, actor, message, staff, agent_id, expected, *, overrid
                 original = _original_request(board, service, conn, work["issueId"], where, actor)
                 prior = board.pending_additions(task.id)
                 previous = _bound_messages(service, conn, prior, where, actor, staff)
-                if (len(prior) >= 12 or sum(len(m["body"]) for m in previous) + len(row["body"])
-                        > ASSIGNMENT_PROMPT_LIMIT - 600 - len(original)):
-                    raise WorkChanged("本轮补充内容太长，请待本轮交付后再发。")
+                inputs = [original, *previous, message]
+                quotes = _batch_quotes(service, conn, channel, inputs)
+                _check_budget(inputs, quotes)
                 saved = board.record_addition(
                     task_id=task.id, number=task.collaboration["round"], channel=channel, thread=thread,
                     project=binding[2], actor_id=actor.id, agent_id=agent_id, staff=staff,
@@ -151,7 +181,9 @@ def check_batch(root, task, service, conn, current, reattaching):
             (work["state"] not in {"in_progress", "failed"} and not (resuming and work["state"] == "in_review"))):
         raise WorkChanged(RECHECK)
     actor = context_actor(root, task)
-    _bound_messages(service, conn, batch, where, actor, dispatch["member"])
+    messages = _bound_messages(service, conn, batch, where, actor, dispatch["member"])
+    original = _original_request(board, service, conn, work["issueId"], where, actor)
+    _batch_quotes(service, conn, where["id"], [original, *messages])
     if task.status in {"queued", "running"} or resuming:
         _basis(root, actor, batch[0], state=current)
 
@@ -206,9 +238,10 @@ def _launch(root, service, task_id, launch, board, ledger, rows):
         conn.execute("BEGIN")
         messages = _bound_messages(service, conn, rows, where, actor, staff)
         original = _original_request(board, service, conn, first["issue_id"], where, actor)
+        quotes = _batch_quotes(service, conn, channel, [original, *messages])
     next_id = channel_mention_task_id(channel, messages[-1]["id"], staff)
     if ledger.has_record(next_id):
         raise WorkChanged(RECHECK)
     board.reserve_additions(task_id, [item["id"] for item in messages], next_id, card, first["revision"])
-    launch(actor, channel, thread, staff, original, messages, card)
+    launch(actor, channel, thread, staff, original["body"], messages, card, quotes)
     return True
