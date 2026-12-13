@@ -3484,6 +3484,11 @@
     "membersEmpty": "没有找到“{{q}}”。",
     "membersNone": "当前没有可添加的成员",
     "membersAgentsHint": "这里可以添加专员智能体。主助理仍在自己的对话中。",
+    "localModelOnly": "仅用本机模型",
+    "localModelHelp": "创建后无法更改。只有受邀成员可加入。请确认工作区主机上的模型不会把消息转发到外部。",
+    "localModelNote": "仅用工作区主机上的模型 · @ 专员时只发送当前文字，不读取历史或调用工具。",
+    "localModelConflict": "请先移除主助理、项目开发和外部智能体，再启用本机模型。",
+    "localModelMembers": "可添加成员和原生专员。专员须配置本机模型才能回答。",
     "membersMainAssistantHint": "可以添加专员智能体或主助理。工作区所有者 @ 主助理时，它才会回复。",
     "selected_other": "已选 {{count}} 个",
     "create": "创建 #{{name}}"

@@ -1115,6 +1115,18 @@ html:not([data-pointer]) .sidebar__user:focus-visible {
   min-height: 0;
   display: flex;
 }
+.channel__local-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line);
+}
+.channel__local-model > svg {
+  flex: none;
+}
 .channel__col {
   flex: 1;
   min-width: 0;

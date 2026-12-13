@@ -90,6 +90,8 @@ def _source(root, service, actor, channel_id, message_id):
                   and app_members.usable_level(root, key, actor) != "none"}
     with service.registry._locked_state() as state:
         channel, access = service._find(state, actor, channel_id, archived=False, joined=True, permission="post")
+        if channel.get("local_only"):
+            raise Refused("本机问答消息不能转到工作看板")
         if not app_board.can_edit(root, actor):
             raise Refused("你没有编辑看板的权限")
         with service.history.database() as conn:

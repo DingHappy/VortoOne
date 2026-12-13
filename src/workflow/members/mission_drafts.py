@@ -134,6 +134,8 @@ class MissionDrafts:
                 channel_id = root_message["channel"]
                 if root_message["thread"] is not None or not self._can_read(state, actor, channel_id):
                     raise Missing("没有可用的团队频道线程")
+                if state["channels"][channel_id].get("local_only"):
+                    raise Refused("本机问答频道不支持自动推进目标")
                 previous = self._load(conn, thread_id, by_thread=True)
                 if previous is not None:
                     if ((previous["staff_id"], previous["title"], previous["goal"]) != (staff_id, title, goal)

@@ -284,6 +284,8 @@ export interface OrgSummary {
   teamChannels?: boolean;
   /** This server lets the owner enroll eligible agents when creating a team channel. */
   initialChannelAgents?: boolean;
+  /** Owner can create invite-only channels with local, single-message inference. */
+  localModelChannels?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */
@@ -897,6 +899,8 @@ export interface Agent {
    * owner can call because they run on the owner's personal subscription). Absent = older server.
    */
   joinsTeamChannels?: boolean;
+  /** A project-writing agent cannot join local-model channels. */
+  writesCode?: boolean;
   /** Runs on the owner's personal subscription on this computer: only the owner can call it. */
   localSubscription?: boolean;
   /** This workspace's main assistant can join team channels by explicit enrollment. */
@@ -1966,6 +1970,8 @@ export interface Channel {
   id: string;
   name: string;
   topic: string;
+  /** Immutable for the life of a channel. */
+  localOnly?: boolean;
   /** Whether this team channel may continue completed agent work in the original thread. */
   autoContinue?: boolean;
   visibility: "public" | "private";

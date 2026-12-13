@@ -269,7 +269,7 @@ class PersonMentions:
         with self.registry._locked_state() as state, self.history.database() as conn:
             if conn is not None:
                 conn.execute("BEGIN")
-            row, message, _, access = self.load(conn, state, actor, request_id)
+            row, message, channel, access = self.load(conn, state, actor, request_id)
             references = []
             parent = message
             for _ in range(3):
@@ -292,7 +292,7 @@ class PersonMentions:
             topic = row["thread"]
             if topic is None and self.history.has_thread_replies(conn, row["channel"], row["message"]):
                 topic = row["message"]
-            can_draft = ("post" in access.permissions and
+            can_draft = (not channel.get("local_only") and "post" in access.permissions and
                          not (state_dir(self.registry.root) / "person-mention-drafts.disabled").exists())
             detail = {"request": request, "message": self._source(message), "references": references[::-1],
                       "canDraft": can_draft}

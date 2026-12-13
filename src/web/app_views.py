@@ -316,7 +316,7 @@ def me(root: str) -> Dict[str, Any]:
                            **({"mode": mode} if mode else {}),
                            **display, "permissions": list(OWNER_PERMISSIONS),
                            "routineProposalReview": requires_auth, "teamChannels": requires_auth,
-                           "initialChannelAgents": requires_auth,
+                           "initialChannelAgents": requires_auth, "localModelChannels": requires_auth,
                            "channelCategories": requires_auth}],
     }
 

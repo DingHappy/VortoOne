@@ -84,6 +84,9 @@ def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]
                                  and isinstance(initiator.get("id"), str) else OWNER,
                                  where["id"] if isinstance(where, dict) and isinstance(where.get("id"), str) else None)
                 person, channel = who[task]
+            elif parts[0] == "local-channel" and len(parts) == 4 and (parts[2] == OWNER or is_member_id(parts[2])):
+                # Single-message answers deliberately have no task or saved prompt.
+                channel, person, agent = parts[1:]
             elif parts[0] == "personal" and len(parts) == 2 and is_member_id(parts[1]):
                 agent, person = "personal", parts[1]      # 成员自己的私人助理（ADR-032）：记在他名下
             spent, unpriced, unpriced_calls = bucket_cost(bucket, prices)

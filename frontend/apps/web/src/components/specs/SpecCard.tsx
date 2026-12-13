@@ -91,7 +91,8 @@ function SpecBody({ card, channelId, handoff }: { card: SpecCardData; channelId:
     rejected: zh ? "已退回" : "Sent back",
     superseded: zh ? "已有更新的版本" : "Replaced by a newer version",
   }[card.state];
-  const targets = (channels.data ?? []).filter((c) => c.id !== channelId);
+  const targets = (channels.data ?? []).filter((c) => c.id !== channelId && !c.localOnly);
+  const selected = targets.find((c) => c.id === target);
   const fail = (error: unknown) => toast.show(errorText(i18n.t, error), "error");
   return (
     <div className="mi-card">
@@ -142,7 +143,7 @@ function SpecBody({ card, channelId, handoff }: { card: SpecCardData; channelId:
           <Field label={zh ? "交接到" : "Hand off to"} id={`spec-target-${card.id}`}>
             <Select
               id={`spec-target-${card.id}`}
-              value={target || "none"}
+              value={selected?.id ?? "none"}
               onValueChange={(v) => setTarget(v === "none" ? "" : v)}
               options={[
                 { value: "none", label: zh ? "选一个频道" : "Choose a channel" },
@@ -153,7 +154,7 @@ function SpecBody({ card, channelId, handoff }: { card: SpecCardData; channelId:
           <Button
             variant="primary"
             icon="check"
-            disabled={!target || decide.isPending}
+            disabled={!selected || decide.isPending}
             onClick={() =>
               decide.mutate(
                 { approve: true, targetChannelId: target },

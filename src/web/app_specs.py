@@ -229,6 +229,7 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
         raise ValueError("交接要到另一个频道（比如从 #产品 到 #开发）")
     if not service.card(actor, target)["can"]["post"]:
         raise Refused("你在目标频道里不能发消息：先加入那个频道")
+    service.require_standard_processing(actor, target)
     if card["state"] == "pending":
         card = store.decide(card_id, state="approved", person=actor.id, target=target)
     elif not (card["state"] == "approved" and not card.get("handoff") and card.get("target") == target):

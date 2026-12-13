@@ -211,13 +211,16 @@ def _prompt(
             "不要写出私人资料；做不了的如实说明。")
 
 
-def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Dict[str, Any]:
+def check_can_call(root: str, service, actor, channel_id: str, staff: str, *, local_answer=False) -> Dict[str, Any]:
     """actor 能不能在这个频道里叫 staff 办事；能就返回 agent 信息，不能抛 ValueError / Refused。"""
     from src.workflow.members.registry import Refused
     agent = app_channels.channel_agents(root).get(staff)
     if agent is None or not agent["callable"]:
         raise ValueError("这个 agent 现在不能在频道里办事")
-    if not service.can_call_agents(actor, channel_id):
+    if local_answer:
+        service._find(service.registry.snapshot(), actor, channel_id, archived=False, joined=True,
+                      permission="local_answers")
+    elif not service.can_call_agents(actor, channel_id):
         raise Refused("你在这个频道里没有叫 agent 办事的权限")
     if agent.get("writesCode") and not actor.is_owner:
         raise Refused("这个 agent 会在所有者电脑上的项目里改代码，频道里只有所有者能叫它")
