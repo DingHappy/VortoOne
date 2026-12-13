@@ -55,8 +55,9 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 
 
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
-    for name in home_move.LEFT_BEHIND - {home_move.MARKER}:
+    for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs"}:
         assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
+    assert classify("logs") == SPLIT                      # 搬家不带，但里面有推给所有者的通知正文
     assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == MIXED
 
 
@@ -149,3 +150,85 @@ def test_leftovers_of_retired_features_and_the_owners_dismissals_go_with_the_own
                  "teams/old.json", "states/old.json", "task_scans/old.json"):
         assert f".vortoone/{name}" in names
     assert inventory(str(tmp_path))[MIXED] == ["audit.log"]
+
+
+def test_the_owners_session_events_and_notices_go_with_him_and_machine_logs_stay(tmp_path):
+    state = _home(tmp_path)
+    (state / "session_events" / "sid-1").mkdir(parents=True)
+    (state / "session_events" / "sid-1" / "0.jsonl").write_text('{"text": "主助理的回合"}')
+    (state / "notices.jsonl").write_text('{"text": "推给所有者的通知"}')
+    logs = state / "logs"
+    logs.mkdir()
+    for name in ("notices.jsonl", "undelivered.jsonl", "notice_feedback.json", "decision_shadow.jsonl"):
+        (logs / name).write_text('{"text": "推给所有者的通知"}')
+    (logs / "memory_metrics.json").write_text('{"recalls": 3}')
+    (logs / "task_notified.json").write_text('["task-1"]')
+    (logs / "server.out").write_text("?")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/session_events/sid-1/0.jsonl" in names and ".vortoone/notices.jsonl" in names
+    assert sorted(name for name in names if name.startswith(".vortoone/logs/")) == [
+        ".vortoone/logs/decision_shadow.jsonl", ".vortoone/logs/notice_feedback.json",
+        ".vortoone/logs/notices.jsonl", ".vortoone/logs/undelivered.jsonl"]
+    assert manifest["not_included"]["mixed"] == ["audit.log"]
+    assert manifest["not_included"]["unclassified"] == ["logs/server.out"]
+    found = inventory(str(tmp_path))
+    assert "logs/memory_metrics.json" in found[MACHINE] and "logs/notices.jsonl" in found[OWNER]
+
+
+def test_a_linked_logs_folder_is_not_followed(tmp_path):
+    state = _home(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "notices.jsonl").write_text("别处的通知")
+    (state / "logs").symlink_to(elsewhere)
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    assert not any(name.startswith(".vortoone/logs/") for name in _names(out))
+    assert manifest["skipped_links"] == ["logs/notices.jsonl"]
+    assert inventory(str(tmp_path))["unclassified"] == ["logs"]
+
+
+def test_the_owners_drive_goes_with_him_and_agent_artifacts_hold_the_handover(tmp_path):
+    state = _home(tmp_path)
+    for name in ("desktop-artifacts", "desktop-artifact-trash", "artifacts"):
+        (state / name / "a1").mkdir(parents=True)
+        (state / name / "a1" / "meta.json").write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/desktop-artifacts/a1/meta.json" in names
+    assert ".vortoone/desktop-artifact-trash/a1/meta.json" in names
+    assert not any(name.startswith(".vortoone/artifacts/") for name in names)
+    assert manifest["not_included"]["mixed"] == ["artifacts", "audit.log"]
+
+
+# 代码会写、但不在状态目录忽略清单里的项（第 3 步第 12 个 PR 补上）。以后再加新项，运行时会归「未归类」
+# 并拦下交接；这里钉住已经归过类的，免得被悄悄删回「未归类」。
+WRITTEN_ELSEWHERE = {
+    "codex-external-associations": OWNER, "codex-external-shared": OWNER, "personal-opencode": OWNER,
+    "deepseek-harness-credential": OWNER,
+    "person-mentions.disabled": TEAM, "person-mention-drafts.disabled": TEAM, "person-mention-proxy.disabled": TEAM,
+    "android-control": MACHINE, "channel-locks": MACHINE, "mobile-v2": MACHINE, "model_credentials.json": MACHINE,
+    "resident_projects.json": MACHINE, "usage": MACHINE,
+    "browser-profile": MIXED, "website-connections": MIXED, "connectors": MIXED, "im_inbox": MIXED,
+}
+
+
+def test_state_that_code_writes_outside_the_ignore_list_is_classified():
+    assert {name: classify(name) for name in WRITTEN_ELSEWHERE} == WRITTEN_ELSEWHERE
+
+
+def test_the_assistants_goals_and_patrols_go_with_the_owner_and_relay_duty_stays(tmp_path):
+    state = _home(tmp_path)
+    for name, file in (("goals", "g1.json"), ("dispatches", "watch.json"), ("duty", "relay-state.json"),
+                       ("runs", "run-1.json")):
+        (state / name).mkdir()
+        (state / name / file).write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/goals/g1.json" in names and ".vortoone/dispatches/watch.json" in names
+    assert not any(name.startswith((".vortoone/duty/", ".vortoone/runs/")) for name in names)
+    assert classify("duty") == MACHINE and manifest["not_included"]["mixed"] == ["audit.log", "runs"]

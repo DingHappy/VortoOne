@@ -9,7 +9,7 @@
 - ``mixed``：一项里既有所有者私人的、也有团队或成员的（任务台账、频道记录、审计……）。不整项导出，也不整项清掉；
   要逐条拆开，留给后面的 PR。拆开之前，交接按「还有没拆开的」拦下。
 
-拆开了的项归 ``split``，按下一层的清单逐个归类（目前是 ``members/``，见 ``MEMBERS``）。还有一类 ``rows``：
+拆开了的项归 ``split``，按下一层的清单逐个归类（``members/`` 见 ``MEMBERS``，``logs/`` 见 ``LOGS``）。还有一类 ``rows``：
 一项本身是团队的，但里面有几条记录是所有者私人的，这几条单独导出（任务台账里所有者私下交代的事，
 频道记录里所有者和成员之间的私信）。逐条认不出归谁的记录列为「拿不准」，同样拦下。
 
@@ -67,6 +67,17 @@ _OWNER = {
     "tui_history": "终端界面历史（已退役入口留下的）",
     "dual_pipeline_runs.json": "已退役的开发流水线记录",
     "computer-outbox": "放给所有者电脑取走的文件",
+    "session_events": "主助理会话的事件记录（只有所有者能连 /ws；成员的会话在各自的个人空间里）",
+    "notices.jsonl": "老位置的通知台账（现在写在 logs/ 下），推给所有者的通知",
+    # 个人订阅的外部引擎（ADR-038：本机外部引擎都是所有者的个人订阅）
+    "codex-external-associations": "所有者批准的外部 Codex 工作关联与摘要",
+    "codex-external-shared": "所有者明确共享出去的 Codex 访问（走他私有的套接字）",
+    "personal-opencode": "所有者本机的 OpenCode 会话绑定与历史",
+    "deepseek-harness-credential": "所有者的 DeepSeek Harness 凭据",
+    "goals": "主助理的目标（开发目标与个人目标，只走所有者的接口）",
+    "dispatches": "主助理的巡检与早晚报状态（只报给所有者）",
+    "desktop-artifacts": "所有者的 Drive：他上传的文件和文档（成员看不到，要所有者证明）",
+    "desktop-artifact-trash": "所有者 Drive 的回收站",
     "decisions.json": "「等你处理」里点掉的项（主助理的早晚报和决策中心只给所有者看）",
     # 已退役功能留下的，没有代码再写；那些功能当年只有所有者能用
     "followups.json": "已退役的跟进事项",
@@ -86,11 +97,13 @@ _TEAM = {
     "pipeline_runs": "流水线运行记录",
     "published_urls.json": "渠道数据",
     "signals_state.json": "信号采集状态",
+    "person-mentions.disabled": "关掉「@ 人」的开关",
+    "person-mention-drafts.disabled": "关掉「@ 人」草稿的开关",
+    "person-mention-proxy.disabled": "关掉「@ 人」代答的开关",
 }
 _MACHINE = {
     ".gitignore": "状态目录自己的忽略清单",
     "runtime.lock": "运行锁",
-    "logs": "日志",
     "worktrees": "git 工作副本",
     "worktree_bindings.json": "工作副本的路径绑定",
     "isolated_deliveries": "交付用的临时副本",
@@ -110,6 +123,13 @@ _MACHINE = {
     "desktop-setup.lock": "Desktop 安装设置的锁",
     "provider_keys.json": "模型密钥",
     "harness_routing.json": "外部 harness 的路由设置",
+    "duty": "中转站值班巡检的上次快照（只有数值）",
+    "android-control": "Android 设备的归属与一条待派发标记",
+    "channel-locks": "频道的进程锁",
+    "mobile-v2": "手机网关 v2 的会话（凭据只存摘要）",
+    "model_credentials.json": "装好的模型凭据",
+    "resident_projects.json": "常驻电脑上的项目登记（运维写的）",
+    "usage": "每天的模型用量（只记数字）",
     "harness_quotas.json": "外部 harness 的额度",
     "ops_heartbeats.json": "运维心跳",
     "moved.json": "搬走标记",
@@ -119,17 +139,16 @@ _MIXED = {
     "staff": "agent 与岗位登记（团队），以及所有者批准的提议",
     "audit.log": "审计：团队审计和所有者个人的操作记在一起",
     "audit-archive": "审计归档",
-    "artifacts": "制品：可能来自私聊，也可能来自频道",
-    "desktop-artifacts": "Desktop 制品",
-    "artifact-trash": "制品回收站",
-    "desktop-artifact-trash": "Desktop 制品回收站",
-    "notices.jsonl": "通知台账",
-    "session_events": "会话事件（所有者和成员的会话都有）",
-    "goals": "目标",
-    "dispatches": "巡视派发记录",
-    "runs": "运行记录",
-    "duty": "值班记录",
-    "projects": "登记的项目",
+    # agent 发布的制品不记出处（私聊、频道任务都写这里），链接可能贴进了频道，没法逐条拆
+    "artifacts": "agent 发布的制品：不记是在私聊还是频道里发的",
+    "artifact-trash": "agent 发布的制品的回收站",
+    # 说不清是谁的：登录态是谁登的、令牌是谁的账号、群里谁发来的文件
+    "browser-profile": "agent 浏览器的独立配置：里面的登录态是谁登的说不清",
+    "website-connections": "agent 浏览器的网站授权",
+    "connectors": "连接器令牌（如 GitHub），是某个人的账号",
+    "im_inbox": "IM 收到的文件：群聊里也有别人发的",
+    "runs": "运行记录：Desktop 终端的命令和例行作业的输出都在这里，例行作业的配置本身也还混着",
+    "projects": "已没有代码写的项目登记，当年是谁登的说不清",
     "task_reviews": "任务评审",
     "voice": "语音",
     "settings.json": "外部 harness 的设置",
@@ -157,8 +176,24 @@ MEMBERS: Dict[str, tuple] = {
     "context_proposals.json": (ROWS, "团队背景提议：所有者私聊里提的单独导出；频道里来的、成员发起的留下"),
 }
 
+# logs/ 的下一层：不只是本机日志。搬家不带它（绑在这台电脑上），但推给所有者的通知正文不能留给新所有者。
+# 成员的通知进各自的收件箱（members/inbox），决策模型也只问所有者那一路，所以这几样只有所有者的。
+LOGS: Dict[str, tuple] = {
+    "notices.jsonl": (OWNER, "通知台账：推给所有者的通知正文"),
+    "undelivered.jsonl": (OWNER, "没送达所有者的通知"),
+    "quiet_held.jsonl": (OWNER, "免打扰时段替所有者压着的通知"),
+    "notice_dedup.json": (OWNER, "推给所有者的通知去重记录（带正文指纹）"),
+    "notice_feedback.json": (OWNER, "所有者对通知的提醒反馈"),
+    "decision_shadow.jsonl": (OWNER, "决策模型对所有者通知的影子判断"),
+    "task_notified.json": (MACHINE, "哪些任务已经推过（只有任务 id）"),
+    "memory_metrics.json": (MACHINE, "记忆与压缩的计数（不记正文）"),
+    "remediation.json": (MACHINE, "自愈处置的记录"),
+    "im_hello.json": (MACHINE, "IM 重启问候的时间戳"),
+}
+
 CATALOG: Dict[str, tuple] = {
     "members": (SPLIT, "按 MEMBERS 逐项归类"),
+    "logs": (SPLIT, "按 LOGS 逐项归类"),
     "calendar.sqlite3": (ROWS, "日程：每人一份，所有者的（principal = owner）单独导出"),
     "profile-avatars": (ROWS, "头像：每人一个文件，所有者的单独导出"),
     "app_prefs.json": (ROWS, "界面偏好：每人一行，所有者的那行和他登记过的用户名单独导出；团队图留下"),
@@ -182,12 +217,20 @@ def classify(name: str) -> str | None:
     return MACHINE if name.endswith(".lock") else None
 
 
-def classify_member_entry(name: str) -> str | None:
-    """members/ 下一项的归类；清单里没有的返回 None。锁文件一律算机器上的。"""
-    found = MEMBERS.get(name.rstrip("/"))
+SPLITS: Dict[str, Dict[str, tuple]] = {"members": MEMBERS, "logs": LOGS}
+
+
+def classify_entry(parent: str, name: str) -> str | None:
+    """拆开了的项（``members``、``logs``）下一项的归类；清单里没有的返回 None。锁文件一律算机器上的。"""
+    found = SPLITS[parent].get(name.rstrip("/"))
     if found is not None:
         return found[0]
     return MACHINE if name.endswith(".lock") else None
+
+
+def classify_member_entry(name: str) -> str | None:
+    """members/ 下一项的归类；清单里没有的返回 None。"""
+    return classify_entry("members", name)
 
 
 def inventory(root: str) -> Dict[str, List[str]]:
@@ -200,7 +243,7 @@ def inventory(root: str) -> Dict[str, List[str]]:
         kind = classify(path.name)
         if kind == SPLIT and path.is_dir() and not path.is_symlink():
             for child in sorted(path.iterdir()):
-                found[classify_member_entry(child.name) or "unclassified"].append(f"{path.name}/{child.name}")
+                found[classify_entry(path.name, child.name) or "unclassified"].append(f"{path.name}/{child.name}")
         elif kind == SPLIT:
             found["unclassified"].append(path.name)          # 该是目录却不是：不猜
         else:
@@ -467,10 +510,13 @@ def owner_preferences(state: Path, owner_id: str) -> Dict[str, Any]:
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
-    for name in sorted(n for n, (kind, _) in CATALOG.items() if kind == OWNER):
+    names = [n for n, (kind, _) in CATALOG.items() if kind == OWNER]
+    names += [f"{parent}/{n}" for parent, entries in SPLITS.items() for n, (kind, _) in entries.items() if kind == OWNER]
+    for name in sorted(names):
         top = state / name
-        if top.is_symlink():
-            skipped.append(name)
+        if top.is_symlink() or (top.parent != state and top.parent.is_symlink()):
+            if os.path.lexists(top):
+                skipped.append(name)
             continue
         if top.is_file():
             files.append(top)
