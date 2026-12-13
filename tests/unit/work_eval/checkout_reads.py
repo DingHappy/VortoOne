@@ -1,4 +1,4 @@
-"""L07 only: count fixed fixture lines in native shell results, never save tool contents."""
+"""L07 only: count fixed fixture lines in native tool results, never save tool contents."""
 from __future__ import annotations
 
 import json
@@ -47,12 +47,17 @@ class CheckoutReads:
             call = item.get("call_id")
             if not isinstance(call, str) or not call:
                 continue
-            if item.get("type") == "function_call" and item.get("name") in (
-                    "exec_command", "write_stdin", "shell_command", "shell"):
+            kind = item.get("type")
+            if ((kind == "function_call" and item.get("name") in (
+                    "exec_command", "write_stdin", "shell_command", "shell"))
+                    or (kind == "custom_tool_call" and item.get("name") in ("exec", "wait"))):
                 calls.add(call)
-            if item.get("type") != "function_call_output" or call not in calls:
+            if kind not in ("function_call_output", "custom_tool_call_output") or call not in calls:
                 continue
             output = item.get("output")
+            if isinstance(output, list):
+                output = "\n".join(block["text"] for block in output if isinstance(block, dict)
+                                   and block.get("type") == "input_text" and isinstance(block.get("text"), str))
             if not isinstance(output, str):
                 continue
             outputs += 1
@@ -62,7 +67,7 @@ class CheckoutReads:
                 hits[label].update(text for text in markers if text in output)
         if calls or (not outputs and commands != 0):
             return None
-        result = {"shell_outputs": outputs}
+        result = {"tool_outputs": outputs}
         for label, lines in hits.items():
             result[label] = len(lines)
             result[label + "_repeated"] = len(self.seen[label] & lines)
