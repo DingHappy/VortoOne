@@ -218,3 +218,17 @@ WRITTEN_ELSEWHERE = {
 
 def test_state_that_code_writes_outside_the_ignore_list_is_classified():
     assert {name: classify(name) for name in WRITTEN_ELSEWHERE} == WRITTEN_ELSEWHERE
+
+
+def test_the_assistants_goals_and_patrols_go_with_the_owner_and_relay_duty_stays(tmp_path):
+    state = _home(tmp_path)
+    for name, file in (("goals", "g1.json"), ("dispatches", "watch.json"), ("duty", "relay-state.json"),
+                       ("runs", "run-1.json")):
+        (state / name).mkdir()
+        (state / name / file).write_text("{}")
+    out = tmp_path.parent / f"{tmp_path.name}-owner.tar.gz"
+    manifest = export_owner_space(str(tmp_path), str(out))
+    names = _names(out)
+    assert ".vortoone/goals/g1.json" in names and ".vortoone/dispatches/watch.json" in names
+    assert not any(name.startswith((".vortoone/duty/", ".vortoone/runs/")) for name in names)
+    assert classify("duty") == MACHINE and manifest["not_included"]["mixed"] == ["audit.log", "runs"]
