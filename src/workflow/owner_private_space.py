@@ -33,6 +33,8 @@ from src.utils.home_archive import add_regular_file, private_archive
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import state_dir
 from src.workflow.home_identity import HomeIdentityError
+from src.workflow.members.channels import is_team_channel
+from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import is_member_id
 from src.workflow.members.channel_history import OWNER_KEY
 from src.workflow.members.person_store import OWNER_PERSON
@@ -152,7 +154,7 @@ MEMBERS: Dict[str, tuple] = {
     "devices": (MACHINE, "成员手机的配对"),
     "channel-messages.sqlite3": (ROWS, "频道记录是团队的；所有者和成员之间的私信单独导出"),
     "inbox": (ROWS, "收件箱按人一个文件：owner.* 是所有者的，其余是各成员的"),
-    "channel_attachments": (MIXED, "附件：频道里的和私信里的放在一起"),
+    "channel_attachments": (ROWS, "附件：所有者和成员之间私信里的单独导出；频道里的、成员之间私信里的留下"),
     "context_proposals.json": (MIXED, "团队背景提议：所有者发起的和成员发起的记在一起"),
 }
 
@@ -317,6 +319,47 @@ def owner_tasks(state: Path) -> Dict[str, Any]:
     return found
 
 
+def owner_dm_attachments(state: Path, owner_dms: set) -> Dict[str, Any]:
+    """私信附件逐个归类：所有者和成员之间私信里的（``owner_dms``）带走，团队频道里的、成员之间私信里的数个数。
+
+    认不出的列进 ``unsure``：索引读不了、索引里没有的文件、链接、不认识的对话（比如和 agent 的私聊）。"""
+    directory = state / "members" / "channel_attachments"
+    found: Dict[str, Any] = {"records": [], "files": [], "stays": 0, "unsure": []}
+    if directory.is_symlink() or (state / "members").is_symlink():
+        raise PrivateSpaceError("附件目录被换成了链接，不导出，免得交出去的私信不全")
+    if not directory.is_dir():
+        return found
+    index = directory / "index.json"
+    items: Any = None
+    if index.is_file() and not index.is_symlink():
+        try:
+            raw = json.loads(index.read_text(encoding="utf-8"))
+            items = raw.get("items") if isinstance(raw, dict) else None
+        except (OSError, ValueError):
+            items = None
+    elif not index.exists():
+        items = {}
+    if not isinstance(items, dict):
+        found["unsure"].append("members/channel_attachments/index.json")
+        items = {}
+    for path in sorted(directory.iterdir()):
+        name = f"members/channel_attachments/{path.name}"
+        if path.name in {"index.json", ".lock"}:
+            continue
+        entry = items.get(path.name[:-4]) if path.name.endswith(".bin") else None
+        channel = entry.get("channel_id") if isinstance(entry, dict) else None
+        if path.is_symlink() or not path.is_file() or not isinstance(channel, str) or entry.get("id") != path.name[:-4]:
+            found["unsure"].append(name)
+        elif channel in owner_dms:
+            found["records"].append(entry)
+            found["files"].append(path)
+        elif is_team_channel(channel) or is_person_dm(channel):
+            found["stays"] += 1
+        else:
+            found["unsure"].append(name)
+    return found
+
+
 def _owner_files(state: Path) -> tuple:
     files: List[Path] = []
     skipped: List[str] = []
@@ -369,16 +412,18 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
         dms = owner_person_dms(state)
     except sqlite3.Error as error:
         raise PrivateSpaceError("频道记录读不了，没法导出私信") from error
+    attachments = owner_dm_attachments(state, {talk["channel"] for talk in dms})
+    files += attachments["files"]
     present = inventory(root)
     manifest = {
         "format": FORMAT, "version": VERSION, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "files": len(files), "bytes": sum(path.stat().st_size for path in files),
         "included": present[OWNER], "skipped_links": skipped,
-        "person_dms": {"conversations": len(dms), "messages": sum(len(talk["messages"]) for talk in dms)},
+        "person_dms": {"conversations": len(dms), "messages": sum(len(talk["messages"]) for talk in dms),
+                       "attachments": len(attachments["records"])},
         "tasks": {"owner": len(tasks["records"]), "member": tasks[MEMBER], "team": tasks[TEAM]},
         "not_included": {"mixed": present[MIXED], "unclassified": present["unclassified"],
-                         "tasks_unsure": tasks["unsure"],
-                         "note": "私信里的附件在 members/channel_attachments，还没拆开，没带"},
+                         "tasks_unsure": tasks["unsure"], "attachments_unsure": attachments["unsure"]},
     }
     try:
         with private_archive(target) as output, tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -386,7 +431,8 @@ def _export(root: str, destination: str) -> Dict[str, Any]:
             info = tarfile.TarInfo("manifest.json")
             info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
             archive.addfile(info, io.BytesIO(data))
-            talks = json.dumps({"conversations": dms}, ensure_ascii=False, indent=1).encode("utf-8")
+            talks = json.dumps({"conversations": dms, "attachments": attachments["records"]},
+                               ensure_ascii=False, indent=1).encode("utf-8")
             info = tarfile.TarInfo("person-dms.json")
             info.size, info.mtime, info.mode = len(talks), int(time.time()), 0o600
             archive.addfile(info, io.BytesIO(talks))
