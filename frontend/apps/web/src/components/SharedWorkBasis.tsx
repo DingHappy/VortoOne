@@ -7,7 +7,7 @@ import { FoldedBody } from "@/chat/FoldedBody";
 import { useOrg } from "./org-context";
 import "./shared-work-basis.css";
 
-function SourceLink({ source, children }: { source: MentionEvidenceSource; children: ReactNode }) {
+export function SourceLink({ source, children }: { source: MentionEvidenceSource; children: ReactNode }) {
   const { org } = useOrg();
   return source.threadId ? (
     <Link className="ac-link" to="/org/$orgId/threads/$threadId"

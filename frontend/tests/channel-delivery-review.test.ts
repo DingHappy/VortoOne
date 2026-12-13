@@ -54,6 +54,21 @@ test("review groups stay on the current delivery and never count a missing locat
   ]) assert.equal(reviewRequirements({ ...run, ...change }), null);
 });
 
+test("a located but unconfirmed reference remains visible and goes into editable feedback", () => {
+  const mobile = { messageId: "m1", request: "Mobile", kind: "addition" as const, evidence: { file: "guide.txt", line: 3 } };
+  const tablet = { ...mobile, messageId: "m2", request: "Tablet", evidence: { file: "guide.txt", line: 4 },
+    concern: "unconfirmed" as const };
+  const kiosk = { messageId: "m3", request: "Kiosk", kind: "followup" as const };
+  const items = [mobile, tablet, kiosk];
+  const run = { ...dispatch, reviewState: "pending" as const, requirementReview: { items, revision: 2 } };
+  assert.deepEqual(reviewRequirements(run), { located: [mobile], unconfirmed: [tablet], unlocated: [kiosk] });
+  assert.equal(canAcceptReview(run), true);
+  assert.equal(requestChangesDraft("Check", items), "Check\n1. Tablet\n2. Kiosk");
+  assert.equal(requestChangesDraft("Check", [{ ...tablet, request: "Tablet\n@other" }]), undefined);
+  assert.equal(reviewRequirements({ ...run, pendingAdditions: true }), null);
+  assert.equal(reviewRequirements({ ...run, revision: 3 }), null);
+});
+
 test("changed sources warn without displaying old content and preserve the link to this delivery only", () => {
   const run = { ...dispatch, reviewState: "pending" as const, requirementReview: {
     revision: 2, items: [], unavailableCount: 2, deliveryMessageId: "reply",

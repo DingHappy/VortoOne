@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
-import { canReadTextDraft, reportReviewFeedback } from "../apps/web/src/components/specs/delivery-review";
+import { canAcceptReview, canReadTextDraft, reportChangePrompt, reportReviewFeedback, reviewReport } from "../apps/web/src/components/specs/delivery-review";
 import type { ApiClient } from "../packages/client/src/api/client";
 import { keys } from "../packages/client/src/api/keys";
 import { cacheMessage, postMessageMutation } from "../packages/client/src/api/queries";
@@ -59,6 +59,36 @@ test("a private review shows only the request for this revision above the draft"
   assert.equal(reportReviewFeedback({ ...run, state: "done" }, true), undefined);
   assert.equal(reportReviewFeedback({ ...run, pendingAdditions: true }, true), undefined);
   assert.equal(reportReviewFeedback({ ...run, textDelivery: undefined }, true), undefined);
+});
+
+test("only the current private review can show source figures, and only its requester can prepare changes", () => {
+  const total = { kind: "total" as const, label: "Total", expected: 12, actual: 99 };
+  const category = { kind: "category" as const, label: "@other [text](https://example.org)", expected: 3, actual: null };
+  const reportReview = { revision: 2, sourceMessageId: "original", sourceThreadId: "thread", items: [total, category] };
+  const run = { textDelivery: true as const, state: "in_review" as const, revision: 2, taskId: "report",
+    canAccept: true, canRequestChanges: true, result: "99", reportReview };
+  assert.equal(reviewReport(run, true), reportReview);
+  assert.equal(canAcceptReview(run), true);
+  assert.equal(reportChangePrompt(run, true), "channelMessageTask.checkFigures");
+  assert.equal(reportChangePrompt({ ...run, canRequestChanges: false }, true), undefined);
+  assert.equal(reportChangePrompt({ ...run, reportReview: { ...reportReview, items: [total] } }, true),
+    "channelMessageTask.checkTotal");
+  const categories = { ...reportReview, sourceThreadId: undefined, items: [category, { ...category, actual: 0 }] };
+  const other = { ...run, reportReview: categories };
+  assert.equal(reportChangePrompt(other, true), "channelMessageTask.checkCategories");
+  assert.equal(reviewReport(other, true)?.items[0]?.actual, null);
+  assert.equal(reviewReport(other, true)?.items[1]?.actual, 0);
+  assert.equal(reviewReport(run, false), undefined);
+  assert.equal(reportChangePrompt(run, false), undefined);
+  for (const change of [
+    { textDelivery: undefined }, { result: undefined }, { taskId: undefined }, { revision: 3 },
+    { reviewState: "accepted" as const }, { state: "done" as const }, { pendingAdditions: true },
+    { basisChanged: true }, { reportReview: undefined }, { reportReview: { ...reportReview, items: [] } },
+    { reportReview: { ...reportReview, sourceMessageId: "" } },
+  ]) {
+    assert.equal(reviewReport({ ...run, ...change }, true), undefined);
+    assert.equal(reportChangePrompt({ ...run, ...change }, true), undefined);
+  }
 });
 
 const channelId = "ch_work";

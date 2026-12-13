@@ -6,6 +6,8 @@ import re
 import sqlite3
 import subprocess
 
+from src.workflow.board.reference_targets import line_hints
+
 
 MARKER = "【对应】"
 INSTRUCTION = (
@@ -60,12 +62,12 @@ def verify_locations(patch, files, proposed, previous):
         return {}
     wanted = set(proposed.values())
     wanted.update((link["file"], link["line"]) for link in previous.values())
-    lines = {pos: hashlib.sha256(text.encode()).hexdigest()
+    lines = {pos: {"file": pos[0], "line": pos[1], "digest": hashlib.sha256(text.encode()).hexdigest(),
+                   **line_hints(text)}
              for pos, text in _added_lines(patch, set(files)) if pos in wanted}
-    current = {key: {"file": path, "line": number, "digest": lines[path, number]}
-               for key, (path, number) in proposed.items() if (path, number) in lines}
-    retained = {mid: link for mid, link in previous.items()
-                if lines.get((link["file"], link["line"])) == link["digest"]}
+    current = {key: lines[pos] for key, pos in proposed.items() if pos in lines}
+    retained = {mid: fresh for mid, link in previous.items()
+                if (fresh := lines.get((link["file"], link["line"]))) and fresh["digest"] == link["digest"]}
     return {"current": current, "retained": retained}
 
 

@@ -14,6 +14,28 @@ export function reportReviewFeedback(run: ChannelMessageTaskDispatch, canReadDra
   return run.history?.find(item => item.revision === revision - 1)?.requestedChanges?.trim() || undefined;
 }
 
+/** Keep private figures on the exact draft under review, including during cache refreshes. */
+export function reviewReport(run: ChannelMessageTaskDispatch, canReadDraft: boolean) {
+  const review = run.reportReview;
+  if (!canReadDraft || !run.textDelivery || !run.taskId || !run.result || run.state !== "in_review" ||
+      (run.reviewState && run.reviewState !== "pending") || run.pendingAdditions || run.basisChanged ||
+      !run.revision || run.revision < 1 || !Number.isSafeInteger(run.revision) ||
+      review?.revision !== run.revision || !review.items.length || !review.sourceMessageId) return;
+  return review;
+}
+
+/** Only fixed, localized prompts go into the editable note. Source labels are untrusted data. */
+export function reportChangePrompt(run: ChannelMessageTaskDispatch, canReadDraft: boolean) {
+  if (!run.canRequestChanges) return;
+  const review = reviewReport(run, canReadDraft);
+  if (!review) return;
+  const total = review.items.some(item => item.kind === "total");
+  const categories = review.items.some(item => item.kind === "category");
+  if (total && categories) return "channelMessageTask.checkFigures";
+  if (total) return "channelMessageTask.checkTotal";
+  if (categories) return "channelMessageTask.checkCategories";
+}
+
 /** Never override a server refusal, including when cached action flags disagree. */
 export function canAcceptReview(review: Pick<ChannelMessageTaskDispatch, "canAccept" | "verificationBlocker">) {
   return !!review.canAccept && !review.verificationBlocker;
@@ -33,9 +55,11 @@ export function reviewRequirements(run: ChannelMessageTaskDispatch) {
   const count = review.unavailableCount ?? 0;
   const unavailableCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
   if (!review.items.length && !unavailableCount) return null;
+  const unconfirmed = review.items.filter(item => item.evidence && item.concern === "unconfirmed");
   return {
     unlocated: review.items.filter(item => !item.evidence),
-    located: review.items.filter(item => item.evidence),
+    ...(unconfirmed.length ? { unconfirmed } : {}),
+    located: review.items.filter(item => item.evidence && !item.concern),
     ...(unavailableCount ? { unavailableCount } : {}),
     ...(review.deliveryMessageId ? { deliveryMessageId: review.deliveryMessageId } : {}),
   };
@@ -43,7 +67,7 @@ export function reviewRequirements(run: ChannelMessageTaskDispatch) {
 
 /** Only propose a draft when each numbered request can be quoted verbatim on one line. */
 export function requestChangesDraft(intro: string, items: ChannelRequirement[]) {
-  const missing = items.filter(item => !item.evidence);
+  const missing = items.filter(item => !item.evidence || item.concern === "unconfirmed");
   if (!missing.length || missing.length > 12 ||
       new Set(items.map(item => item.request)).size !== items.length ||
       missing.some(({ request }) => !request || request !== request.trim() ||

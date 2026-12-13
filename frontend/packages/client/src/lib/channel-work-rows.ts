@@ -14,8 +14,18 @@ type Pending = {
   revision: number;
   reviewHint?: ChannelBoardItem["reviewHint"];
   unlocatedRequirements?: number;
+  reviewConcerns?: number;
   assigneeName?: string;
 };
+
+function validCount(count?: number) {
+  return count && Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+export function reviewCount(row: Pick<ChannelBoardItem, "reviewHint" | "unlocatedRequirements" | "reviewConcerns" | "pendingAdditions">) {
+  if (row.reviewHint !== "yours" || row.pendingAdditions) return 0;
+  return validCount(validCount(row.unlocatedRequirements) + validCount(row.reviewConcerns));
+}
 
 function reportPhase(row: ChannelBoardItem): Writing["phase"] | undefined {
   if (!row.textDelivery) return;
@@ -43,12 +53,14 @@ export function channelWorkRows(live: Running[], board: readonly ChannelBoardIte
     }
     if (row.state !== "in_review" || !row.deliveryRevision ||
         !Number.isSafeInteger(row.deliveryRevision) || row.deliveryRevision < 1) continue;
-    const count = row.unlocatedRequirements;
+    const missing = validCount(row.unlocatedRequirements);
+    const concerns = validCount(row.reviewConcerns);
+    const showChecks = row.reviewHint === "yours" && !row.pendingAdditions;
     visible.set(row.issueNumber, {
       issueNumber: row.issueNumber, title: row.title, phase: "review",
       revision: row.deliveryRevision, assigneeName: row.assigneeName,
-      ...(row.reviewHint === "yours" && count && Number.isSafeInteger(count) && count > 0
-        ? { unlocatedRequirements: count } : {}),
+      ...(showChecks && missing ? { unlocatedRequirements: missing } : {}),
+      ...(showChecks && concerns ? { reviewConcerns: concerns } : {}),
       ...(row.reviewHint === "yours" || row.reviewHint === "updating" || row.reviewHint === "changed"
         ? { reviewHint: row.reviewHint } : {}),
     });

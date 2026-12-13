@@ -596,6 +596,16 @@ class Board:
                 "AND staff = ? AND message_id = ? AND source_task GLOB 'task-report-*' "
                 "AND withdrawn = 0 AND applied_revision IS NULL", (channel, actor_id, staff, message_id)).rowcount == 1
 
+    def applied_report_additions(self, issue_id, task_id, revision):
+        """Only committed revisions of this report can contribute review evidence."""
+        with self._read_additions() as conn:
+            if conn is None:
+                return []
+            return [dict(row) for row in conn.execute(
+                "SELECT message_id, digest, applied_revision FROM channel_additions "
+                "WHERE issue_id = ? AND source_task = ? AND withdrawn = 0 "
+                "AND applied_revision <= ? ORDER BY sequence", (issue_id, task_id, revision))]
+
     def pending_report_tasks(self):
         with self._read_additions() as conn:
             if conn is None:
