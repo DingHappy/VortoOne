@@ -4505,6 +4505,20 @@ export interface ArtifactDetail extends Artifact {
   versioned?: boolean;
 }
 
+/**
+ * A file sent in a team channel or a DM between people. The message carries it as
+ * `[📎 name](vorto-artifact://chatt_…)` in its text, as the iPhone writes it; only people who
+ * read that conversation can open it.
+ */
+export interface ChannelAttachment {
+  id: string;
+  title: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  kind: "file";
+}
+
 /** `message.meta.artifacts`: what the agent created or changed in that reply. */
 export interface ArtifactRef {
   id: string;

@@ -935,6 +935,74 @@ def _over_message_limit(length: int, limit: int) -> JSONResponse:
                                     "params": {"length": length, "max": limit}}}, status_code=413)
 
 
+async def _attachment_conversation(request: Request, org_id: str, channel_id: str, *, post: bool):
+    """频道附件的那道门（见 app_channel_files）：返回当前的人，或拒绝的应答。
+
+    只认团队频道和成员私信。发要能在这里发言；取要读得到这里。看不到这个对话的一律 404。"""
+    team = is_team_channel(channel_id)
+    if not team and not is_person_dm(channel_id):
+        return _error(404, "not_found", "没有这个对话")
+    root = _pkg()._root(org_id)
+
+    def check(service, actor):
+        target = service if team else app_channels.person_dms(root)
+        if not target.can_read(actor, channel_id):
+            raise LookupError("没有这个对话")
+        if post and not target.can_post(actor, channel_id):
+            raise Refused("你不能在这里发附件")
+        return actor
+
+    return await _team_call(request, org_id, check)
+
+
+@router.post(_ORG + "/channels/{channel_id}/attachments", status_code=201, member=member_auth.ALLOW_TEAM_OR_DM)
+async def upload_channel_attachment(org_id: str, channel_id: str, request: Request):
+    """往频道或成员私信里传一个附件：能在这里发言、并且持有「上传文件」。
+
+    手机经网关来的也走这里：在频道里发文件和发消息一样是日常聊天，所以不按 _member_may 拦手机桥。"""
+    from src.web import app_channel_files as files
+    from src.workflow.members.channel_attachments import ChannelAttachmentQuotaError, ChannelAttachments
+
+    actor = await _attachment_conversation(request, org_id, channel_id, post=True)
+    if isinstance(actor, Response):
+        return actor
+    root = _pkg()._root(org_id)
+    if not app_members.may(root, actor, "material.upload"):
+        return _error(403, "forbidden", "发附件需要「上传文件」权限")
+    try:
+        filename, title, mime, data = await files.read_upload(request)
+        saved = await asyncio.to_thread(
+            ChannelAttachments(root).save, channel_id=channel_id, uploader_id=actor.id,
+            filename=filename, title=title, mime_type=mime, data=data)
+    except files.AttachmentError as error:
+        return _error(error.status, error.code, str(error))
+    except ChannelAttachmentQuotaError as error:
+        return _error(413, "quota_exceeded", str(error))
+    except ValueError as error:
+        return _error(400, "invalid_attachment", str(error))
+    except OSError:
+        return _error(503, "storage_unavailable", "暂时无法保存附件")
+    return JSONResponse(files.described(saved), status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.get(_ORG + "/channels/{channel_id}/attachments/{attachment_id}", member=member_auth.ALLOW_TEAM_OR_DM)
+async def channel_attachment(org_id: str, channel_id: str, attachment_id: str, request: Request):
+    """取一个附件：读得到这个对话，并且附件就是传在这个对话里的。"""
+    from src.web import app_channel_files as files
+    from src.workflow.members.channel_attachments import ChannelAttachments
+
+    actor = await _attachment_conversation(request, org_id, channel_id, post=False)
+    if isinstance(actor, Response):
+        return actor
+    try:
+        loaded = await asyncio.to_thread(ChannelAttachments(_pkg()._root(org_id)).read_bytes, attachment_id)
+    except (OSError, ValueError):
+        return _error(503, "storage_unavailable", "暂时无法读取附件")
+    if loaded is None or loaded[0].get("channel_id") != channel_id:
+        return _error(404, "not_found", "没有这个附件")
+    return files.file_response(*loaded)
+
+
 @router.post(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def post_message(org_id: str, channel_id: str, body: _Post, request: Request):
     """主人在私聊里发一条：交给主要聊天开一个回合（前面还有回合就排队）。应答是这条消息本身，

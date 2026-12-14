@@ -2347,6 +2347,7 @@ export const ptBR = {
     composerPlaceholder: "Mensagem para #{{channel}} · use @ para chamar um agente",
     send: "Enviar",
     attach: "Anexar arquivo",
+    attachmentFile: "Arquivo",
     writing: "escrevendo…",
     runFailed: "{{agent}} não conseguiu responder: {{reason}}",
     runRefused: "{{agent}} não respondeu. {{reason}}",

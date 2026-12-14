@@ -874,6 +874,15 @@ class TeamChannels:
             return False
         return True
 
+    def can_post(self, actor, channel_id):
+        """能不能往这个频道发东西（附件也按它）：在册、没归档、有发言权限；仅用本机模型的频道只收文字。"""
+        state = self.registry.snapshot()
+        try:
+            channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
+        except (Missing, Refused):
+            return False
+        return not channel.get("local_only")
+
     @staticmethod
     def readable_public_names(state, actor):
         """Current channel names a Wiki reader can follow from saved public messages."""

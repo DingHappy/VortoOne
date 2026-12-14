@@ -1001,7 +1001,7 @@ def test_p1_platform_ciphertext_push_relay_and_heartbeat_unread(workspace_env, m
 
 
 def test_p1_team_member_channel_shared_attachments_and_isolation(workspace_env):
-    """P1 #7：成员可在自己所属频道/私聊上传与预览共享附件（chatt_*），非频道成员 403，且严格隔离所有者私有 Drive。"""
+    """P1 #7：成员可在自己所属频道/私聊上传与预览共享附件（chatt_*），不在里面的人上传 404，且严格隔离所有者私有 Drive。"""
     from src.web.server import app
 
     root = workspace_env["root"]
@@ -1073,7 +1073,7 @@ def test_p1_team_member_channel_shared_attachments_and_isolation(workspace_env):
             "channelId": dm_id,
         },
     )
-    assert bob_up.status_code == 403
+    assert bob_up.status_code == 404      # 看不到这个私聊的人：当作没有（与电脑同一道门）
     assert client.get("/api/mobile/v2/document", headers=bob_hdr, params={"kind": "artifact", "id": att_id}).status_code == 403
     assert client.get("/api/mobile/v2/document/file", headers=bob_hdr, params={"id": att_id}).status_code == 403
 

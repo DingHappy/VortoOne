@@ -2458,6 +2458,8 @@ export const en = {
     composerPlaceholder: "Message #{{channel}} · use @ to call an agent",
     send: "Send",
     attach: "Attach file",
+    /** A file sent in this conversation whose message gave it no name. */
+    attachmentFile: "File",
     writing: "writing…",
     runFailed: "{{agent}} couldn't answer: {{reason}}",
     runRefused: "{{agent}} didn't answer. {{reason}}",

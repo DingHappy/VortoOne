@@ -99,6 +99,7 @@ import type {
   Channel,
   ChannelBoard,
   ChannelAgreement,
+  ChannelAttachment,
   ChannelAgreementDecision,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskInput,
@@ -927,6 +928,10 @@ export interface ApiClient {
   };
   chat: {
     channels(orgId: string): Promise<Channel[]>;
+    /** A file for a team channel or a DM between people: needs "upload files" and being able to post there. */
+    uploadAttachment(orgId: string, channelId: string, file: File): Promise<ChannelAttachment>;
+    /** Where a file sent in this conversation downloads from (same origin: the session's cookie opens it). */
+    attachmentUrl(orgId: string, channelId: string, attachmentId: string): string;
     /** Recent work associated with this channel and visible to the current viewer. */
     board(orgId: string, channelId: string, signal?: AbortSignal): Promise<ChannelBoard>;
     askWorkProgress(

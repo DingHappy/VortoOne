@@ -125,6 +125,15 @@ class DirectMessages:
         except (Missing, Refused):
             return False
 
+    def can_post(self, actor, channel_id):
+        """能不能往这个私聊里发东西（附件也按它）：是这个私聊的一方，并且有发言权限。"""
+        try:
+            with self._access(actor, channel_id) as (_conn, state, _viewer, _row):
+                self._require_speak(state, actor)
+                return True
+        except (Missing, Refused):
+            return False
+
     def messages(self, actor, channel_id, *, before="", limit=100, after=None):
         with self._access(actor, channel_id) as (_, _, viewer, _row):
             return self.history.messages(channel_id, viewer, before=before,

@@ -38,6 +38,9 @@ _BRIDGE_ALLOWLIST = tuple(
         rf"{_ORG}/dms",
         rf"{_ORG}/channels",
         rf"{_ORG}/channels/[A-Za-z0-9_.:-]+/(join|read|mute|messages|members|card)",
+        # 频道附件：手机上传和电脑同一道门（能发言 + 上传文件），取用读得到这个对话即可
+        rf"{_ORG}/channels/[A-Za-z0-9_.:-]+/attachments",
+        rf"{_ORG}/channels/[A-Za-z0-9_.:-]+/attachments/chatt_[a-f0-9]{{32}}",
         rf"{_ORG}/messages/[A-Za-z0-9_.:-]+/reactions",
         rf"{_ORG}/threads",
         rf"{_ORG}/threads/[A-Za-z0-9_.:-]+",
