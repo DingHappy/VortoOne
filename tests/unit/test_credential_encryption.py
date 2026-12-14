@@ -15,9 +15,11 @@ import pytest
 from src.utils import secret_box
 from src.utils.state_dir import state_dir
 from src.web import app_credentials, provider_keys
+from src.workflow.members.mailboxes import MailboxError, Mailboxes
 
 MODEL_KEY = "sk-model-key-that-must-not-leak-123"
 GIPHY_KEY = "giphy0123456789abcdefABCDEF012345"
+MAIL_CODE = "mailbox-auth-code-must-not-leak"
 
 
 def _credentials() -> dict:
@@ -37,9 +39,13 @@ def home(tmp_path, monkeypatch):
     state.mkdir(parents=True)
     (state / "model_credentials.json").write_text(json.dumps(_credentials()), encoding="utf-8")
     (state / "provider_keys.json").write_text(json.dumps({"giphy": GIPHY_KEY}), encoding="utf-8")
+    mailbox = Mailboxes(str(root)).add(Mailboxes.connection(
+        {"preset": "custom", "address": "team@example.com", "password": MAIL_CODE, "imapHost": "imap.example.com"}),
+        "owner")
+    assert MAIL_CODE.encode() in (state / "members/mailboxes.json").read_bytes()     # 升级前：明文
     monkeypatch.setenv("VORTOONE_MASTER_KEY_FILE", str(install / "master.key"))
     monkeypatch.setenv("VORTOONE_MASTER_KEY", "")
-    return {"root": str(root), "state": state, "key": install / "master.key"}
+    return {"root": str(root), "state": state, "key": install / "master.key", "mailbox": mailbox["id"]}
 
 
 def _raw(home, name):
@@ -70,17 +76,20 @@ def test_without_a_key_location_nothing_changes(tmp_path, monkeypatch):
 def test_first_start_makes_a_key_outside_the_home_and_seals_what_is_there(home):
     state = secret_box.prepare(home["root"])
     assert state["state"] == "on"
-    assert state["files"] == {"model_credentials.json": "sealed", "provider_keys.json": "sealed"}
+    assert state["files"] == {"model_credentials.json": "sealed", "provider_keys.json": "sealed",
+                              "mailboxes.json": "sealed"}
     key = home["key"]
     assert key.is_file() and oct(key.stat().st_mode & 0o777) == "0o600"
     assert not key.resolve().is_relative_to(home["state"].parent.resolve())
     assert len(base64.b64decode(key.read_text().strip())) == 32
-    for name, secret in (("model_credentials.json", MODEL_KEY), ("provider_keys.json", GIPHY_KEY)):
+    for name, secret in (("model_credentials.json", MODEL_KEY), ("provider_keys.json", GIPHY_KEY),
+                         ("members/mailboxes.json", MAIL_CODE)):
         blob = _raw(home, name)
         assert blob.startswith(secret_box.MAGIC) and secret.encode() not in blob
         assert oct((home["state"] / name).stat().st_mode & 0o777) == "0o600"
     endpoints, (keys, ok) = _readable(home)
     assert endpoints[0][3] == MODEL_KEY and ok and keys["giphy"] == GIPHY_KEY
+    assert Mailboxes(home["root"]).get(home["mailbox"])["password"] == MAIL_CODE
 
 
 def test_starting_again_keeps_the_key_and_the_files(home):
@@ -102,6 +111,10 @@ def test_saving_writes_sealed_and_every_reader_still_reads(home):
     app_credentials._write(home["root"], data)
     assert b"sk-another-model-key-456" not in _raw(home, "model_credentials.json")
     assert _readable(home)[0][0][3] == "sk-another-model-key-456"
+    mailboxes = Mailboxes(home["root"])
+    mailboxes.update(home["mailbox"], {}, password="a-new-mailbox-auth-code")
+    assert b"a-new-mailbox-auth-code" not in _raw(home, "members/mailboxes.json")
+    assert mailboxes.get(home["mailbox"])["password"] == "a-new-mailbox-auth-code"
 
 
 def test_a_broken_plain_file_is_not_sealed(home):
@@ -126,6 +139,13 @@ def test_a_lost_key_is_not_replaced_and_nothing_is_overwritten(home):
         provider_keys.update(home["root"], lambda data: data.__setitem__("giphy", "new"))
     with pytest.raises(app_credentials.CredentialError):
         app_credentials._write(home["root"], {"credentials": [], "default": None})
+    mailboxes = Mailboxes(home["root"])
+    for attempt in (lambda: mailboxes.get(home["mailbox"]), mailboxes.accounts,
+                    lambda: mailboxes.update(home["mailbox"], {}, password="new-code"),
+                    lambda: mailboxes.remove(home["mailbox"])):
+        with pytest.raises(MailboxError) as refused:
+            attempt()
+        assert refused.value.status == 503 and MAIL_CODE not in str(refused.value)
     assert {name: _raw(home, name) for name in secret_box.SEALED_STATE_FILES} == before
 
 
