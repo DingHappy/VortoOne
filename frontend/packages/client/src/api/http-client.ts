@@ -172,6 +172,7 @@ import type {
   WorkProgressPolicy,
   WorkProgressResult,
   NotificationPage,
+  OffsiteBackup,
   OpenConsult,
   Organization,
   OrgOverview,
@@ -1578,6 +1579,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     storage: {
       get: (orgId) => request<StorageConfig>(`${org(orgId)}/storage`),
+      offsite: (orgId) => request<OffsiteBackup>(`${org(orgId)}/backup/offsite`),
     },
     artifacts: {
       list: async (orgId, filters = {}) =>

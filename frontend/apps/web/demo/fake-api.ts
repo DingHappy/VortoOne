@@ -64,6 +64,7 @@ import type {
   ModelTier,
   MySuggestion,
   NewAgentSetup,
+  OffsiteBackup,
   OrgRole,
   OrgRoleActLevel,
   OrgSettings,
@@ -384,6 +385,8 @@ export interface FakeState {
   storagePlatform?: StoragePlatform;
   /** What the workspace's files take (`storage.get`'s `usage`); unset = none yet, no disk told. */
   storageUsage?: StorageUsage;
+  /** The server's off-site backup (`storage.offsite`); unset = off. */
+  offsiteBackup?: OffsiteBackup;
   /** What `orgs.previewInvitation` answers per token (an invitation link's page); else "valid" is an email one. */
   previews?: Record<string, InvitationPreview>;
   /** Thrown by `orgs.previewInvitation`, one per call, before it answers (no answer from the server…). */
@@ -4272,6 +4275,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     storage: createMockStorage(
       () => state.storagePlatform,
       () => state.storageUsage,
+      () => state.offsiteBackup,
     ),
     artifacts,
     ...createMockPlanning(ctx, (method, ...args) => state.calls.push({ method, args })),

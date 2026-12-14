@@ -11801,7 +11801,35 @@
       "free": "{{files}} · 磁盘剩余 {{size}}"
     },
     "testPassed": "连接正常。现在可以启用了。",
-    "inUse": "正在使用 {{endpoint}} 上的 {{bucket}}。"
+    "inUse": "正在使用 {{endpoint}} 上的 {{bucket}}。",
+    "offsite": {
+      "title": "异地备份",
+      "status": {
+        "off": "未开启",
+        "paused": "已暂停",
+        "incomplete": "配置不全",
+        "failing": "出错了",
+        "waiting": "已开启",
+        "working": "正常"
+      },
+      "offText": "可以每天把整个工作区加密给你自己的钥匙，复制到你选的对象存储（阿里云 OSS、腾讯云 COS、MinIO、S3……）。在服务器上配好之前一直不开。",
+      "howTo": "要开启：在服务器上运行 <cmd/>，把生成的私钥保管好，再把存储和公钥写进服务器的环境文件。",
+      "pausedText": "已在服务器上暂停，配置都还在。从服务器的环境文件里去掉 <switch/> 就会恢复。",
+      "incompleteText": "没在备份：{{problem}}",
+      "where": "存到 {{bucket}}，留最新 {{keep}} 份。每天服务器时间 {{hour}} 点后备份一次。",
+      "running": "正在备份…",
+      "backupNone": "还没有备份。第一份在 {{hour}} 点后开始。",
+      "backupOk": "上次备份：{{when}} · {{size}}",
+      "backupOkNoSize": "上次备份：{{when}}",
+      "backupFailed": "上次备份失败（{{when}}）：{{error}}。已连续失败 {{count}} 次。",
+      "drillFailed": "上次核对失败（{{when}}）：{{error}}。已连续失败 {{count}} 次。",
+      "lastOk": "上次成功：{{when}}。",
+      "neverOk": "还没成功过。",
+      "drillNone": "存储里有了备份之后，每周核对一次最新那份。",
+      "drillOk": "上次核对：{{when}} · 最新那份和上传时一致 · 存储里共 {{count}} 份",
+      "fullDrill": "每月确认一次备份能解开：在放私钥的电脑上运行 <cmd/>。",
+      "readOnly": "在服务器上配置，这里只能看。"
+    }
   },
   "githubApp": {
     "signature": {

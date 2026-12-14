@@ -3838,6 +3838,12 @@ export const useStorage = (orgId: string, enabled = true) => {
   return useQuery({ queryKey: keys.storage(orgId), queryFn: () => api.storage.get(orgId), enabled });
 };
 
+/** The server's off-site backup: the owner only, so only asked for when `enabled`. */
+export const useOffsiteBackup = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.offsiteBackup(orgId), queryFn: () => api.storage.offsite(orgId), enabled });
+};
+
 /**
  * The Drive's files for `filters`, a page of 100 at a time (`fetchNextPage` while `hasNextPage`): `artifacts` is what
  * loaded so far, `counts` how many each kind has for these filters (kinds left out), from the first page.

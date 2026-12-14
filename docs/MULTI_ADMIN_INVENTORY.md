@@ -34,7 +34,7 @@
 
 1. **和「管理员能不能做」有关的只有三成。** A 类一共 78 个函数、89 处 `is_owner`。数量最多的是 E 身份分流（94 处）和 D 资源的主人（62 处），这两类都不用改。第 2 步的工作量比「312 处」看上去小得多。
 2. **更正 ADR-039 第 2.2 节。** 服务端完全不认的权限项是 9 个：`roles.view_all`、`roles.approve`、`roles.set_auto_approval`（界面上也没有）、`computers.manage_connections`、`computers.manage_credentials`、`material.upload`、`space.view_usage`、`space.view_audit`、`space.manage_billing`。只认一部分的有 2 个：`space.edit_settings` 只用在 Wiki 管理（界面键 `configure`）；`roles.manage_routines` 只在提议例行工作时检查，增删改跑仍然只认所有者。`material.review_memory` 已经生效，正文原先把它列为不认，写错了。
-3. **V 类要先定隐私，再谈开放。** 10 个函数让所有者看得到全部：所有看板卡、所有 agent、所有 Wiki 页面，远程 MCP 里还能读任何 agent 的对话。建议管理员默认拿不到这一类。`roles.view_all` 只开放 agent 列表，不开放对话内容。
+3. **V 类要先定隐私，再谈开放。** 11 个函数让所有者看得到全部：所有看板卡、所有 agent、所有 Wiki 页面，远程 MCP 里还能读任何 agent 的对话。建议管理员默认拿不到这一类。`roles.view_all` 只开放 agent 列表，不开放对话内容。
 4. **A6 最多（32 处），而且有一处涉及凭据。** 批准规格书、验收、退回、确认共识可以直接改问 `roles.approve`。但推送交付分支用的是所有者这台电脑上的 git 凭据：交给管理员时，应该把「点头」和「执行推送」分开，管理员批准，所有者的电脑负责推送。
 5. **已经有可以照着写的例子。** 12 个函数已经是推荐写法（所有者恒通过，其余问权限项或办事级别）。内核里的 `principal.may_approve` 已经按「持有批准权」判断，第 6 批可以直接复用。
 6. **第 2 步漏了一批。** 频道与 Wiki 管理（A7，8 个函数：删频道、拉 agent 进频道、频道自动接力、Wiki 的可见范围与永久删除）原来不在六批里，补为第 7 批。Wiki 的 `WikiReader` 已有 `configure` 标志，可以直接接上。
@@ -195,7 +195,7 @@
 | `workflow/wiki.py` | `Wiki.narrow_audience` |  | `space.edit_settings` | 第 7 批：只能收紧，页面要自己看得到 |
 | `workflow/wiki.py` | `Wiki.purge` |  | `space.edit_settings` | 第 7 批：不开放，永久删除找不回来；成员能删进回收站和恢复 |
 
-### V 所有者看得到全部（10 个函数）
+### V 所有者看得到全部（11 个函数）
 
 不随管理员自动开放，逐项决定。2026-12-14 第 6 步定（见[第 6 步](MULTI_ADMIN_STEP6.md)）：
 - 团队页名册、在线状态、概览数（`directory_agents`、`team_directory`、`_visible_ids`、`overview`）按「看到所有 agent」放开，只是名册。
@@ -214,6 +214,7 @@
 | `web/routers/app_api/chat.py` | `_visible_ids` |  | `roles.view_all` | 所有者看得到所有 agent |
 | `web/routers/app_api/chat.py` | `id_ref.resolve` | GET ORG/refs/{ref_id} |  | 所有者能解析任何制品引用 |
 | `web/routers/app_api/workspace.py` | `overview` | GET ORG/overview |  | 所有者看全家概览 |
+| `web/routers/app_api/workspace.py` | `offsite_backup_status` | GET ORG/backup/offsite |  | 2026-12-14 新增，先只给所有者：备份是整个家的，存储地址是服务器配置；放不放给管理员另定 |
 
 ### C 所有者发起才放行（2 个函数）
 

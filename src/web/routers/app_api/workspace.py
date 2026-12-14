@@ -42,6 +42,7 @@ from ._common import (
     _reauth_code_error,
     _shareable_invitation_origin,
     _sidebar,
+    _via_bridge,
     _waiting_for,
     _who,
 )
@@ -593,6 +594,42 @@ async def storage_status(org_id: str, request: Request):
         "s3": None,
         "migration": None,
     }, headers={"Cache-Control": "no-store"})
+
+
+_RUN_FIELDS = ("ok", "at", "lastOk", "failures", "error")
+
+
+def _offsite_view(state: Dict[str, Any]) -> Dict[str, Any]:
+    """异地备份状态给 Desktop 看的那部分：开没开、存到哪、上次备份和演练。不给对象名、摘要和任何密钥。"""
+    config = state["settings"]
+    backup = state.get("backup") or None
+    drill = state.get("drill") or None
+    return {
+        "state": config["state"], "paused": config["paused"], "problem": config["problem"],
+        "keep": config["keep"], "hour": config["hour"],
+        "store": {"endpoint": config["endpoint"], "bucket": config["bucket"], "prefix": config["prefix"]},
+        "backup": backup and {**{key: backup.get(key) for key in _RUN_FIELDS}, "bytes": backup.get("bytes")},
+        "drill": drill and {**{key: drill.get(key) for key in _RUN_FIELDS}, "copies": drill.get("copies")},
+        "running": bool(state.get("running")),
+        "fullDrillRemindedAt": state.get("fullDrillRemindedAt"),
+    }
+
+
+@router.get(_ORG + "/backup/offsite", member=member_auth.ALLOW)
+async def offsite_backup_status(org_id: str, request: Request):
+    """异地备份的状态（docs/OFFSITE_BACKUP.md）。只给所有者看（要所有者证明，经手机桥不给）：备份是整个家的，
+    存储地址也是服务器的配置。Desktop 只看不改，开关和密钥在服务器的环境文件里。"""
+    from src.workflow import offsite_backup
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if not who.is_owner or _via_bridge(request):
+        return _error(403, "forbidden", "异地备份只有所有者能看")
+    if not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "查看异地备份需要已认证的所有者")
+    state = await asyncio.to_thread(offsite_backup.status, root)
+    return JSONResponse(_offsite_view(state), headers={"Cache-Control": "no-store"})
 
 
 # 空间设置里有对应能力的：名字、个人或团队模式、默认时区（例行工作用的那个）、

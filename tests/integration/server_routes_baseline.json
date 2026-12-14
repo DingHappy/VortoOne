@@ -866,6 +866,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/backup/offsite",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/browser-profiles",
     "methods": [
       "GET"

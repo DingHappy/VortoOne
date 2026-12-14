@@ -817,6 +817,10 @@
   "owner_connection": 1,
   "proof": 1
  },
+ "src/web/routers/app_api/workspace.py::offsite_backup_status": {
+  "is_owner": 1,
+  "proof": 1
+ },
  "src/web/routers/app_api/workspace.py::overview": {
   "is_owner": 1
  },
