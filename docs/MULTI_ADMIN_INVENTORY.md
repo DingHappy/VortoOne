@@ -21,8 +21,8 @@
 | A6 批准、验收与共识 | 22 | 32 | 3 | `roles.approve`，第 2 步第 6 批 |
 | A7 频道与 Wiki 管理 | 8 | 8 | 0 | 原第 2 步没有列，新增第 7 批 |
 | V 所有者看得到全部 | 10 | 10 | 0 | 不随管理员自动开放，逐项决定 |
-| C 所有者发起才放行 | 4 | 5 | 1 | 第一批不放开（P2） |
-| D 资源的主人 | 58 | 62 | 41 | 不交给管理员 |
+| C 所有者发起才放行 | 2 | 3 | 1 | 逐项决定，见[第 5 步](MULTI_ADMIN_C_ITEMS.md) |
+| D 资源的主人 | 60 | 64 | 41 | 不交给管理员 |
 | 已按权限项判断 | 12 | 17 | 1 | 所有者恒通过，其余问权限项或办事级别；不用改 |
 | B 认证强度与身份核对 | 52 | 33 | 47 | 不是权限问题；管理员要有同等证明（决定 4） |
 | E 身份分流 | 82 | 94 | 15 | 所有者和成员走各自的存储或流程，事情本身人人能做；不用改 |
@@ -210,23 +210,23 @@
 | `web/routers/app_api/chat.py` | `id_ref.resolve` | GET ORG/refs/{ref_id} |  | 所有者能解析任何制品引用 |
 | `web/routers/app_api/workspace.py` | `overview` | GET ORG/overview |  | 所有者看全家概览 |
 
-### C 所有者发起才放行（4 个函数）
+### C 所有者发起才放行（2 个函数）
 
-第一批不放开（P2）。
+第一批不放开（P2），逐项决定见[第 5 步](MULTI_ADMIN_C_ITEMS.md)。2026-12-14 更正：桌面交接和频道里个人 Codex 的团队工具原归 C，读完代码后改归 D（理由见第 5 步第 5 节）。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
-| `agents/tools/desktop.py` | `build_desktop_tools._handoff` |  |  | 桌面交接只在所有者发起的当前回合 |
-| `web/app_discussions.py` | `_channel_agents` |  |  | 所有者发起时才给团队工具 |
 | `web/routers/app_api/knowledge.py` | `_mail_call` |  |  | 团队邮箱（ADR-029），P2 |
 | `web/routers/app_api/knowledge.py` | `mail_providers` | GET ORG/mail/providers |  | 团队邮箱（ADR-029），P2 |
 
-### D 资源的主人（58 个函数）
+### D 资源的主人（60 个函数）
 
 不交给管理员。
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
+| `agents/tools/desktop.py` | `build_desktop_tools._handoff` |  |  | 桌面工具只装在所有者自己的会话里（2026-12-14 由 C 改归） |
+| `web/app_discussions.py` | `_channel_agents` |  |  | 只有个人 Codex 按所有者发起放宽，用的是所有者本人的订阅（2026-12-14 由 C 改归） |
 | `agents/staff.py` | `build_staff_member` |  |  | 所有者的家背景是否注入 agent |
 | `web/app_channel_agents.py` | `_start` |  |  | 个人 Codex 本条模型、登记本机项目 |
 | `web/app_channel_agents.py` | `check_can_call` |  |  | 写代码的 agent 在所有者电脑的项目里改 |
