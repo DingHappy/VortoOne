@@ -312,6 +312,29 @@ class Routines:
                                            'at': at, 'awaiting_enable': True})
             self.registry._write('routines.json', value)
 
+    def created_by(self, member_id):
+        """这个成员建的、还没退役的例行工作（离职交接的预览与交接用）。"""
+        return [item for item in self.list() if item.get('initiator') == member_id and not item['retired']]
+
+    def hand_over(self, member_id, heir_id):
+        """离职交接（docs/DEPARTURE_HANDOVER.md）：他建的例行工作改由成员 ``heir_id`` 负责，返回交了几条。
+
+        交过去的一律先停下（新版本作废他名下还没跑完的那次），接手人核对过内容再打开；打开时按接手人的
+        权限重新核对（check_creator）。接手人是所有者时不走这里：所有者照旧在「创建者已离开」上点接手。"""
+        if not member_id or not heir_id or member_id == heir_id:
+            raise ValueError('交接要有两个不同的成员')
+        with TASK_STATE_LOCK:
+            value = self.read()
+            mine = [item for item in value['routines'] if item.get('initiator') == member_id and not item['retired']]
+            if not mine:
+                return 0
+            at = instant(self.clock()).isoformat()
+            for item in mine:
+                item.update(initiator=heir_id, enabled=False, revision=item['revision'] + 1)
+                item['state'].update(handover={'from': member_id, 'to': heir_id, 'at': at})
+            self.registry._write('routines.json', value)
+            return len(mine)
+
     def check_dispatch(self, reference, initiator):
         item = self.get(reference['id'])
         if item['state'].get('error'):

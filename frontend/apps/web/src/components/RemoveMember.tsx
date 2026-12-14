@@ -1,9 +1,9 @@
-import { type Person, useRemovalPreview, useRemoveMember } from "@vortoone/client";
+import { type Person, usePeople, useRemovalPreview, useRemoveMember } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { removalLines } from "@vortoone/client/lib/removal";
-import { Alert, Button, Dialog, DialogBody, DialogFooter } from "@vortoone/ui";
+import { Alert, Avatar, Button, Dialog, DialogBody, DialogFooter, Select } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -11,7 +11,8 @@ import { useToast } from "@/lib/toast";
 
 /**
  * "Remover do workspace" (or "Sair do workspace" on one's own row): says what goes with the person, as the server
- * reads it (`GET …/members/{userId}/removal`, refused as the removal would be), then removes them.
+ * reads it (`GET …/members/{userId}/removal`, refused as the removal would be), then removes them. Removing someone
+ * else can name a successor who takes over their team work (docs/DEPARTURE_HANDOVER.md); leaving can't.
  */
 export function RemoveMemberDialog({
   person,
@@ -25,16 +26,22 @@ export function RemoveMemberDialog({
   const toast = useToast();
   const navigate = useNavigate();
   const remove = useRemoveMember(org.id);
-  const preview = useRemovalPreview(org.id, person?.userId ?? null);
   const mine = person?.userId === me.user.id;
+  const [heir, setHeir] = useState(NO_HEIR);
+  useEffect(() => setHeir(NO_HEIR), [person?.userId]);
+  const people = usePeople(org.id);
+  const heirs = (people.data ?? []).filter((p) => p.userId !== person?.userId);
+  const preview = useRemovalPreview(org.id, person?.userId ?? null, mine ? "" : heir);
   const name = person?.name ?? "";
   const p = preview.data;
   const lines = p ? removalLines(t, p, { name, org: org.name, mine, meId: me.user.id }) : [];
   const confirm = () => {
     if (!person) return;
-    remove.mutate(person.userId, {
-      onSuccess: () => {
+    remove.mutate({ userId: person.userId, heir: mine ? undefined : heir || undefined }, {
+      onSuccess: (result) => {
         onClose();
+        if (result && result.handover && result.handover.failed.length > 0)
+          toast.show(t("members.remove.handover.failed", { name }), "error");
         if (mine) {
           toast.show(t("members.remove.left", { org: org.name }));
           void navigate({ to: "/", replace: true });
@@ -70,6 +77,24 @@ export function RemoveMemberDialog({
       width={480}
     >
       <DialogBody>
+        {!mine && (
+          <div className="members-remove__heir">
+            <Select
+              aria-label={t("members.remove.handover.label")}
+              value={heir}
+              onValueChange={setHeir}
+              options={[
+                { value: NO_HEIR, label: t("members.remove.handover.none") },
+                ...heirs.map((p) => ({
+                  value: p.userId,
+                  label: p.userId === me.user.id ? t("members.remove.you") : p.name,
+                  leading: <Avatar kind="person" size="sm" name={p.name} imageUrl={p.image} />,
+                })),
+              ]}
+            />
+            <p className="members-remove__help">{t("members.remove.handover.help")}</p>
+          </div>
+        )}
         {preview.isLoading && <LoadingList count={3} />}
         {preview.error && <Alert>{errorText(t, preview.error)}</Alert>}
         {lines.length > 0 && (
@@ -89,6 +114,9 @@ export function RemoveMemberDialog({
     </Dialog>
   );
 }
+
+/** The successor picker's "no one": remove without handing anything over, as before. */
+const NO_HEIR = "";
 
 type Removing = Pick<Person, "userId" | "name">;
 const RemoveContext = createContext<((person: Removing) => void) | null>(null);

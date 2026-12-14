@@ -609,11 +609,11 @@ export function useSetMemberRoles(orgId: string) {
 }
 
 /** What removing this person (or leaving) does, while the confirmation is open. */
-export const useRemovalPreview = (orgId: string, userId: string | null) => {
+export const useRemovalPreview = (orgId: string, userId: string | null, heir = "") => {
   const api = useApi();
   return useQuery({
-    queryKey: ["org", orgId, "removal", userId],
-    queryFn: () => api.orgs.removal(orgId, userId ?? ""),
+    queryKey: ["org", orgId, "removal", userId, heir],
+    queryFn: () => api.orgs.removal(orgId, userId ?? "", heir || undefined),
     enabled: userId !== null,
     staleTime: 0,
   });
@@ -625,8 +625,9 @@ export function useRemoveMember(orgId: string) {
   const qc = useQueryClient();
   const via = useCardVia();
   return useMutation({
-    mutationFn: (userId: string) => api.orgs.removeMember(orgId, userId, via),
-    onMutate: async (userId) => {
+    mutationFn: ({ userId, heir }: { userId: string; heir?: string }) =>
+      api.orgs.removeMember(orgId, userId, via, heir),
+    onMutate: async ({ userId }) => {
       await qc.cancelQueries({ queryKey: keys.people(orgId) });
       const before = qc.getQueryData<Person[]>(keys.people(orgId));
       if (before)

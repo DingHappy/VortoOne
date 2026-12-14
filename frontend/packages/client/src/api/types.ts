@@ -413,9 +413,32 @@ export interface Organization extends OrgSummary {
 }
 
 /** What removing a member (or leaving) does (`GET …/members/{userId}/removal`). */
+/** What a departure hands to the successor (docs/DEPARTURE_HANDOVER.md), counted per kind. */
+export interface HandoverCounts {
+  /** Goals they set. */
+  missions: number;
+  /** Open board cards assigned to them. */
+  cards: number;
+  /** Routines they created: they go paused, and run again once the successor turns them on. */
+  routines: number;
+  /** Requests waiting on them. */
+  requests: number;
+  /** Channels they created. */
+  channels: number;
+}
+
+/** What removing a person with a successor did: per kind, what the successor couldn't see, and what failed. */
+export interface HandoverResult {
+  handed: HandoverCounts;
+  skipped: number;
+  failed: (keyof HandoverCounts)[];
+}
+
 export interface RemovalPreview {
-  /** Who answers for their agents from then on: whoever removes them, or the longest-standing other owner. */
+  /** The successor asked about (`?heir=`), who takes over their team work; null without one. */
   heir: { userId: string; name: string } | null;
+  /** With a successor: what goes to them, and how many items they can't see and so stay as they are. */
+  handover?: HandoverCounts & { skipped: number };
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
   /** Agents that think with a plan they signed in (or on their computer): they lose it. */

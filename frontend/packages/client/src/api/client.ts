@@ -63,6 +63,7 @@ import type {
   AppConsent,
   AppConsentDecision,
   AppNotification,
+  HandoverResult,
   NotificationFeedback,
   MentionRequest,
   MentionRequestDetail,
@@ -615,8 +616,10 @@ export interface ApiClient {
     /** `via`: the right hand's people card it came from (the audit's "via", ADR 0137 §4). */
     changeRole(orgId: string, userId: string, role: Role, via?: string): Promise<void>;
     /** What removing them (or leaving) does; refused as the removal would be. */
-    removal(orgId: string, userId: string): Promise<RemovalPreview>;
-    removeMember(orgId: string, userId: string, via?: string): Promise<void>;
+    /** What removing them does; with `heir`, what goes to that successor (docs/DEPARTURE_HANDOVER.md). */
+    removal(orgId: string, userId: string, heir?: string): Promise<RemovalPreview>;
+    /** Removes them; with `heir`, first hands their team work to that successor and says how it went. */
+    removeMember(orgId: string, userId: string, via?: string, heir?: string): Promise<{ handover?: HandoverResult } | void>;
     /**
      * A one-time new-password link for a member, on a server that sends no email (owners only, ADR 0158): it works
      * once, for an hour, and ends the earlier one. Refused (403) for oneself, the server's owner and someone in a

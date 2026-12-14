@@ -5,7 +5,8 @@ import { joinNames } from "./format";
 /**
  * What the confirmation of "Remover do workspace" (or "Sair do workspace") says, one fact per line, from the server's
  * preview: their access ends, who answers for their agents, which agents lose a plan of theirs, their computers and
- * routines, and that the messages stay. Pure, for the web and the phone app.
+ * routines, what goes to the successor when one is chosen (docs/DEPARTURE_HANDOVER.md), and that the messages stay.
+ * Pure, for the web and the phone app.
  */
 export function removalLines(
   t: TFunction,
@@ -29,8 +30,27 @@ export function removalLines(
       t(`members.remove.losePlan${own}`, { count: p.losePlan.length, name, names: names(p.losePlan) }),
     p.computers.length > 0 &&
       t(`members.remove.computers${own}`, { count: p.computers.length, name, names: names(p.computers) }),
-    p.routines > 0 && t(`members.remove.routines${own}`, { count: p.routines, name }),
+    // With a successor their routines are counted with what goes to them; without one they only pause.
+    !p.handover && p.routines > 0 && t(`members.remove.routines${own}`, { count: p.routines, name }),
+    ...(p.handover && p.heir ? handoverLines(t, p.handover, name, p.heir.name) : []),
     mine ? t("members.remove.messagesMine") : t("members.remove.messages", { name }),
   ];
   return lines.filter((l): l is string => typeof l === "string");
+}
+
+const HANDOVER_KINDS = ["missions", "cards", "routines", "requests", "channels"] as const;
+
+/** One line per kind that goes to the successor, then what they can't see; or that there is nothing to hand over. */
+function handoverLines(
+  t: TFunction,
+  h: NonNullable<RemovalPreview["handover"]>,
+  name: string,
+  heir: string,
+): string[] {
+  const lines = HANDOVER_KINDS.filter((kind) => h[kind] > 0).map((kind) =>
+    t(`members.remove.handover.${kind}`, { count: h[kind], name, heir }),
+  );
+  if (lines.length === 0 && h.skipped === 0) return [t("members.remove.handover.nothing", { name, heir })];
+  if (h.skipped > 0) lines.push(t("members.remove.handover.skipped", { count: h.skipped, heir }));
+  return lines;
 }
