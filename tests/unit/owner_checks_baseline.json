@@ -580,7 +580,7 @@
   "is_owner": 1
  },
  "src/web/routers/app_api/knowledge.py::mail_providers": {
-  "is_owner": 2
+  "is_owner": 1
  },
  "src/web/routers/app_api/knowledge.py::preview_wiki_github.plan": {
   "is_owner": 1

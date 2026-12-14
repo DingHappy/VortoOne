@@ -4,6 +4,7 @@ import {
   useAgentMail,
   useAgents,
   useMailAction,
+  useRoles,
   useMailProviders,
   useMailSuggestedAddresses,
 } from "@vortoone/client";
@@ -25,16 +26,20 @@ import {
   mailActionsFrom,
   mailErrorOf,
   mailReviewTools,
+  managesMailbox,
   normalizePolicy,
   notIcloudMail,
   onlyForOwner,
+  sameGroups,
   setMailLevel,
   splitEmails,
 } from "@vortoone/client/lib/mail";
 import { can } from "@vortoone/client/lib/permissions";
+import { roleName } from "@vortoone/client/lib/roles";
 import {
   Alert,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   DialogBody,
@@ -595,12 +600,13 @@ function AddressesDialogBody({ account, onClose }: { account: MailAccount; onClo
   );
 }
 
-/** "Só Ana pode dar acesso…" for anyone but who connected the mailbox; nothing for them. */
+/** "Só Ana pode dar acesso…" for anyone who doesn't manage the mailbox; nothing for who does. */
 function OwnerOnlyNote({ account }: { account: MailAccount }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  if (account.ownerUserId === me.user.id) return null;
+  if (managesMailbox(account, me.user.id)) return null;
+  if (account.scope === "team") return <p className="small muted cflow__text">{t("mail.agent.managersOnly")}</p>;
   const owner = dir.memberById.get(account.ownerUserId ?? "")?.name;
   return (
     <p className="small muted cflow__text">
@@ -616,7 +622,7 @@ function OwnerOnlyNote({ account }: { account: MailAccount }) {
 function ActionsStep({ account, onNext, onClose }: { account: MailAccount; onNext: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
-  const mine = account.ownerUserId === me.user.id;
+  const mine = managesMailbox(account, me.user.id);
   const toast = useToast();
   const { update } = useMailAction(org.id);
   const tools = mailReviewTools(t, account);
@@ -699,20 +705,29 @@ function WhoStep({
     return may.removes ? LEVELS.slice(0, LEVELS.indexOf(current(a.id)) + 1) : [current(a.id)];
   };
   const [who, setWho] = useState<Record<string, Level>>({});
+  // A team mailbox: whose work may use it (ADR-039). Only who manages it changes this.
+  const manages = managesMailbox(account, me.user.id);
+  const team = account.scope === "team";
+  const roles = useRoles(org.id);
+  const [useGroups, setUseGroups] = useState<string[]>(account.useGroups ?? []);
+  const groupsChanged = team && manages && !sameGroups(useGroups, account.useGroups ?? []);
+  const toggleGroup = (id: string, on: boolean) =>
+    setUseGroups((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
   const levelOf = (agentId: string) => who[agentId] ?? current(agentId);
   const levelLabel = (l: Level) => t(`access.level.${l}`);
   const granted = list.filter((a) => levelOf(a.id) !== "none");
 
   const grant = useMutation({
     mutationFn: async () => {
+      if (groupsChanged) await api.mail.update(org.id, account.id, { useGroups });
       const changed = list.filter((a) => levelOf(a.id) !== current(a.id));
       for (const a of changed) await setMailLevel(api, org.id, a.id, account.id, levelOf(a.id));
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.mail(org.id) });
       toast.show(t("connectFlow.saved", { count: granted.length, name: account.address }));
-      // The rules are only for who connected the mailbox to set (anyone else's are ignored).
-      if (granted.length > 0 && account.ownerUserId === me.user.id) onRules(granted.map((a) => a.id));
+      // The rules are only for who manages the mailbox to set (anyone else's are ignored).
+      if (granted.length > 0 && manages) onRules(granted.map((a) => a.id));
       else onClose();
     },
   });
@@ -775,6 +790,27 @@ function WhoStep({
             {t("connectFlow.asksCount", { count: MAIL_ACTIONS.approval.length })}
           </p>
           <p className="small muted cflow__text">{t("mail.whoLead")}</p>
+          {team && manages && (
+            <section className="cflow__groups" aria-labelledby={`mail-groups-${account.id}`}>
+              <p id={`mail-groups-${account.id}`} className="cflow__text">
+                {t("mail.useGroups.title")}
+              </p>
+              <p className="small muted cflow__text">{t("mail.useGroups.lead")}</p>
+              {(roles.data?.roles ?? []).map((r) => {
+                const id = `mail-group-${account.id}-${r.id}`;
+                return (
+                  <label key={r.id} htmlFor={id} className="scope-row">
+                    <Checkbox
+                      id={id}
+                      checked={useGroups.includes(r.id)}
+                      onCheckedChange={(on) => toggleGroup(r.id, on === true)}
+                    />
+                    <span className="scope-row__text">{roleName(t, r)}</span>
+                  </label>
+                );
+              })}
+            </section>
+          )}
           <OwnerOnlyNote account={account} />
           {grant.isError && <Alert>{errorText(t, grant.error)}</Alert>}
         </DialogBody>

@@ -1348,13 +1348,13 @@ extension V2AuditRow {
         "disconnected": "断开了", "removed": "移除了", "started": "启动了", "stopped": "停止了", "renamed": "重命名了",
         "moved": "移动了", "declined": "拒绝了", "approved": "批准了", "rejected": "退回了", "accepted": "验收了",
         "forwarded": "转交了", "pushed": "推送了", "sent": "发送了", "resent": "重新发送了", "revoked": "吊销了",
-        "reports": "更改了", "role": "更改了", "change": "退回了", "other": "更改了",
+        "reports": "更改了", "role": "更改了", "change": "退回了", "shown": "查看了", "other": "更改了",
     ]
     static let areas: [String: String] = [
         "routine": "一项例行工作", "wiki": "一个 Wiki 页面", "channel": "一个频道", "agent": "一个智能体",
         "connector": "一个连接器", "secret": "一项机密信息", "organization": "工作区", "member": "一位成员",
         "invitation": "一个邀请", "role": "一个身份组", "credential": "一个 AI 密钥", "spec": "一份规格书",
-        "delivery": "一次交付", "other": "工作区",
+        "delivery": "一次交付", "mail_account": "一个邮箱账号", "mail": "一封邮件", "other": "工作区",
     ]
 }
 

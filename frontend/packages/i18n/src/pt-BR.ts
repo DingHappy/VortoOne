@@ -490,6 +490,11 @@ export const ptBR = {
       desc: "O navegador dos agentes pelos quais responde e os pedidos de login feitos à pessoa.",
       short: "usar o navegador dos próprios agentes",
     },
+    manage_mail: {
+      title: "Gerenciar caixas de e-mail da equipe",
+      desc: "Conectar, alterar e desconectar caixas da equipe, dar acesso aos agentes e escolher de quem é o trabalho que pode usar cada uma. Toda alteração fica na auditoria.",
+      short: "gerenciar caixas da equipe",
+    },
     server_browser: {
       title: "Deixar agentes navegarem pelo servidor",
       desc: "Nas tarefas que essa pessoa inicia, os agentes podem ler páginas públicas pelo servidor. Cliques que mudam algo continuam pedindo aprovação.",
@@ -13703,6 +13708,10 @@ export const ptBR = {
       delete: { name: "Apagar", text: "Cada agente precisa de permissão própria, e mesmo assim pede aprovação." },
     },
     whoLead: "As regras de cada agente (pastas, remetentes, para quem envia) ficam na página do agente.",
+    useGroups: {
+      title: "Trabalho de quem pode usá-la",
+      lead: "Os agentes usam esta caixa só no trabalho iniciado pelo dono ou por membros dos cargos marcados. Cada leitura no trabalho de um membro fica na auditoria da equipe.",
+    },
     status: { pending: "Conectando", active: "Ativo", needs_reconnect: "Precisa reconectar" },
     reconnect: "Reconectar",
     reconnectName: "Reconectar {{name}}",
@@ -13745,6 +13754,7 @@ export const ptBR = {
       needsReconnect: "Os agentes só usam depois de reconectar.",
       ownerOnly: "Só {{name}} dá acesso a esta caixa.",
       ownerOnlyUnknown: "Só quem conectou esta caixa pode dar acesso.",
+      managersOnly: "Só o dono e quem gerencia as caixas da equipe dão acesso a esta caixa.",
       onlyYou: "{{name}} só usa esta caixa para você, na sua DM.",
       /** The same, said once over a list of mailboxes. */
       onlyYouAll: "{{name}} só usa as suas caixas para você, na sua DM.",

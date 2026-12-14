@@ -501,6 +501,11 @@ export const en = {
       desc: "The browser of the agents they're responsible for and sign-in requests made to them.",
       short: "use their own agents' browsers",
     },
+    manage_mail: {
+      title: "Manage team mailboxes",
+      desc: "Connect, change and disconnect team mailboxes, give agents access and choose whose work may use each one. Every change is in the audit.",
+      short: "manage team mailboxes",
+    },
     server_browser: {
       title: "Let agents browse from the server",
       desc: "In work they start, agents can read public web pages from the server. Clicks that change things still ask.",
@@ -13882,6 +13887,10 @@ export const en = {
       delete: { name: "Delete", text: "Each agent needs its own permission, and it still asks for approval." },
     },
     whoLead: "Each agent's rules (folders, senders, who it sends to) are on the agent's page.",
+    useGroups: {
+      title: "Whose work may use it",
+      lead: "Agents use this mailbox only in work started by the owner or by members of the roles you tick. Each read in a member's work is in the team audit.",
+    },
     status: { pending: "Connecting", active: "Active", needs_reconnect: "Needs reconnecting" },
     reconnect: "Reconnect",
     reconnectName: "Reconnect {{name}}",
@@ -13924,6 +13933,7 @@ export const en = {
       needsReconnect: "Agents can't use it until it's reconnected.",
       ownerOnly: "Only {{name}} gives access to this mailbox.",
       ownerOnlyUnknown: "Only the person who connected this mailbox can give access.",
+      managersOnly: "Only the owner and who manages team mailboxes give access to this mailbox.",
       onlyYou: "{{name}} uses this mailbox only for you, in your DM.",
       /** The same, said once over a list of mailboxes. */
       onlyYouAll: "{{name}} uses your mailboxes only for you, in your DM.",

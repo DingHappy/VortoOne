@@ -7911,8 +7911,14 @@ export interface MailAccount {
   aliases: string[];
   /** What new emails go out from; null = `address`. */
   defaultFrom: string | null;
-  /** Who connected it: the only person who gives agents access to it (absent on older servers). */
+  /** Who connected it (absent on older servers). */
   ownerUserId?: string | null;
+  /** `team`: managed by the owner and whoever holds "manage team mailboxes" (ADR-039). Absent on older servers. */
+  scope?: "team" | "personal";
+  /** A team mailbox: the roles whose members' work may use it (the owner's always may). */
+  useGroups?: string[];
+  /** Whether the viewer manages this mailbox (gives agents access, changes it). Older servers omit it. */
+  manage?: boolean;
   /** Agents with access, and how much. */
   agents: { agentId: string; level: MailLevel; canDelete: boolean }[];
 }
@@ -7935,6 +7941,8 @@ export type MailConnectError = "auth" | "imap_unreachable" | "smtp_unreachable" 
 /** What a mailbox's PATCH changes (each field optional). */
 export interface MailAccountUpdate {
   label?: string;
+  /** A team mailbox: the roles whose members' work may use it (replaces the list). */
+  useGroups?: string[];
   /** A new app password (IMAP): tested first, a `422` carries `MailConnectError`. */
   password?: string;
   offActions?: MailActionName[];

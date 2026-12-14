@@ -1,8 +1,11 @@
-"""团队邮箱（主人 2026-11-24 定）：所有者接进来的 IMAP 邮箱，和每个 agent 在每个邮箱上能做什么。
+"""团队邮箱（主人 2026-11-24 定，2026-12-14 改为可以管理）：接进来的 IMAP 邮箱，和每个 agent 在每个邮箱上能做什么。
 
 - agent 只能读（搜索、读信、看文件夹）和往草稿箱放草稿；发信、回复、转发、删除、整理都没有。
-- 只有所有者自己发起的事（私聊、所有者派的活、所有者批准的例行工作）里，agent 才拿得到读邮箱的工具；
-  成员发起的、频道里的一律不给（见 agents/tools/team_mail.py）。
+- 所有者和持有「管理团队邮箱」（``space.manage_mail``）的人管理团队邮箱（ADR-039 第 5 步，见
+  docs/MULTI_ADMIN_C_ITEMS.md 第 7 节）。
+- 所有者自己发起的事（私聊、所有者派的活、所有者批准的例行工作）里，agent 拿得到被授权的团队邮箱；
+  成员发起的事里，只拿得到使用名单（``useGroups``，身份组 id）里有他所在身份组的邮箱，每次读写一条团队审计。
+  频道、Mission 里的一律不给；成员的例行工作也不给（见 agents/tools/team_mail.py）。
 - 授权码（客户端专用密码）只存在这台服务器上（0600），不回给界面、不进日志或工具结果。
 - 授权按 agent 的内部 id（专员 id）记；界面上的 agent id 由 web 层换算。
 """
@@ -20,7 +23,10 @@ from src.utils.state_dir import state_dir
 
 _FILE = "mailboxes.json"
 _LOCK = threading.RLock()
-MAX_ACCOUNTS, MAX_ALIASES, MAX_RULES = 20, 20, 50
+MAX_ACCOUNTS, MAX_ALIASES, MAX_RULES, MAX_USE_GROUPS = 20, 20, 50, 50
+TEAM = "team"
+_GROUP_ID = re.compile(r"[A-Za-z0-9_\-]{1,64}")
+MAIL_USE_ITEM = "mail.use"           # 团队审计里「凭什么」那一栏：用的是邮箱的使用名单，不是管理权限
 # 这里有的动作；发信、回复、转发、删除、整理没有
 ACTIONS = ("search", "read", "folders", "draft", "organize", "send", "reply", "forward", "delete")
 READ_ACTIONS = ("search", "read", "folders")
@@ -182,7 +188,7 @@ class Mailboxes:
             state["accounts"][account_id] = {**connection, "id": account_id, "aliases": [], "defaultFrom": None,
                                              "offActions": [], "askActions": [], "createdAt": _now(),
                                              "owner": owner_id, "status": "active", "lastError": None,
-                                             "credentialRevision": 1}
+                                             "credentialRevision": 1, "scope": TEAM, "useGroups": []}
             return dict(state["accounts"][account_id])
 
     def get(self, account_id: str) -> Dict[str, Any]:
@@ -199,8 +205,8 @@ class Mailboxes:
 
     def update(self, account_id: str, change: Dict[str, Any], *, password: Optional[str] = None) -> Dict[str, Any]:
         if not isinstance(change, dict) or set(change) - {"label", "password", "offActions", "askActions", "aliases",
-                                                          "defaultFrom"}:
-            raise MailboxError(400, "invalid", "只能改名字、授权码、动作开关、别名和默认发件地址")
+                                                          "defaultFrom", "useGroups"}:
+            raise MailboxError(400, "invalid", "只能改名字、授权码、动作开关、别名、默认发件地址和谁能用")
         with self._change() as state:
             account = state["accounts"].get(account_id)
             if account is None:
@@ -230,6 +236,12 @@ class Mailboxes:
                 if sender not in (None, account["address"], *account["aliases"]):
                     raise MailboxError(400, "invalid", "默认发件地址要是这个邮箱自己的地址或别名")
                 account["defaultFrom"] = None if sender == account["address"] else sender
+            if "useGroups" in change:
+                groups = change["useGroups"]
+                if (not isinstance(groups, list) or len(groups) > MAX_USE_GROUPS
+                        or any(not isinstance(item, str) or not _GROUP_ID.fullmatch(item) for item in groups)):
+                    raise MailboxError(400, "invalid", f"谁能用要是身份组 id 的列表，最多 {MAX_USE_GROUPS} 个")
+                account["useGroups"] = list(dict.fromkeys(groups))
             if password is not None:
                 account.update(password=password, status="active", lastError=None,
                                credentialRevision=account.get("credentialRevision", 0) + 1)
@@ -283,3 +295,28 @@ class Mailboxes:
         with self._change() as state:
             for grants in state["grants"].values():
                 grants.pop(staff_id, None)
+
+
+def use_groups(account: Dict[str, Any]) -> List[str]:
+    """这个团队邮箱的使用名单：哪些身份组发起的事里能用。旧登记没有这一项，就是空（只有所有者）。"""
+    value = account.get("useGroups")
+    return [str(item) for item in value] if isinstance(value, list) else []
+
+
+def usable_by(account: Dict[str, Any], groups) -> bool:
+    """成员（按他现在持有的身份组，含「所有人」）发起的事里能不能用这个邮箱。"""
+    return account.get("scope", TEAM) == TEAM and bool(set(use_groups(account)) & set(groups))
+
+
+def record_member_use(root: str, *, member_id: str, staff_id: str, account_id: str, action: str,
+                      message: Optional[str] = None) -> bool:
+    """成员发起的事里 agent 用了一次团队邮箱：写一条团队审计。只记谁、哪个 agent、哪个邮箱、哪封（编号），
+    不记主题和正文——审计本身不能变成读邮件的另一条路。所有者自己发起的不调这里。"""
+    from src.gateway.audit import append_audit
+
+    target = {"mailbox": account_id, "agent": staff_id}
+    if message:
+        target["message"] = str(message)[:120]
+    return append_audit(root, {"category": "event", "event": "admin_action", "session": "staff", "data": {
+        "actor": member_id, "byMember": True, "item": MAIL_USE_ITEM, "action": action, "method": "TOOL",
+        "route": "team_mail", "target": target}}, durable=True)

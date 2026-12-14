@@ -135,16 +135,28 @@ export async function setMailLevel(
 }
 
 /**
- * What a viewer may do with an agent's access to a mailbox (same rule as the backend): only who connected it gives
- * or widens it, to an agent that talks to them; whoever manages the agent (admins, its owner) may also take it away.
+ * Whether the viewer manages a mailbox: the server says so (a team mailbox: the owner and whoever holds "manage team
+ * mailboxes"); an older server only says who connected it.
+ */
+export const managesMailbox = (account: Pick<MailAccount, "ownerUserId" | "manage">, userId: string | null) =>
+  account.manage ?? (!!userId && account.ownerUserId === userId);
+
+/**
+ * What a viewer may do with an agent's access to a mailbox (same rule as the backend): only who manages the mailbox
+ * gives or widens it, to an agent that talks to them; whoever manages the agent (admins, its owner) may also take it
+ * away.
  */
 export function mailAccessOf(
-  account: Pick<MailAccount, "ownerUserId">,
+  account: Pick<MailAccount, "ownerUserId" | "manage">,
   viewer: { userId: string | null; talks: boolean; managesAgent: boolean },
 ): { gives: boolean; removes: boolean } {
-  const owns = !!viewer.userId && account.ownerUserId === viewer.userId;
+  const owns = managesMailbox(account, viewer.userId);
   return { gives: owns && viewer.talks, removes: owns || viewer.managesAgent };
 }
+
+/** Whether two use lists hold the same roles, in any order. */
+export const sameGroups = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
 
 /**
  * Whether a mailbox's row for this agent says it is used only for the viewer: their own mailbox with the team's right

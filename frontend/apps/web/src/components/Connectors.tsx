@@ -96,6 +96,9 @@ export function ConnectorsSection({
   const { t } = useTranslation();
   const { org } = useOrg();
   const admin = can(org, "manage_connectors");
+  // Team mailboxes have their own permission (ADR-039): who holds only it adds mailboxes, not other connectors.
+  const mailAdmin = can(org, "manage_mail");
+  const adds = admin || mailAdmin;
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
@@ -121,12 +124,12 @@ export function ConnectorsSection({
     const list = mailAccounts.data ?? [];
     // Another mailbox may be newer (one started and left on the provider's page): the one that came back, by its id.
     const came = mail !== "connected" ? null : account ? list.find((a) => a.id === account) : newestAccount(list);
-    if (came && admin) {
+    if (came && adds) {
       toast.show(t("mail.returned"));
       setMailFlow({ step: 1, account: came });
     } else if (mail !== "connected") toast.show(t("mail.failed"), "error");
     window.history.replaceState(null, "", window.location.pathname);
-  }, [mail, account, mailAccounts.data, mailAccounts.isError, admin, t, toast]);
+  }, [mail, account, mailAccounts.data, mailAccounts.isError, adds, t, toast]);
   const defs = catalog.data?.connectors ?? [];
   const items = connectedItems(connections.data ?? [], servers.data ?? [], defs);
   const apps = items.filter((i) => !isMcpItem(i));
@@ -196,7 +199,7 @@ export function ConnectorsSection({
           title={t("connectors.title")}
           action={
             // The empty state takes over this button: one way in, in the middle of the card.
-            admin &&
+            adds &&
             !noneYet && (
               <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>
                 {t("connectors.add")}
@@ -209,16 +212,16 @@ export function ConnectorsSection({
           <EmptyState
             size="panel"
             agent={look}
-            title={t(admin ? modeKey(org, "connectors.noneTitle") : "access.noConnectorsViewerTitle")}
+            title={t(adds ? modeKey(org, "connectors.noneTitle") : "access.noConnectorsViewerTitle")}
             actions={
-              admin && (
+              adds && (
                 <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
                   {t("connectors.add")}
                 </Button>
               )
             }
           >
-            {t(admin ? "connectors.none" : "access.noConnectorsViewer")}
+            {t(adds ? "connectors.none" : "access.noConnectorsViewer")}
           </EmptyState>
         )}
         {apps.length + accounts.length > 0 && (
@@ -228,7 +231,7 @@ export function ConnectorsSection({
                 key={`mail-${account.id}`}
                 account={account}
                 agents={agentList}
-                admin={admin}
+                admin={account.manage ?? admin}
                 onTools={() => setMailFlow({ step: 1, account })}
                 onWho={() => setMailFlow({ step: 2, account })}
                 onAddresses={() => setAddressesOf(account)}
@@ -264,7 +267,7 @@ export function ConnectorsSection({
         <ConnectorCatalogDialog
           open={adding}
           onOpenChange={setAdding}
-          connectors={defs}
+          connectors={admin ? defs : []}
           connected={connectedIds(items)}
           loading={catalog.isLoading}
           onPick={(def) => {
@@ -273,10 +276,14 @@ export function ConnectorsSection({
             const item = items.find((i) => i.def?.id === def.id);
             setFlow(item ? { step: 0, def, mode: item.custom ? "add" : "reconnect", item } : { step: 0, def });
           }}
-          onOther={() => {
-            setAdding(false);
-            setFlow({ step: 0, def: null });
-          }}
+          onOther={
+            admin
+              ? () => {
+                  setAdding(false);
+                  setFlow({ step: 0, def: null });
+                }
+              : undefined
+          }
           mail={{
             choices: mailChoices(mailProviders.data),
             connected: new Set(accounts.map(choiceOf)),

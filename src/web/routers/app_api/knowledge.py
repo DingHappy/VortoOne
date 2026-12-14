@@ -576,22 +576,35 @@ async def mail_providers(org_id: str, request: Request):
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    # 团队邮箱只有所有者能接（主人 2026-11-24 定）；Gmail / Outlook（Composio）这里没有
-    return {"composio": False, "imap": who.is_owner, "presets": PRESETS if who.is_owner else []}
+    # 所有者和持有「管理团队邮箱」的人能接（2026-12-14 定）；Gmail / Outlook（Composio）这里没有
+    manages = who.is_owner or _member_may(request, root, who, "space.manage_mail")
+    return {"composio": False, "imap": manages, "presets": PRESETS if manages else []}
 
 
-async def _mail_call(org_id: str, request: Request, action, *, status: int = 200, read: bool = False):
-    """团队邮箱：只给所有者；改要带所有者证明（读和 AI 密钥一样不要求，列表里没有授权码）。
-    连接失败回 422，code 是界面认的 MailConnectError。"""
+async def _mail_call(org_id: str, request: Request, action, *, status: int = 200, read: bool = False,
+                     sensitive: bool = False, listing: bool = False):
+    """团队邮箱：所有者，或持有「管理团队邮箱」（``space.manage_mail``）的成员（ADR-039 第 5 步）。
+
+    所有者照旧：读不要证明（列表里没有授权码），改要所有者证明。成员要持有该权限项，经手机桥来的不算；
+    ``sensitive`` 的（接邮箱、换授权码、断开）要 15 分钟内凭密码登录过（P3）。``listing``：不管邮箱的成员拿到
+    空列表，不报错（界面对谁都会问一次）。action 收 (root, who)。连接失败回 422，code 是界面认的 MailConnectError。"""
     from src.plugins.mail import MailError
     from src.workflow.members.mailboxes import MailboxError
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "团队邮箱只有所有者能管")
-    if not read and not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "团队邮箱只有已认证的所有者能改")
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if who.is_owner:
+        if not read and not app_staff.owner_proof(request):
+            return _error(403, "owner_proof_required", "团队邮箱只有已认证的所有者能改")
+    elif not _member_may(request, root, who, "space.manage_mail"):
+        if listing:
+            return JSONResponse({"accounts": []}, headers={"Cache-Control": "no-store"})
+        return _error(403, "forbidden", "团队邮箱要有「管理团队邮箱」权限")
+    elif sensitive and (refused := _member_reauth_refusal(request, root, "接邮箱、换授权码或断开邮箱")) is not None:
+        return refused
     try:
-        result = await asyncio.to_thread(action, root)
+        result = await asyncio.to_thread(action, root, who)
     except MailError as error:
         return _error(422, error.code, str(error))
     except MailboxError as error:
@@ -603,41 +616,51 @@ async def _mail_call(org_id: str, request: Request, action, *, status: int = 200
     return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/mail/accounts", member=member_auth.empty({'accounts': []}))
+_MAIL = "space.manage_mail"
+
+
+@router.get(_ORG + "/mail/accounts", member=member_auth.ALLOW)
 async def mail_accounts(org_id: str, request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {"accounts": app_mail.accounts(root)}, read=True)
+    return await _mail_call(org_id, request, lambda root, who: {"accounts": app_mail.accounts(root)}, read=True,
+                            listing=True)
 
 
-@router.post(_ORG + "/mail/accounts/imap")
+@router.post(_ORG + "/mail/accounts/imap", member=member_auth.ALLOW,
+             route_class_override=_admin(_MAIL, "mail_account.connected"))
 async def connect_mail_imap(org_id: str, body: Dict[str, Any], request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {"account": app_mail.connect(root, body)})
+    return await _mail_call(org_id, request, lambda root, who: {
+        "account": app_mail.connect(root, body, who.id if who.is_member else "")}, sensitive=True)
 
 
-@router.patch(_ORG + "/mail/accounts/{account_id}")
+@router.patch(_ORG + "/mail/accounts/{account_id}", member=member_auth.ALLOW,
+              route_class_override=_admin(_MAIL, "mail_account.updated"))
 async def update_mail_account(org_id: str, account_id: str, body: Dict[str, Any], request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {"account": app_mail.update(root, account_id, body)})
+    sensitive = isinstance(body, dict) and "password" in body
+    return await _mail_call(org_id, request, lambda root, who: {"account": app_mail.update(root, account_id, body)},
+                            sensitive=sensitive)
 
 
-@router.delete(_ORG + "/mail/accounts/{account_id}", status_code=204)
+@router.delete(_ORG + "/mail/accounts/{account_id}", status_code=204, member=member_auth.ALLOW,
+               route_class_override=_admin(_MAIL, "mail_account.disconnected"))
 async def disconnect_mail_account(org_id: str, account_id: str, request: Request):
     from src.workflow.members.mailboxes import Mailboxes
-    return await _mail_call(org_id, request, lambda root: Mailboxes(root).remove(account_id))
+    return await _mail_call(org_id, request, lambda root, who: Mailboxes(root).remove(account_id), sensitive=True)
 
 
-@router.get(_ORG + "/mail/accounts/{account_id}/folders")
+@router.get(_ORG + "/mail/accounts/{account_id}/folders", member=member_auth.ALLOW)
 async def mail_folders(org_id: str, account_id: str, request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {"folders": app_mail.folders(root, account_id)},
+    return await _mail_call(org_id, request, lambda root, who: {"folders": app_mail.folders(root, account_id)},
                             read=True)
 
 
-@router.get(_ORG + "/mail/accounts/{account_id}/suggested-addresses")
+@router.get(_ORG + "/mail/accounts/{account_id}/suggested-addresses", member=member_auth.ALLOW)
 async def mail_suggested_addresses(org_id: str, account_id: str, request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {
+    return await _mail_call(org_id, request, lambda root, who: {
         "addresses": app_mail.suggested_addresses(root, account_id)}, read=True)
 
 
@@ -649,17 +672,18 @@ def _mailbox_staff(root: str, agent_id: str) -> str:
     return staff_id
 
 
-@router.get(_ORG + "/agents/{agent_id}/mail")
+@router.get(_ORG + "/agents/{agent_id}/mail", member=member_auth.ALLOW)
 async def agent_mail(org_id: str, agent_id: str, request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: {
+    return await _mail_call(org_id, request, lambda root, who: {
         "mailboxes": app_mail.agent_mailboxes(root, _mailbox_staff(root, agent_id))}, read=True)
 
 
-@router.put(_ORG + "/agents/{agent_id}/mail/{account_id}")
+@router.put(_ORG + "/agents/{agent_id}/mail/{account_id}", member=member_auth.ALLOW,
+            route_class_override=_admin(_MAIL, "mail_account.changed"))
 async def set_agent_mail(org_id: str, agent_id: str, account_id: str, body: Dict[str, Any], request: Request):
     from src.web import app_mail
-    return await _mail_call(org_id, request, lambda root: app_mail.set_agent(
+    return await _mail_call(org_id, request, lambda root, who: app_mail.set_agent(
         root, _mailbox_staff(root, agent_id), account_id, body))
 
 
