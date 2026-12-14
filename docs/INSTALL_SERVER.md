@@ -112,5 +112,5 @@ docker compose logs vortoone      # 第一次启动时这里有认领链接
 ## 还没有
 
 - 升级失败的原因还只写在 `upgrade.json` 和安装命令的输出里，Desktop 里还不显示。
-- Docker 的升级就是换镜像，没有自动退回；备份用 `docker compose exec -w /data/home vortoone /opt/vortoone/venv/bin/vc home-backup --dir /data/backups --reason manual`。
+- Docker 的升级就是换镜像，没有自动退回；备份用 `docker compose exec -w /data/home vortoone /opt/vortoone/venv/bin/vc home-backup --dir /data/backups --reason manual`。异地备份（加密后每天传到 S3 兼容存储，默认不开）见 [OFFSITE_BACKUP.md](OFFSITE_BACKUP.md)，Docker 和裸机安装都适用。
 - Windows。

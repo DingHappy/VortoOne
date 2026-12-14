@@ -60,6 +60,22 @@ def build_parser() -> argparse.ArgumentParser:
     saved.add_argument("--reason", default="daily", choices=["daily", "manual", "upgrade"])
     back = commands.add_parser("home-restore", help="把当前目录的家恢复成一份备份（先停服务；原来的挪到旁边）")
     back.add_argument("archive")
+    # 异地备份（docs/OFFSITE_BACKUP.md）：默认不开，服务器环境文件里配了存储和公钥才开
+    keygen = commands.add_parser("offsite-keygen", help="生成异地备份的钥匙：私钥存到你指定的新文件（拿走，别留在服务器上），打印公钥")
+    keygen.add_argument("--private", required=True, help="私钥写到哪个还不存在的文件")
+    commands.add_parser("offsite-status", help="异地备份配成什么样、上次备份和演练的结果")
+    commands.add_parser("offsite-backup", help="现在做一份异地备份（平时每天自动一份）")
+    listed = commands.add_parser("offsite-list", help="列出存储里的异地备份")
+    listed.add_argument("--home", default="", help="别的家的 id；* 列出所有家的")
+    drill = commands.add_parser("offsite-drill", help="恢复演练：不带 --private 只核对存储里那份完整；带上就下载、解开、逐项核对")
+    drill.add_argument("--private", default="", help="私钥文件：带上就做完整演练（只核对，不动这台机器上的家）")
+    drill.add_argument("--name", default="", help="哪一份；默认最新一份")
+    drill.add_argument("--home", default="", help="别的家的 id（在新机器上演练坏掉那台的备份时用）")
+    fetched = commands.add_parser("offsite-fetch", help="下载并解开一份异地备份，存成普通的家备份，再用 home-restore 恢复")
+    fetched.add_argument("--private", required=True, help="私钥文件")
+    fetched.add_argument("--into", required=True, help="存到哪个还不存在的 .tar.gz 文件")
+    fetched.add_argument("--name", default="", help="哪一份；默认最新一份")
+    fetched.add_argument("--home", default="", help="别的家的 id（在新装的服务器上恢复坏掉那台时用）")
     claim = commands.add_parser("owner-claim", help="开一个一次性的所有者认领链接（24 小时内有效，只能用一次）")
     claim.add_argument("--url", default="", help="这个家对外的地址；不给就用 VORTOONE_PUBLIC_URL，再不行用本机地址")
     claim.add_argument("--reset", action="store_true",
@@ -120,6 +136,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command in {"home-backup", "home-restore"}:
         return run_home_backup(args)
     prepare_runtime()
+    if args.command.startswith("offsite-"):
+        return run_offsite(args)
     if args.command in JOB_COMMANDS:
         return run_job_command(args)
     if args.command == "server":
@@ -265,6 +283,48 @@ def run_home_backup(args) -> int:
             result = restore(str(Path.cwd()), args.archive)
     except (BackupError, OSError) as error:
         print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
+        return 2
+    print(json.dumps({"ok": True, **result}, ensure_ascii=False))
+    return 0
+
+
+def run_offsite(args) -> int:
+    """异地备份的命令；结果以一行 JSON 打出，失败退出码 2。私钥只从文件读，不打印、不进日志。"""
+    import json
+    import os
+    from src.utils.backup_crypto import BackupCryptoError, generate_keypair
+    from src.utils.s3_client import S3Error
+    from src.workflow import offsite_backup as offsite
+    from src.workflow.home_backup import BackupError
+    root = str(Path.cwd())
+    try:
+        if args.command == "offsite-keygen":
+            pem, public = generate_keypair()
+            fd = os.open(args.private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(pem)
+            result = {"private": args.private, "public_key": public,
+                      "next": "把 public_key 填进服务器环境文件的 VORTOONE_BACKUP_PUBLIC_KEY；"
+                              "私钥文件拿到你自己的电脑或密码管理器里保管，然后从服务器上删掉。丢了它，备份就解不开"}
+        elif args.command == "offsite-status":
+            result = offsite.status(root)
+        elif args.command == "offsite-backup":
+            result = offsite.backup(root)
+        elif args.command == "offsite-list":
+            result = {"backups": offsite.listing(root, home=args.home)}
+        elif args.command == "offsite-drill" and not args.private:
+            result = offsite.drill(root)
+        else:
+            pem = Path(args.private).read_bytes()
+            if args.command == "offsite-drill":
+                result = offsite.full_drill(root, pem, name=args.name, home=args.home)
+            else:
+                result = offsite.fetch(root, pem, args.into, name=args.name, home=args.home)
+    except FileExistsError:
+        print(json.dumps({"ok": False, "error": "那个文件已经存在，换一个名字"}, ensure_ascii=False))
+        return 2
+    except (offsite.OffsiteError, BackupCryptoError, BackupError, S3Error, OSError) as error:
+        print(json.dumps({"ok": False, "error": str(error)[:300]}, ensure_ascii=False))
         return 2
     print(json.dumps({"ok": True, **result}, ensure_ascii=False))
     return 0
