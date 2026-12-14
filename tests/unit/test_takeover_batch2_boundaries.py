@@ -52,15 +52,19 @@ def test_both_kinds_share_one_recycle_bin_and_purge_is_final(home):
     assert [row["id"] for row in owner.get(f"{base}/artifacts-trash").json()["files"]] == [made]
 
 
-OWNER_ONLY = [
+# 成员有自己云盘的回收站（ADR-039 第 6 步）：这两个对成员只在他自己的里找，所有者的找不到
+OWN_DRIVE = [
     ("POST", "{base}/artifacts/x/restore", None),
     ("DELETE", "{base}/artifacts-trash/x", None),
+]
+OWNER_ONLY = [
     ("GET", "{base}/join-requests", None),
     ("POST", "{base}/join-requests/x/approve", {}),
     ("POST", "{base}/join-requests/x/deny", {}),
     ("POST", "{base}/routines/x/duplicate", {}),
 ]
 BORROWED = [
+    *OWN_DRIVE,
     *OWNER_ONLY,
     ("GET", "{base}/artifacts-trash", None),
     ("GET", "{base}/notification-prefs", None),
@@ -76,6 +80,11 @@ def _hit(client, home, method, path, body, **kwargs):
 @pytest.mark.parametrize("method,path,body", OWNER_ONLY)
 def test_a_member_cannot_use_the_owners_entries(home, method, path, body):
     assert _hit(_join(home), home, method, path, body).status_code in {401, 403}
+
+
+@pytest.mark.parametrize("method,path,body", OWN_DRIVE)
+def test_a_member_only_reaches_their_own_drive_trash(home, method, path, body):
+    assert _hit(_join(home), home, method, path, body).status_code == 404
 
 
 @pytest.mark.parametrize("method,path,body", [*BORROWED, ("GET", "{base}/routines/x/runs", None)])

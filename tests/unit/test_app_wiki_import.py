@@ -175,7 +175,7 @@ def test_obsidian_import_embeds_private_upload_for_owner_without_sharing_it(home
     assert owner.get(f"{drive}/{aid}/file").content == new_bytes
     assert owner.get(file_path).content == original
     assert owner.get(path).json()["source"]["attachments"] == bindings
-    assert member.get(file_path).status_code == 403
+    assert member.get(file_path).status_code == 404     # 成员只在自己的云盘里找
     assert member.post(wiki + "/import", json=payload).status_code == 403
     assert owner.post(wiki + "/import", json=payload).json() == imported.json()
 

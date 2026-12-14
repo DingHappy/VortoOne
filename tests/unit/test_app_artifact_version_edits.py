@@ -80,8 +80,8 @@ def test_stale_edits_bad_source_and_member_requests_never_persist(home):
     assert owner.get(path + "/versions").json()["versions"][0]["version"] == 2
 
     member = _join(home)
-    assert member.post(path + "/versions", json={**payload, "baseVersion": 2}).status_code == 403
-    assert member.get(path).status_code == 403
+    assert member.post(path + "/versions", json={**payload, "baseVersion": 2}).status_code == 404  # 只找自己的云盘
+    assert member.get(path).status_code == 404
     anonymous = TestClient(home["app"])
     assert anonymous.post(path + "/versions", json=payload).status_code == 401
     assert anonymous.post("/api/auth/login", json={"token": TOKEN}).status_code == 200

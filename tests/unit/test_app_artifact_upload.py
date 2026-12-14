@@ -14,6 +14,7 @@ from src.utils.home_maintenance import home_maintenance
 from tests.unit.test_app_profile_avatar import _JPEG, _png
 from tests.unit.test_member_login import ORIGIN, TOKEN, _join
 from tests.unit.test_member_login import home  # noqa: F401
+from tests.unit.test_member_drive import lands_in_own_drive
 
 
 HTML = "<!doctype html><h1>桌面制品</h1>"
@@ -51,8 +52,8 @@ def test_owner_uploads_a_private_html_artifact_and_reads_it_in_drive(home, monke
     listing = member.get(path)
     assert listing.status_code == 200
     assert listing.json()["artifacts"] == []
-    assert member.get(f"{path}/{artifact_id}").status_code == 403
-    assert member.delete(f"{path}/{artifact_id}").status_code == 403
+    assert member.get(f"{path}/{artifact_id}").status_code == 404     # 成员只在自己的云盘里找
+    assert member.delete(f"{path}/{artifact_id}").status_code == 404
     monkeypatch.delenv("VORTOONE_API_TOKEN")
     visitor = TestClient(home["app"])
     assert visitor.get(f"{path}/{artifact_id}").status_code == 404
@@ -125,10 +126,10 @@ def test_private_drive_uploads_offer_text_preview_and_original_attachment(home, 
 
     member = _join(home)
     assert member.get(path, params={"kinds": "file"}).json()["artifacts"] == []
-    assert member.post(f"{path}/files", files=_files(name, original, declared)).status_code == 403
-    assert member.get(f"{path}/{aid}").status_code == 403
-    assert member.get(f"{path}/{aid}/file").status_code == 403
-    assert member.get(signed).status_code == 403
+    assert member.get(f"{path}/{aid}").status_code == 404     # 成员只在自己的云盘里找
+    assert member.get(f"{path}/{aid}/file").status_code == 404
+    assert member.get(signed).status_code in {403, 404}
+    lands_in_own_drive(home, member.post(f"{path}/files", files=_files(name, original, declared)))
     assert owner.delete(f"{path}/{aid}").status_code == 204
     assert owner.get(f"{path}/{aid}/file").status_code == 404
     [trashed] = owner.get(f"{base}/artifacts-trash").json()["files"]
@@ -167,11 +168,11 @@ def test_private_drive_uploads_keep_original_image_bytes_and_safe_metadata(home,
         assert downloaded.headers["cache-control"] == "no-store"
 
     member = _join(home)
-    assert member.post(f"{path}/files", files=_files(name, original, declared)).status_code == 403
     assert member.get(path, params={"kinds": "file"}).json()["artifacts"] == []
-    assert member.get(f"{path}/{artifact_id}").status_code == 403
-    assert member.get(f"{path}/{artifact_id}/file").status_code == 403
-    assert member.get(signed).status_code == 403
+    assert member.get(f"{path}/{artifact_id}").status_code == 404     # 成员只在自己的云盘里找
+    assert member.get(f"{path}/{artifact_id}/file").status_code == 404
+    assert member.get(signed).status_code in {403, 404}
+    lands_in_own_drive(home, member.post(f"{path}/files", files=_files(name, original, declared)))
 
 
 def _image_chunk(kind, content):
@@ -269,7 +270,7 @@ def test_file_upload_failure_keeps_uncommitted_bytes_out_of_drive(home, monkeypa
 def test_an_upload_needs_an_owner_with_bearer_or_same_origin_cookie(home):
     path = f"{home['base']}/artifacts/files"
     member = _join(home)
-    assert member.post(path, files=_files()).status_code == 403
+    lands_in_own_drive(home, member.post(path, files=_files()))       # 成员传的进他自己的云盘（第 6 步）
     browser = TestClient(home["app"])
     assert browser.post(path, files=_files()).status_code == 401
     signed_in = browser.post("/api/auth/login", json={"token": TOKEN})

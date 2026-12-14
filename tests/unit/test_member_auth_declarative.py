@@ -77,7 +77,7 @@ def test_declared_deleting_routes_and_constrained_routes_match_contract():
     cat = "cat_" + "0" * 32
 
     assert allowed("GET", f"{org}/artifacts/{blk}")
-    assert not allowed("GET", f"{org}/artifacts/owner-artifact-id")
+    assert allowed("GET", f"{org}/artifacts/owner-artifact-id")   # 成员自己的云盘（ADR-039 第 6 步）；处理函数只给他自己的
     assert allowed("POST", f"{org}/channels/{ch}/read")
     assert allowed("POST", f"{org}/channels/{pd}/read")
     assert not allowed("POST", f"{org}/channels/main-chat-channel/read")

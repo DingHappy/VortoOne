@@ -241,7 +241,7 @@
 | `web/routers/app_api/agents.py` | `agent_update.update_main` | PATCH ORG/agents/{agent_id} |  | 主助理 |
 | `web/routers/app_api/agents.py` | `create_personal_codex_agent` | POST ORG/personal-codex-agent |  |  |
 | `web/routers/app_api/agents.py` | `personal_codex_availability` | GET ORG/personal-codex-agent |  |  |
-| `web/routers/app_api/approvals.py` | `_artifact_read` |  |  | 所有者会话里的制品；团队制品要不要开放另议 |
+| `web/routers/app_api/approvals.py` | `_drive_of` |  |  | 第 6 步：谁的云盘。所有者是他自己的，成员是自己的（个人空间里），互相看不到；原先在 `_artifact_read` 里 |
 | `web/routers/app_api/approvals.py` | `_may_access_desktop_uploads` |  |  |  |
 | `web/routers/app_api/approvals.py` | `_message_unavailable` |  |  |  |
 | `web/routers/app_api/approvals.py` | `decide_phone_key_request` | POST ORG/me/phone-keys/{device_id} |  |  |
