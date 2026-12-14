@@ -493,6 +493,7 @@ struct MeTabView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .contentShape(Rectangle())        // 整行都能点，不只是有字的地方
         }
         .buttonStyle(.plain)
     }

@@ -1327,6 +1327,37 @@ public struct V2AuditRow: Codable, Equatable, Identifiable, Sendable {
     public let outcome: String?
 }
 
+extension V2AuditRow {
+    /// 动作的中文说法，与电脑上审计页同一套（`audit.change`：专门的说法优先，否则「动词 + 对象」）。
+    public var actionText: String {
+        if let special = Self.special[action] { return special }
+        let parts = action.split(separator: ".", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return action }
+        let verb = Self.verbs[parts[1].components(separatedBy: "_").first ?? parts[1]] ?? Self.verbs["other"]!
+        let area = Self.areas[parts[0]] ?? Self.areas["other"]!
+        return verb + area
+    }
+
+    static let special: [String: String] = [
+        "member.joined": "加入了工作区", "member.left": "离开了工作区",
+        "member.role_changed": "更改了一位成员的角色", "member.password_link": "为成员生成了新密码链接",
+        "member.phone_removed": "移除了一位成员的手机", "role.permission_set": "更改了一个身份组的权限",
+    ]
+    static let verbs: [String: String] = [
+        "created": "创建了", "deleted": "删除了", "updated": "更新了", "changed": "更改了", "connected": "连接了",
+        "disconnected": "断开了", "removed": "移除了", "started": "启动了", "stopped": "停止了", "renamed": "重命名了",
+        "moved": "移动了", "declined": "拒绝了", "approved": "批准了", "rejected": "退回了", "accepted": "验收了",
+        "forwarded": "转交了", "pushed": "推送了", "sent": "发送了", "resent": "重新发送了", "revoked": "吊销了",
+        "reports": "更改了", "role": "更改了", "change": "退回了", "other": "更改了",
+    ]
+    static let areas: [String: String] = [
+        "routine": "一项例行工作", "wiki": "一个 Wiki 页面", "channel": "一个频道", "agent": "一个智能体",
+        "connector": "一个连接器", "secret": "一项机密信息", "organization": "工作区", "member": "一位成员",
+        "invitation": "一个邀请", "role": "一个身份组", "credential": "一个 AI 密钥", "spec": "一份规格书",
+        "delivery": "一次交付", "other": "工作区",
+    ]
+}
+
 public struct V2AuditPage: Codable, Equatable, Sendable {
     public let rows: [V2AuditRow]
     public let next: String?

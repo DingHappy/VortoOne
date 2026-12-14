@@ -84,7 +84,7 @@ struct TeamAuditReadView: View {
                 Section {
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(row.actor.name ?? Self.actorFallback(row.actor.type)) · \(row.action)")
+                            Text("\(row.actor.name ?? Self.actorFallback(row.actor.type)) \(row.actionText)")
                                 .font(.system(size: 14, weight: .semibold))
                             Text(Self.subtitle(row))
                                 .font(.system(size: 12))
@@ -124,13 +124,8 @@ struct TeamAuditReadView: View {
     }
 
     static func subtitle(_ row: V2AuditRow) -> String {
-        var parts = [String(row.at.prefix(16)).replacingOccurrences(of: "T", with: " ")]
-        if let target = row.target, let id = target.id, !id.isEmpty {
-            parts.append("\(target.type) \(id)")
-        }
-        if let outcome = row.outcome, !outcome.isEmpty {
-            parts.append(outcome)
-        }
-        return parts.joined(separator: " · ")
+        let when = String(row.at.prefix(16)).replacingOccurrences(of: "T", with: " ") + " UTC"
+        guard let outcome = row.outcome, !outcome.isEmpty, outcome != "done" else { return when }
+        return when + " · " + (outcome == "refused" ? "被拒绝" : outcome == "failed" ? "没成功" : outcome)
     }
 }

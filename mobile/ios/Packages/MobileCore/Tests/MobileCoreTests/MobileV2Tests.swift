@@ -570,5 +570,20 @@ extension MobileV2Tests {
         XCTAssertEqual(page.rows.first?.actor.name, "小王")
         XCTAssertEqual(page.rows.first?.action, "role.created")
         XCTAssertEqual(page.next, "a1")
+        XCTAssertEqual(page.rows.first?.actionText, "创建了一个身份组")
+    }
+
+    func testAuditActionsReadLikeTheDesktop() throws {
+        func text(_ action: String) throws -> String {
+            let json = #"{"id":"x","at":"2026-12-14T00:00:00+00:00","action":"\#(action)","actor":{"type":"person"}}"#
+            return try JSONDecoder().decode(V2AuditRow.self, from: Data(json.utf8)).actionText
+        }
+        XCTAssertEqual(try text("member.role_changed"), "更改了一位成员的角色")
+        XCTAssertEqual(try text("invitation.sent"), "发送了一个邀请")
+        XCTAssertEqual(try text("credential.deleted"), "删除了一个 AI 密钥")
+        XCTAssertEqual(try text("routine.stopped"), "停止了一项例行工作")
+        XCTAssertEqual(try text("spec.change_declined"), "退回了一份规格书")
+        XCTAssertEqual(try text("something.new"), "更改了工作区")
+        XCTAssertEqual(try text("odd"), "odd")
     }
 }
