@@ -436,7 +436,8 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
         options['extra_tools'] = (*options.get('extra_tools', ()), *_WIKI_TOOLS(root, task, member['id']))
     close_browser = None
     if dispatch.get('source') == 'staff':
-        # 在服务器本机用浏览器：只读加每步确认、只给所有者发起的事（主人 2026-11-24 定）；开关没开就没有
+        # 在服务器本机用浏览器：只读加每步确认；所有者发起的事，或持有「让 agent 在服务器上看网页」的成员发起的事
+        # （主人 2026-11-24、2026-12-14 定）；开关没开就没有
         from src.agents.tools.server_browser import build_server_browser_tools
         browser_tools, close_browser = build_server_browser_tools(root, task)
         options['extra_tools'] = (*options.get('extra_tools', ()), *browser_tools)

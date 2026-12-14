@@ -501,6 +501,11 @@ export const en = {
       desc: "The browser of the agents they're responsible for and sign-in requests made to them.",
       short: "use their own agents' browsers",
     },
+    server_browser: {
+      title: "Let agents browse from the server",
+      desc: "In work they start, agents can read public web pages from the server. Clicks that change things still ask.",
+      short: "browse from the server",
+    },
     manage_connectors: {
       title: "Connect apps",
       desc: "GitHub, Gmail, Linear… for the whole workspace.",
