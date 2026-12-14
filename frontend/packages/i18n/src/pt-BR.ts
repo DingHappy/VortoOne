@@ -15609,6 +15609,29 @@ export const ptBR = {
   },
   audit: {
     filters: "Mostrar",
+    keep: {
+      label: "Guardado por",
+      months_one: "{{count}} mês",
+      months_other: "{{count}} meses",
+      years_one: "{{count}} ano",
+      years_other: "{{count}} anos",
+      help: "Registros mais antigos são apagados na próxima virada de mês. No mínimo 6 meses.",
+      changed: "A auditoria agora fica guardada por {{period}}.",
+    },
+    export: {
+      button: "Exportar",
+      title: "Exportar a auditoria",
+      from: "De",
+      to: "Até",
+      format: "Formato",
+      csv: "CSV (Excel)",
+      jsonl: "JSON Lines",
+      filters: "Usa os filtros acima, os mais antigos primeiro.",
+      teamOnly: "Só o que os administradores fizeram, como nesta página.",
+      limit: "Até 100.000 registros por vez; para mais, escolha um período menor.",
+      recorded: "Cada exportação também fica registrada na auditoria.",
+      start: "Baixar",
+    },
     teamOnly:
       "Aqui você vê o que os administradores fizeram no espaço. O que os agentes fizeram e as aprovações só o dono do espaço vê.",
     filter: {
@@ -15654,6 +15677,10 @@ export const ptBR = {
     removed: "Removido",
     change: {
       mergedWithoutAsking: "Fez o merge em {{repo}} sem perguntar",
+      audit: {
+        exported: "Exportou a auditoria de {{since}} a {{until}} ({{rows}} registros)",
+        retentionSet: "Mudou por quanto tempo a auditoria fica guardada para {{period}}",
+      },
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Aprovou um pedido",

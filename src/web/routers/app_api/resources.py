@@ -7,7 +7,7 @@ import os
 from typing import Any, Dict, Literal, Optional
 from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from src.gateway.mobile_devices import PushCategory
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.web import app_views as views
@@ -53,6 +53,11 @@ async def all_memories(org_id: str):
 
 
 _INBOX = _ORG + "/notifications"
+
+
+class _AuditRetention(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    months: StrictInt
 
 
 class _AgentCreationAsk(BaseModel):
@@ -470,6 +475,108 @@ async def run_detail(org_id: str, run_id: str):
     return result if result is not None else _error(404, "not_found", "没有这件事")
 
 
+def _audit_scope(request: Request, root: str):
+    """谁能看（也就能导出）审计、看多少：所有者（要所有者证明）看全部，持有「看审计」的成员和经手机桥的所有者
+    只看团队审计（ADR-039 决定 7、第 4 步）。返回 ``(who, personal)``，不能看就返回错误应答。"""
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    personal = who.is_owner and not _via_bridge(request)
+    if personal and not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "查看审计记录需要已认证的所有者")
+    if not personal and not _member_may(request, root, who, "space.view_audit"):
+        return _error(403, "forbidden", "这一页要有「看审计」权限")
+    return who, personal
+
+
+def _audit_people(root: str) -> Dict[str, Any]:
+    """审计行里要用的名字：所有者、主助理、各个 agent 与成员。"""
+    me = views.me(root)["user"]
+    main = views.main_agent_id(root)
+    everyone = views.agents(root)
+    agent = next((item for item in everyone if item["id"] == main), {})
+    return {"owner": {"id": me["id"], "name": me["name"]}, "agent": {"id": main, "name": agent.get("name")},
+            "agents": {item["handle"]: {"id": item["id"], "name": item["name"]} for item in everyone},
+            "people": {row["userId"]: row["name"] for row in app_members.members(root)}}
+
+
+@router.get(_ORG + "/audit/export", member=member_auth.ALLOW)
+async def audit_export(org_id: str, request: Request, format: str = "csv", since: str = "", until: str = "",  # noqa: A002
+                       actorType: str = "", actorId: str = "", via: str = "", outcome: str = "",  # noqa: N803
+                       kind: str = ""):
+    """导出一段时间的审计（CSV 或 JSON Lines）。能看审计的就能导出、范围同审计页；每次导出本身也记一笔团队审计
+    （时间段、格式、条数，不记内容）。超过上限截断时应答头 ``X-Audit-Export`` 是 ``truncated``。"""
+    from src.web import app_audit
+    root = _pkg()._root(org_id)
+    scope = _audit_scope(request, root)
+    if isinstance(scope, Response):
+        return scope
+    who, personal = scope
+
+    def read():
+        made = app_audit.export(root, **_audit_people(root), fmt=format, since=since, until=until,
+                                actor_type=actorType, actor_id=actorId, via=via, outcome=outcome, kind=kind,
+                                personal=personal)
+        app_audit.record(root, who.id if who.is_member else views.owner_id(root), by_member=who.is_member,
+                         action="audit.exported", extra={"export": {
+                             "since": made["since"], "until": made["until"], "format": format,
+                             "rows": made["rows"], "scope": "all" if personal else "team"}})
+        return made
+    try:
+        made = await asyncio.to_thread(read)
+    except app_audit.AuditQueryError as error:
+        return _error(400, "invalid", str(error))
+    kind_of = "text/csv; charset=utf-8" if format == "csv" else "application/x-ndjson; charset=utf-8"
+    name = f"audit-{made['since']}-to-{made['until']}.{'csv' if format == 'csv' else 'jsonl'}"
+    return Response(made["body"], media_type=kind_of, headers={
+        "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"',
+        "X-Audit-Export": made["status"], "Access-Control-Expose-Headers": "X-Audit-Export"})
+
+
+@router.get(_ORG + "/audit/retention", member=member_auth.ALLOW)
+async def audit_retention(org_id: str, request: Request):
+    """审计保留多久。能看审计的都能看；``canChange`` 只有所有者是真。"""
+    from src.gateway import audit as ledger
+    root = _pkg()._root(org_id)
+    scope = _audit_scope(request, root)
+    if isinstance(scope, Response):
+        return scope
+    _who_, personal = scope
+    result = await asyncio.to_thread(ledger.retention, root)
+    return JSONResponse({**result, "canChange": personal}, headers={"Cache-Control": "no-store"})
+
+
+@router.put(_ORG + "/audit/retention", member=member_auth.ALLOW)
+async def set_audit_retention(org_id: str, body: _AuditRetention, request: Request):
+    """所有者改审计保留月数（主人 2026-12-14 定：6 个月到 7 年）。要所有者证明，手机上不能改；记一笔团队审计。
+    缩短不当场删，超出的归档在下一次按月轮转时才清掉。"""
+    from src.gateway import audit as ledger
+    from src.web import app_audit
+    root = _pkg()._root(org_id)
+    scope = _audit_scope(request, root)
+    if isinstance(scope, Response):
+        return scope
+    _who_, personal = scope
+    if not personal:
+        return _error(403, "forbidden", "只有所有者能改审计保留期限")
+    months = body.months
+
+    def change():
+        before = ledger.retention(root)["months"]
+        result = ledger.set_retention(root, months)
+        if result["months"] != before:
+            app_audit.record(root, views.owner_id(root), by_member=False, action="audit.retention_set",
+                             extra={"retention": {"from": before, "to": result["months"]}})
+        return result
+    try:
+        result = await asyncio.to_thread(change)
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+    except OSError:
+        return _error(409, "unavailable", "保留期限没存上，稍后再试")
+    return JSONResponse({**result, "canChange": True}, headers={"Cache-Control": "no-store"})
+
+
 @router.get(_ORG + "/audit", member=member_auth.ALLOW)
 async def audit(org_id: str, request: Request, actorType: str = "", actorId: str = "",  # noqa: N803 —— 界面的查询参数名
                 via: str = "", outcome: str = "", waiting: str = "", kind: str = "", before: str = "",
@@ -481,26 +588,15 @@ async def audit(org_id: str, request: Request, actorType: str = "", actorId: str
     （ADR-039 第 4 步）。"""
     from src.web import app_audit
     root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
-        return _error(403, "forbidden", _NOT_MEMBER)
-    personal = who.is_owner and not _via_bridge(request)
-    if personal and not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "查看审计记录需要已认证的所有者")
-    if not personal and not _member_may(request, root, who, "space.view_audit"):
-        return _error(403, "forbidden", "这一页要有「看审计」权限")
+    scope = _audit_scope(request, root)
+    if isinstance(scope, Response):
+        return scope
+    _who_, personal = scope
 
     def read():
-        people = {row["userId"]: row["name"] for row in app_members.members(root)}
-        me = views.me(root)["user"]
-        main = views.main_agent_id(root)
-        everyone = views.agents(root)
-        agent = next((item for item in everyone if item["id"] == main), {})
-        return app_audit.page(root, owner={"id": me["id"], "name": me["name"]},
-                              agent={"id": main, "name": agent.get("name")}, actor_type=actorType,
-                              agents={item["handle"]: {"id": item["id"], "name": item["name"]} for item in everyone},
-                              actor_id=actorId, via=via, outcome=outcome, waiting=waiting == "true", kind=kind,
-                              before=before, limit=limit, personal=personal, people=people)
+        return app_audit.page(root, **_audit_people(root), actor_type=actorType, actor_id=actorId, via=via,
+                              outcome=outcome, waiting=waiting == "true", kind=kind, before=before, limit=limit,
+                              personal=personal)
     try:
         result = await asyncio.to_thread(read)
     except app_audit.AuditQueryError as error:

@@ -42,6 +42,10 @@ _ARCHIVE_DIR = "audit-archive"
 _ARCHIVE_RE = re.compile(r"^audit-(\d{4}-(?:0[1-9]|1[0-2]))(?:\.(\d+))?\.log$")
 _MONTH_RE = re.compile(r"^(\d{4}-(?:0[1-9]|1[0-2]))")
 DEFAULT_RETENTION_MONTHS = 6
+# 保留期限的上下限（主人 2026-12-14 定）：最少 6 个月，国内网络安全法要求网络日志留存不少于六个月；最多 7 年。
+RETENTION_MIN_MONTHS = 6
+RETENTION_MAX_MONTHS = 84
+_RETENTION_FILE = "audit-retention.json"
 DEFAULT_MAX_BYTES = 20 * 1024 * 1024
 _MIN_MAX_BYTES = 4096
 FAILURE_NOTIFY_THRESHOLD = 3
@@ -85,15 +89,65 @@ def _root_key(repo_root: str) -> str:
         return str(repo_root)
 
 
-def _retention_months() -> int:
+def _clamp_retention(months: int) -> int:
+    return min(RETENTION_MAX_MONTHS, max(RETENTION_MIN_MONTHS, months))
+
+
+def _env_retention() -> Optional[int]:
     raw = os.getenv("VORTOONE_AUDIT_RETENTION_MONTHS", "").strip()
-    if not raw:
-        return DEFAULT_RETENTION_MONTHS
     try:
-        val = int(raw)
+        return _clamp_retention(int(raw)) if raw else None
     except ValueError:
-        return DEFAULT_RETENTION_MONTHS
-    return max(1, val)
+        return None
+
+
+def _saved_retention(state: Path) -> Optional[int]:
+    """所有者在设置里定的保留月数；没定过或读不出来就是 None（读不出来时宁可按默认多留，不按 0 删）。"""
+    path = state / _RETENTION_FILE
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        months = json.loads(path.read_text(encoding="utf-8")).get("months")
+    except (OSError, ValueError, AttributeError):
+        return None
+    valid = isinstance(months, int) and not isinstance(months, bool)
+    return months if valid and RETENTION_MIN_MONTHS <= months <= RETENTION_MAX_MONTHS else None
+
+
+def _retention_months(state: Optional[Path] = None) -> int:
+    """保留几个月：所有者在设置里定的，其次环境变量，最后默认 6 个月；都夹在上下限之间。"""
+    saved = _saved_retention(state) if state is not None else None
+    if saved is not None:
+        return saved
+    env = _env_retention()
+    return env if env is not None else DEFAULT_RETENTION_MONTHS
+
+
+def retention(repo_root: str) -> Dict[str, Any]:
+    """审计保留期限，给设置页看：月数、从哪来（setting / env / default）和可选的上下限。"""
+    state = state_dir(repo_root)
+    source = ("setting" if _saved_retention(state) is not None
+              else "env" if _env_retention() is not None else "default")
+    return {"months": _retention_months(state), "source": source,
+            "min": RETENTION_MIN_MONTHS, "max": RETENTION_MAX_MONTHS}
+
+
+def set_retention(repo_root: str, months: int) -> Dict[str, Any]:
+    """所有者改保留月数。缩短不当场删：超出的归档在下一次按月轮转时才清掉，改回来还来得及。"""
+    if isinstance(months, bool) or not isinstance(months, int):
+        raise ValueError("保留月数要是整数")
+    if not RETENTION_MIN_MONTHS <= months <= RETENTION_MAX_MONTHS:
+        raise ValueError(f"保留月数要在 {RETENTION_MIN_MONTHS} 到 {RETENTION_MAX_MONTHS} 之间")
+    state = state_dir(repo_root)
+    state.mkdir(parents=True, exist_ok=True)
+    path = state / _RETENTION_FILE
+    if path.is_symlink():
+        raise OSError("保留期限设置不能是符号链接")
+    staged = path.with_name(f".{_RETENTION_FILE}.{os.getpid()}.tmp")
+    with _LOCK:
+        staged.write_text(json.dumps({"months": months}), encoding="utf-8")
+        os.replace(staged, path)
+    return retention(repo_root)
 
 
 def _max_bytes() -> int:
@@ -193,7 +247,7 @@ def _rotate_if_needed(path: Path, incoming_month: str) -> None:
     archive_dir.mkdir(parents=True, exist_ok=True)
     dest = _next_archive_path(archive_dir, existing_month)
     os.replace(path, dest)
-    _prune_archives(archive_dir, incoming_month, _retention_months())
+    _prune_archives(archive_dir, incoming_month, _retention_months(path.parent))
 
 
 def _archive_files_newest_first(repo_root: str) -> List[Path]:
@@ -647,6 +701,47 @@ def audit_snapshot(repo_root: str, limit: int = 100) -> dict:
             break
     final_status = "partial" if malformed or status == "partial" else "current"
     return {"entries": output, "status": final_status, "bounded": True}
+
+
+def entries_between(repo_root: str, since: str, until: str, *, limit: int) -> Tuple[List[Dict[str, Any]], str]:
+    """导出用：``since``～``until``（含两头，UTC 日期 ``YYYY-MM-DD``）的全部记录，旧的在前，归档和活跃文件都读全。
+
+    不像 ``audit_snapshot`` 只读最近 2 MiB：按归档文件名的月份跳过范围外的文件，其余逐行读。最多 ``limit`` 条，
+    多了就停，状态记 ``truncated``；有读不出来的文件或坏行记 ``partial``，否则 ``current``。"""
+    first, last = since[:7], until[:7]
+    files: List[Path] = []
+    for path in reversed(_archive_files_newest_first(repo_root)):           # 旧的在前
+        match = _ARCHIVE_RE.match(path.name)
+        if match and first <= match.group(1) <= last:
+            files.append(path)
+    active = state_dir(repo_root) / "audit.log"
+    if active.is_file() and not active.is_symlink():
+        files.append(active)
+    output: List[Dict[str, Any]] = []
+    status = "current"
+    for path in files:
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                for line_number, line in enumerate(handle):
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        status = "partial"
+                        continue
+                    if not isinstance(record, dict):
+                        status = "partial"
+                        continue
+                    day = str(record.get("ts") or record.get("timestamp") or "")[:10]
+                    if not since <= day <= until:
+                        continue
+                    if len(output) >= limit:
+                        return output, "truncated"
+                    output.append(_normalize(record, line_number))
+        except OSError:
+            status = "partial"
+    return output, status
 
 
 def list_audit(repo_root: str, limit: int = 100) -> list[Dict[str, Any]]:

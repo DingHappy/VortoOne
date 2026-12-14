@@ -56,6 +56,7 @@ import type {
   ArtifactVersion,
   AskToJoinResult,
   AuditPage,
+  AuditRetention,
   AuthConfig,
   BatchInviteResult,
   BrainMachine,
@@ -768,6 +769,18 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             limit: query.limit,
           },
         }),
+      auditExportUrl: (orgId, query) => {
+        const qs = new URLSearchParams({ format: query.format, since: query.since, until: query.until });
+        if (query.actorType) qs.set("actorType", query.actorType);
+        if (query.actorId) qs.set("actorId", query.actorId);
+        if (query.via) qs.set("via", query.via);
+        if (query.outcome?.length) qs.set("outcome", query.outcome.join(","));
+        if (query.kind) qs.set("kind", query.kind);
+        return `${base}${org(orgId)}/audit/export?${qs}`;
+      },
+      auditRetention: (orgId) => request<AuditRetention>(`${org(orgId)}/audit/retention`),
+      setAuditRetention: (orgId, months) =>
+        request<AuditRetention>(`${org(orgId)}/audit/retention`, { method: "PUT", json: { months } }),
     },
     roles: {
       list: (orgId) => request<OrgRoles>(`${org(orgId)}/roles`),

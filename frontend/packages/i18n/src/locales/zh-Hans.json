@@ -15290,6 +15290,29 @@
   },
   "audit": {
     "teamOnly": "这里看得到管理员在空间里做过的事。智能体做的事和审批只有空间所有者看得到。",
+    "keep": {
+      "label": "保留",
+      "months_one": "{{count}} 个月",
+      "months_other": "{{count}} 个月",
+      "years_one": "{{count}} 年",
+      "years_other": "{{count}} 年",
+      "help": "更早的记录在下一次月度归档时删除。最少 6 个月。",
+      "changed": "审计现在保留 {{period}}。"
+    },
+    "export": {
+      "button": "导出",
+      "title": "导出审计",
+      "from": "从",
+      "to": "到",
+      "format": "格式",
+      "csv": "CSV（Excel）",
+      "jsonl": "JSON Lines",
+      "filters": "按上面的筛选条件，旧的在前。",
+      "teamOnly": "和这一页一样，只有管理员做过的事。",
+      "limit": "一次最多 10 万条；更多的请缩短时间段。",
+      "recorded": "每次导出本身也会记进审计。",
+      "start": "下载"
+    },
     "filters": "显示",
     "filter": {
       "all": "全部",
@@ -15334,6 +15357,10 @@
     "removed": "已移除",
     "change": {
       "mergedWithoutAsking": "未经询问在 {{repo}} 中合并",
+      "audit": {
+        "exported": "导出了 {{since}} 到 {{until}} 的审计（{{rows}} 条）",
+        "retentionSet": "把审计保留期限改为 {{period}}"
+      },
       "pattern": "{{verb}}{{area}}",
       "approval": {
         "approved": "批准了一个请求",

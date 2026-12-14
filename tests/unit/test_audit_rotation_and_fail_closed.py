@@ -13,13 +13,20 @@ from src.scheduling import notices
 from src.utils.state_dir import state_dir
 
 
+KEPT = ("nov", "oct", "sep", "aug", "jul", "jun", "may")      # 新的在前：当月加保留的 6 个月归档
+
+
 def test_monthly_rotation_prunes_expired_archives_and_reads_seamlessly(tmp_path, monkeypatch):
     root = str(tmp_path)
-    monkeypatch.setenv("VORTOONE_AUDIT_RETENTION_MONTHS", "2")
+    monkeypatch.setenv("VORTOONE_AUDIT_RETENTION_MONTHS", "6")
     audit._reset_health_for_tests(root)
 
-    # 跨 5 个月写入：2026-07 -> 2026-08 -> 2026-09 -> 2026-10 -> 2026-11
+    # 跨 9 个月写入：2026-03 -> … -> 2026-11
     for month, label in (
+        ("2026-03", "mar"),
+        ("2026-04", "apr"),
+        ("2026-05", "may"),
+        ("2026-06", "jun"),
         ("2026-07", "jul"),
         ("2026-08", "aug"),
         ("2026-09", "sep"),
@@ -41,8 +48,8 @@ def test_monthly_rotation_prunes_expired_archives_and_reads_seamlessly(tmp_path,
 
     archive_dir = state_dir(root) / "audit-archive"
     archived_names = sorted(p.name for p in archive_dir.iterdir() if p.is_file())
-    # 当前 2026-11，保留 2 个月（cutoff = 2026-09）：07、08 被清理，09、10 保留
-    assert archived_names == ["audit-2026-09.log", "audit-2026-10.log"]
+    # 当前 2026-11，保留 6 个月（cutoff = 2026-05）：03、04 被清理，05～10 保留
+    assert archived_names == [f"audit-2026-{month:02d}.log" for month in range(5, 11)]
 
     # 活跃文件里只有当月记录
     active_lines = (state_dir(root) / "audit.log").read_text(encoding="utf-8").splitlines()
@@ -52,15 +59,15 @@ def test_monthly_rotation_prunes_expired_archives_and_reads_seamlessly(tmp_path,
     # audit_snapshot 与 approval_history 跨活跃+归档无缝读取
     snap = audit.audit_snapshot(root, limit=10)
     assert snap["status"] == "current"
-    assert [row["operation"] for row in snap["entries"]] == ["op-nov", "op-oct", "op-sep"]
+    assert [row["operation"] for row in snap["entries"]] == [f"op-{label}" for label in KEPT]
 
     hist = audit.approval_history(root)
     assert hist["status"] == "current"
-    assert [row["session"] for row in hist["entries"]] == ["s-sep", "s-oct", "s-nov"]
+    assert [row["session"] for row in hist["entries"]] == [f"s-{label}" for label in reversed(KEPT)]
 
     # host_health 统计把归档体积也纳入 audit 台账
     health = host_health.snapshot(root)
-    assert health["audit"]["archiveFiles"] == 2
+    assert health["audit"]["archiveFiles"] == 6
     assert health["audit"]["archiveBytes"] > 0
     assert health["storage"]["ledgers"]["audit"] == (
         health["audit"]["activeBytes"] + health["audit"]["archiveBytes"]
@@ -238,3 +245,10 @@ async def test_legacy_none_returning_on_decision_keeps_compatibility_for_high_ri
     gate = make_confirm_gate(ask_yes, can_ask_human=True, on_decision=legacy_printer)
     assert await gate("对外发送", DELIVER) is True
     assert seen == [("对外发送", True)]
+
+
+@pytest.mark.parametrize(("raw", "months"), [("1", 6), ("2", 6), ("12", 12), ("999", 84), ("x", 6), ("", 6)])
+def test_retention_from_the_environment_never_goes_below_six_months(tmp_path, monkeypatch, raw, months):
+    """主人 2026-12-14 定：最少 6 个月（网络日志留存不少于六个月），最多 7 年；环境变量也守这条。"""
+    monkeypatch.setenv("VORTOONE_AUDIT_RETENTION_MONTHS", raw)
+    assert audit.retention(str(tmp_path))["months"] == months
