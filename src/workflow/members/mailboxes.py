@@ -13,7 +13,6 @@
 """
 from __future__ import annotations
 
-import json
 import re
 import threading
 import uuid
@@ -114,13 +113,16 @@ class Mailboxes:
         self.directory = state_dir(root) / "members"
 
     def _load(self) -> Dict[str, Any]:
+        from src.utils import secret_box
         path = self.directory / _FILE
         if not path.exists():
             return {"version": 1, "accounts": {}, "grants": {}}
         if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
             raise MailboxError(503, "unavailable", "邮箱登记无效或过大")
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = secret_box.read_json(path)          # 加密了就解开（见 docs/CREDENTIAL_ENCRYPTION.md）
+        except secret_box.SecretBoxError as error:
+            raise MailboxError(503, "unavailable", "邮箱登记是加密的，但主密钥不在或不对") from error
         except (UnicodeError, ValueError) as error:
             raise MailboxError(503, "unavailable", "邮箱登记损坏") from error
         if (not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("accounts"), dict)
@@ -129,17 +131,16 @@ class Mailboxes:
         return value
 
     def _save(self, state: Dict[str, Any]) -> None:
+        """原子写、权限 600；配了主密钥就加密（授权码在里面）。"""
+        from src.utils import secret_box
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / _FILE
         if path.is_symlink():
             raise MailboxError(503, "unavailable", "邮箱登记不能是符号链接")
-        temporary = self.directory / f".{_FILE}.{uuid.uuid4().hex}.tmp"
         try:
-            temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            temporary.chmod(0o600)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+            secret_box.write_json(path, state)
+        except secret_box.SecretBoxError as error:
+            raise MailboxError(503, "unavailable", "邮箱登记是加密的，但主密钥不在或不对") from error
 
     @contextmanager
     def _change(self) -> Iterator[Dict[str, Any]]:

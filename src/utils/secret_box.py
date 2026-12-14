@@ -29,9 +29,11 @@ _NONCE_BYTES = 12
 KEY_BYTES = 32
 _MAX_FILE = 16 * 1024 * 1024
 
-# 家里登记在册、要加密的凭据文件（在状态目录 .vortoone 下）：文件名就是用途。新加的凭据文件登记在这里，
+# 家里登记在册、要加密的凭据文件（相对状态目录 .vortoone）：文件名就是用途。新加的凭据文件登记在这里，
 # 启动时的迁移和 secrets-status 都按这张表走。
-SEALED_STATE_FILES = ("model_credentials.json", "provider_keys.json")
+# 连接器令牌（~/.vortoone/connectors/*.token）不在表里：它在系统用户的主目录下，同一个系统用户的服务器安装和
+# Desktop 共用，而两边的主密钥不同，一边加密了另一边就读不出来。见 docs/CREDENTIAL_ENCRYPTION.md。
+SEALED_STATE_FILES = ("model_credentials.json", "provider_keys.json", "members/mailboxes.json")
 
 _LOCK = threading.Lock()
 
