@@ -90,6 +90,15 @@
   7. 频道与 Wiki 管理（`chat.manage_channels`、`space.edit_settings`；盘点时补上的一批）。
 - **第 3 步 所有者转让**：`space.transfer`，含转让时主人令牌和所有者个人空间怎么处理、旧所有者变成什么身份组。设计见[第 3 步设计](MULTI_ADMIN_TRANSFER_DESIGN.md)（2026-12-13）：转让 = 在服务器本机交接座位并清空个人空间，旧所有者降为普通成员；四项决定 2026-12-13 主人按推荐批准。
 - **第 4 步 手机**：Mobile Gateway v2 白名单里按权限项放行，第一批只读：看成员、用量、团队审计（P4）；现在手机桥只认 `role == "owner"`（`app_staff.owner_proof`），要同步改。
+  - 第 3 步已完成（2026-12-13，`vortoone-runtime owner-handover`，见第 3 步设计第 6 节）。
+  - 第 4 步服务端已做（2026-12-13）：
+    - 网关新增 `GET /api/mobile/v2/usage`（`view=report|weekly|plans|people|limits`）、`/usage/person`、`/audit`，只开 GET；
+    - 内部桥对用量与审计的路径只认 GET（`_BRIDGE_READ_ONLY`），改上限等写操作不经手机；
+    - 主服务 `_member_may` 经桥来的只认 `space.view_usage`、`space.view_audit` 的读请求，其余权限项在手机上仍不算；
+    - 手机上所有者也只看团队审计，工具调用与确认门的决定只在电脑上看。
+  - 看成员原本就对所有成员开放、手机上已能看，不用改。
+  - `owner_proof` 经桥只认所有者这一点不动：这两页按权限项判断，不走它。
+  - iPhone 上的「用量」「审计」两页还没做。
 - **第 5 步 C 类逐项决定**：每项写清放开后的威胁（例如污点回合里管理员发起的事能不能用团队邮箱），单独拍板。
 
 ## 6. 不做的事

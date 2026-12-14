@@ -44,7 +44,7 @@ https://{$VORTOCODE_HTTPS_HOST}:18443 {
 
 	@mobile_get {
 		method GET
-		path /api/mobile/browser/status /api/mobile/account/callback /api/mobile/native/authorize /api/mobile/native/bootstrap /api/mobile/native/snapshot /api/mobile/native/chat /api/mobile/native/chat/turn /api/mobile/native/access /api/mobile/native/staff/actions /api/mobile/member/inbox /api/mobile/member/devices /api/mobile/v2/discovery /api/mobile/v2/bootstrap /api/mobile/v2/conversations /api/mobile/v2/messages /api/mobile/v2/thread /api/mobile/v2/notifications /api/mobile/v2/approvals /api/mobile/v2/discussion /api/mobile/v2/goal /api/mobile/v2/devices /api/mobile/v2/notification-prefs /api/mobile/v2/workbench /api/mobile/v2/document /api/mobile/v2/document/file /api/mobile/v2/ws
+		path /api/mobile/browser/status /api/mobile/account/callback /api/mobile/native/authorize /api/mobile/native/bootstrap /api/mobile/native/snapshot /api/mobile/native/chat /api/mobile/native/chat/turn /api/mobile/native/access /api/mobile/native/staff/actions /api/mobile/member/inbox /api/mobile/member/devices /api/mobile/v2/discovery /api/mobile/v2/bootstrap /api/mobile/v2/conversations /api/mobile/v2/messages /api/mobile/v2/thread /api/mobile/v2/notifications /api/mobile/v2/approvals /api/mobile/v2/usage /api/mobile/v2/usage/person /api/mobile/v2/audit /api/mobile/v2/discussion /api/mobile/v2/goal /api/mobile/v2/devices /api/mobile/v2/notification-prefs /api/mobile/v2/workbench /api/mobile/v2/document /api/mobile/v2/document/file /api/mobile/v2/ws
 	}
 	handle @mobile_get {
 		import mobile_backend

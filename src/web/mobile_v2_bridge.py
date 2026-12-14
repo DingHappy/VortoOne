@@ -74,6 +74,17 @@ _BRIDGE_ALLOWLIST = tuple(
     )
 )
 
+# 只读白名单（ADR-039 第 4 步）：这些路径同一个地址既能读也能改（如用量上限），手机上先只放行读
+_BRIDGE_READ_ONLY = tuple(
+    re.compile(pattern + r"\Z")
+    for pattern in (
+        rf"{_ORG}/audit",
+        rf"{_ORG}/usage/(report|weekly|plans|people|limits)",
+        rf"{_ORG}/usage/people/[A-Za-z0-9_.:-]+",
+    )
+)
+_READ_METHODS = frozenset({"GET", "HEAD"})
+
 
 @dataclass(frozen=True)
 class MobileBridgeCaller:
@@ -94,10 +105,12 @@ def _is_loopback(connection) -> bool:
         return False
 
 
-def _allowed_path(path: str) -> bool:
+def _allowed_path(path: str, method: str = "") -> bool:
     if ".." in path.split("/") or "%2e" in path.lower() or "%2f" in path.lower():
         return False
-    return any(pattern.match(path) for pattern in _BRIDGE_ALLOWLIST)
+    if any(pattern.match(path) for pattern in _BRIDGE_ALLOWLIST):
+        return True
+    return method.upper() in _READ_METHODS and any(pattern.match(path) for pattern in _BRIDGE_READ_ONLY)
 
 
 def resolve_mobile_v2_bridge(connection) -> Optional[MobileBridgeCaller]:
@@ -112,7 +125,7 @@ def resolve_mobile_v2_bridge(connection) -> Optional[MobileBridgeCaller]:
         return None
 
     path = str(getattr(getattr(connection, "url", None), "path", "") or "")
-    if not _allowed_path(path):
+    if not _allowed_path(path, str(getattr(connection, "method", "") or "")):
         return None
 
     from src.web.auth import ct_eq

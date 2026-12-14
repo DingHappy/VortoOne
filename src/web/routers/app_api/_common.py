@@ -168,11 +168,15 @@ def _via_bridge(request: Request) -> bool:
     return False
 
 
-def _member_may(request: Request, root: str, who, item: str) -> bool:
-    """成员能不能做这项管理动作：持有权限项，而且不是经手机桥来的（ADR-039 P4：手机上的管理员先只读）。
+# 手机上能用的权限项（ADR-039 第 4 步，P4：手机上的管理员先只读）：只有这些，而且只在读的时候
+PHONE_READ_ITEMS = frozenset({"space.view_usage", "space.view_audit"})
 
-    手机桥按路径放行、不分方法，像空间本身的路径读写同一个地址；所以只靠「不在桥的白名单里」不够，这里再拦一道。"""
-    if _via_bridge(request):
+
+def _member_may(request: Request, root: str, who, item: str) -> bool:
+    """成员能不能做这项管理动作：持有权限项；经手机桥来的，只认 ``PHONE_READ_ITEMS`` 里的读请求。
+
+    手机桥按路径放行，像空间本身的路径读写同一个地址；所以只靠「不在桥的白名单里」不够，这里再拦一道。"""
+    if _via_bridge(request) and not (request.method in {"GET", "HEAD"} and item in PHONE_READ_ITEMS):
         return False
     return app_members.may(root, who, item)
 
