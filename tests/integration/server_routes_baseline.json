@@ -4612,6 +4612,12 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/audit",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/bootstrap",
     "methods": [
       "GET"
@@ -4865,6 +4871,18 @@
   },
   {
     "path": "/api/mobile/v2/thread",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/usage",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/usage/person",
     "methods": [
       "GET"
     ]

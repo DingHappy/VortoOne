@@ -1091,6 +1091,43 @@ async def list_approvals(request: Request, status: str = "pending"):
     return _forward_response(code, data)
 
 
+# ── 管理员只读（ADR-039 第 4 步）：用量与团队审计。主服务按权限项判断，手机上只读；改上限等写操作不经手机 ──
+
+
+@router.get("/usage")
+async def usage(request: Request, view: Literal["report", "weekly", "plans", "people", "limits"] = "report",
+                since: str = Query("", max_length=40), week: str = Query("", max_length=10),
+                month: str = Query("", max_length=10)):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    params = {"report": {"since": since}, "weekly": {"week": week}, "people": {"month": month}}.get(view, {})
+    code, data = await _proxy_app(request, session, "GET", f"{org}/usage/{view}", params=params)
+    return _forward_response(code, data)
+
+
+@router.get("/usage/person")
+async def usage_person(request: Request, userId: str = Query(pattern=r"^[A-Za-z0-9_.:-]{1,128}$"),  # noqa: N803
+                       month: str = Query("", max_length=10)):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(request, session, "GET", f"{org}/usage/people/{quote(userId, safe='')}",
+                                  params={"month": month})
+    return _forward_response(code, data)
+
+
+@router.get("/audit")
+async def team_audit(request: Request, actorType: str = Query("", max_length=40),  # noqa: N803 —— 与主服务同名
+                     actorId: str = Query("", max_length=128), via: str = Query("", max_length=40),  # noqa: N803
+                     outcome: str = Query("", max_length=40), kind: str = Query("", max_length=40),
+                     before: str = Query("", max_length=64), limit: Optional[int] = Query(None, ge=1, le=200)):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(request, session, "GET", f"{org}/audit", params={
+        "actorType": actorType, "actorId": actorId, "via": via, "outcome": outcome, "kind": kind,
+        "before": before, "limit": limit})
+    return _forward_response(code, data)
+
+
 class _DecideApprovalBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approvalId: str = Field(min_length=1, max_length=256)

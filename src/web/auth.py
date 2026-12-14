@@ -142,6 +142,8 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("GET", "/api/mobile/v2/notifications"),
     ("POST", "/api/mobile/v2/notifications/read"),
     ("GET", "/api/mobile/v2/approvals"),
+    # 管理员只读（ADR-039 第 4 步）：用量与团队审计，按权限项由主服务判断
+    ("GET", "/api/mobile/v2/usage"), ("GET", "/api/mobile/v2/usage/person"), ("GET", "/api/mobile/v2/audit"),
     ("POST", "/api/mobile/v2/approvals/decide"),
     ("GET", "/api/mobile/v2/discussion"),
     ("POST", "/api/mobile/v2/discussions/decide"),

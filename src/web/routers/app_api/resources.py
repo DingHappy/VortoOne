@@ -477,13 +477,14 @@ async def audit(org_id: str, request: Request, actorType: str = "", actorId: str
     """审计页：共享审计台账的投影（ADR-039 决定 7）。
 
     所有者（要所有者证明）看全部；持有「看审计」（``space.view_audit``）的成员只看团队审计，也就是管理动作，
-    看不到工具调用和确认门的决定：那些参数里有主人对话里的路径和命令。"""
+    看不到工具调用和确认门的决定：那些参数里有主人对话里的路径和命令。手机上（经手机桥）所有者也只看团队审计
+    （ADR-039 第 4 步）。"""
     from src.web import app_audit
     root = _pkg()._root(org_id)
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    personal = who.is_owner
+    personal = who.is_owner and not _via_bridge(request)
     if personal and not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "查看审计记录需要已认证的所有者")
     if not personal and not _member_may(request, root, who, "space.view_audit"):

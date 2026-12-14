@@ -104,6 +104,8 @@ _GENERAL_HTTP_PATTERNS = (
                r"|discussion|discussions/(decide|send-back|stop)"
                # 话题目标（ADR-038 第 7 步）：读目标、开始暂停继续停止、拍板、验收
                r"|goal|goals/(control|decide|deliveries)"
+               # 管理员只读（ADR-039 第 4 步）：用量与团队审计
+               r"|usage|usage/person|audit"
                r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
                r"|workbench|document|document/file|attachments/upload|harnesses|harnesses/quotas|harness-routing|main-harness|main-harness/reset"
                r"|projects/[^/]+/(branches|diff|cross-review|merge)))"),
