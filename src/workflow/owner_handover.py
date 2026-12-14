@@ -4,6 +4,7 @@
 
 「以所有者的身份」的判据和执行时一致：没记成员发起人的任务与例行工作按所有者权限跑（``workflow/staff/initiators``）。
 Mission 的每一步都以所有者的身份派活，没收尾的都算。所有者自己连的电脑（不是成员配对的）也算。
+还没批完的 agent 与岗位批准也算：那是等所有者拍板的事。
 
 只读：不建文件、不改任何记录。哪一处读不了，就按「说不清」拦下，不当成没有。
 """
@@ -13,7 +14,7 @@ from typing import Any, Dict, List
 
 from src.utils.state_dir import state_dir
 
-KINDS = ("routines", "missions", "tasks", "computers")
+KINDS = ("routines", "missions", "tasks", "computers", "approvals")
 
 
 def _member_record(value: Any) -> bool:
@@ -76,7 +77,18 @@ def _computers(root: str) -> List[Dict[str, str]]:
             for item in computers.list() if item.get("active")]
 
 
-_READERS = {"routines": _routines, "missions": _missions, "tasks": _tasks, "computers": _computers}
+def _approvals(root: str) -> List[Dict[str, str]]:
+    """还没批完的 agent 与岗位批准：要所有者拍板的事不留给新人替前任拍。"""
+    from src.workflow.staff.approvals import StaffApprovals
+
+    if not (state_dir(root) / "staff" / "proposals.json").exists():
+        return []
+    return [{"id": str(item.get("id", "")), "name": str(item["snapshot"].get("kind", "")), "status": item["status"]}
+            for item in StaffApprovals(root).list() if item.get("status") in {"pending", "applying", "cancelling"}]
+
+
+_READERS = {"routines": _routines, "missions": _missions, "tasks": _tasks, "computers": _computers,
+            "approvals": _approvals}
 
 
 def running_as_owner(root: str) -> Dict[str, Any]:

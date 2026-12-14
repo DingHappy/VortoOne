@@ -48,18 +48,23 @@ def _audit(root: str, operation: str, **details: Any) -> bool:
                                "via": "owner-handover", **details}, durable=True)
 
 
+def hand_over_seat(root: str) -> Dict[str, Any]:
+    """交出座位的几步本身，不拿维护锁、不写审计：给 ``owner-handover`` 在同一把锁里和导出、清除组合用。"""
+    from src.workflow.members.owner_account import OwnerAccount
+
+    phones = _revoke_owner_phones(root)
+    claim, expires = OwnerAccount(root).hand_over()
+    return {"claim": {"token": claim, "expires": expires}, "token": secrets.token_urlsafe(32),
+            "phones_revoked": phones}
+
+
 def reset_owner_seat(root: str) -> Dict[str, Any]:
     """交出座位。返回 ``claim``（给新所有者的认领令牌与过期时刻）、``token``（新的主人令牌）和撤销的数量。
     认领令牌和新令牌都是密钥：调用方只打在发起人自己的终端里。"""
-    from src.workflow.members.owner_account import OwnerAccount
-
     with home_maintenance(root, require_stopped=True):
         if not _audit(root, "所有者转让：开始交出座位"):
             raise SeatError("团队审计写不进去，没有动座位")
-        phones = _revoke_owner_phones(root)
-        claim, expires = OwnerAccount(root).hand_over()
-        token = secrets.token_urlsafe(32)
-        recorded = _audit(root, "所有者转让：座位已交出", phones_revoked=phones, owner_account="cleared",
-                          computer_trust="revoked", owner_token="rotated")
-    return {"claim": {"token": claim, "expires": expires}, "token": token, "phones_revoked": phones,
-            "audit_recorded": recorded}
+        seat = hand_over_seat(root)
+        recorded = _audit(root, "所有者转让：座位已交出", phones_revoked=seat["phones_revoked"],
+                          owner_account="cleared", computer_trust="revoked", owner_token="rotated")
+    return {**seat, "audit_recorded": recorded}

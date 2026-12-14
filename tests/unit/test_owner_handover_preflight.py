@@ -22,7 +22,7 @@ def _files(root):
 
 
 def test_an_empty_home_is_clear_and_the_check_writes_nothing(tmp_path):
-    assert running_as_owner(str(tmp_path)) == {"routines": [], "missions": [], "tasks": [], "computers": [],
+    assert running_as_owner(str(tmp_path)) == {"routines": [], "missions": [], "tasks": [], "computers": [], "approvals": [],
                                                "unreadable": [], "clear": True}
     assert _files(tmp_path) == []
 
@@ -83,10 +83,11 @@ def test_a_store_that_cannot_be_read_blocks_instead_of_counting_as_empty(tmp_pat
     assert found["unreadable"] == ["routines"] and found["clear"] is False
 
 
-def test_the_command_only_checks_and_says_why_it_stops(tmp_path, monkeypatch, capsys):
+def test_the_command_checks_and_without_yes_only_rehearses(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert main(["owner-handover"]) == 2
-    assert "--check" in json.loads(capsys.readouterr().out)["error"]
+    assert main(["owner-handover"]) == 2                       # 没有家：演练报不能转让
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["dry_run"] is True and "--yes" in printed["hint"]
 
     assert main(["owner-handover", "--check"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
@@ -94,3 +95,12 @@ def test_the_command_only_checks_and_says_why_it_stops(tmp_path, monkeypatch, ca
     assert main(["owner-handover", "--check"]) == 2
     printed = json.loads(capsys.readouterr().out)
     assert printed["ok"] is False and [row["id"] for row in printed["tasks"]] == [task.id]
+
+
+def test_an_approval_still_waiting_for_the_owner_blocks(tmp_path):
+    from src.workflow.staff.approvals import StaffApprovals
+    from tests.unit.test_staff_contract import role
+
+    proposal = StaffApprovals(str(tmp_path)).propose("owner", "role", role(), "需要独立审查")
+    found = running_as_owner(str(tmp_path))
+    assert [row["id"] for row in found["approvals"]] == [proposal["id"]] and found["clear"] is False

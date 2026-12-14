@@ -348,6 +348,32 @@ def _approved_snapshot(card, source, *, full_spec):
             "goal": sections["目标"], "readFull": "调用 read_spec，传入此处的 slug 和 version 获取完整规格。"}
 
 
+def hand_over_authorship(path, member_id: str) -> dict:
+    """所有者转让时用（服务停着、维护锁里）：前任以所有者身份留下的发言、置顶、表情、确认的共识，
+    从座位键 ``owner`` 改记到给他预留的成员标识下，不再显示成新所有者的。他接受邀请回来后这些归回他名下，
+    回来之前和已离开的成员一样显示。返回每类改了几条；没有频道记录时都是 0。"""
+
+    counts = {"messages": 0, "pins": 0, "reactions": 0, "consensus": 0}
+    path = Path(path)
+    if path.is_symlink():
+        raise Damaged("频道记录不能是符号链接")
+    if not path.exists():
+        return counts
+    proxy_old, proxy_new = PERSONAL_PROXY_AUTHOR + OWNER_KEY, PERSONAL_PROXY_AUTHOR + member_id
+    with closing(sqlite3.connect(path)) as conn, conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "messages" in tables:
+            counts["messages"] = conn.execute("UPDATE messages SET author = CASE author WHEN ? THEN ? ELSE ? END"
+                                              " WHERE author IN (?, ?)",
+                                              (OWNER_KEY, member_id, proxy_new, OWNER_KEY, proxy_old)).rowcount
+        for table, column, key in (("pins", "author", "pins"), ("message_reactions", "person", "reactions"),
+                                   ("channel_consensus", "confirmed_by", "consensus")):
+            if table in tables:
+                counts[key] = conn.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?",
+                                           (member_id, OWNER_KEY)).rowcount
+    return counts
+
+
 class ChannelHistory:
     def __init__(self, directory: Path, owner_id: str):
         self.path = directory / "channel-messages.sqlite3"

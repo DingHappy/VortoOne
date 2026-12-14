@@ -64,8 +64,13 @@ def build_parser() -> argparse.ArgumentParser:
     claim.add_argument("--url", default="", help="这个家对外的地址；不给就用 VORTOONE_PUBLIC_URL，再不行用本机地址")
     claim.add_argument("--reset", action="store_true",
                        help="忘了所有者密码：去掉现在的密码，重新认领。只给同一个人用；换人用 owner-handover")
-    handover = commands.add_parser("owner-handover", help="把所有者交给另一个人（ADR-039 第 3 步）；目前只有 --check 预检")
+    handover = commands.add_parser("owner-handover", help="把所有者交给另一个人（ADR-039 第 3 步）。先停服务；先跑 --dry-run")
     handover.add_argument("--check", action="store_true", help="只列出还在以所有者身份跑的事，什么都不改")
+    handover.add_argument("--dry-run", action="store_true", help="演练：列出会带走、删掉、作废什么，什么都不改")
+    handover.add_argument("--export", default="", help="前任的私人东西导出到哪个 .tar.gz（还不存在的文件）")
+    handover.add_argument("--backup-dir", default="", help="转让前整个家备份到哪个目录")
+    handover.add_argument("--url", default="", help="这个家对外的地址；不给就用 VORTOONE_PUBLIC_URL，再不行用本机地址")
+    handover.add_argument("--yes", action="store_true", help="确认转让。不加就只报会做什么")
     add_job_commands(commands)
     return parser
 
@@ -290,16 +295,50 @@ def run_owner_claim(args) -> int:
 
 
 def run_owner_handover(args) -> int:
-    """所有者转让（docs/MULTI_ADMIN_TRANSFER_DESIGN.md）。目前只做预检：一行 JSON 列出还在以所有者身份跑的事。
-    都停了退出码 0，还有没停的或读不了的退出码 2。交接本身还没做，不带 --check 一律拒绝。"""
+    """所有者转让（docs/MULTI_ADMIN_TRANSFER_DESIGN.md）。输出一行 JSON。
+
+    --check 只做预检；--dry-run 演练；真转让要 --export、--backup-dir 和 --yes。认领链接、新令牌、给前任的邀请链接
+    是密钥，只打在这个终端里：把认领链接交给新所有者，邀请链接交给前任，新令牌由管服务器的人换进环境文件后重启。"""
     import json
+    import os
     from src.workflow.owner_handover import running_as_owner
-    if not getattr(args, "check", False):
-        print(json.dumps({"ok": False, "error": "交接本身还没做好；现在只能用 --check 预检"}, ensure_ascii=False))
+    from src.workflow.owner_transfer import HandoverError, hand_over, plan
+
+    root = str(Path.cwd())
+    if getattr(args, "check", False):
+        found = running_as_owner(root)
+        print(json.dumps({"ok": found["clear"], **found}, ensure_ascii=False))
+        return 0 if found["clear"] else 2
+    if getattr(args, "dry_run", False) or not getattr(args, "yes", False):
+        found = plan(root)
+        hint = None if getattr(args, "dry_run", False) else "这是演练结果；确认无误后加 --export、--backup-dir 和 --yes 真正转让"
+        print(json.dumps({"ok": found["ready"], "dry_run": True, **found, **({"hint": hint} if hint else {})},
+                         ensure_ascii=False))
+        return 0 if found["ready"] else 2
+    if not args.export or not args.backup_dir:
+        print(json.dumps({"ok": False, "error": "转让要给 --export 和 --backup-dir"}, ensure_ascii=False))
         return 2
-    found = running_as_owner(str(Path.cwd()))
-    print(json.dumps({"ok": found["clear"], **found}, ensure_ascii=False))
-    return 0 if found["clear"] else 2
+    base = (args.url or os.getenv("VORTOONE_PUBLIC_URL", "") or "http://127.0.0.1:8080").strip().rstrip("/")
+    if not base.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        print(json.dumps({"ok": False, "error": "地址要是 https，或这台电脑上的 http"}, ensure_ascii=False))
+        return 2
+    try:
+        done = hand_over(root, export_to=args.export, backup_dir=args.backup_dir)
+    except HandoverError as error:
+        print(json.dumps({"ok": False, "error": str(error), **error.details}, ensure_ascii=False))
+        return 2
+    print(json.dumps({
+        "ok": True,
+        "claim_link": f"{base}/owner#claim={done['claim']['token']}", "claim_expires": done["claim"]["expires"],
+        "former_owner_invite": f"{base}/invite/{done['invite']}" if done["invite"] else None,
+        "invite_error": done["invite_error"],
+        "new_owner_token": done["token"],
+        "next": "把 new_owner_token 换进服务器的 VORTOONE_API_TOKEN 后重启服务；认领链接交给新所有者，邀请链接交给前任",
+        "backup": done["backup"], "export": done["export"], "exported_files": done["exported_files"],
+        "cleared": done["cleared"], "history": done["history"],
+        "phones_revoked": done["phones_revoked"], "audit_recorded": done["audit_recorded"],
+    }, ensure_ascii=False))
+    return 0
 
 
 def refuse_if_moved(root: str) -> None:
