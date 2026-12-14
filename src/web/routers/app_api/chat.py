@@ -65,11 +65,12 @@ router = member_auth.MemberAPIRouter()
 # ── 角色 ─────────────────────────────────────────────────────────────────────
 
 async def _visible_ids(request: Request, root: str):
-    """调用人看得到的 agent id；所有者是 None（全部）。成员不在册时抛 PermissionError。"""
+    """调用人看得到在线状态的 agent id；所有者和持有「看到所有 agent」的成员是 None（全部）。
+    成员不在册时抛 PermissionError。只用于在线状态和 AI 可用状态，不用于能不能对话。"""
     who = _who(request, root)
     if who is None:
         raise PermissionError(_NOT_MEMBER)
-    if who.is_owner:
+    if who.is_owner or _member_may(request, root, who, "roles.view_all"):
         return None
     return {agent["id"] for agent in await asyncio.to_thread(app_members.member_agents, root, who)}
 
@@ -100,11 +101,12 @@ async def agent_team_directory(org_id: str, request: Request, response: Response
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
     owner_activity = who.is_owner and app_staff.owner_proof(request)
-    bridge = _pkg().existing_bridge(root) if owner_activity else None
+    sees_all = who.is_member and _member_may(request, root, who, "roles.view_all")
+    bridge = _pkg().existing_bridge(root) if owner_activity or sees_all else None
     main_running = bridge is not None and any(run["status"] == "running" for run in bridge.active_runs())
     response.headers["Cache-Control"] = "no-store"
     return await _members_call(lambda: app_members.team_directory(
-        root, who, activity=who.is_member or owner_activity, main_running=main_running))
+        root, who, activity=who.is_member or owner_activity, main_running=main_running, sees_all=sees_all))
 
 
 class _AgentLineChange(BaseModel):

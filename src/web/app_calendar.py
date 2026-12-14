@@ -22,7 +22,9 @@ def workspace_timezone(root: str) -> str:
 
 
 def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: datetime, timezone_name: str,
-            *, civil_dates: bool = False) -> dict:
+            *, civil_dates: bool = False, member_routines: bool = False) -> dict:
+    """member_routines：看的人持有「管理例行工作」（ADR-039 第 6 步）：日历上显示成员建的例行工作，
+    和例行工作页上他能管的同一批；所有者自己的例行工作仍只有所有者看到。"""
     deadlines = []
     board = Board(calendar.root)
     has_board = board.path.exists()
@@ -42,8 +44,13 @@ def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: d
             if first <= day <= last:
                 deadlines.append({"issueId": issue["id"], "number": issue["number"], "title": issue["title"],
                                   "date": due, "assignee": issue["assignee"]})
-    # Existing routines are private to the owner, even when a member proposed one.
-    routines = _upcoming_routine_rows(calendar.root, start, end) if actor.is_owner else []
+    # The owner's own routines are private to the owner; who manages routines sees the members' ones.
+    if actor.is_owner:
+        routines = _upcoming_routine_rows(calendar.root, start, end)
+    elif member_routines:
+        routines = _upcoming_routine_rows(calendar.root, start, end, members_only=True)
+    else:
+        routines = []
     bounds = (first, last) if civil_dates else None
     payload = calendar_range(events=calendar.listing(start, end, civil_days=bounds), deadlines=deadlines,
                              routines=routines[:_MAX_ROUTINE_SLOTS])
@@ -52,7 +59,8 @@ def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: d
     return payload
 
 
-def _upcoming_routine_rows(root: str, start: datetime, end: datetime) -> list[dict]:
+def _upcoming_routine_rows(root: str, start: datetime, end: datetime, *, members_only: bool = False) -> list[dict]:
+    """members_only：只要成员建的（带 initiator 的）例行工作，所有者自己的不要。"""
     service = Routines(root)
     now = service.clock()
     if end <= now:
@@ -66,6 +74,7 @@ def _upcoming_routine_rows(root: str, start: datetime, end: datetime) -> list[di
     streams = []
     for item in registered["routines"]:
         if (not item["enabled"] or item["retired"] or item["id"] in migrating
+                or (members_only and not item.get("initiator"))
                 or item["state"].get("error") or service.awaiting_takeover_resume(item)
                 or service.schedule_held(item)):
             continue
