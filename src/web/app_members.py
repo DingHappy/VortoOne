@@ -341,6 +341,7 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     """移出空间，账号和登录一并作废。先删登记：登记里没有他，他的会话就已经不算成员了。"""
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
+    from src.workflow.members.mailboxes import Mailboxes
     from src.web import app_member_assistant
     accounts = MemberAccounts(root)
     external_subject = ""
@@ -355,6 +356,7 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     MemberRegistry(root).remove_member(actor, member_id)
     accounts.remove_member(member_id)
     AiApps(root).disconnect_person(member_id)        # 他连上来的 AI 应用和个人令牌一并作废
+    Mailboxes(root).forget_person(member_id)         # 他的个人邮箱（含授权码）一并删掉；他接的团队邮箱留着
     app_member_assistant.forget(member_id)           # 他的私人助理会话不再留在内存里，等他决定的确认作废
     _revoke_phones(root, member_id)                  # 他的手机立刻撤销，不等 7 天保留期（ADR-033 第 4 条）
     if external_subject:

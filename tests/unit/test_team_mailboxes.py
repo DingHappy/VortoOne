@@ -130,11 +130,11 @@ def test_agent_access_is_read_and_drafts_only(home, imap):
     assert owner.get(f"{base}/agents/{home['main']['id']}/mail", headers=ORIGIN).status_code == 404
 
 
-def test_members_see_no_mailboxes_and_cannot_manage_them(home, imap):
+def test_members_see_no_team_mailboxes_and_cannot_manage_them(home, imap):
     _connect(home)
     member = _join(home)
     assert member.get(f"{home['base']}/mail/accounts").json() == {"accounts": []}
-    assert member.get(f"{home['base']}/mail/providers").json()["imap"] is False
+    assert member.get(f"{home['base']}/mail/providers").json()["teamMailboxes"] is False
     assert member.post(f"{home['base']}/mail/accounts/imap", json={"address": "x@y.example"}).status_code == 403
 
 
