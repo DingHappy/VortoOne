@@ -217,6 +217,8 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_BACKUP_PUBLIC_KEY` | 所有者的备份公钥（`vortoone-runtime offsite-keygen` 生成；私钥不放服务器）。 | `workflow/offsite_backup.py` |
 | `VORTOONE_BACKUP_S3_PATH_STYLE` / `VORTOONE_BACKUP_S3_ALLOW_HTTP` / `VORTOONE_BACKUP_S3_PREFIX` | 路径风格（MinIO）、放行内网 http、存储里的目录（默认 `vortoone-backups/`）。 | `utils/s3_client.py` |
 | `VORTOONE_BACKUP_KEEP` / `VORTOONE_BACKUP_HOUR` / `VORTOONE_BACKUP_OFFSITE` | 存储里留几份（默认 30）、每天本机时间几点后备份（默认 3）、`off` 暂停。 | `workflow/offsite_backup.py` |
+| `VORTOONE_MASTER_KEY_FILE` | 凭据加密的主密钥文件（家目录外；安装脚本默认 `<安装目录>/master.key`，Docker 默认 `/data/master.key`，第一次启动时生成）。没配就不加密（开发、测试）。见 `docs/CREDENTIAL_ENCRYPTION.md`。不传给子进程。 | `utils/secret_box.py` |
+| `VORTOONE_MASTER_KEY` | 主密钥本身（32 字节 base64），给从系统钥匙串里取钥匙的宿主用；设了就不读钥匙文件。不传给子进程。 | `utils/secret_box.py` |
 | `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
 
 ## Mobile Gateway v2 与统一登录薄平台（ADR-036）

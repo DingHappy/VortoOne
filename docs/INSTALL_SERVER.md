@@ -29,6 +29,7 @@ curl -fsSL https://github.com/DingHappy/VortoOne/releases/download/server-latest
 - 每天 3:30 自动备份到 `~/.local/share/vortoone/backups`，只留最新 7 份；升级前另备份一份。手动备份：`~/.local/share/vortoone/backup.sh manual`。
 - 备份里有聊天、记忆、agent、成员，也有手机配对、IM 凭据、AI 应用的连接：它和家里的数据一样要紧，只有你这个用户能读（0600）。要放到别的机器上，用加密的 `scripts/assistant-backup.py`。
 - 恢复：先停服务，`cd ~/.local/share/vortoone/home && ../current/bin/vc home-restore <备份文件>`。原来的数据挪到旁边（`.vortoone.before-restore-<时间>`）留着。
+- **主密钥另外保管**：模型密钥等凭据在家里是加密的，钥匙是 `~/.local/share/vortoone/master.key`（Docker 是卷里的 `/data/master.key`），第一次启动时生成，**不在家备份里**。把它和异地备份的私钥一起放进密码管理器；换机器恢复时把它放回同一位置。丢了它，凭据要在 Desktop 里重新填，其余数据不受影响。见 [CREDENTIAL_ENCRYPTION.md](CREDENTIAL_ENCRYPTION.md)。
 
 ## 升级与失败退回
 

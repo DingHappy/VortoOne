@@ -80,6 +80,21 @@ def _collect_unread_by_subject(root: str, issuer: str) -> dict[str, int]:
     return result
 
 
+def _prepare_secrets(root: str) -> None:
+    """启动时准备凭据加密；主密钥不在、不对或建不出来，记一条通知给所有者（凭据此时读不出来，不会被覆盖）。"""
+    from src.utils import secret_box
+    try:
+        state = secret_box.prepare(root)
+    except Exception as error:  # noqa: BLE001 —— 加密准备失败不能拦住服务启动；凭据照旧按读不出来处理
+        state = {"state": "error", "problem": f"{type(error).__name__}: {error}"[:300]}
+    if state["state"] in ("off", "on") and not state.get("problem"):
+        return
+    from src.scheduling import notices
+    notices.record_notice(root, "🔴 凭据加密出了问题：" + (state.get("problem") or state["state"])
+                          + "。模型密钥等凭据现在读不出来；把原来的 master.key 放回去（见 docs/CREDENTIAL_ENCRYPTION.md）"
+                          "后重启服务。", source="ops:secrets")
+
+
 @asynccontextmanager
 async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
@@ -88,6 +103,8 @@ async def runtime_lifespan():
     # 所有者在新界面里加的模型端点：在恢复任务、接 IM 之前登记。晚了的话，恢复的任务会找不到它点名的端点，
     # 先建好的会话也会拿着服务配置的默认端点。
     from src.web.app_credentials import apply as apply_credentials
+    # 凭据加密（docs/CREDENTIAL_ENCRYPTION.md）：在读任何凭据之前，需要时生成主密钥、把明文凭据加密
+    _prepare_secrets(os.getcwd())
     apply_credentials(os.getcwd())
     async with host(os.getcwd(), runner=get_runner(), scheduler=scheduler_loop,
                     session_actors=session_actors()):

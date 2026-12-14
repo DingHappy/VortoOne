@@ -413,6 +413,8 @@ set -a
 . "$DIR/server.env"
 set +a
 [ -n "\${VORTOONE_PUBLIC_URL:-}" ] || unset VORTOONE_PUBLIC_URL
+# 凭据加密的主密钥：在家目录外（docs/CREDENTIAL_ENCRYPTION.md），第一次启动时生成。它不进家备份，要另外保管。
+export VORTOONE_MASTER_KEY_FILE="\${VORTOONE_MASTER_KEY_FILE:-$DIR/master.key}"
 export VORTOONE_APP_UI_DIR="$DIR/current/web"
 export VORTOONE_UPGRADE_FILE="$DIR/upgrade.json"
 exec "$DIR/current/bin/vc" server --host 127.0.0.1 --port "\${VORTOONE_PORT:-$PORT}"

@@ -57,13 +57,23 @@ def local_prices(root: str) -> Dict[str, Any]:
     return rows if isinstance(rows, dict) else {}
 
 
+def _credentials(root: str) -> Any:
+    """装好的模型凭据里的列表（文件可能是加密的，见 docs/CREDENTIAL_ENCRYPTION.md）；读不出来当没有。"""
+    from src.utils import secret_box
+    try:
+        data = secret_box.read_json(state_dir(root) / "model_credentials.json")
+    except (OSError, ValueError, secret_box.SecretBoxError):
+        return None
+    return data.get("credentials") if isinstance(data, dict) else None
+
+
 def price_table(root: str) -> Dict[str, Price]:
     """Read both installed credential shapes and the separate local pricing book."""
     table: Dict[str, Price] = {}
     manual: Dict[str, set[Price]] = defaultdict(set)
     legacy: Dict[str, set[Price]] = defaultdict(set)
     candidates: Dict[str, set[Price]] = defaultdict(set)
-    credentials = read_object(state_dir(root) / "model_credentials.json").get("credentials")
+    credentials = _credentials(root)
     for item in credentials if isinstance(credentials, list) else []:
         if not isinstance(item, dict) or item.get("status", "active") != "active" or item.get("revokedAt"):
             continue

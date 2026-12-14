@@ -91,7 +91,9 @@ def _hermetic_ambient_credentials(monkeypatch):
     真要这些值的用例自行 `monkeypatch.setenv(...)` 覆盖——与本文件其他夹具同一约定。
     """
     for name in ("OPENAI_API_KEY", "VORTOONE_API_TOKEN",
-                 "VORTOONE_ENABLE_SHELL", "VORTOONE_ENABLE_BROWSER", "VORTOONE_IM_BINDINGS_FILE"):
+                 "VORTOONE_ENABLE_SHELL", "VORTOONE_ENABLE_BROWSER", "VORTOONE_IM_BINDINGS_FILE",
+                 # 凭据加密：开发机的 .env 里配了主密钥也不该让测试读写密文（测加密的用例自己 setenv）
+                 "VORTOONE_MASTER_KEY", "VORTOONE_MASTER_KEY_FILE"):
         monkeypatch.setenv(name, "")
 
 
