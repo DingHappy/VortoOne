@@ -337,10 +337,6 @@
  "src/web/routers/app_api/agents.py::watch_paired_role_desktop": {
   "is_owner": 1
  },
- "src/web/routers/app_api/approvals.py::_artifact_read": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/approvals.py::_artifact_trash_owner": {
   "proof": 1
  },
@@ -352,6 +348,10 @@
   "proof": 1
  },
  "src/web/routers/app_api/approvals.py::_decide_staff_proposal": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_drive_of": {
   "is_owner": 1,
   "proof": 1
  },

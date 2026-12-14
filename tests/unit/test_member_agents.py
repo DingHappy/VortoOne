@@ -718,8 +718,9 @@ def test_owner_data_lists_are_empty_for_members_without_running_their_handlers(h
     # approvals 不在这里：替所有者代批的成员要进处理函数（没在代批时是空的，见 test_approval_cover.py）
     # notifications 也不在：成员读他自己的收件箱（ADR-032，见 test_member_inbox.py）
     # routines 也不在：管例行工作的成员看成员建的那些，别人是空表（ADR-039，见 test_admin_routines_batch5a.py）
+    # artifacts 也不在：成员看他自己的云盘（ADR-039 第 6 步，见 test_member_drive.py）
     paths = ["memories", f"agents/{home['agent']['id']}/memories", "skills", "runs",
-             "usage", "artifacts", "active-runs"]
+             "usage", "active-runs"]
     for path in paths:
         url = f"{home['base']}/{path}"
         answer = member.get(url)

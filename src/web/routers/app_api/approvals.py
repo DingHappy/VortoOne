@@ -38,6 +38,7 @@ from ._common import (
     _member_channel,
     _no_store,
     _owner_write,
+    _via_bridge,
     _person_dm_call,
     _person_dm_empty,
     _pkg,
@@ -871,31 +872,56 @@ def _may_access_desktop_uploads(request: Request, root: str) -> bool:
     return member_auth.principal(request, root).is_owner and app_staff.owner_proof(request)
 
 
-@router.get(_ORG + "/artifacts", member=member_auth.empty({'artifacts': [], 'counts': {}, 'nextCursor': None}))
+def _drive_of(request: Request, root: str, *, adding: bool = False) -> str | None:
+    """这个请求用谁的云盘：所有者（带所有者证明）是 ""，成员是他自己的 id（ADR-039 第 6 步），不行是 None。
+
+    成员的云盘只有他本人看得到，所有者也看不到。往里加文件（上传、新建、新版本）要持有「上传文件」；
+    看、下载、删除自己已有的文件不用，项被收回后文件还是他的。成员云盘的一切都不走手机桥。"""
+    who = member_auth.principal(request, root)
+    if who.is_owner:
+        return "" if app_staff.owner_proof(request) else None
+    if not who.is_member or _via_bridge(request):
+        return None
+    if adding and not app_members.may(root, who, "material.upload"):
+        return None
+    return who.id
+
+
+_NO_DRIVE = "上传文件需要「上传文件」权限"
+
+
+@router.get(_ORG + "/artifacts", member=member_auth.ALLOW)
 async def artifacts(org_id: str, request: Request, response: Response, q: str = "", kind: str = "", kinds: str = ""):
     root = _pkg()._root(org_id)
     wanted = {value for value in [kind, *kinds.split(",")] if value} or None
+    if member_auth.principal(request, root).is_member:
+        mine = _drive_of(request, root)
+        if mine is None:
+            return {"artifacts": [], "counts": {}, "nextCursor": None}
+        response.headers["Cache-Control"] = "no-store"
+        return _listing(lambda: views.artifacts(root, query=q, kinds=wanted, uploads_of=mine))
     include_uploads = _may_access_desktop_uploads(request, root)
     if include_uploads:
         response.headers["Cache-Control"] = "no-store"
     return _listing(lambda: views.artifacts(root, query=q, kinds=wanted, include_uploads=include_uploads))
 
 
-@router.post(_ORG + "/artifacts/files", status_code=201)
+@router.post(_ORG + "/artifacts/files", status_code=201, member=member_auth.ALLOW)
 async def upload_artifact(org_id: str, request: Request, response: Response):
     return await _create_private_artifact(org_id, request, response, app_artifact_upload.read_form)
 
 
-@router.post(_ORG + "/artifacts/{artifact_id}/files", status_code=201)
+@router.post(_ORG + "/artifacts/{artifact_id}/files", status_code=201, member=member_auth.ALLOW)
 async def upload_artifact_version(org_id: str, artifact_id: str, request: Request, response: Response):
     root = _pkg()._root(org_id)
-    if not _may_access_desktop_uploads(request, root):
-        return _error(403, "owner_proof_required", "上传制品版本需要已认证的所有者")
+    drive = _drive_of(request, root, adding=True)
+    if drive is None:
+        return _error(403, "owner_proof_required", "上传制品版本需要已认证的所有者或「上传文件」权限")
     try:
         note, content = await app_artifact_upload.read_form(request, for_version=True)
         if not isinstance(content, app_artifact_upload.FileUpload):
             return _error(415, "artifact.upload_format", "只可追加私有文本制品的版本")
-        saved = await asyncio.to_thread(app_artifacts.upload_version, root, artifact_id, content, note or None)
+        saved = await asyncio.to_thread(app_artifacts.upload_version, root, artifact_id, content, note or None, drive)
     except (app_artifact_upload.UploadError, app_artifacts.ArtifactReadError) as error:
         return _error(error.status, error.code, str(error))
     except HomeMaintenanceError:
@@ -906,7 +932,7 @@ async def upload_artifact_version(org_id: str, artifact_id: str, request: Reques
     return saved
 
 
-@router.post(_ORG + "/artifacts", status_code=201)
+@router.post(_ORG + "/artifacts", status_code=201, member=member_auth.ALLOW)
 async def create_artifact(org_id: str, request: Request, response: Response):
     """Create a private document, table, or HTML artifact from JSON."""
     return await _create_private_artifact(org_id, request, response, app_artifact_upload.read_json)
@@ -914,11 +940,12 @@ async def create_artifact(org_id: str, request: Request, response: Response):
 
 async def _create_private_artifact(org_id: str, request: Request, response: Response, read):
     root = _pkg()._root(org_id)
-    if not _may_access_desktop_uploads(request, root):
-        return _error(403, "owner_proof_required", "创建或上传制品需要已认证的所有者")
+    drive = _drive_of(request, root, adding=True)
+    if drive is None:
+        return _error(403, "owner_proof_required", "创建或上传制品需要已认证的所有者或「上传文件」权限")
     try:
         title, content = await read(request)
-        artifact = await asyncio.to_thread(views.upload_artifact, root, title, content)
+        artifact = await asyncio.to_thread(views.upload_artifact, root, title, content, uploads_of=drive)
     except app_artifact_upload.UploadError as error:
         return _error(error.status, error.code, str(error))
     except HomeMaintenanceError:
@@ -1041,7 +1068,7 @@ async def reply_to_card(org_id: str, artifact_id: str, body: _CardReply, request
     return result
 
 
-@router.get(_ORG + "/artifacts/{artifact_id}", member=member_auth.ALLOW_ARTIFACT_CARD)
+@router.get(_ORG + "/artifacts/{artifact_id}", member=member_auth.ALLOW)
 async def artifact(org_id: str, artifact_id: str, request: Request, response: Response, version: int | None = None):
     if _CARD.fullmatch(artifact_id):                    # 频道里 agent 发的投票、选择卡
         if version not in (None, 1):
@@ -1049,31 +1076,37 @@ async def artifact(org_id: str, artifact_id: str, request: Request, response: Re
         return await _card_call(request, org_id, artifact_id, lambda service, actor: app_channel_agents.artifact(
             _pkg()._root(org_id), service.card_view(actor, artifact_id)))
     root = _pkg()._root(org_id)
-    include_uploads = _may_access_desktop_uploads(request, root)
+    mine = ""
+    if member_auth.principal(request, root).is_member:     # 成员只看自己云盘里的
+        mine = _drive_of(request, root) or ""
+        if not mine:
+            return _error(404, "not_found", "没有这个制品")
+    include_uploads = bool(mine) or _may_access_desktop_uploads(request, root)
     if include_uploads:
         response.headers["Cache-Control"] = "no-store"
     try:
-        found = views.artifact(root, artifact_id, version, include_uploads=include_uploads)
+        found = views.artifact(root, artifact_id, version, include_uploads=include_uploads, uploads_of=mine)
     except (OSError, ValueError):
         return _error(503, "unavailable", "暂时无法读取制品")
     return found if found is not None else _error(404, "not_found", "没有这个制品")
 
 
-@router.get(_ORG + "/artifacts/{artifact_id}/versions")
+@router.get(_ORG + "/artifacts/{artifact_id}/versions", member=member_auth.ALLOW)
 async def desktop_artifact_versions(org_id: str, artifact_id: str, request: Request):
-    return await _artifact_read(org_id, artifact_id, request, app_artifacts.versions)
+    return await _artifact_read(org_id, artifact_id, request, app_artifacts.versions)  # (root, aid, mine)
 
 
-@router.post(_ORG + "/artifacts/{artifact_id}/versions")
+@router.post(_ORG + "/artifacts/{artifact_id}/versions", member=member_auth.ALLOW)
 async def append_artifact_version(org_id: str, artifact_id: str, request: Request):
     from src.agents.tools.artifacts import ArtifactVersionConflict
     root = _pkg()._root(org_id)
-    if not _may_access_desktop_uploads(request, root):
-        return _error(403, "owner_proof_required", "编辑制品需要已认证的所有者")
+    drive = _drive_of(request, root, adding=True)
+    if drive is None:
+        return _error(403, "owner_proof_required", "编辑制品需要已认证的所有者或「上传文件」权限")
     try:
         base_version, content, note, title = await app_artifact_upload.read_version(request)
         result = await asyncio.to_thread(views.append_structured_artifact, root, artifact_id,
-                                         base_version, content, note, title)
+                                         base_version, content, note, title, uploads_of=drive)
     except app_artifact_upload.UploadError as error:
         return _error(error.status, error.code, str(error))
     except ArtifactVersionConflict as error:
@@ -1089,42 +1122,43 @@ async def append_artifact_version(org_id: str, artifact_id: str, request: Reques
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/artifacts/{artifact_id}/download")
+@router.get(_ORG + "/artifacts/{artifact_id}/download", member=member_auth.ALLOW)
 async def desktop_artifact_download(org_id: str, artifact_id: str, request: Request, version: int | None = None):
     return await _artifact_read(org_id, artifact_id, request,
-                                lambda root, aid: app_artifacts.download(root, org_id, aid, version))
+                                lambda root, aid, mine: app_artifacts.download(root, org_id, aid, version, mine))
 
 
-@router.get(_ORG + "/artifacts/{artifact_id}/file")
+@router.get(_ORG + "/artifacts/{artifact_id}/file", member=member_auth.ALLOW)
 async def desktop_artifact_file(org_id: str, artifact_id: str, request: Request, version: int | None = None,
                                 format: str = "", expires: int | None = None, signature: str = ""):
     return await _artifact_read(
         org_id, artifact_id, request,
-        lambda root, aid: app_artifacts.file(root, org_id, aid, version, format, expires, signature),
+        lambda root, aid, mine: app_artifacts.file(root, org_id, aid, version, format, expires, signature, mine),
     )
 
 
 async def _artifact_read(org_id, artifact_id, request, action):
     root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "查看制品文件和历史需要已认证的所有者")
+    drive = _drive_of(request, root)
+    if drive is None:
+        return _error(403, "owner_proof_required", "查看制品文件和历史需要已认证的所有者，成员只能看自己的云盘")
     try:
-        return await asyncio.to_thread(action, root, artifact_id)
+        return await asyncio.to_thread(action, root, artifact_id, drive)
     except app_artifacts.ArtifactReadError as error:
         return _error(error.status, error.code, str(error))
     except (OSError, ValueError, TypeError):
         return _error(409, "artifact.unavailable", "无法读取已保存的制品")
 
 
-@router.delete(_ORG + "/artifacts/{artifact_id}", status_code=204)
+@router.delete(_ORG + "/artifacts/{artifact_id}", status_code=204, member=member_auth.ALLOW)
 async def delete_artifact(org_id: str, artifact_id: str, request: Request):
     """Drive 中的删除保留完整版本历史，可从回收站恢复。"""
     root = _pkg()._root(org_id)
-    refused = await _artifact_trash_owner(request, root)
-    if refused:
-        return refused
+    drive = await _artifact_trash_owner(request, root)
+    if not isinstance(drive, str):
+        return drive
     try:
-        removed = await asyncio.to_thread(_apply_to_artifact_trash, root, _trash_artifact, artifact_id)
+        removed = await asyncio.to_thread(_apply_to_artifact_trash, root, drive, _trash_artifact, artifact_id)
     except HomeMaintenanceError:
         return _artifact_trash_busy()
     except TrashConflict as error:
@@ -1134,16 +1168,17 @@ async def delete_artifact(org_id: str, artifact_id: str, request: Request):
     return Response(status_code=204) if removed else _error(404, "not_found", "没有这个制品")
 
 
-def _apply_to_artifact_trash(root: str, action, *args):
+def _apply_to_artifact_trash(root: str, drive: str, action, *args):
     # Acquire the outer lease before resolving or creating state. The store takes its own inner lock.
     with home_maintenance(root):
+        if drive:                                      # 成员：只有他自己云盘的回收站
+            return action((views.member_drive(root, drive, trash=True),), *args)
         # 两个库各有各的回收站，所有者上传的私有库在前（与详情、下载同序）
         return action((ArtifactTrash(root, desktop_uploads=True), ArtifactTrash(root)), *args)
 
 
 def _trash_artifact(stores, artifact_id: str) -> bool:
-    uploads, made = stores
-    return (uploads if uploads.exists(artifact_id) else made).move_to_trash(artifact_id)
+    return next((store for store in stores if store.exists(artifact_id)), stores[-1]).move_to_trash(artifact_id)
 
 
 def _trashed_artifacts(stores):
@@ -1169,39 +1204,46 @@ def _artifact_trash_busy():
 
 
 async def _artifact_trash_owner(request: Request, root: str):
+    """谁的回收站：所有者是 ""，成员是他自己云盘的（他的 id），不行就是拒绝的应答。"""
+    if member_auth.principal(request, root).is_member:
+        mine = _drive_of(request, root)
+        return mine if mine else _error(403, "forbidden", "成员只能管理自己云盘的回收站")
     refused = await _owner_write(request, root, "制品回收站")
     if refused:
         return refused
     if not app_staff.owner_proof(request):
         return _error(403, "owner_proof_required", "制品回收站需要主人令牌或同源登录")
-    return None
+    return ""
 
 
-@router.get(_ORG + "/artifacts-trash", member=member_auth.empty({'files': []}))
+@router.get(_ORG + "/artifacts-trash", member=member_auth.ALLOW)
 async def list_artifact_trash(org_id: str, request: Request):
     root = _pkg()._root(org_id)
-    refused = await _artifact_trash_owner(request, root)
-    if refused:
-        return refused
+    if member_auth.principal(request, root).is_member and not _drive_of(request, root):
+        return JSONResponse({"files": []}, headers={"Cache-Control": "no-store"})
+    drive = await _artifact_trash_owner(request, root)
+    if not isinstance(drive, str):
+        return drive
     try:
-        deleted = await asyncio.to_thread(_apply_to_artifact_trash, root, _trashed_artifacts)
+        deleted = await asyncio.to_thread(_apply_to_artifact_trash, root, drive, _trashed_artifacts)
     except HomeMaintenanceError:
         return _artifact_trash_busy()
     except (OSError, ValueError):
         return _error(503, "unavailable", "无法读取制品回收站")
-    return JSONResponse({"files": [views.trashed_artifact(root, meta, deleted_at, purge_at, desktop_upload=uploaded)
+    return JSONResponse({"files": [views.trashed_artifact(root, meta, deleted_at, purge_at, desktop_upload=uploaded,
+                                                          uploads_of=drive)
                                    for meta, deleted_at, purge_at, uploaded in deleted]},
                         headers={"Cache-Control": "no-store"})
 
 
-@router.post(_ORG + "/artifacts/{artifact_id}/restore", status_code=204)
+@router.post(_ORG + "/artifacts/{artifact_id}/restore", status_code=204, member=member_auth.ALLOW)
 async def restore_artifact(org_id: str, artifact_id: str, request: Request):
     root = _pkg()._root(org_id)
-    refused = await _artifact_trash_owner(request, root)
-    if refused:
-        return refused
+    drive = await _artifact_trash_owner(request, root)
+    if not isinstance(drive, str):
+        return drive
     try:
-        outcome = await asyncio.to_thread(_apply_to_artifact_trash, root, _restore_trashed, artifact_id)
+        outcome = await asyncio.to_thread(_apply_to_artifact_trash, root, drive, _restore_trashed, artifact_id)
     except HomeMaintenanceError:
         return _artifact_trash_busy()
     except TrashConflict as error:
@@ -1216,14 +1258,14 @@ async def restore_artifact(org_id: str, artifact_id: str, request: Request):
     return Response(status_code=204) if outcome == "restored" else _error(404, "not_found", "没有这个制品")
 
 
-@router.delete(_ORG + "/artifacts-trash/{artifact_id}", status_code=204)
+@router.delete(_ORG + "/artifacts-trash/{artifact_id}", status_code=204, member=member_auth.ALLOW)
 async def purge_artifact(org_id: str, artifact_id: str, request: Request):
     root = _pkg()._root(org_id)
-    refused = await _artifact_trash_owner(request, root)
-    if refused:
-        return refused
+    drive = await _artifact_trash_owner(request, root)
+    if not isinstance(drive, str):
+        return drive
     try:
-        removed = await asyncio.to_thread(_apply_to_artifact_trash, root, _purge_trashed, artifact_id)
+        removed = await asyncio.to_thread(_apply_to_artifact_trash, root, drive, _purge_trashed, artifact_id)
     except HomeMaintenanceError:
         return _artifact_trash_busy()
     except (OSError, ValueError):

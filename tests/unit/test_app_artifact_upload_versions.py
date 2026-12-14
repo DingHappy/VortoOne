@@ -77,9 +77,9 @@ def test_text_versions_keep_owner_proof_and_members_cannot_read_or_append(home):
     path, first, first_bytes = _text_artifact(home)
     append = _files("new.md", b"next", "text/markdown")
     member = _join(home)
-    assert member.post(f"{path}/files", files=append).status_code == 403
+    assert member.post(f"{path}/files", files=append).status_code == 404     # 成员只在自己的云盘里找
     for url in (path, f"{path}/versions", f"{path}/file?version=1", f"{path}/download"):
-        assert member.get(url).status_code == 403
+        assert member.get(url).status_code == 404
     guest = TestClient(home["app"])
     assert guest.post(f"{path}/files", files=append).status_code == 401
     assert guest.post("/api/auth/login", json={"token": TOKEN}).status_code == 200

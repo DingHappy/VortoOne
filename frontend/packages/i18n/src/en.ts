@@ -12257,6 +12257,11 @@ export const en = {
     emptyTitle: "Everything the team makes, in one place",
     emptyText: "Files from agents and people live here. Upload yours or drag them onto this page.",
     emptyViewer: "What agents and people make in conversations is kept here.",
+    // A member's Drive holds only their own files; nobody else sees them, not even the owner (ADR-039 step 6).
+    mineSubtitle: "Your own files. Only you can see them.",
+    mineEmptyTitle: "Your files, in one place",
+    mineEmptyText: "Upload files or drag them onto this page. Only you can see them.",
+    mineEmptyViewer: "Ask the owner for upload permission to keep your own files here.",
     noResults: "No files match these filters.",
     clear: "Clear filters",
     noResultsHint: "Try another search or clear the filters.",

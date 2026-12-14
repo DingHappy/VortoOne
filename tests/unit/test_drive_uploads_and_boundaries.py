@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.web.auth import SESSION_COOKIE
 from tests.unit.test_member_login import TOKEN, _join, home  # noqa: F401 - fixture
+from tests.unit.test_member_drive import lands_in_own_drive
 
 HTML = "<h1>只给主人看的上传</h1>"
 
@@ -45,10 +46,14 @@ def test_a_download_link_is_not_a_capability(uploaded):
     assert owner.get(link.replace(signature, "0" * 64)).status_code == 403
 
 
-ENTRIES = [
+# 成员有自己的云盘（ADR-039 第 6 步）：这几个对成员只在他自己的里找，所有者的找不到；上传进他自己的
+OWN_DRIVE = [
     ("GET", "{artifact}/versions", None),
     ("GET", "{artifact}/download", None),
     ("GET", "{artifact}/file", None),
+]
+ENTRIES = [
+    *OWN_DRIVE,
     ("POST", "{base}/artifacts/files", "upload"),
     ("POST", "{base}/roles/everyone/members/preview", {"userIds": []}),
     ("POST", "{base}/invitations/anything/resend", {}),
@@ -63,9 +68,20 @@ def _hit(client, home, method, path, body, **kwargs):
     return client.request(method, url, **({} if body is None else {"json": body}), **kwargs)
 
 
-@pytest.mark.parametrize("method,path,body", ENTRIES)
+@pytest.mark.parametrize("method,path,body", [entry for entry in ENTRIES[len(OWN_DRIVE):] if entry[2] != "upload"])
 def test_a_member_cannot_use_the_owners_entries(uploaded, method, path, body):
     assert _hit(_join(uploaded), uploaded, method, path, body).status_code in {401, 403}
+
+
+@pytest.mark.parametrize("method,path,body", OWN_DRIVE)
+def test_a_member_never_reaches_the_owners_file(uploaded, method, path, body):
+    assert _hit(_join(uploaded), uploaded, method, path, body).status_code == 404
+
+
+def test_a_members_upload_goes_to_their_own_drive(uploaded):
+    member = _join(uploaded)
+    made = lands_in_own_drive(uploaded, _hit(member, uploaded, "POST", "{base}/artifacts/files", "upload"))
+    assert made["id"] not in [row["id"] for row in uploaded["owner"].get(f"{uploaded['base']}/artifacts").json()["artifacts"]]
 
 
 @pytest.mark.parametrize("method,path,body", ENTRIES)

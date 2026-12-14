@@ -74,6 +74,8 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
   const { org } = useOrg();
   const look = useRightHandLook();
   const uploads = can(org, "upload_files");
+  // A member's Drive is their own: only their uploads, seen by nobody else (ADR-039 step 6).
+  const mine = org.role !== "owner";
   const viewer = useArtifactViewer();
   const authorName = useAuthorName();
   const channels = useChannels(org.id);
@@ -328,7 +330,7 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
       <div className="drive__main">
         <PageHeader
           title={trashOpen ? t("artifacts.trashTitle") : t("drive.title")}
-          meta={trashOpen ? t("artifacts.trashHint") : t("drive.subtitle")}
+          meta={trashOpen ? t("artifacts.trashHint") : t(mine ? "drive.mineSubtitle" : "drive.subtitle")}
           lead={
             trashOpen && (
               <Button
@@ -575,7 +577,7 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
               <EmptyState
                 size="page"
                 agent={look}
-                title={t("drive.emptyTitle")}
+                title={t(mine ? "drive.mineEmptyTitle" : "drive.emptyTitle")}
                 actions={
                   uploads && (
                     <UploadButton
@@ -589,7 +591,8 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
                   )
                 }
               >
-                {t(uploads ? "drive.emptyText" : "drive.emptyViewer")}
+                {t(mine ? (uploads ? "drive.mineEmptyText" : "drive.mineEmptyViewer")
+                  : uploads ? "drive.emptyText" : "drive.emptyViewer")}
               </EmptyState>
             )}
             {list.isSuccess && rows.length === 0 && filtered && (

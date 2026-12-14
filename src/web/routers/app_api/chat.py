@@ -972,7 +972,7 @@ async def upload_channel_attachment(org_id: str, channel_id: str, request: Reque
     try:
         filename, title, mime, data = await files.read_upload(request)
         saved = await asyncio.to_thread(
-            ChannelAttachments(root).save, channel_id=channel_id, uploader_id="owner" if actor.is_owner else actor.id,
+            ChannelAttachments(root).save, channel_id=channel_id, uploader_id=actor.id,
             filename=filename, title=title, mime_type=mime, data=data)
     except files.AttachmentError as error:
         return _error(error.status, error.code, str(error))

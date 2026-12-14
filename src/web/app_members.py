@@ -126,7 +126,7 @@ def permission_keys(root: str, actor: Principal) -> List[str]:
 # 能授予、但服务端还没有任何接口按它放行的权限项（ADR-039 第 0 步盘点，docs/MULTI_ADMIN_INVENTORY.md）。
 # 界面把它们标成「尚未生效」。哪个接口改成用 may() 问它了，就从这里删掉——tests/unit/test_owner_checks_ratchet.py
 # 会拦下「用 may() 问了、这里还没删」的情况。
-NOT_ENFORCED: frozenset = frozenset({"material.upload", "space.manage_billing"})
+NOT_ENFORCED: frozenset = frozenset({"space.manage_billing"})
 # 只在一部分接口里生效：修改空间设置管得了名字、时区、开关、Logo、存储、反馈和 Wiki 管理，
 # 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作管得了成员建的例行工作，
 # 所有者自己的例行工作、批准提议和接手仍只有所有者能做（第 2 步 5a）。

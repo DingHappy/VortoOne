@@ -76,7 +76,7 @@ def test_artifact_content_scope_and_member_isolation(artifact, endpoint):
     home, _store, _aid, url = artifact
     member = _join(home)
     guest = TestClient(home["app"])
-    assert member.get(f"{url}/{endpoint}").status_code == 403
+    assert member.get(f"{url}/{endpoint}").status_code == 404     # 成员只在自己的云盘里找
     assert guest.get(f"{url}/{endpoint}").status_code == 401
     client = home["owner"]
     assert client.get(f"{home['base']}/artifacts/missing/{endpoint}").status_code == 404
