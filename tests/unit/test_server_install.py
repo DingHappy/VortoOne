@@ -347,6 +347,28 @@ with open({str(seen)!r}, 'w') as out:
     assert len(started["env"]["VORTOONE_API_TOKEN"]) == 64
 
 
+
+@pytest.mark.parametrize("own", [None, "/srv/keys/vortoone.key"])
+def test_the_service_keeps_its_master_key_outside_the_home(tmp_path, own):
+    """凭据加密的主密钥在家目录外（docs/CREDENTIAL_ENCRYPTION.md）：默认 <安装目录>/master.key，不在家里、
+    不进家备份；server.env 里自己指定了位置的照它。升级时 run.sh 重写，老安装也就有了。"""
+    root, library, env = _home(tmp_path)
+    seen = tmp_path / "service-env.json"
+    _executable(root / "versions" / "1" / "bin" / "vc", f"""
+import json, os
+with open({str(seen)!r}, 'w') as out:
+    json.dump({{'key': os.environ.get('VORTOONE_MASTER_KEY_FILE'), 'cwd': os.getcwd()}}, out)
+""")
+    env.pop("VORTOONE_MASTER_KEY_FILE", None)
+    script = 'write_server_env\n'
+    if own:
+        script += f'echo "VORTOONE_MASTER_KEY_FILE={own}" >> "$DIR/server.env"\n'
+    result = _shell(root, library, env, script + 'write_scripts\nsh "$DIR/run.sh"')
+    assert result.returncode == 0, result.stdout + result.stderr
+    started = json.loads(seen.read_text())
+    assert started["key"] == (own or str(root / "master.key"))
+    assert not Path(started["key"]).resolve().is_relative_to(Path(started["cwd"]).resolve())
+
 # ── 别的设备怎么连进来：--tailscale / --domain ──
 
 _FAKE_TAILSCALE = """

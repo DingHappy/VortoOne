@@ -47,6 +47,8 @@ set -a
 . /data/server.env
 set +a
 [ -n "${VORTOONE_PUBLIC_URL:-}" ] || unset VORTOONE_PUBLIC_URL
+# 凭据加密的主密钥：在卷里、家目录外（docs/CREDENTIAL_ENCRYPTION.md），第一次启动时生成；不进家备份，要另外保管
+export VORTOONE_MASTER_KEY_FILE="${VORTOONE_MASTER_KEY_FILE:-/data/master.key}"
 export VORTOONE_APP_UI_DIR=/opt/vortoone/web
 cd /data/home
 link=$(/opt/vortoone/venv/bin/vc owner-claim --url "${VORTOONE_PUBLIC_URL:-http://127.0.0.1:8080}" 2>/dev/null \

@@ -73,6 +73,7 @@ ADR-037 第 2 步第 4 项「定时备份到对象存储与恢复演练」。状
   vortoone-runtime offsite-fetch --private KEY.pem --home <id> --into /tmp/home.tar.gz
   # 停服务后
   vortoone-runtime home-restore /tmp/home.tar.gz
+  # 把旧服务器的 master.key 放到新服务器的同一位置（凭据是用它加密的，见 CREDENTIAL_ENCRYPTION.md），再启动
   ```
 
 - **Desktop 里看**：「设置 → 存储」下面的「异地备份」卡片，只给所有者（要所有者证明，手机上不给），服务器版和这台电脑上都有，云端版没有。只看不改：未开启时写怎么开，暂停、配置不全、出错时说原因；开着时写存到哪个桶、留几份、上次备份和上次核对，以及每月该做的完整演练命令。接口 `GET /api/app/organizations/{org}/backup/offsite`，不给对象名、摘要和任何密钥。

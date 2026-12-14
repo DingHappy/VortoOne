@@ -60,29 +60,29 @@ def _now() -> str:
 
 
 def _read(root: str) -> Dict[str, Any]:
+    from src.utils import secret_box
     try:
-        data = json.loads(_path(root).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"credentials": [], "default": None}
+        data = secret_box.read_json(_path(root))
+    except secret_box.SecretBoxError as error:
+        raise CredentialError("credentials.locked", f"AI 密钥记录是加密的，现在解不开（{error}），没有改动",
+                              409) from error
     except (OSError, ValueError) as error:
         raise CredentialError("credentials.unreadable", "AI 密钥记录读不出来，没有改动", 409) from error
+    if data is None:
+        return {"credentials": [], "default": None}
     if not isinstance(data, dict) or not isinstance(data.get("credentials"), list):
         raise CredentialError("credentials.unreadable", "AI 密钥记录格式不对，没有改动", 409)
     return data
 
 
 def _write(root: str, data: Dict[str, Any]) -> None:
-    target = _path(root)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    """0600、原子替换；配了主密钥就加密（docs/CREDENTIAL_ENCRYPTION.md）。"""
+    from src.utils import secret_box
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
+        secret_box.write_json(_path(root), data)
+    except secret_box.SecretBoxError as error:
+        raise CredentialError("credentials.locked", f"AI 密钥记录是加密的，现在解不开（{error}），没有改动",
+                              409) from error
 
 
 # ── 校验 ─────────────────────────────────────────────────────────────────────

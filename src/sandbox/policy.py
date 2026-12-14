@@ -219,6 +219,7 @@ _STRIPPED_ENV_KEYS = frozenset({
     "VORTOONE_DD_CLIENT_SECRET", "VORTOONE_TG_TOKEN",  # IM 桥接凭据
     "VORTOONE_SMTP_URL",                                # 发信服务器地址里带着密码
     "VORTOONE_BACKUP_S3_ACCESS_KEY_ID", "VORTOONE_BACKUP_S3_SECRET_ACCESS_KEY",  # 异地备份的存储访问密钥
+    "VORTOONE_MASTER_KEY", "VORTOONE_MASTER_KEY_FILE",  # 凭据加密的主密钥与它的位置
 })
 _SECRET_ENV_LOCK = threading.RLock()
 _REGISTERED_SECRET_ENV_NAMES: set[str] = set()
