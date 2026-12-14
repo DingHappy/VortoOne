@@ -42,6 +42,11 @@ struct MeTabView: View {
                     // 2. Team & AI Relationship Map (Personal = 1-person Team automatically)
                     teamAndAIMatrixSection
 
+                    // 3. 管理（只读）：持有「看用量」「看审计」的人才显示（ADR-039 第 4 步）
+                    if store.canViewUsage || store.canViewAudit {
+                        adminReadSection
+                    }
+
                     // 3. Security, Devices & Offline Sync
                     securityAndSyncSection
 
@@ -438,6 +443,59 @@ struct MeTabView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    // MARK: - 管理（只读）
+
+    private var adminReadSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VortoSectionHeader(title: "管理", subtitle: "手机上只能查看，修改请到电脑上")
+
+            VortoEditorialCard(padding: 0) {
+                VStack(spacing: 0) {
+                    if store.canViewUsage {
+                        adminLink(icon: "chart.bar", title: "用量", subtitle: "这个月每个人用了多少") {
+                            UsageReadView(store: store)
+                        }
+                    }
+                    if store.canViewUsage && store.canViewAudit {
+                        Divider().padding(.leading, 56)
+                    }
+                    if store.canViewAudit {
+                        adminLink(icon: "list.bullet.rectangle", title: "团队审计", subtitle: "谁做了哪些管理操作") {
+                            TeamAuditReadView(store: store)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func adminLink<Destination: View>(icon: String, title: String, subtitle: String,
+                                              @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                iconTile(icon, tint: Palette.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.inkMuted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.inkMuted.opacity(0.6))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())        // 整行都能点，不只是有字的地方
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 3. Security, Devices & Offline Sync
