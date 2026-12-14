@@ -40,6 +40,7 @@ _KEYS: Dict[str, str] = {
     "invite_people": "space.invite", "view_usage": "space.view_usage", "view_audit": "space.view_audit",
     "configure": "space.edit_settings", "manage_members": "space.manage_members",
     "manage_roles": "space.manage_posts", "manage_billing": "space.manage_billing",
+    "manage_mail": "space.manage_mail",
     "administrator": ADMIN,
 }
 _ITEMS = {item: key for key, item in _KEYS.items()}
@@ -53,7 +54,8 @@ AREAS: List[Dict[str, Any]] = [
      "keys": ["talk_to_agents", "view_all_agents", "assign_work", "manage_routines", "approve_actions",
               "create_agents", "manage_agents", "act_for_members"]},
     {"id": "tools", "use": ["pair_computers"],
-     "keys": ["pair_computers", *_COMPUTER_KEYS, "server_browser", "manage_connectors", "manage_credentials"]},
+     "keys": ["pair_computers", *_COMPUTER_KEYS, "server_browser", "manage_connectors", "manage_credentials",
+              "manage_mail"]},
     {"id": "knowledge", "use": ["edit_wiki", "upload_files"], "keys": ["edit_wiki", "upload_files", "review_memory"]},
     {"id": "org", "use": ["invite_people"],
      "keys": ["invite_people", "view_usage", "view_audit", "configure", "manage_members", "manage_roles",

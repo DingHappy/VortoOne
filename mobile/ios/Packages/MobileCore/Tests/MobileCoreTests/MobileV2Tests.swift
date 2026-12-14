@@ -583,6 +583,8 @@ extension MobileV2Tests {
         XCTAssertEqual(try text("credential.deleted"), "删除了一个 AI 密钥")
         XCTAssertEqual(try text("routine.stopped"), "停止了一项例行工作")
         XCTAssertEqual(try text("spec.change_declined"), "退回了一份规格书")
+        XCTAssertEqual(try text("mail.shown"), "查看了一封邮件")
+        XCTAssertEqual(try text("mail_account.connected"), "连接了一个邮箱账号")
         XCTAssertEqual(try text("something.new"), "更改了工作区")
         XCTAssertEqual(try text("odd"), "odd")
     }

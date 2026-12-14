@@ -37,6 +37,7 @@ _ITEMS: Dict[str, bool] = {
     "material.edit": True, "material.upload": True, "material.review_memory": False,
     "space.invite": False, "space.view_usage": False, "space.view_audit": False, "space.edit_settings": False,
     "space.manage_members": False, "space.manage_posts": False, "space.manage_billing": False,
+    "space.manage_mail": False,           # 管理团队邮箱：接、改、删、给 agent 授权、定谁能用（ADR-039 第 5 步）
 }
 PERMISSIONS: FrozenSet[str] = frozenset(_ITEMS) | {ADMIN}
 EVERYONE_DEFAULT: FrozenSet[str] = frozenset(item for item, default in _ITEMS.items() if default)

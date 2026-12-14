@@ -25,6 +25,7 @@ export type RolePermission =
   | "server_browser"
   | "manage_connectors"
   | "manage_credentials"
+  | "manage_mail"
   | "edit_wiki"
   | "upload_files"
   | "review_memory"

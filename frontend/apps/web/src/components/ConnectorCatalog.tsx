@@ -175,7 +175,8 @@ export function ConnectorCatalogDialog({
   loading?: boolean;
   onPick: (def: ConnectorDef) => void;
   /** Any service by its address (a custom server). */
-  onOther: () => void;
+  /** A server by address; absent for someone who may only connect mailboxes. */
+  onOther?: () => void;
   /** The "Email" group (ADR 0038): the mailboxes this server connects, which already have one, and the pick. */
   mail?: { choices: MailChoice[]; connected: Set<MailChoice>; onPick: (choice: MailChoice) => void };
 }) {
@@ -410,22 +411,24 @@ export function ConnectorCatalogDialog({
                       </button>
                     </li>
                   ))}
-                  <li>
-                    <button
-                      type="button"
-                      className="catalog-tile catalog-tile--other"
-                      aria-haspopup="dialog"
-                      onClick={() => setSelected(OTHER)}
-                    >
-                      <span className="catalog-tile__head">
-                        <span className="connector-icon connector-icon--mono" aria-hidden="true">
-                          <Icon name="link" />
+                  {onOther && (
+                    <li>
+                      <button
+                        type="button"
+                        className="catalog-tile catalog-tile--other"
+                        aria-haspopup="dialog"
+                        onClick={() => setSelected(OTHER)}
+                      >
+                        <span className="catalog-tile__head">
+                          <span className="connector-icon connector-icon--mono" aria-hidden="true">
+                            <Icon name="link" />
+                          </span>
+                          <span className="catalog-tile__name">{t("connectors.other")}</span>
                         </span>
-                        <span className="catalog-tile__name">{t("connectors.other")}</span>
-                      </span>
-                      <span className="catalog-tile__desc">{t("connectors.otherText")}</span>
-                    </button>
-                  </li>
+                        <span className="catalog-tile__desc">{t("connectors.otherText")}</span>
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </section>
             </>
@@ -439,7 +442,7 @@ export function ConnectorCatalogDialog({
         onConnect={() => {
           setSelected(null);
           if (current) current.pick();
-          else onOther();
+          else onOther?.();
         }}
       />
     </Dialog>

@@ -22,7 +22,7 @@ import uuid
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from src.agents import identity_groups as rules
 from src.agents.identity_groups import ADMIN, ADMINS, EVERYONE, Post
@@ -410,6 +410,15 @@ class MemberRegistry:
         except (Missing, Damaged, OSError):
             return False
         return rules.has(permission, held, self._posts(state))
+
+    def member_groups(self, member_id: str) -> FrozenSet[str]:
+        """在册成员现在持有的身份组（含自动持有的「所有人」）。不在册、登记读不出来都是空集。"""
+        try:
+            state = self.snapshot()
+            held = self._member(state, str(member_id)).get("groups") or []
+        except (Missing, Damaged, OSError):
+            return frozenset()
+        return frozenset(str(group) for group in held if group in state["groups"]) | {rules.EVERYONE}
 
     def member_act_level_on(self, agent_id: str, member_id: str, *, required_permission: Optional[str] = None,
                             requires_shared_plan: bool = False) -> str:

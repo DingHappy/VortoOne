@@ -9,6 +9,7 @@ import {
   fromMailLevel,
   MAIL_ACTIONS,
   mailAccessOf,
+  managesMailbox,
   normalizePolicy,
   onlyForOwner,
   toMailLevel,
@@ -84,7 +85,9 @@ export function MailAccessCard() {
               saved={mail.data?.find((m) => m.accountId === account.id) ?? null}
               loading={mail.isLoading}
               owner={
-                account.ownerUserId === me.user.id ? null : (dir.memberById.get(account.ownerUserId ?? "")?.name ?? "")
+                managesMailbox(account, me.user.id)
+                  ? null
+                  : (dir.memberById.get(account.ownerUserId ?? "")?.name ?? "")
               }
               editable={may.gives}
               removable={may.removes}

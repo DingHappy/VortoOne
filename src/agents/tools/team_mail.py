@@ -1,4 +1,9 @@
-"""agent 用团队邮箱的工具（主人 2026-11-24 定：只读 + 草稿；只有所有者发起的事里才给）。
+"""agent 用团队邮箱的工具（主人 2026-11-24 定：只读 + 草稿；2026-12-14 定成员发起的事里按邮箱的使用名单给）。
+
+- 所有者自己发起的事：被授权的团队邮箱都给（和原来一样）。
+- 成员发起的事：只给使用名单里有他所在身份组的邮箱；每次用之前按他现在的身份组再核对一次，
+  每次搜索、读信、看文件夹写一条团队审计（只记编号）。成员的例行工作不给。
+- 频道、Mission 里的一律不给。
 
 按所有者给这个 agent 的授权（workflow/members/mailboxes.py）：read 能搜索、读信、看文件夹；read_write 另外能往
 草稿箱放草稿（每次都要人确认，不发送）。每个邮箱自己的动作开关、每条授权的规则（文件夹、发件人、最近几天）
@@ -19,22 +24,37 @@ def _allowed_sender(address: str, rules: List[str]) -> bool:
     return not rules or any(address == rule or (rule.startswith("@") and address.endswith(rule)) for rule in rules)
 
 
-def owner_started(task) -> bool:
-    """只有所有者自己发起的事：不是成员发起的、不在频道（含 Mission）里。"""
+def _starter(task):
+    """（能不能给, 发起的成员）。所有者发起的成员是 None；记录写坏了按说不清是谁，不给。"""
+    from src.workflow.staff.initiators import initiator_of
     dispatch = task.collaboration.get("dispatch") or {}
-    return (dispatch.get("source") == "staff" and not dispatch.get("initiator") and not dispatch.get("channel")
-            and not dispatch.get("mission"))
+    if dispatch.get("source") != "staff" or dispatch.get("channel") or dispatch.get("mission"):
+        return False, None
+    try:
+        who = initiator_of(task)
+    except ValueError:
+        return False, None
+    if who is not None and dispatch.get("routine"):
+        return False, None                                  # 成员的例行工作无人值守，不给
+    return True, who
 
 
 def build_team_mail_tools(root, task, staff_id: str) -> list:
-    from src.workflow.members.mailboxes import MailboxError, Mailboxes
+    from src.workflow.members.mailboxes import MailboxError, Mailboxes, record_member_use, usable_by
+    from src.workflow.members.registry import MemberRegistry
 
-    if not owner_started(task):
+    allowed, who = _starter(task)
+    if not allowed:
         return []
+
+    def usable(account) -> bool:
+        return who is None or usable_by(account, MemberRegistry(root).member_groups(who.id))
+
     try:
         store = Mailboxes(root)
         grants = store.grants_of(staff_id)
-        accounts = {account["id"]: account for account in store.accounts() if account["id"] in grants}
+        accounts = {account["id"]: account for account in store.accounts()
+                    if account["id"] in grants and usable(account)}
     except MailboxError:
         return []
     if not accounts:
@@ -51,6 +71,8 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         if account_id is None:
             raise ValueError("要写是哪个邮箱（地址）：" + "、".join(names))
         account = store.get(account_id)                     # 现读：授权码换过、动作关掉了都以现在为准
+        if not usable(account):
+            raise ValueError("发起这件事的人现在不能用这个邮箱了")
         grant = store.grants_of(staff_id).get(account_id)
         if grant is None:
             raise ValueError("你没有这个邮箱的授权了")
@@ -63,6 +85,12 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
             raise ValueError("你只能读这些文件夹：" + "、".join(grant["policy"]["folders"]))
         login = Account(account["username"], account["password"], account["imapHost"], account["imapPort"])
         return account, grant["policy"], login, folder
+
+    def audited(account: dict, action: str, message=None) -> None:
+        """成员发起的事里每用一次写一条团队审计；写不进去就不给结果（审计是放开给成员的前提）。"""
+        if who is not None and not record_member_use(root, member_id=who.id, staff_id=staff_id,
+                                                     account_id=account["id"], action=action, message=message):
+            raise ValueError("团队审计写不进去，这次没有读邮箱")
 
     def failed(account: dict, error: Exception) -> str:
         from src.plugins.mail import MailError
@@ -85,6 +113,10 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
             return str(error)
         except MailError as error:
             return failed(account, error)
+        try:
+            audited(account, "mail_account.shown")
+        except ValueError as error:
+            return str(error)
         from email.utils import parseaddr
         items = [item for item in found["items"]
                  if _allowed_sender(parseaddr(item["from"])[1] or item["from"], policy["senders"])][:limit]
@@ -108,6 +140,10 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
             sent = datetime.fromisoformat(message["sent"])
             if sent < datetime.now(sent.tzinfo) - timedelta(days=policy["windowDays"]):
                 return f"这封比 {policy['windowDays']} 天还早，你读不到。"
+        try:
+            audited(account, "mail.shown", str(args.get("uid") or "").strip())
+        except ValueError as error:
+            return str(error)
         return _wrap({"mailbox": account["address"], **{k: v for k, v in message.items() if k != "sent"}})
 
     async def folders(args):
@@ -121,6 +157,10 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
             return failed(account, error)
         if policy["folders"]:
             found = [item for item in found if item["id"] in policy["folders"]]
+        try:
+            audited(account, "mail_account.shown")
+        except ValueError as error:
+            return str(error)
         return _wrap({"mailbox": account["address"], "folders": found})
 
     async def draft(args):
