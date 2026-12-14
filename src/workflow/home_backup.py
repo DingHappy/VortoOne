@@ -19,6 +19,7 @@ import sqlite3
 import tarfile
 import tempfile
 import time
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
@@ -148,6 +149,35 @@ def _checked(archive: tarfile.TarFile) -> List[tarfile.TarInfo]:
         if not _skipped(PurePosixPath(*name.parts[1:])):
             members.append(member)
     return members
+
+
+def verify(archive_path: str) -> Dict[str, Any]:
+    """核对一份备份能不能恢复，不动任何家：清单对、每一项路径都过恢复时同样的检查、整个包从头读到尾
+    （gzip 的校验码随之核对）。异地备份的完整演练用它。"""
+    try:
+        archive = tarfile.open(archive_path, "r:gz")
+    except (OSError, tarfile.TarError) as error:
+        raise BackupError("打不开这份备份") from error
+    with archive:
+        try:
+            raw = archive.extractfile("manifest.json")
+            manifest = json.loads(raw.read()) if raw is not None else None
+        except (KeyError, ValueError, tarfile.TarError):
+            manifest = None
+        if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+            raise BackupError("这不是 VortoOne 的备份")
+        if manifest.get("version") != VERSION:
+            raise BackupError("这份备份的格式这里认不得")
+        try:
+            files = sum(1 for member in _checked(archive) if member.isfile())
+            # gzip 的校验码只在读到流的末尾时核对：从头读到尾，每个字节和校验码都过一遍
+            stream = archive.fileobj
+            stream.seek(0)
+            while stream.read(1024 * 1024):
+                pass
+        except (OSError, tarfile.TarError, EOFError, zlib.error) as error:
+            raise BackupError("备份包不完整或损坏") from error
+    return {"files": files, "created": manifest.get("created")}
 
 
 def restore(root: str, archive_path: str) -> Dict[str, Any]:

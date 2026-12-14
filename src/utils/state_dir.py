@@ -238,6 +238,8 @@ _STATE_ENTRIES = [
     "sessions.db",
     "audit.log",
     "audit-archive/",
+    "audit-retention.json",
+    "offsite-backup.json",
     "cron_state.json",
     "followups.json",
     "app_prefs.json",

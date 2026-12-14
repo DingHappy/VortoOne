@@ -212,6 +212,11 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_STATE_DIR_MIGRATION` | 设 `off` 时不把旧状态目录（`.vortocode`、Application Support/VortoCode 等）搬到新名字，只认位置：新目录在用新的，没搬就用旧的。默认会搬（ADR-018 批次 C）；测试套件默认关掉。 | `utils/state_dir.py` |
 | `VORTOONE_MAX_RUN_FILES` | 控制台运行记录保留条数（默认 200；0、负数或非法值按默认处理，不会清空）。 | `workflow/workbench/runs.py` |
 | `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，6～84，低于 6 按 6 算；所有者在 Desktop 审计页设过的优先，见 `docs/AUDIT_EXPORT_RETENTION.md`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
+| `VORTOONE_BACKUP_S3_ENDPOINT` / `VORTOONE_BACKUP_S3_BUCKET` / `VORTOONE_BACKUP_S3_REGION` | 异地备份的 S3 兼容存储（默认不开，三项和下面的密钥、公钥都配了才开；见 `docs/OFFSITE_BACKUP.md`）。 | `utils/s3_client.py` |
+| `VORTOONE_BACKUP_S3_ACCESS_KEY_ID` / `VORTOONE_BACKUP_S3_SECRET_ACCESS_KEY` | 异地备份存储的访问密钥；不传给子进程。 | `utils/s3_client.py` |
+| `VORTOONE_BACKUP_PUBLIC_KEY` | 所有者的备份公钥（`vortoone-runtime offsite-keygen` 生成；私钥不放服务器）。 | `workflow/offsite_backup.py` |
+| `VORTOONE_BACKUP_S3_PATH_STYLE` / `VORTOONE_BACKUP_S3_ALLOW_HTTP` / `VORTOONE_BACKUP_S3_PREFIX` | 路径风格（MinIO）、放行内网 http、存储里的目录（默认 `vortoone-backups/`）。 | `utils/s3_client.py` |
+| `VORTOONE_BACKUP_KEEP` / `VORTOONE_BACKUP_HOUR` / `VORTOONE_BACKUP_OFFSITE` | 存储里留几份（默认 30）、每天本机时间几点后备份（默认 3）、`off` 暂停。 | `workflow/offsite_backup.py` |
 | `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
 
 ## Mobile Gateway v2 与统一登录薄平台（ADR-036）

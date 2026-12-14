@@ -115,6 +115,8 @@ _OWNER = {
 _TEAM = {
     "audit.log": "审计：留存不删不改，前任的操作照常可查",
     "audit-archive": "审计归档：同上",
+    "audit-retention.json": "审计保留几个月：整个家的设置，跟着家走",
+    "offsite-backup.json": "异地备份的结果与上传摘要：整个家的，演练要靠它核对",
     "custom_connectors.json": "自定义连接器的登记与审过的工具（不含 key；key 在 connectors 里，交接时作废）",
     # 手写的配置：管这个家里的 agent 怎么干活，跟着座位留下，新所有者自己核对
     "permissions.yaml": "工具权限：deny 硬拦、allow 免确认（清掉会把 deny 一起去掉）",
