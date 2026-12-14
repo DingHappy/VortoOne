@@ -101,6 +101,7 @@ import type {
   DmRead,
   EmailChange,
   EndpointCheck,
+  HandoverResult,
   ModelPricing,
   PriceCatalogue,
   PriceReference,
@@ -684,9 +685,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           json: { role },
           query: via ? { via } : {},
         }),
-      removal: (orgId, userId) => request<RemovalPreview>(`${org(orgId)}/members/${enc(userId)}/removal`),
-      removeMember: (orgId, userId, via) =>
-        request<void>(`${org(orgId)}/members/${enc(userId)}`, { method: "DELETE", query: via ? { via } : {} }),
+      removal: (orgId, userId, heir) =>
+        request<RemovalPreview>(`${org(orgId)}/members/${enc(userId)}/removal`, { query: heir ? { heir } : {} }),
+      removeMember: (orgId, userId, via, heir) =>
+        request<{ handover?: HandoverResult } | void>(`${org(orgId)}/members/${enc(userId)}`, {
+          method: "DELETE",
+          query: { ...(via ? { via } : {}), ...(heir ? { heir } : {}) },
+        }),
       passwordLink: (orgId, userId) =>
         request<{ url: string; expiresAt: string }>(`${org(orgId)}/members/${enc(userId)}/password-link`, {
           method: "POST",

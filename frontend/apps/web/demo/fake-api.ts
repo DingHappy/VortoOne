@@ -1797,19 +1797,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const m = state.members.find((x) => x.userId === userId);
         if (m) m.role = role;
       },
-      removal: async (_orgId, userId) => {
-        const heir = state.members.find((m) => m.userId === state.me?.user.id);
+      removal: async (_orgId, userId, heirId) => {
+        const heir = heirId ? state.members.find((m) => m.userId === heirId) : undefined;
         return {
           heir: heir ? { userId: heir.userId, name: heir.name } : null,
+          ...(heir ? { handover: { missions: 1, cards: 2, routines: 1, requests: 1, channels: 0, skipped: 1 } } : {}),
           agents: state.agents.filter((a) => a.ownerUserId === userId).map((a) => ({ id: a.id, name: a.name })),
           losePlan: state.removalLosesPlan?.[userId] ?? [],
           computers: [],
           routines: 0,
         };
       },
-      removeMember: async (orgId, userId, via) => {
+      removeMember: async (orgId, userId, via, heir) => {
         log("orgs.removeMember", orgId, userId);
         if (via) log("via", via);
+        if (heir) log("heir", heir);
         state.members = state.members.filter((m) => m.userId !== userId);
         for (const a of state.agents) if (a.ownerUserId === userId) a.ownerUserId = state.me?.user.id ?? null;
       },

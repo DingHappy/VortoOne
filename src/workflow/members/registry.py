@@ -693,6 +693,27 @@ class MemberRegistry:
         except (OSError, ValueError):
             _LOG.warning("移出成员后没能登记删除他的个人空间")
 
+    def channels_created_by(self, person: str) -> list[str]:
+        """这个人（成员 id，所有者是 "owner"）建的团队频道。"""
+        return [channel_id for channel_id, channel in self.snapshot()["channels"].items()
+                if channel.get("creator") == person]
+
+    def hand_over_channels(self, person: str, heir: str) -> int:
+        """离职交接：他建的频道，创建者改成接手人（"owner" 或成员 id），返回改了几个。
+
+        创建者的那份额外权限只在接手人加入了这个频道时才有（TeamChannels._access），所以不必先看接手人读不读得到。"""
+        if not person or not heir or person == heir:
+            raise ValueError("交接要有两个不同的人")
+        with self._change() as state:
+            if heir != "owner" and heir not in state["members"]:
+                raise Missing("接手人不在册")
+            changed = 0
+            for channel in state["channels"].values():
+                if channel.get("creator") == person:
+                    channel["creator"] = heir
+                    changed += 1
+            return changed
+
     def request_agent_creation(self, actor: Principal) -> None:
         """Deliver an inbox request without creating a role, changing an identity group, or granting anything."""
         with self._locked_state() as state:

@@ -326,16 +326,59 @@ def role_mail_loss(root: str, actor: Principal, role_id: str, member_ids: List[s
     return {"mailboxes": []}
 
 
-def removal_preview(root: str, actor: Principal, member_id: str) -> Dict[str, Any]:
-    """读已在册成员的移除预览，实际移除仍要重新核对权限。"""
+def _heir(root: str, member_id: str, heir: str):
+    """移出时指定的接手人（docs/DEPARTURE_HANDOVER.md）：所有者或在册的另一个成员。返回 (频道服务, 身份, 名字)。"""
+    from src.web import app_channels
+    from src.workflow.members import handover
+    if heir == member_id:
+        raise ValueError("接手人不能是被移出的人")
+    channels = app_channels.channels(root)
+    try:
+        who = handover.heir_principal(channels, heir)
+    except Missing as error:
+        raise ValueError("接手人不在册") from error
+    name = channels.owner_name if who.is_owner else str(
+        MemberRegistry(root).snapshot()["members"][heir].get("name") or heir)
+    return channels, who, name
+
+
+def removal_preview(root: str, actor: Principal, member_id: str, heir: str = "") -> Dict[str, Any]:
+    """读已在册成员的移除预览，实际移除仍要重新核对权限。给了接手人就再算交给他会交多少。"""
+    from src.workflow.staff.routines import Routines
     if not MemberRegistry(root).manages(actor, member_id):
         raise Refused("不能移除这个成员")
-    # 当前移除不转交 Agent、不变更模型或例行工作，也不读取成员的私有电脑登记。
-    return {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": 0}
+    # 成员不能建 agent；电脑与订阅不在离职交接的范围里。例行工作是他建的、还开着的：移出后都会停下。
+    try:
+        routines = sum(1 for item in Routines(root).created_by(member_id) if item["enabled"])
+    except (OSError, ValueError):
+        routines = 0
+    result: Dict[str, Any] = {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": routines}
+    if heir:
+        from src.workflow.members import handover
+        channels, who, name = _heir(root, member_id, heir)
+        result["heir"] = {"userId": heir, "name": name}
+        result["handover"] = handover.preview(channels, member_id, who)
+    return result
 
 
-def remove_member(root: str, actor: Principal, member_id: str) -> None:
-    """移出空间，账号和登录一并作废。先删登记：登记里没有他，他的会话就已经不算成员了。"""
+def remove_member(root: str, actor: Principal, member_id: str, heir: str = "") -> Optional[Dict[str, Any]]:
+    """移出空间，账号和登录一并作废。先删登记：登记里没有他，他的会话就已经不算成员了。
+
+    给了接手人（docs/DEPARTURE_HANDOVER.md）：先核对能移出他，再把团队的事交给接手人，再移出；返回交接的结果。
+    自己退出不能指定接手人。"""
+    handed: Optional[Dict[str, Any]] = None
+    if heir:
+        from src.gateway.audit import append_audit
+        from src.workflow.members import handover
+        if actor.is_member and actor.id == str(member_id):
+            raise ValueError("自己退出不能指定接手人")
+        if not MemberRegistry(root).manages(actor, member_id):
+            raise Refused("不能移除这个成员")
+        channels, who, _ = _heir(root, member_id, heir)
+        handed = handover.hand_over(channels, actor, member_id, who)
+        append_audit(root, {"category": "member", "operation": "离职交接", "operation_kind": "execute",
+                            "decision": "allowed", "decision_source": "user", "actor": actor.id,
+                            "member": member_id, "heir": heir, "result": handover.describe(handed)})
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
     from src.workflow.members.mailboxes import Mailboxes
@@ -358,6 +401,7 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     _revoke_phones(root, member_id)                  # 他的手机立刻撤销，不等 7 天保留期（ADR-033 第 4 条）
     if external_subject:
         _sync_platform_member_removal(root, external_subject)
+    return handed
 
 
 def _sync_platform_member_removal(root: str, subject: str) -> None:

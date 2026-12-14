@@ -984,14 +984,15 @@ async def set_member_roles(org_id: str, user_id: str, body: Dict[str, Any], requ
 
 
 @router.get(_ORG + "/members/{user_id}/removal", member=member_auth.ALLOW)
-async def member_removal_preview(org_id: str, user_id: str, request: Request, response: Response):
+async def member_removal_preview(org_id: str, user_id: str, request: Request, response: Response, heir: str = ""):
+    """移除前的预览；带上 heir（接手人的 userId）再算交给他会交多少（docs/DEPARTURE_HANDOVER.md）。"""
     root = _pkg()._root(org_id)
     who = _manager(request, root, "space.manage_members")
     response.headers["Cache-Control"] = "no-store"
     if who is None:
         result = _error(403, "forbidden", "移除成员预览需要「管理成员」权限（所有者要已认证的连接）")
     else:
-        result = await _members_call(lambda: app_members.removal_preview(root, who, user_id))
+        result = await _members_call(lambda: app_members.removal_preview(root, who, user_id, heir))
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
@@ -999,13 +1000,16 @@ async def member_removal_preview(org_id: str, user_id: str, request: Request, re
 
 @router.delete(_ORG + "/members/{user_id}", status_code=204, member=member_auth.ALLOW,
               route_class_override=_admin("space.manage_members", "member.removed"))
-async def remove_member(org_id: str, user_id: str, request: Request):
+async def remove_member(org_id: str, user_id: str, request: Request, heir: str = ""):
+    """移出成员。带上 heir 就先把他手上团队的事交给接手人（docs/DEPARTURE_HANDOVER.md），回交接结果。"""
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
     if (refused := _member_reauth_refusal(request, root, "移除成员")) is not None:
         return refused
-    result = await _members_call(lambda: app_members.remove_member(root, who, user_id), write=True)
-    return result if isinstance(result, JSONResponse) else Response(status_code=204)
+    result = await _members_call(lambda: app_members.remove_member(root, who, user_id, heir), write=True)
+    if isinstance(result, JSONResponse):
+        return result
+    return JSONResponse({"handover": result}) if result is not None else Response(status_code=204)
 
 
 @router.get(_ORG + "/invitations", member=member_auth.ALLOW)
