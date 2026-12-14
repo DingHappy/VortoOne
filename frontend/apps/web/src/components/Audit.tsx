@@ -43,6 +43,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { AuditBar } from "@/components/AuditExport";
 import { DetailsLink } from "@/components/details-link";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -73,7 +74,8 @@ export function AuditSection({ agent }: { agent?: string }) {
   // Who may view the audit but isn't the owner sees the team's part only: what admins did (ADR-039 decision 7).
   // Agents' tool calls and approvals carry the owner's own conversations, so the filters about them don't apply.
   const owner = org.role === "owner";
-  const audit = useAudit(org.id, auditQueryOf(show, agentId === ANY ? null : agentId));
+  const query = auditQueryOf(show, agentId === ANY ? null : agentId);
+  const audit = useAudit(org.id, query);
   const rows = useMemo(() => audit.data?.pages.flatMap((p) => p.rows) ?? [], [audit.data]);
   const open = rows.find((r) => r.id === openId) ?? null;
 
@@ -98,6 +100,7 @@ export function AuditSection({ agent }: { agent?: string }) {
   return (
     <section className="audit" aria-label={t("settings.section.audit")}>
       {!owner && <p className="muted">{t("audit.teamOnly")}</p>}
+      <AuditBar query={query} owner={owner} />
       {owner && (
         <Toolbar
           label={t("audit.filters")}

@@ -112,6 +112,7 @@ export const keys = {
   usageReport: (orgId: string) => ["org", orgId, "usage-report"] as const,
   weeklyUsage: (orgId: string, week: string) => ["org", orgId, "usage-weekly", week] as const,
   audit: (orgId: string, query: object) => ["org", orgId, "audit", query] as const,
+  auditRetention: (orgId: string) => ["org", orgId, "audit-retention"] as const,
   /** The usage views; an agent's sits under it, so one invalidation refreshes both. */
   planUsage: (orgId: string) => ["org", orgId, "plan-usage"] as const,
   agentPlanUsage: (orgId: string, agentId: string) => ["org", orgId, "plan-usage", "agent", agentId] as const,

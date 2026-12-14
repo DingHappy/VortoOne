@@ -7482,6 +7482,26 @@ export interface AuditPage {
   next: string | null;
 }
 
+/** How long the audit log is kept (owner's choice, 6 months to 7 years); shortening deletes nothing on the spot. */
+export interface AuditRetention {
+  months: number;
+  /** Where the number comes from: the owner's setting, the server's environment, or the default (6). */
+  source: "setting" | "env" | "default";
+  min: number;
+  max: number;
+  /** Only the owner. */
+  canChange: boolean;
+}
+
+export type AuditExportFormat = "csv" | "jsonl";
+
+/** An export: a period (`YYYY-MM-DD`, both days included, UTC) and the page's filters; the oldest first. */
+export interface AuditExportQuery extends Omit<AuditQuery, "waiting"> {
+  format: AuditExportFormat;
+  since: string;
+  until: string;
+}
+
 export interface AuditQuery {
   actorType?: "person" | "agent" | "system";
   actorId?: string;

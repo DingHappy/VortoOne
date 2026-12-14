@@ -284,3 +284,30 @@ html:not([data-pointer]) .audit-row:focus-visible {
   padding: 14px 24px;
   border-top: 1px solid var(--line);
 }
+
+/* Retention and Export over the list (2026-12-14). */
+.audit__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.audit__keep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.audit-export__period {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.audit-export__notes {
+  margin: 0;
+  padding-left: var(--space-4);
+}

@@ -2041,6 +2041,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           },
         ],
       }),
+      auditExportUrl: (_orgId, query) => `data:text/plain,${encodeURIComponent(JSON.stringify(query))}`,
+      auditRetention: async () => ({ months: 6, source: "default", min: 6, max: 84, canChange: true }),
+      setAuditRetention: async (orgId, months) => {
+        log("orgs.setAuditRetention", orgId, months);
+        return { months, source: "setting", min: 6, max: 84, canChange: true };
+      },
       audit: async (_orgId, query = {}) => {
         const rows = (state.audit ?? []).filter(
           (r) =>

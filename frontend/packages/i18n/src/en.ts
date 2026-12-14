@@ -15845,6 +15845,30 @@ export const en = {
   },
   audit: {
     filters: "Show",
+    /** Audit export and retention (owner's decisions of 2026-12-14). */
+    keep: {
+      label: "Kept for",
+      months_one: "{{count}} month",
+      months_other: "{{count}} months",
+      years_one: "{{count}} year",
+      years_other: "{{count}} years",
+      help: "Older records are deleted at the next monthly rollover. At least 6 months.",
+      changed: "The audit is now kept for {{period}}.",
+    },
+    export: {
+      button: "Export",
+      title: "Export the audit",
+      from: "From",
+      to: "To",
+      format: "Format",
+      csv: "CSV (Excel)",
+      jsonl: "JSON Lines",
+      filters: "Uses the filters above, oldest first.",
+      teamOnly: "Only what admins did, as on this page.",
+      limit: "Up to 100,000 records at a time; for more, pick a shorter period.",
+      recorded: "Each export is itself recorded in the audit.",
+      start: "Download",
+    },
     /** Who may view the audit but isn't the owner: only what admins did (ADR-039 decision 7). */
     teamOnly:
       "Here you see what admins did in the workspace. What agents did and the approvals are shown only to the workspace owner.",
@@ -15891,6 +15915,10 @@ export const en = {
     removed: "Removed",
     change: {
       mergedWithoutAsking: "Merged in {{repo}} without asking",
+      audit: {
+        exported: "Exported the audit from {{since}} to {{until}} ({{rows}} records)",
+        retentionSet: "Changed how long the audit is kept to {{period}}",
+      },
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Approved a request",

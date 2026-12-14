@@ -848,6 +848,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/audit/export",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/audit/retention",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/audit/retention",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/browser-profiles",
     "methods": [
       "GET"

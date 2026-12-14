@@ -211,7 +211,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_RESIDENT_PROJECTS` | 常驻电脑的项目登记表文件。 | `workflow/workbench/resident_projects.py` |
 | `VORTOONE_STATE_DIR_MIGRATION` | 设 `off` 时不把旧状态目录（`.vortocode`、Application Support/VortoCode 等）搬到新名字，只认位置：新目录在用新的，没搬就用旧的。默认会搬（ADR-018 批次 C）；测试套件默认关掉。 | `utils/state_dir.py` |
 | `VORTOONE_MAX_RUN_FILES` | 控制台运行记录保留条数（默认 200；0、负数或非法值按默认处理，不会清空）。 | `workflow/workbench/runs.py` |
-| `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，下限 `1`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
+| `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，6～84，低于 6 按 6 算；所有者在 Desktop 审计页设过的优先，见 `docs/AUDIT_EXPORT_RETENTION.md`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
 | `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
 
 ## Mobile Gateway v2 与统一登录薄平台（ADR-036）

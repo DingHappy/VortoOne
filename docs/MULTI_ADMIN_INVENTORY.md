@@ -90,7 +90,7 @@
 
 | 文件 | 函数 | 接口 | 建议权限项 | 说明 |
 | --- | --- | --- | --- | --- |
-| `web/routers/app_api/resources.py` | `audit` | GET ORG/audit | `space.view_audit` | 先拆团队审计与所有者个人部分（决定 7），导出要重新验证 |
+| `web/routers/app_api/resources.py` | `_audit_scope`（原在 `audit` 里） | GET ORG/audit、ORG/audit/export、ORG/audit/retention；PUT ORG/audit/retention | `space.view_audit` | 先拆团队审计与所有者个人部分（决定 7）；导出与保留期限（2026-12-14）共用这一处判定，导出范围同审计页，改保留期限只给所有者 |
 
 **已做**：
 - **记管理动作**：第 1 批放给管理员的 24 个写接口在路由上声明权限项和审计动作（`_common._admin(item, action)`，FastAPI 的路由类），成功（2xx）后在共享审计台账里记一笔 `admin_action` 事件：谁（所有者或哪个成员）、凭哪个权限项、做了什么（审计页的「区域.动词」词汇）、对哪个对象（路径参数）。请求正文不记，邀请邮箱和链接不进台账。被拒绝的尝试不记。

@@ -620,6 +620,10 @@
  "src/web/routers/app_api/realtime.py::app_socket.team_session_valid": {
   "proof": 1
  },
+ "src/web/routers/app_api/resources.py::_audit_scope": {
+  "is_owner": 1,
+  "proof": 1
+ },
  "src/web/routers/app_api/resources.py::_notification_preferences": {
   "is_owner": 2,
   "proof": 1
@@ -659,10 +663,6 @@
  },
  "src/web/routers/app_api/resources.py::ask_owner": {
   "owner_connection": 1
- },
- "src/web/routers/app_api/resources.py::audit": {
-  "is_owner": 1,
-  "proof": 1
  },
  "src/web/routers/app_api/resources.py::create_routine": {
   "is_owner": 1,

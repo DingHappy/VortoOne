@@ -78,6 +78,19 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
     return t("audit.change.mergedWithoutAsking", { repo: row.target.id ?? "" });
   }
   const [area = "", rest = ""] = row.action.split(".");
+  // The audit's own actions (2026-12-14): an export says which period, a retention change the new length.
+  if (row.action === "audit.exported") {
+    const exp = (row.details.export ?? {}) as { since?: unknown; until?: unknown; rows?: unknown };
+    return t("audit.change.audit.exported", {
+      since: auditStr(exp.since) ?? "",
+      until: auditStr(exp.until) ?? "",
+      rows: typeof exp.rows === "number" ? exp.rows : 0,
+    });
+  }
+  if (row.action === "audit.retention_set") {
+    const to = ((row.details.retention ?? {}) as { to?: unknown }).to;
+    if (typeof to === "number") return t("audit.change.audit.retentionSet", { period: auditKeepPeriod(t, to) });
+  }
   if (area === "approval") {
     const status = (["approved", "refused", "expired"] as const).find((s) => s === rest);
     if (status) return t(`audit.change.approval.${status}`);
@@ -115,6 +128,27 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
     verb: t(`audit.change.verb.${verb}`),
     area: t(`audit.change.area.${where}`),
   });
+}
+
+/** How long the audit is kept, in words: whole years as years ("2 years"), otherwise months ("18 months"). */
+export function auditKeepPeriod(t: TFunction, months: number): string {
+  return months % 12 === 0
+    ? t("audit.keep.years", { count: months / 12 })
+    : t("audit.keep.months", { count: months });
+}
+
+/** The lengths the owner picks from (6 months to 7 years); a length set some other way is kept in the list. */
+export function auditKeepChoices(current: number, min = 6, max = 84): number[] {
+  const steps = [6, 12, 24, 36, 60, 84].filter((m) => m >= min && m <= max);
+  return [...new Set([...steps, current])].sort((a, b) => a - b);
+}
+
+/** The export's default period: the last 30 days up to `today`, both days included (`YYYY-MM-DD`). */
+export function auditExportPeriod(today: Date): { since: string; until: string } {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const start = new Date(today.getTime());
+  start.setUTCDate(start.getUTCDate() - 29);
+  return { since: day(start), until: day(today) };
 }
 
 /** The sentence in two parts, so the name can be drawn bold: `name` null for the system. */

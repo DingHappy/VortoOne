@@ -84,7 +84,9 @@ import type {
   ArtifactPage,
   ArtifactVersion,
   AskToJoinResult,
+  AuditExportQuery,
   AuditPage,
+  AuditRetention,
   AuditQuery,
   AuthConfig,
   BatchInviteResult,
@@ -695,6 +697,11 @@ export interface ApiClient {
     setTeamWeek(orgId: string, patch: LodiPrefsPatch | LegacyPrefsPatch): Promise<LodiPrefs>;
     /** The audit log, newest first (admins): agents' tool calls and people's changes. `before`: `next`. */
     audit(orgId: string, query?: AuditQuery & { before?: string; limit?: number }): Promise<AuditPage>;
+    /** A download link for the audit of a period (whoever may view it; admins get the team's part). Recorded. */
+    auditExportUrl(orgId: string, query: AuditExportQuery): string;
+    auditRetention(orgId: string): Promise<AuditRetention>;
+    /** The owner only: 6 to 84 months. */
+    setAuditRetention(orgId: string, months: number): Promise<AuditRetention>;
   };
   /** A workspace's roles (ADR 0085): every member reads them; who may manage roles changes those below theirs. */
   roles: {

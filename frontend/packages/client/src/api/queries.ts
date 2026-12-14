@@ -3002,6 +3002,24 @@ export const useUsageReport = (orgId: string, enabled = true) => {
 };
 
 /** Configurações › Auditoria: pages of 50, newest first (admins). */
+/** How long the audit log is kept; the owner can change it. */
+export function useAuditRetention(orgId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.auditRetention(orgId), queryFn: () => api.orgs.auditRetention(orgId) });
+}
+
+export function useSetAuditRetention(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (months: number) => api.orgs.setAuditRetention(orgId, months),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.auditRetention(orgId), data);
+      void qc.invalidateQueries({ queryKey: ["org", orgId, "audit"] });
+    },
+  });
+}
+
 export function useAudit(orgId: string, query: AuditQuery, enabled = true) {
   const api = useApi();
   return useInfiniteQuery({
