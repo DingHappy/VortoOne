@@ -2949,6 +2949,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     chat: {
       channels: async () => state.channels,
+      uploadAttachment: async (_orgId, _channelId, file) =>
+        ({ id: `chatt_${"0".repeat(32)}`, title: file.name, filename: file.name, mimeType: file.type, size: file.size,
+           kind: "file" }),
+      attachmentUrl: () => "about:blank",
       board: async (_orgId, channelId) => {
         const channel = state.channels.find((item) => item.id === channelId);
         if (!channel || !channel.isMember) throw new ApiError(404, "not_found", "Channel not found");

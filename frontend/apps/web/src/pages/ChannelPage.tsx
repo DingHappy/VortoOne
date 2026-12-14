@@ -103,6 +103,7 @@ import type { AgentTab } from "@vortoone/client/lib/agent-edit";
 import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@vortoone/client/lib/agent-talk";
 import { returnsHere } from "@vortoone/client/lib/agent-work";
 import { looksLikeApiKey } from "@vortoone/client/lib/api-key-text";
+import { attachmentLink, sharesFiles as conversationSharesFiles } from "@vortoone/client/lib/channel-attachments";
 import { approvalCardItems, asOfNow, cardDeadline } from "@vortoone/client/lib/approval-card";
 import { artifactRefs } from "@vortoone/client/lib/artifacts";
 import { personalProxyOf } from "@vortoone/client/lib/personal-proxy";
@@ -256,6 +257,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { anchorShift, anchorsScroll, type RowResize } from "@/chat/anchor";
 import { tokenizeBody } from "@/chat/body";
+import { AttachmentConversationContext } from "@/chat/ChannelAttachmentRef";
 import { ChatMedia } from "@/chat/ChatMedia";
 import { ChatVoice } from "@/chat/ChatVoice";
 import { ClippedBody } from "@/chat/ClippedBody";
@@ -878,7 +880,12 @@ function ChannelView({
     personalCodex && !thread && org.role === "owner" && desktopPlatform() === "mac" && isLoopback(window.location.origin)
       ? dmAgent.id
       : undefined;
-  const canAttachFiles = !chrome?.locked && !teamChannel && (!personalCodex || Boolean(personalCodexAttachmentAgent));
+  // Team channels and DMs between people share files through the conversation: whoever can post here and holds
+  // "upload files" attaches; whoever reads it opens them (the server checks both). Local-only channels take text only.
+  const sharesFiles = conversationSharesFiles(channel.id) && !localOnly;
+  const canAttachFiles = !chrome?.locked && (sharesFiles
+    ? can(org, "upload_files") && channel.can?.post !== false
+    : !teamChannel && (!personalCodex || Boolean(personalCodexAttachmentAgent)));
   const readable = channel.canRead ?? (isMember || (!chrome && can(org, "administrator")));
   const members = useChannelMembers(org.id, channel.id, readable);
   const teamAssistant = !localOnly && teamChannel && org.teamChannels === true;
@@ -2217,7 +2224,10 @@ function ChannelView({
       ]);
       const upload = personalCodexAttachmentAgent
         ? api.agents.uploadPersonalCodexAttachment(org.id, personalCodexAttachmentAgent, file, chrome?.codexSessionId)
-        : api.artifacts.upload(org.id, file, { channelId: channel.id });
+        : sharesFiles
+          ? api.chat.uploadAttachment(org.id, channel.id, file)
+              .then((saved) => ({ id: saved.id, title: saved.filename, version: undefined as number | undefined }))
+          : api.artifacts.upload(org.id, file, { channelId: channel.id });
       void upload
         .then((saved) => {
           update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } });
@@ -2313,13 +2323,17 @@ function ChannelView({
     const submitted = editor.value;
     const submittedQuote = quote;
     const submittedFiles = new Set(files.map((file) => file.key));
-    const meta = localMeta(submittedQuote, submittedQuote ? dir.authorName(submittedQuote.author) : "", attached);
+    // Files sent in a team channel or a DM between people travel as links in the text (as the iPhone writes them).
+    const links = sharesFiles ? attached.map((file) => attachmentLink(file.id, file.title ?? file.id)).join("\n") : "";
+    const body = links ? (text ? `${text}\n\n${links}` : links) : text;
+    const meta = localMeta(submittedQuote, submittedQuote ? dir.authorName(submittedQuote.author) : "",
+      sharesFiles ? [] : attached);
     // From the thread panel or page: the reply makes it a "Responder" thread (out of the channel's timeline).
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
     // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
     reservingSend.current = true;
     const recipient = allowsChoice ? codexMention(text, channelAgents, channelPeople) : undefined;
-    send(recipient ? withCodexHandle(text, recipient) : text, thread ? thread.id : null, meta, {
+    send(recipient ? withCodexHandle(body, recipient) : body, thread ? thread.id : null, meta, {
       ...(scoped && recipient?.id === scoped.agentId && { codexOverride: scoped }),
       ...(opts?.interrupt && { steer: "now" }),
       ...(personRequest && { personRequests: [{
@@ -2740,6 +2754,7 @@ function ChannelView({
     <AgentPanelContext.Provider value={chrome?.panel ? outerPanel : openAgentPanel}>
       <MessageLookContext.Provider value={look}>
         <ChannelActionsContext.Provider value={actions}>
+          <AttachmentConversationContext.Provider value={sharesFiles ? channel.id : null}>
           <ChannelThreadsContext.Provider value={threadsView}>
             {/* A DM with an agent reads as one centered column; channels, threads and DMs between people
           are a left-aligned team chat. */}
@@ -3490,6 +3505,7 @@ function ChannelView({
               />
             )}
           </ChannelThreadsContext.Provider>
+          </AttachmentConversationContext.Provider>
         </ChannelActionsContext.Provider>
       </MessageLookContext.Provider>
     </AgentPanelContext.Provider>

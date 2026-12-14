@@ -1933,7 +1933,8 @@ class _UploadAttachmentBody(BaseModel):
 
 @router.post("/attachments/upload")
 async def upload_attachment(body: _UploadAttachmentBody, request: Request):
-    """上传照片或文件：携带 channelId 时写入按频道/DM 隔离的团队共享附件库（所有在册频道成员可用）；否则仅限所有者写入私有 Drive。"""
+    """上传照片或文件：携带 channelId 时交给主服务的频道附件接口（能在那里发言、持有「上传文件」才行，和电脑同一道门）；
+    否则写进上传者自己的云盘（主服务按人分流，手机桥上成员的云盘不开）。"""
     session = _authenticate(request)
     root = os.getcwd()
     org = _home_org_prefix(root)
@@ -1955,6 +1956,17 @@ async def upload_attachment(body: _UploadAttachmentBody, request: Request):
         if ".." in clean_channel or "/" in clean_channel or "\\" in clean_channel:
             return _error(400, "invalid_channel", "频道编号无效")
         cid = quote(clean_channel, safe="")
+        from src.workflow.members.channels import is_team_channel
+        from src.workflow.members.direct_messages import is_person_dm
+        if is_team_channel(clean_channel) or is_person_dm(clean_channel):
+            # 团队频道和成员私信：和电脑同一道门（能在那里发言、持有「上传文件」）
+            status, data = await _proxy_app(
+                request, session, "POST", f"{org}/channels/{cid}/attachments",
+                json_body={"filename": safe_name, "mimeType": safe_mime, "title": title,
+                           "dataBase64": body.dataBase64},
+                timeout=60.0)
+            return _forward_response(status, data)
+        # 和 agent 的私聊照旧：读得到这个对话就能传（只有本人和这个 agent 在里面）
         chk_status, _ = await _proxy_app(request, session, "GET", f"{org}/channels/{cid}/messages", params={"limit": 1})
         if chk_status >= 400:
             return _error(403, "channel_forbidden", "你无权向该频道上传附件")

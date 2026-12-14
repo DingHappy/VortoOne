@@ -1,3 +1,4 @@
+import { channelAttachmentId } from "@vortoone/client/lib/channel-attachments";
 import { splitChannelRefs } from "@vortoone/client/lib/channel-refs";
 import { loneIdRef, splitIdRefs } from "@vortoone/client/lib/id-refs";
 import { linkPill } from "@vortoone/client/lib/link-pills";
@@ -13,6 +14,7 @@ import {
 } from "@vortoone/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@vortoone/client/lib/message-links";
 import { type ReactNode, useMemo } from "react";
+import { ChannelAttachmentRef } from "@/chat/ChannelAttachmentRef";
 import { FileRef } from "@/chat/FileRef";
 import { LinkPill } from "@/chat/LinkPill";
 import { MessageRef } from "@/chat/MessageRef";
@@ -177,7 +179,11 @@ export function renderInline(
       const href = parts?.[2] ?? "";
       const label = parts?.[1] ?? "";
       const own = renderInline(label, k, mention, wiki, undefined, undefined, false);
-      if (COMPUTER_DOWNLOAD.test(href)) {
+      const attachment = channelAttachmentId(href);
+      if (attachment) {
+        // A file sent in this conversation (team channel or DM between people): its pill, opened through the conversation.
+        out.push(<ChannelAttachmentRef key={k} id={attachment} name={label} />);
+      } else if (COMPUTER_DOWNLOAD.test(href)) {
         out.push(<a key={k} href={href} download className="ac-link">{own}</a>);
       } else {
         out.push(SAFE_URL.test(href) ? link(href, k, own, pills && label === href) : tok);

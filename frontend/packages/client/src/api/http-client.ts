@@ -65,6 +65,7 @@ import type {
   CalendarRange,
   Channel,
   ChannelAgreement,
+  ChannelAttachment,
   ChannelBoard,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskResult,
@@ -1034,6 +1035,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     chat: {
       channels: async (orgId) => (await request<{ channels: Channel[] }>(`${org(orgId)}/channels`)).channels,
+      uploadAttachment: (orgId, channelId, file) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return files.upload<ChannelAttachment>(`${org(orgId)}/channels/${enc(channelId)}/attachments`, form);
+      },
+      attachmentUrl: (orgId, channelId, attachmentId) =>
+        `${base}${org(orgId)}/channels/${enc(channelId)}/attachments/${enc(attachmentId)}`,
       createChannel: (orgId, input) => request<Channel>(`${org(orgId)}/channels`, { json: input }),
       categories: async (orgId) =>
         (await request<{ categories: ChannelCategory[] }>(`${org(orgId)}/channel-categories`)).categories,
