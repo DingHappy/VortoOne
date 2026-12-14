@@ -7,7 +7,6 @@ import asyncio
 
 import pytest
 
-from src.agents.tools.team_mail import build_team_mail_tools
 from src.workflow.members.mailboxes import MAX_PERSONAL, MailboxError, Mailboxes
 from tests.unit.test_admin_team_mail import _group, _join, _member_task, _signed_in_again, _team_audit, _tools
 from tests.unit.test_member_agents import ORIGIN, home  # noqa: F401  (home 是夹具)
