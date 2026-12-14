@@ -533,3 +533,42 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertEqual(body["action"] as? String, "pause")
     }
 }
+
+extension MobileV2Tests {
+    func testAdminReadsGoToTheReadOnlyGatewayRoutesAndDecodeTheDesktopShapes() async throws {
+        let transport = StubTransport()
+        let api = MobileV2API(transport: transport)
+        let origin = "https://home.example.com"
+        let token = "v2m_test_token_12345678901234567890123456"
+
+        transport.responseData = Data("""
+        {"month":"2026-12","since":"2026-12-01","until":"2026-12-14","totalUsd":1.5,"plansOnly":false,"limitsOn":false,
+         "people":[{"userId":"owner-1","name":"老板","owner":true,"runs":2,"costUsd":1.0,"roleIds":[],"agents":[]},
+                   {"userId":"m_aaaaaaaaaaaa","name":"小王","owner":false,"runs":1,"costUsd":0.5,"roleIds":["admins"]}],
+         "live":[]}
+        """.utf8)
+        let usage = try await api.usagePeople(origin: origin, token: token, month: "2026-12")
+        var req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.httpMethod, "GET")
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/usage")
+        XCTAssertEqual(req.url?.query, "view=people&month=2026-12")
+        XCTAssertEqual(usage.totalUsd, 1.5)
+        XCTAssertEqual(usage.people.map(\.name), ["老板", "小王"])
+
+        transport.responseData = Data("""
+        {"rows":[{"id":"a1","at":"2026-12-14T03:00:00+00:00","runId":null,"channelId":null,"channel":null,
+                  "onBehalfOf":null,"approval":null,"secret":null,
+                  "actor":{"type":"person","id":"m_aaaaaaaaaaaa","name":"小王"},"action":"role.created",
+                  "target":{"type":"role","id":"r1"},"details":{"item":"space.manage_posts"},"outcome":"done"}],
+         "next":"a1","status":"ok"}
+        """.utf8)
+        let page = try await api.teamAudit(origin: origin, token: token, before: "a0")
+        req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.httpMethod, "GET")
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/audit")
+        XCTAssertEqual(req.url?.query, "before=a0")
+        XCTAssertEqual(page.rows.first?.actor.name, "小王")
+        XCTAssertEqual(page.rows.first?.action, "role.created")
+        XCTAssertEqual(page.next, "a1")
+    }
+}

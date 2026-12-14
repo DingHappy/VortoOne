@@ -1293,6 +1293,45 @@ public struct V2ApprovalsResponse: Codable, Equatable, Sendable {
     public let approvals: [V2Approval]
 }
 
+// MARK: - 管理员只读（ADR-039 第 4 步）：用量与团队审计，服务端按权限项判断
+
+/// 一个人这个月的用量（`GET /api/mobile/v2/usage?view=people`，与电脑上「用量」页同一份数据）。
+public struct V2UsagePerson: Codable, Equatable, Identifiable, Sendable {
+    public let userId: String
+    public let name: String?
+    public let owner: Bool
+    public let runs: Int
+    public let costUsd: Double
+    public var id: String { userId }
+}
+
+public struct V2UsagePeople: Codable, Equatable, Sendable {
+    public let month: String
+    public let totalUsd: Double
+    public let people: [V2UsagePerson]
+}
+
+/// 团队审计的一行（`GET /api/mobile/v2/audit`）。手机上只有管理动作：谁、做了什么、对什么、结果。
+public struct V2AuditRow: Codable, Equatable, Identifiable, Sendable {
+    public struct Party: Codable, Equatable, Sendable {
+        public let type: String
+        public let id: String?
+        public let name: String?
+    }
+
+    public let id: String
+    public let at: String
+    public let action: String
+    public let actor: Party
+    public let target: Party?
+    public let outcome: String?
+}
+
+public struct V2AuditPage: Codable, Equatable, Sendable {
+    public let rows: [V2AuditRow]
+    public let next: String?
+}
+
 public struct V2InvitationResponse: Codable, Equatable, Sendable {
     public let url: String?
     public let id: String?

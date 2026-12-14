@@ -129,6 +129,27 @@ final class WorkspaceStore: ObservableObject {
         (bootstrap?.me.role ?? activeWorkspace?.role) == .owner
     }
 
+    // MARK: 管理员只读（ADR-039 第 4 步）：只决定显不显示入口；看不看得到由服务端按权限项判断
+
+    var canViewUsage: Bool {
+        isOwner || bootstrap?.home.permissions.contains("view_usage") == true
+    }
+
+    var canViewAudit: Bool {
+        isOwner || bootstrap?.home.permissions.contains("view_audit") == true
+    }
+
+    /// 结果只交给调用的页面自己存，不放进 store：换空间、退出时不会留下上一个空间的数据。
+    func loadUsagePeople() async throws -> V2UsagePeople {
+        guard let ws = activeWorkspace, let token = activeToken else { throw URLError(.userAuthenticationRequired) }
+        return try await api.usagePeople(origin: ws.origin, token: token)
+    }
+
+    func loadTeamAudit(before: String? = nil) async throws -> V2AuditPage {
+        guard let ws = activeWorkspace, let token = activeToken else { throw URLError(.userAuthenticationRequired) }
+        return try await api.teamAudit(origin: ws.origin, token: token, before: before)
+    }
+
     var currentWorkspaceName: String {
         bootstrap?.home.name ?? activeWorkspace?.name ?? "VortoOne"
     }

@@ -891,6 +891,22 @@ public final class MobileV2API: Sendable {
         return resp.device
     }
 
+    // MARK: - 管理员只读（ADR-039 第 4 步）
+
+    /// 这个月每个人的用量。持有「看用量」的人看全部；没有的人服务端回 403。
+    public func usagePeople(origin: String, token: String, month: String? = nil) async throws -> V2UsagePeople {
+        var query = [URLQueryItem(name: "view", value: "people")]
+        if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await request(origin: origin, method: "GET", path: "/api/mobile/v2/usage", query: query, token: token)
+    }
+
+    /// 团队审计（管理动作）。`before` 是上一页的 `next`，翻下一页用。
+    public func teamAudit(origin: String, token: String, before: String? = nil) async throws -> V2AuditPage {
+        var query: [URLQueryItem] = []
+        if let before, !before.isEmpty { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await request(origin: origin, method: "GET", path: "/api/mobile/v2/audit", query: query, token: token)
+    }
+
     public func devices(origin: String, token: String) async throws -> [V2Device] {
         struct Resp: Decodable { let devices: [V2Device] }
         let resp: Resp = try await request(origin: origin, method: "GET", path: "/api/mobile/v2/devices", token: token)
