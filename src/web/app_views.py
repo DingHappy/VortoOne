@@ -1435,9 +1435,23 @@ def set_main_skills(root: str, wanted: List[str], *, referenced: Optional[List[s
     return skills(root)
 
 
-def _artifact(root: str, meta: Dict[str, Any], *, desktop_upload: bool = False) -> Dict[str, Any]:
+def member_drive(root: str, member_id: str, *, trash: bool = False):
+    """成员自己的云盘（ADR-039 第 6 步「上传文件」）：放在他的个人空间里，和所有者上传的私有库同一套格式。
+
+    个人空间的规矩一并适用：只认登记处的成员 id、不认符号链接；移出后保留 7 天再删，期间不重建。"""
+    from src.agents.tools.artifact_trash import ArtifactTrash
+    from src.agents.tools.artifacts import ArtifactStore
+    from src.workflow.members import personal_space
+    space = personal_space.space_root(root, member_id)
+    return (ArtifactTrash if trash else ArtifactStore)(space, desktop_uploads=True)
+
+
+def _artifact(root: str, meta: Dict[str, Any], *, desktop_upload: bool = False, uploads_of: str = "") -> Dict[str, Any]:
+    """uploads_of：成员自己云盘里的文件，作者是他，他能删（ADR-039 第 6 步）。"""
+    if uploads_of:
+        desktop_upload = True
     if desktop_upload:
-        author = {"type": "person", "id": owner_id(root)}
+        author = {"type": "person", "id": uploads_of or owner_id(root)}
         channel_id = None
     else:
         agent_id = main_agent_id(root)
@@ -1450,7 +1464,7 @@ def _artifact(root: str, meta: Dict[str, Any], *, desktop_upload: bool = False) 
            "channelId": channel_id, "threadId": None, "createdBy": author,
            "updatedBy": author, "createdAt": _iso(meta.get("created_at")), "updatedAt": _iso(meta.get("updated_at")),
            "canEdit": desktop_upload and kind in EDITABLE_ARTIFACT_KINDS,
-           "canDelete": owner_connection(), "canShare": False,
+           "canDelete": bool(uploads_of) or owner_connection(), "canShare": False,
            "untrusted": True, "audience": {"kind": "workspace"}}
     if not desktop_upload:
         row["sharing"] = {"mode": "conversation", "userIds": [], "roleIds": []}
@@ -1458,20 +1472,27 @@ def _artifact(root: str, meta: Dict[str, Any], *, desktop_upload: bool = False) 
 
 
 def trashed_artifact(root: str, meta: Dict[str, Any], deleted_at: datetime, purge_at: datetime, *,
-                     desktop_upload: bool = False) -> Dict[str, Any]:
-    return {**_artifact(root, meta, desktop_upload=desktop_upload),
+                     desktop_upload: bool = False, uploads_of: str = "") -> Dict[str, Any]:
+    return {**_artifact(root, meta, desktop_upload=desktop_upload, uploads_of=uploads_of),
             "deletedAt": deleted_at.isoformat(), "purgeAt": purge_at.isoformat()}
 
 
 def artifacts(root: str, *, query: str = "", kinds: Optional[Set[str]] = None,
-              include_uploads: bool = False) -> Dict[str, Any]:
+              include_uploads: bool = False, uploads_of: str = "") -> Dict[str, Any]:
+    """uploads_of：成员看自己的云盘，只有他自己上传的，没有所有者和 agent 的。"""
     from src.agents.tools.artifacts import ArtifactStore
-    supported = {"html", "file"} | EDITABLE_ARTIFACT_KINDS if include_uploads else {"html"}
+    supported = {"html", "file"} | EDITABLE_ARTIFACT_KINDS if include_uploads or uploads_of else {"html"}
     if kinds is not None and not (kinds & supported):
         return {"artifacts": [], "nextCursor": None, "counts": {}}
     needle = query.strip().lower()
-    rows = [_artifact(root, meta) for meta in ArtifactStore(root).list() if isinstance(meta, dict) and meta.get("id")]
-    if include_uploads:
+    if uploads_of:
+        rows = [_artifact(root, meta, uploads_of=uploads_of) for meta in member_drive(root, uploads_of).list()
+                if isinstance(meta, dict) and meta.get("id")]
+        rows.sort(key=lambda row: row["updatedAt"], reverse=True)
+    else:
+        rows = [_artifact(root, meta) for meta in ArtifactStore(root).list()
+                if isinstance(meta, dict) and meta.get("id")]
+    if include_uploads and not uploads_of:
         rows.extend(_artifact(root, meta, desktop_upload=True) for meta in ArtifactStore(root, desktop_uploads=True).list()
                     if isinstance(meta, dict) and meta.get("id"))
         rows.sort(key=lambda row: row["updatedAt"], reverse=True)
@@ -1490,8 +1511,8 @@ _UPLOADED_FILE_PREVIEW_BYTES = 32 * 1024
 
 
 def uploaded_file_detail(root: str, meta: Dict[str, Any], snapshot: Dict[str, Any],
-                         version: int, data: Optional[bytes]) -> Dict[str, Any]:
-    shown = _artifact(root, meta, desktop_upload=True)
+                         version: int, data: Optional[bytes], *, uploads_of: str = "") -> Dict[str, Any]:
+    shown = _artifact(root, meta, desktop_upload=True, uploads_of=uploads_of)
     versioned = snapshot["content_type"] in TEXT_CONTENT_TYPES
     content = {"kind": "file", "name": snapshot["name"], "contentType": snapshot["content_type"],
                "size": snapshot["bytes"], "sha256": snapshot["sha256"]}
@@ -1502,13 +1523,16 @@ def uploaded_file_detail(root: str, meta: Dict[str, Any], snapshot: Dict[str, An
 
 
 def artifact(root: str, artifact_id: str, version: Optional[int] = None, *,
-             include_uploads: bool = False) -> Optional[Dict[str, Any]]:
+             include_uploads: bool = False, uploads_of: str = "") -> Optional[Dict[str, Any]]:
+    """uploads_of：只在这个成员自己的云盘里找，找不到就是没有（不落到所有者和 agent 的库）。"""
     from src.agents.tools.artifacts import ArtifactStore
-    if include_uploads:
-        uploads = ArtifactStore(root, desktop_uploads=True)
+    if include_uploads or uploads_of:
+        uploads = member_drive(root, uploads_of) if uploads_of else ArtifactStore(root, desktop_uploads=True)
         meta = uploads.meta(artifact_id)
+        if meta is None and uploads_of:
+            return None
         if meta is not None:
-            shown = _artifact(root, meta, desktop_upload=True)
+            shown = _artifact(root, meta, desktop_upload=True, uploads_of=uploads_of)
             if shown["kind"] in EDITABLE_ARTIFACT_KINDS:
                 wanted = shown["version"] if version is None else version
                 if wanted not in {item["v"] for item in meta["versions"]}:
@@ -1530,7 +1554,7 @@ def artifact(root: str, artifact_id: str, version: Optional[int] = None, *,
                     data = uploads.uploaded_file(artifact_id, wanted, size, snapshot.get("sha256"))
                     if data is None:
                         return None
-                return uploaded_file_detail(root, meta, snapshot, wanted, data)
+                return uploaded_file_detail(root, meta, snapshot, wanted, data, uploads_of=uploads_of)
             if version is not None and version != shown["version"]:
                 return None
             html = uploads.html(artifact_id)
@@ -1555,33 +1579,37 @@ def _structured_artifact(shown: dict, content: dict, version: int) -> dict:
 
 
 def append_structured_artifact(root: str, artifact_id: str, base_version: int, content: dict,
-                               note: str | None, title: str | None) -> dict:
+                               note: str | None, title: str | None, *, uploads_of: str = "") -> dict:
     from src.agents.tools.artifacts import ArtifactStore
     from src.utils.home_maintenance import home_maintenance
 
     with home_maintenance(root):
-        meta = ArtifactStore(root, desktop_uploads=True).append_structured(artifact_id, base_version, content, note, title)
-    return _structured_artifact(_artifact(root, meta, desktop_upload=True), content, meta["version"])
+        store = member_drive(root, uploads_of) if uploads_of else ArtifactStore(root, desktop_uploads=True)
+        meta = store.append_structured(artifact_id, base_version, content, note, title)
+    return _structured_artifact(_artifact(root, meta, desktop_upload=True, uploads_of=uploads_of), content,
+                                meta["version"])
 
 
 def upload_artifact(root: str, title: str, content: str | FileUpload | dict, *,
-                    codex_dm_scope: str = "") -> Dict[str, Any]:
+                    codex_dm_scope: str = "", uploads_of: str = "") -> Dict[str, Any]:
     from src.agents.tools.artifacts import ArtifactStore
     from src.utils.home_maintenance import home_maintenance
     from src.utils.state_dir import ensure_state_gitignore
 
     with home_maintenance(root):
         ensure_state_gitignore(root)
-        store = ArtifactStore(root, desktop_uploads=True)
+        store = member_drive(root, uploads_of) if uploads_of else ArtifactStore(root, desktop_uploads=True)
         if isinstance(content, dict):
             meta = store.publish_structured(title, content)
-            return _structured_artifact(_artifact(root, meta, desktop_upload=True), content, meta["version"])
+            return _structured_artifact(_artifact(root, meta, desktop_upload=True, uploads_of=uploads_of), content,
+                                        meta["version"])
         if isinstance(content, FileUpload):
             options = {"codex_dm_scope": codex_dm_scope} if codex_dm_scope else {}
             meta = store.publish_file(title, content.name, content.content_type, content.data, **options)
-            return uploaded_file_detail(root, meta, meta, 1, content.data)
+            return uploaded_file_detail(root, meta, meta, 1, content.data, uploads_of=uploads_of)
         meta = store.publish_new(title, content)
-    return _artifact_content(_artifact(root, meta, desktop_upload=True), content, 1, versioned=False)
+    return _artifact_content(_artifact(root, meta, desktop_upload=True, uploads_of=uploads_of), content, 1,
+                             versioned=False)
 
 
 # ── 角色资料页 ────────────────────────────────────────────────────────────────

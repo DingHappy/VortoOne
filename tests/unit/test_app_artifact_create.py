@@ -7,6 +7,7 @@ from src.agents.tools.artifacts import ArtifactStore
 from src.utils.home_maintenance import home_maintenance
 from tests.unit.test_member_login import ORIGIN, TOKEN, _join
 from tests.unit.test_member_login import home  # noqa: F401
+from tests.unit.test_member_drive import lands_in_own_drive
 
 
 HTML = "<!doctype html>\n<h1>桌面制品</h1>"
@@ -44,7 +45,7 @@ def test_owner_creates_existing_drive_format_from_json(home):
     assert owner.get(f"/artifact/{artifact_id}/raw").status_code == 404
     member = _join(home)
     assert member.get(path).json()["artifacts"] == []
-    assert member.get(f"{path}/{artifact_id}").status_code == 403
+    assert member.get(f"{path}/{artifact_id}").status_code == 404     # 成员只在自己的云盘里找
 
 
 def test_creation_requires_authenticated_owner_with_write_proof(home, monkeypatch):
@@ -52,7 +53,8 @@ def test_creation_requires_authenticated_owner_with_write_proof(home, monkeypatc
     owner = home["owner"]
     member = _join(home)
     browser = TestClient(home["app"])
-    assert member.post(path, json=_payload()).status_code == 403
+    made = lands_in_own_drive(home, member.post(path, json=_payload()))   # 成员建的进他自己的云盘（第 6 步）
+    assert made["id"] not in [row["id"] for row in owner.get(path).json()["artifacts"]]
     assert browser.post(path, json=_payload()).status_code == 401
     assert browser.post("/api/auth/login", json={"token": TOKEN}).status_code == 200
     assert browser.post(path, json=_payload(), headers={"Origin": "https://other.example"}).status_code == 403

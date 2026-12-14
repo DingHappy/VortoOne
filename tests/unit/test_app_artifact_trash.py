@@ -86,15 +86,16 @@ def test_expiry_is_exact_and_reclaims_both_versions_on_next_trash_visit(home, mo
     assert response.status_code == 409 and response.json()["error"]["code"] == "artifact.purged"
 
 
-def test_member_always_sees_an_empty_trash_and_cannot_mutate_even_with_workspace_role(home):
+def test_member_never_sees_or_touches_the_owners_trash_even_with_workspace_role(home):
     owner, base = home["owner"], home["base"]
     member = _join(home, roleIds=[_group(home, "Desktop admins", ["configure", "upload_files"])])
     ArtifactStore(home["root"]).publish("Owner material", "<p>private</p>", "owner-note")
     assert owner.delete(f"{base}/artifacts/owner-note").status_code == 204
     assert member.get(f"{base}/artifacts-trash").json() == {"files": []}
-    assert member.post(f"{base}/artifacts/owner-note/restore", json={}).status_code == 403
-    assert member.delete(f"{base}/artifacts-trash/owner-note").status_code == 403
-    assert member.delete(f"{base}/artifacts/owner-note").status_code == 403
+    # 成员只有自己云盘的回收站（ADR-039 第 6 步），所有者的在那里找不到
+    assert member.post(f"{base}/artifacts/owner-note/restore", json={}).status_code == 404
+    assert member.delete(f"{base}/artifacts-trash/owner-note").status_code == 404
+    assert member.delete(f"{base}/artifacts/owner-note").status_code == 404
     guest = TestClient(home["app"])
     assert guest.get(f"{base}/artifacts-trash").status_code == 401
     foreign = "/api/app/organizations/other"
