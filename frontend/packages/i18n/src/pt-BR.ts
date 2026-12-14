@@ -13711,7 +13711,16 @@ export const ptBR = {
     useGroups: {
       title: "Trabalho de quem pode usá-la",
       lead: "Os agentes usam esta caixa só no trabalho iniciado pelo dono ou por membros dos cargos marcados. Cada leitura no trabalho de um membro fica na auditoria da equipe.",
+      personal: "Esta é sua caixa pessoal: os agentes a usam só no trabalho que você inicia, e só você a vê.",
     },
+    scope: {
+      label: "Para quem é",
+      team: "Equipe",
+      personal: "Só eu",
+      teamText: "Gerenciada pelo dono e por quem gerencia as caixas da equipe. Em seguida você escolhe o trabalho de quem pode usá-la.",
+      personalText: "Só você vê e gerencia. Os agentes a usam só no trabalho que você inicia; o dono e os administradores não a veem.",
+    },
+    personalChip: "Pessoal",
     status: { pending: "Conectando", active: "Ativo", needs_reconnect: "Precisa reconectar" },
     reconnect: "Reconectar",
     reconnectName: "Reconectar {{name}}",

@@ -98,7 +98,9 @@ export function ConnectorsSection({
   const admin = can(org, "manage_connectors");
   // Team mailboxes have their own permission (ADR-039): who holds only it adds mailboxes, not other connectors.
   const mailAdmin = can(org, "manage_mail");
-  const adds = admin || mailAdmin;
+  const mailProviders = useMailProviders(org.id);
+  // Everyone may connect a personal mailbox (ADR-039); team ones and other connectors need their permission.
+  const adds = admin || mailAdmin || mailProviders.data?.imap === true;
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
@@ -108,7 +110,6 @@ export function ConnectorsSection({
   const [removing, setRemoving] = useState<ConnectedItem | null>(null);
   const [renaming, setRenaming] = useState<ConnectedItem | null>(null);
   const toast = useToast();
-  const mailProviders = useMailProviders(org.id);
   const mailAccounts = useMailAccounts(org.id);
   const accounts = mailAccounts.data ?? [];
   const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);

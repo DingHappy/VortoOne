@@ -256,6 +256,12 @@ export function ImapStep({
   const [advanced, setAdvanced] = useState(false);
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<MailConnectError | null>(null);
+  // The server's own words when it isn't a connection problem (a fresh sign-in, no permission).
+  const [detail, setDetail] = useState<string | null>(null);
+  // Team or just me (ADR-039): who may only connect their own gets "just me"; an older server knows only team.
+  const teamOk = providers.data?.teamMailboxes;
+  const [picks, setPicks] = useState<"team" | "personal">("team");
+  const scope = teamOk === false ? "personal" : picks;
   useUnsavedInDialog(useEdited(true, [address, password, username, imapHost, imapPort, smtpHost, smtpPort]));
   const testing = useStepText(connectImap.isPending, [
     t("mail.testing.login"),
@@ -278,6 +284,7 @@ export function ImapStep({
     if (!isAddress(address) || !password.trim() || hostsMissing) return;
     connectImap.mutate(
       {
+        ...(teamOk === undefined ? {} : { scope }),
         preset,
         address: address.trim(),
         password: password.trim(),
@@ -296,7 +303,11 @@ export function ImapStep({
           toast.show(t("mail.connectedToast", { address: account.address }));
           onConnected(account);
         },
-        onError: (e) => setError(mailErrorOf(e)),
+        onError: (e) => {
+          const code = mailErrorOf(e);
+          setError(code);
+          setDetail(code === "unknown" ? errorText(t, e) : null);
+        },
       },
     );
   };
@@ -312,6 +323,23 @@ export function ImapStep({
       <Locked when={connectImap.isPending}>
         <DialogBody className="cflow__body">
           <p className="muted cflow__text">{t(`mail.imapText.${choice}`)}</p>
+          {teamOk === true && (
+            <Field label={t("mail.scope.label")} id="mail-scope">
+              <Segmented
+                size="sm"
+                label={t("mail.scope.label")}
+                value={scope}
+                onValueChange={(v) => setPicks(v)}
+                options={[
+                  { value: "team" as const, label: t("mail.scope.team") },
+                  { value: "personal" as const, label: t("mail.scope.personal") },
+                ]}
+              />
+            </Field>
+          )}
+          {teamOk !== undefined && (
+            <p className="small muted cflow__text">{t(scope === "team" ? "mail.scope.teamText" : "mail.scope.personalText")}</p>
+          )}
           {choice === "other" && (
             <Field label={t("mail.provider")} id="mail-preset">
               <Select
@@ -411,7 +439,8 @@ export function ImapStep({
           )}
           {error && (
             <Alert>
-              {t(error === "auth" && choice === "icloud" ? "mail.error.auth_icloud" : `mail.error.${error}`)}
+              {detail ??
+                t(error === "auth" && choice === "icloud" ? "mail.error.auth_icloud" : `mail.error.${error}`)}
             </Alert>
           )}
         </DialogBody>
@@ -811,6 +840,9 @@ function WhoStep({
               })}
             </section>
           )}
+          {account.scope === "personal" && (
+            <p className="small muted cflow__text">{t("mail.useGroups.personal")}</p>
+          )}
           <OwnerOnlyNote account={account} />
           {grant.isError && <Alert>{errorText(t, grant.error)}</Alert>}
         </DialogBody>
@@ -977,7 +1009,9 @@ export function MailRow({
       icon={<MailIcon choice={choice} />}
       name={mailChoiceName(t, choice)}
       chips={
-        account.status === "needs_reconnect" ? (
+        <>
+          {account.scope === "personal" && <Chip icon="lock">{t("mail.personalChip")}</Chip>}
+          {account.status === "needs_reconnect" ? (
           <Chip icon="alert" tone="waiting">
             {t("mail.status.needs_reconnect")}
           </Chip>
@@ -985,11 +1019,12 @@ export function MailRow({
           <Chip icon="waiting" tone="waiting">
             {t("mail.status.pending")}
           </Chip>
-        ) : (
-          <Chip icon="check" tone="done">
-            {t("mail.status.active")}
-          </Chip>
-        )
+          ) : (
+            <Chip icon="check" tone="done">
+              {t("mail.status.active")}
+            </Chip>
+          )}
+        </>
       }
       using={using}
       total={agents.length}

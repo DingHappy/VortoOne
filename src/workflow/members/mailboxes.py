@@ -6,6 +6,8 @@
 - 所有者自己发起的事（私聊、所有者派的活、所有者批准的例行工作）里，agent 拿得到被授权的团队邮箱；
   成员发起的事里，只拿得到使用名单（``useGroups``，身份组 id）里有他所在身份组的邮箱，每次读写一条团队审计。
   频道、Mission 里的一律不给；成员的例行工作也不给（见 agents/tools/team_mail.py）。
+- 个人邮箱（``scope: personal``，同日定）：谁都能接自己的，只有接的人看得到、管得了（所有者和管理员也不行），
+  只在他自己发起的事里用，读不进团队审计；成员被移出时一并删掉。
 - 授权码（客户端专用密码）只存在这台服务器上（0600），不回给界面、不进日志或工具结果。
 - 授权按 agent 的内部 id（专员 id）记；界面上的 agent id 由 web 层换算。
 """
@@ -24,7 +26,8 @@ from src.utils.state_dir import state_dir
 _FILE = "mailboxes.json"
 _LOCK = threading.RLock()
 MAX_ACCOUNTS, MAX_ALIASES, MAX_RULES, MAX_USE_GROUPS = 20, 20, 50, 50
-TEAM = "team"
+MAX_PERSONAL = 5                      # 每人最多接几个个人邮箱；团队邮箱另算 MAX_ACCOUNTS
+TEAM, PERSONAL = "team", "personal"
 _GROUP_ID = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 MAIL_USE_ITEM = "mail.use"           # 团队审计里「凭什么」那一栏：用的是邮箱的使用名单，不是管理权限
 # 这里有的动作；发信、回复、转发、删除、整理没有
@@ -178,17 +181,22 @@ class Mailboxes:
                 "imapHost": host.lower(), "imapPort": port, "preset": preset["id"] if preset else None,
                 "label": (label or "").strip() or address}
 
-    def add(self, connection: Dict[str, Any], owner_id: str) -> Dict[str, Any]:
+    def add(self, connection: Dict[str, Any], owner_id: str, scope: str = TEAM) -> Dict[str, Any]:
+        if scope not in (TEAM, PERSONAL):
+            raise MailboxError(400, "invalid", "邮箱要么是团队的，要么是个人的")
         with self._change() as state:
-            if len(state["accounts"]) >= MAX_ACCOUNTS:
-                raise MailboxError(409, "mail.too_many", f"最多接 {MAX_ACCOUNTS} 个邮箱")
+            same = [item for item in state["accounts"].values() if scope_of(item) == scope
+                    and (scope == TEAM or item.get("owner") == owner_id)]
+            limit = MAX_ACCOUNTS if scope == TEAM else MAX_PERSONAL
+            if len(same) >= limit:
+                raise MailboxError(409, "mail.too_many", f"最多接 {limit} 个{'团队' if scope == TEAM else '个人'}邮箱")
             if any(item["address"] == connection["address"] for item in state["accounts"].values()):
                 raise MailboxError(409, "mail.already_connected", "这个邮箱已经接过了")
             account_id = "mailbox-" + uuid.uuid4().hex[:16]
             state["accounts"][account_id] = {**connection, "id": account_id, "aliases": [], "defaultFrom": None,
                                              "offActions": [], "askActions": [], "createdAt": _now(),
                                              "owner": owner_id, "status": "active", "lastError": None,
-                                             "credentialRevision": 1, "scope": TEAM, "useGroups": []}
+                                             "credentialRevision": 1, "scope": scope, "useGroups": []}
             return dict(state["accounts"][account_id])
 
     def get(self, account_id: str) -> Dict[str, Any]:
@@ -237,6 +245,8 @@ class Mailboxes:
                     raise MailboxError(400, "invalid", "默认发件地址要是这个邮箱自己的地址或别名")
                 account["defaultFrom"] = None if sender == account["address"] else sender
             if "useGroups" in change:
+                if scope_of(account) != TEAM:
+                    raise MailboxError(400, "invalid", "个人邮箱只在接的人自己发起的事里用，没有使用名单")
                 groups = change["useGroups"]
                 if (not isinstance(groups, list) or len(groups) > MAX_USE_GROUPS
                         or any(not isinstance(item, str) or not _GROUP_ID.fullmatch(item) for item in groups)):
@@ -296,6 +306,28 @@ class Mailboxes:
             for grants in state["grants"].values():
                 grants.pop(staff_id, None)
 
+    def forget_person(self, person_id: str) -> int:
+        """成员被移出：他的个人邮箱（含授权码）和给 agent 的授权一并删掉。他接的团队邮箱是团队的，留着。"""
+        with self._change() as state:
+            gone = [account_id for account_id, item in state["accounts"].items()
+                    if scope_of(item) == PERSONAL and item.get("owner") == person_id]
+            for account_id in gone:
+                state["accounts"].pop(account_id)
+                state["grants"].pop(account_id, None)
+        return len(gone)
+
+
+def scope_of(account: Dict[str, Any]) -> str:
+    """旧登记没有 scope：那时只有所有者接的团队邮箱。"""
+    return PERSONAL if account.get("scope") == PERSONAL else TEAM
+
+
+def manages(account: Dict[str, Any], person_id: str, *, manages_team: bool) -> bool:
+    """这个人管不管得了这个邮箱：团队邮箱看「管理团队邮箱」；个人邮箱只有接的人自己。"""
+    if scope_of(account) == PERSONAL:
+        return bool(person_id) and account.get("owner") == person_id
+    return manages_team
+
 
 def use_groups(account: Dict[str, Any]) -> List[str]:
     """这个团队邮箱的使用名单：哪些身份组发起的事里能用。旧登记没有这一项，就是空（只有所有者）。"""
@@ -305,7 +337,7 @@ def use_groups(account: Dict[str, Any]) -> List[str]:
 
 def usable_by(account: Dict[str, Any], groups) -> bool:
     """成员（按他现在持有的身份组，含「所有人」）发起的事里能不能用这个邮箱。"""
-    return account.get("scope", TEAM) == TEAM and bool(set(use_groups(account)) & set(groups))
+    return scope_of(account) == TEAM and bool(set(use_groups(account)) & set(groups))
 
 
 def record_member_use(root: str, *, member_id: str, staff_id: str, account_id: str, action: str,

@@ -1,13 +1,15 @@
 """界面「邮箱」：团队 IMAP 邮箱（见 workflow/members/mailboxes.py，主人 2026-11-24 定，2026-12-14 改为可以管理）。
 
-所有者和持有「管理团队邮箱」的人能接、改、断开邮箱、给 agent 授权、定谁能用（谁有权限由路由判断）；
-别的成员看到的是空列表。授权码从不回给界面。Gmail / Outlook（Composio）这里没有，如实拒绝。"""
+所有者和持有「管理团队邮箱」的人能接、改、断开团队邮箱、给 agent 授权、定谁能用（谁有权限由路由判断）；
+个人邮箱谁都能接自己的，只有接的人看得到、管得了。授权码从不回给界面。
+Gmail / Outlook（Composio）这里没有，如实拒绝。"""
 from __future__ import annotations
 
 from typing import Any, Dict, List
 
 from src.web import app_views as views
-from src.workflow.members.mailboxes import MailboxError, Mailboxes, default_policy, use_groups
+from src.workflow.members.mailboxes import (TEAM, MailboxError, Mailboxes, default_policy, manages, scope_of,
+                                            use_groups)
 
 
 def _login(account: Dict[str, Any]):
@@ -21,25 +23,31 @@ def view(root: str, account: Dict[str, Any], grants: Dict[str, Any], *, manage: 
             "label": account["label"], "status": account["status"], "lastError": account["lastError"],
             "preset": account["preset"], "createdAt": account["createdAt"], "offActions": account["offActions"],
             "askActions": account["askActions"], "aliases": account["aliases"], "defaultFrom": account["defaultFrom"],
-            "ownerUserId": account["owner"], "scope": account.get("scope", "team"),
+            "ownerUserId": account["owner"], "scope": scope_of(account),
             "useGroups": use_groups(account), "manage": manage,
             "agents": [{"agentId": views.member_agent_id(root, staff_id), "level": grant["level"], "canDelete": False}
                        for staff_id, grant in sorted(grants.items())]}
 
 
-def accounts(root: str) -> List[Dict[str, Any]]:
-    """管团队邮箱的人看到的列表（路由已经核对过他管得了）。"""
+def visible(root: str, person_id: str, *, manages_team: bool) -> List[Dict[str, Any]]:
+    """这个人看得到的邮箱：管团队邮箱的看团队邮箱，加上他自己的个人邮箱。别人的个人邮箱谁都看不到。"""
+    return [account for account in Mailboxes(root).accounts()
+            if manages(account, person_id, manages_team=manages_team)]
+
+
+def accounts(root: str, person_id: str, *, manages_team: bool) -> List[Dict[str, Any]]:
     store = Mailboxes(root)
-    return [view(root, account, store.agents_on(account["id"])) for account in store.accounts()]
+    return [view(root, account, store.agents_on(account["id"]))
+            for account in visible(root, person_id, manages_team=manages_team)]
 
 
-def connect(root: str, data: Dict[str, Any], connected_by: str = "") -> Dict[str, Any]:
-    """先登录一次（打开收件箱）再存：连不上不留记录。connected_by 记是谁接的（所有者不填）。"""
+def connect(root: str, data: Dict[str, Any], connected_by: str, scope: str = TEAM) -> Dict[str, Any]:
+    """先登录一次（打开收件箱）再存：连不上不留记录。connected_by 是接的人（所有者是所有者的 id）。"""
     from src.plugins.mail import verify
     store = Mailboxes(root)
     connection = store.connection(data)
     verify(_login(connection))
-    account = store.add(connection, connected_by or views.owner_id(root))
+    account = store.add(connection, connected_by, scope)
     return view(root, account, {})
 
 
@@ -77,11 +85,11 @@ def suggested_addresses(root: str, account_id: str) -> List[str]:
     return [address for address in sent_addresses(_login(account)) if address not in account["aliases"]]
 
 
-def agent_mailboxes(root: str, staff_id: str) -> List[Dict[str, Any]]:
-    store = Mailboxes(root)
-    grants = store.grants_of(staff_id)
+def agent_mailboxes(root: str, staff_id: str, person_id: str, *, manages_team: bool) -> List[Dict[str, Any]]:
+    grants = Mailboxes(root).grants_of(staff_id)
     return [{"accountId": account["id"], "level": grants.get(account["id"], {}).get("level", "none"), "canDelete": False,
-             "policy": grants.get(account["id"], {}).get("policy", default_policy())} for account in store.accounts()]
+             "policy": grants.get(account["id"], {}).get("policy", default_policy())}
+            for account in visible(root, person_id, manages_team=manages_team)]
 
 
 def set_agent(root: str, staff_id: str, account_id: str, body: Dict[str, Any]) -> Dict[str, Any]:

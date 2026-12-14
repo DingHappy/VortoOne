@@ -3,6 +3,8 @@
 - 所有者自己发起的事：被授权的团队邮箱都给（和原来一样）。
 - 成员发起的事：只给使用名单里有他所在身份组的邮箱；每次用之前按他现在的身份组再核对一次，
   每次搜索、读信、看文件夹写一条团队审计（只记编号）。成员的例行工作不给。
+- 个人邮箱：只在接它的人自己发起的事里给（所有者的个人邮箱只在所有者发起的事里），别人的哪怕授权给了
+  同一个 agent 也不给；读个人邮箱不写团队审计。
 - 频道、Mission 里的一律不给。
 
 按所有者给这个 agent 的授权（workflow/members/mailboxes.py）：read 能搜索、读信、看文件夹；read_write 另外能往
@@ -40,14 +42,19 @@ def _starter(task):
 
 
 def build_team_mail_tools(root, task, staff_id: str) -> list:
-    from src.workflow.members.mailboxes import MailboxError, Mailboxes, record_member_use, usable_by
+    from src.utils.ids import workspace_owner_id
+    from src.workflow.members.mailboxes import (PERSONAL, MailboxError, Mailboxes, record_member_use, scope_of,
+                                                usable_by)
     from src.workflow.members.registry import MemberRegistry
 
     allowed, who = _starter(task)
     if not allowed:
         return []
+    starter = who.id if who is not None else workspace_owner_id(root)
 
     def usable(account) -> bool:
+        if scope_of(account) == PERSONAL:
+            return account.get("owner") == starter
         return who is None or usable_by(account, MemberRegistry(root).member_groups(who.id))
 
     try:
@@ -87,9 +94,12 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         return account, grant["policy"], login, folder
 
     def audited(account: dict, action: str, message=None) -> None:
-        """成员发起的事里每用一次写一条团队审计；写不进去就不给结果（审计是放开给成员的前提）。"""
-        if who is not None and not record_member_use(root, member_id=who.id, staff_id=staff_id,
-                                                     account_id=account["id"], action=action, message=message):
+        """成员发起的事里每用一次团队邮箱写一条团队审计；写不进去就不给结果（审计是放开给成员的前提）。
+        个人邮箱是他自己的，不记。"""
+        if who is None or scope_of(account) == PERSONAL:
+            return
+        if not record_member_use(root, member_id=who.id, staff_id=staff_id, account_id=account["id"],
+                                 action=action, message=message):
             raise ValueError("团队审计写不进去，这次没有读邮箱")
 
     def failed(account: dict, error: Exception) -> str:

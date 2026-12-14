@@ -13890,7 +13890,16 @@ export const en = {
     useGroups: {
       title: "Whose work may use it",
       lead: "Agents use this mailbox only in work started by the owner or by members of the roles you tick. Each read in a member's work is in the team audit.",
+      personal: "This is your personal mailbox: agents use it only in work you start, and only you see it.",
     },
+    scope: {
+      label: "Who it's for",
+      team: "Team",
+      personal: "Just me",
+      teamText: "Managed by the owner and who manages team mailboxes. You choose next whose work may use it.",
+      personalText: "Only you see and manage it. Agents use it only in work you start; the owner and admins don't see it.",
+    },
+    personalChip: "Personal",
     status: { pending: "Connecting", active: "Active", needs_reconnect: "Needs reconnecting" },
     reconnect: "Reconnect",
     reconnectName: "Reconnect {{name}}",

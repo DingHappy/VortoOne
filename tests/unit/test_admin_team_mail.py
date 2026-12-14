@@ -78,12 +78,12 @@ def test_who_manages_team_mailboxes(home, people, who, manages):
     assert len(listed.json()["accounts"]) == (1 if manages else 0)                      # 不管的人拿到空列表
     if manages:
         assert listed.json()["accounts"][0]["manage"] is True and SECRET not in listed.text
-    assert client.get(f"{home['base']}/mail/providers").json()["imap"] is manages
+    assert client.get(f"{home['base']}/mail/providers").json()["teamMailboxes"] is manages
     account = listed.json()["accounts"][0]["id"] if manages else Mailboxes(home["root"]).accounts()[0]["id"]
     renamed = client.patch(f"{home['base']}/mail/accounts/{account}", json={"label": "客服"})
     assert renamed.status_code == (200 if manages else 403)
     agent_mail = client.get(f"{home['base']}/agents/{home['agent']['id']}/mail")
-    assert agent_mail.status_code == (200 if manages else 403)
+    assert [row["accountId"] for row in agent_mail.json()["mailboxes"]] == ([account] if manages else [])
 
 
 def test_connecting_changing_the_password_and_disconnecting_need_a_fresh_sign_in(home, people):

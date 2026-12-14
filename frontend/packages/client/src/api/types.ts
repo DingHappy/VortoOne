@@ -7886,6 +7886,8 @@ export interface MailProviders {
   composio: boolean;
   /** iCloud and any other mailbox (IMAP/SMTP). */
   imap: boolean;
+  /** Whether the viewer may connect team mailboxes; everyone may connect a personal one (ADR-039). Older servers omit it. */
+  teamMailboxes?: boolean;
   presets: MailPreset[];
 }
 
@@ -7954,6 +7956,8 @@ export interface MailAccountUpdate {
 }
 
 export interface MailImapInput {
+  /** `personal`: only who connects it sees it, and agents use it only in work they start. Default `team`. */
+  scope?: "team" | "personal";
   preset: string;
   address: string;
   password: string;

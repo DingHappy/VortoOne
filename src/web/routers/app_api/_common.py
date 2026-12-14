@@ -209,7 +209,9 @@ def _admin(item: str, action: str) -> type:
 
             async def audited(request: Request) -> Response:
                 response = await handler(request)
-                if request.method != "GET" and 200 <= response.status_code < 300:
+                # 接口可以声明这次动的不是团队的东西（如成员自己的个人邮箱），就不进团队审计
+                if (request.method != "GET" and 200 <= response.status_code < 300
+                        and not getattr(request.state, "not_admin_action", False)):
                     await asyncio.to_thread(_record_admin_action, request, item, action, route)
                 return response
 
