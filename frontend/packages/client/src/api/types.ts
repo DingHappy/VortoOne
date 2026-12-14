@@ -429,9 +429,10 @@ export interface HandoverCounts {
 
 /** What removing a person with a successor did: per kind, what the successor couldn't see, and what failed. */
 export interface HandoverResult {
-  handed: HandoverCounts;
+  /** `drive`: how many Drive files moved, present when the remover ticked it. */
+  handed: HandoverCounts & { drive?: number };
   skipped: number;
-  failed: (keyof HandoverCounts)[];
+  failed: (keyof HandoverCounts | "drive")[];
 }
 
 export interface RemovalPreview {
@@ -439,6 +440,8 @@ export interface RemovalPreview {
   heir: { userId: string; name: string } | null;
   /** With a successor: what goes to them, and how many items they can't see and so stay as they are. */
   handover?: HandoverCounts & { skipped: number };
+  /** Files in their Drive now: deleted with their space after 7 days, or moved to the successor's when ticked. */
+  driveFiles?: number;
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
   /** Agents that think with a plan they signed in (or on their computer): they lose it. */

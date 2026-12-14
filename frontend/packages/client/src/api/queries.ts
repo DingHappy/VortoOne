@@ -625,8 +625,8 @@ export function useRemoveMember(orgId: string) {
   const qc = useQueryClient();
   const via = useCardVia();
   return useMutation({
-    mutationFn: ({ userId, heir }: { userId: string; heir?: string }) =>
-      api.orgs.removeMember(orgId, userId, via, heir),
+    mutationFn: ({ userId, heir, drive }: { userId: string; heir?: string; drive?: boolean }) =>
+      api.orgs.removeMember(orgId, userId, via, heir, drive),
     onMutate: async ({ userId }) => {
       await qc.cancelQueries({ queryKey: keys.people(orgId) });
       const before = qc.getQueryData<Person[]>(keys.people(orgId));

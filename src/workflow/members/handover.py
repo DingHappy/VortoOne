@@ -1,7 +1,8 @@
 """离职交接（docs/DEPARTURE_HANDOVER.md）：移出一个成员前，把他手上团队的事交给一个接手人。
 
 交的是团队的事：他设的 Mission、看板上派给他还没完成的卡、他建的例行工作、别人找他还没处理的请求、他建的频道。
-私人的（个人邮箱、私人助理、人和人之间的私聊、云盘）不在这里。
+云盘只在移出的人勾选时才交（主人 2026-12-14 定，默认不勾）：他云盘里现有的文件整份搬进接手人的云盘。
+私人的（个人邮箱、私人助理、人和人之间的私聊）不在这里。
 
 接手人看不到的不交：Mission、卡、请求都要接手人读得到它所在的频道，否则照移出的老规矩处理（请求随他删掉，
 Mission 与卡留着原样）。例行工作交过去一律先停下，接手人核对后再打开；接手人是所有者时照旧走「创建者已离开」的
@@ -10,6 +11,8 @@ Mission 与卡留着原样）。例行工作交过去一律先停下，接手人
 from __future__ import annotations
 
 import json
+import os
+from contextlib import ExitStack
 from typing import Any, Dict, Iterable, List, Tuple
 
 from src.agents.principal import MEMBER, OWNER, Principal
@@ -134,14 +137,68 @@ def _gather(channels, leaver: str, heir: Principal) -> Dict[str, Any]:
     }
 
 
+def _drive_of(root: str, person: Principal | str):
+    """一个人的云盘：所有者是家里的私有上传库，成员是他个人空间里那份（web/app_views.member_drive 同一处）。"""
+    from src.agents.tools.artifacts import ArtifactStore
+    from src.workflow.members import personal_space
+    if isinstance(person, Principal) and person.is_owner:
+        return ArtifactStore(root, desktop_uploads=True)
+    member_id = person.id if isinstance(person, Principal) else person
+    return ArtifactStore(personal_space.space_root(root, member_id), desktop_uploads=True)
+
+
+def _drive_entries(store) -> List[Any]:
+    """云盘里现有的文件：每个是一个目录，名字是合法的 id、里面有 meta.json；暂存目录、锁文件和链接都不算。"""
+    if not store.root.is_dir() or store.root.is_symlink():
+        return []
+    return [entry for entry in sorted(store.root.iterdir())
+            if store._safe_id(entry.name) == entry.name and entry.is_dir() and not entry.is_symlink()
+            and (entry / "meta.json").is_file() and not (entry / "meta.json").is_symlink()]
+
+
+def drive_files(root: str, leaver: str) -> int:
+    """他云盘里现有几个文件（回收站里的不算）。读不到就当没有。"""
+    try:
+        return len(_drive_entries(_drive_of(root, leaver)))
+    except (OSError, ValueError):
+        return 0
+
+
+def _hand_over_drive(root: str, leaver: str, heir: Principal) -> Tuple[int, bool]:
+    """把他云盘里现有的文件整份搬进接手人的云盘，返回 (搬了几个, 有没有没搬成的)。
+
+    两边的库都锁上（按路径排序，免得两次交接互相等）再一个个目录改名；接手人那边已有同名的不覆盖。
+    回收站不搬：和他的个人空间一起，7 天后删。"""
+    source, target = _drive_of(root, leaver), _drive_of(root, heir)
+    if source.root.resolve() == target.root.resolve():
+        raise ValueError("接手人的云盘就是他自己的")
+    moved, missed = 0, False
+    with ExitStack() as locks:
+        for store in sorted((source, target), key=lambda item: str(item.root)):
+            locks.enter_context(store._mutation())
+        os.chmod(target.root, 0o700)
+        for entry in _drive_entries(source):
+            destination = target.root / entry.name
+            if destination.exists() or destination.is_symlink():
+                missed = True
+                continue
+            try:
+                os.rename(entry, destination)
+                moved += 1
+            except OSError:
+                missed = True
+    return moved, missed
+
+
 def preview(channels, leaver: str, heir: Principal) -> Dict[str, int]:
     """交给这个接手人会交多少：每类几件，以及接手人看不到、所以不交的有几件。"""
     found = _gather(channels, leaver, heir)
     return {**{kind: len(found[kind]) for kind in KINDS}, "skipped": found["skipped"]}
 
 
-def hand_over(channels, actor: Principal, leaver: str, heir: Principal) -> Dict[str, Any]:
-    """交接，返回每类交了几件；某一类没交成（存储读写失败）记进 failed，其余照交，已交的不回滚。"""
+def hand_over(channels, actor: Principal, leaver: str, heir: Principal, *, drive: bool = False) -> Dict[str, Any]:
+    """交接，返回每类交了几件；某一类没交成（存储读写失败）记进 failed，其余照交，已交的不回滚。
+    ``drive``：移出的人勾了「把云盘交给接手人」。"""
     from src.workflow.board.store import Board, BoardError, NotFound
     from src.workflow.staff.routines import Routines
 
@@ -151,6 +208,8 @@ def hand_over(channels, actor: Principal, leaver: str, heir: Principal) -> Dict[
     found = _gather(channels, leaver, heir)
     heir_key = _key(heir)
     done: Dict[str, int] = {kind: 0 for kind in KINDS}
+    if drive:
+        done["drive"] = 0
     failed: List[str] = []
 
     try:
@@ -195,6 +254,14 @@ def hand_over(channels, actor: Principal, leaver: str, heir: Principal) -> Dict[
             done["channels"] = channels.registry.hand_over_channels(leaver, heir_key)
         except (OSError, ValueError, Missing):
             failed.append("channels")
+
+    if drive:
+        try:
+            done["drive"], missed = _hand_over_drive(root, leaver, heir)
+            if missed:
+                failed.append("drive")
+        except (OSError, ValueError):
+            failed.append("drive")
 
     if done["requests"]:
         from src.workflow.members import inbox_events

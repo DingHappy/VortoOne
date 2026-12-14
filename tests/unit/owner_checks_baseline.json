@@ -937,6 +937,9 @@
  "src/workflow/members/handover.py::_card_visible": {
   "is_owner": 1
  },
+ "src/workflow/members/handover.py::_drive_of": {
+  "is_owner": 1
+ },
  "src/workflow/members/handover.py::_key": {
   "is_owner": 1
  },

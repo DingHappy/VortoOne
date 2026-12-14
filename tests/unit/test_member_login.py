@@ -619,7 +619,8 @@ def test_a_removed_member_is_out_at_once(home):
     preview = owner.get(path + "/removal")
     assert preview.status_code == 200
     assert preview.headers["cache-control"] == "no-store"
-    assert preview.json() == {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": 0}
+    assert preview.json() == {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": 0,
+                              "driveFiles": 0}
     assert home["owner"].get(path + "/removal").json() == preview.json()
     assert browser.get("/api/app/me").json()["organizations"][0]["id"] == home["org"]
     assert home["owner"].delete(path).status_code == 204

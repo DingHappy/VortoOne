@@ -1802,16 +1802,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return {
           heir: heir ? { userId: heir.userId, name: heir.name } : null,
           ...(heir ? { handover: { missions: 1, cards: 2, routines: 1, requests: 1, channels: 0, skipped: 1 } } : {}),
+          driveFiles: 3,
           agents: state.agents.filter((a) => a.ownerUserId === userId).map((a) => ({ id: a.id, name: a.name })),
           losePlan: state.removalLosesPlan?.[userId] ?? [],
           computers: [],
           routines: 0,
         };
       },
-      removeMember: async (orgId, userId, via, heir) => {
+      removeMember: async (orgId, userId, via, heir, drive) => {
         log("orgs.removeMember", orgId, userId);
         if (via) log("via", via);
-        if (heir) log("heir", heir);
+        if (heir) log("heir", heir, drive ? "with drive" : "");
         state.members = state.members.filter((m) => m.userId !== userId);
         for (const a of state.agents) if (a.ownerUserId === userId) a.ownerUserId = state.me?.user.id ?? null;
       },

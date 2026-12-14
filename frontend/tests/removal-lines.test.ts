@@ -52,3 +52,17 @@ test("a successor with nothing to take over is told so", () => {
     "members.remove.messages",
   ]);
 });
+
+test("their Drive moves only when ticked with a successor; otherwise it is kept 7 days, then deleted", () => {
+  const heir = { userId: "m_bo", name: "Bo" };
+  const none = { missions: 0, cards: 0, routines: 0, requests: 0, channels: 0, skipped: 0 };
+  const p: RemovalPreview = { ...base, routines: 0, driveFiles: 3 };
+  const drive = (q: RemovalPreview, who: Partial<typeof WHO> & { drive?: boolean }) =>
+    keys(removalLines(t, q, { ...WHO, ...who })).filter((key) => key.includes(".drive"));
+  assert.deepEqual(drive(p, {}), ["members.remove.handover.driveKept"]);
+  assert.deepEqual(drive({ ...p, heir, handover: none }, {}), ["members.remove.handover.driveKept"]);
+  assert.deepEqual(drive({ ...p, heir, handover: none }, { drive: true }), ["members.remove.handover.driveMoved"]);
+  assert.deepEqual(drive(p, { drive: true }), ["members.remove.handover.driveKept"]); // no successor: nothing moves
+  assert.deepEqual(drive(p, { mine: true }), []); // leaving: not shown
+  assert.deepEqual(drive({ ...p, driveFiles: 0 }, {}), []);
+});

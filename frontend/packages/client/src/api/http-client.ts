@@ -687,10 +687,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       removal: (orgId, userId, heir) =>
         request<RemovalPreview>(`${org(orgId)}/members/${enc(userId)}/removal`, { query: heir ? { heir } : {} }),
-      removeMember: (orgId, userId, via, heir) =>
+      removeMember: (orgId, userId, via, heir, drive) =>
         request<{ handover?: HandoverResult } | void>(`${org(orgId)}/members/${enc(userId)}`, {
           method: "DELETE",
-          query: { ...(via ? { via } : {}), ...(heir ? { heir } : {}) },
+          query: { ...(via ? { via } : {}), ...(heir ? { heir } : {}), ...(heir && drive ? { drive: "true" } : {}) },
         }),
       passwordLink: (orgId, userId) =>
         request<{ url: string; expiresAt: string }>(`${org(orgId)}/members/${enc(userId)}/password-link`, {

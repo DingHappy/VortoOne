@@ -1,7 +1,7 @@
 import { type Person, usePeople, useRemovalPreview, useRemoveMember } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { removalLines } from "@vortoone/client/lib/removal";
-import { Alert, Avatar, Button, Dialog, DialogBody, DialogFooter, Select } from "@vortoone/ui";
+import { Alert, Avatar, Button, Checkbox, Dialog, DialogBody, DialogFooter, Select } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -28,16 +28,22 @@ export function RemoveMemberDialog({
   const remove = useRemoveMember(org.id);
   const mine = person?.userId === me.user.id;
   const [heir, setHeir] = useState(NO_HEIR);
-  useEffect(() => setHeir(NO_HEIR), [person?.userId]);
+  // Their Drive goes to the successor only when ticked; unticked by default (docs/DEPARTURE_HANDOVER.md).
+  const [drive, setDrive] = useState(false);
+  useEffect(() => {
+    setHeir(NO_HEIR);
+    setDrive(false);
+  }, [person?.userId]);
   const people = usePeople(org.id);
   const heirs = (people.data ?? []).filter((p) => p.userId !== person?.userId);
   const preview = useRemovalPreview(org.id, person?.userId ?? null, mine ? "" : heir);
   const name = person?.name ?? "";
   const p = preview.data;
-  const lines = p ? removalLines(t, p, { name, org: org.name, mine, meId: me.user.id }) : [];
+  const handsDrive = !mine && heir !== NO_HEIR && drive;
+  const lines = p ? removalLines(t, p, { name, org: org.name, mine, meId: me.user.id, drive: handsDrive }) : [];
   const confirm = () => {
     if (!person) return;
-    remove.mutate({ userId: person.userId, heir: mine ? undefined : heir || undefined }, {
+    remove.mutate({ userId: person.userId, heir: mine ? undefined : heir || undefined, drive: handsDrive }, {
       onSuccess: (result) => {
         onClose();
         if (result && result.handover && result.handover.failed.length > 0)
@@ -93,6 +99,14 @@ export function RemoveMemberDialog({
               ]}
             />
             <p className="members-remove__help">{t("members.remove.handover.help")}</p>
+            {heir !== NO_HEIR && (p?.driveFiles ?? 0) > 0 && (
+              <span className="members-remove__drive">
+                <Checkbox id="members-remove-drive" checked={drive} onCheckedChange={(on) => setDrive(on === true)} />
+                <label htmlFor="members-remove-drive">
+                  {t("members.remove.handover.drive", { count: p?.driveFiles ?? 0 })}
+                </label>
+              </span>
+            )}
           </div>
         )}
         {preview.isLoading && <LoadingList count={3} />}
