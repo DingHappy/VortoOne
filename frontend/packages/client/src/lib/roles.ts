@@ -387,6 +387,7 @@ export const SUMMARY_ORDER: readonly RolePermission[] = [
   "manage_agents",
   "control_computers",
   "control_browsers",
+  "server_browser",
   "manage_connectors",
   "manage_credentials",
   "manage_members",

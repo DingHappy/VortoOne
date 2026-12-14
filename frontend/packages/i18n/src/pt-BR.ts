@@ -490,6 +490,11 @@ export const ptBR = {
       desc: "O navegador dos agentes pelos quais responde e os pedidos de login feitos à pessoa.",
       short: "usar o navegador dos próprios agentes",
     },
+    server_browser: {
+      title: "Deixar agentes navegarem pelo servidor",
+      desc: "Nas tarefas que essa pessoa inicia, os agentes podem ler páginas públicas pelo servidor. Cliques que mudam algo continuam pedindo aprovação.",
+      short: "navegar pelo servidor",
+    },
     manage_connectors: {
       title: "Conectar apps",
       desc: "GitHub, Gmail, Linear… para o workspace inteiro.",

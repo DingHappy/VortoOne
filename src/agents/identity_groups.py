@@ -32,6 +32,7 @@ _ITEMS: Dict[str, bool] = {
     "roles.talk": True, "roles.dispatch": True, "roles.create_own": True, "roles.manage_routines": False,
     "roles.approve": False, "roles.manage_all": False, "roles.set_auto_approval": False,
     "roles.act_for_members": False, "roles.view_all": False,
+    "roles.use_server_browser": False,     # 他发起的事里 agent 能在服务器本机看网页（ADR-039 第 5 步 C3）
     "computers.connect_own": True, "computers.manage_connections": False, "computers.manage_credentials": False,
     "material.edit": True, "material.upload": True, "material.review_memory": False,
     "space.invite": False, "space.view_usage": False, "space.view_audit": False, "space.edit_settings": False,

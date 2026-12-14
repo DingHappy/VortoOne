@@ -1222,10 +1222,10 @@ async def watch_paired_role_desktop(socket: WebSocket, org_id: str, agent_id: st
 async def agent_browser(org_id: str, agent_id: str, request: Request):
     from src.agents.tools.server_browser import server_browser_enabled
     on = agent_id != views.main_agent_id(_pkg()._root(org_id)) and await asyncio.to_thread(server_browser_enabled)
-    # 开着时：在服务器本机用浏览器，只在所有者发起的事里、点击输入每步确认；任何公开网站（受限站点除外）
+    # 开着时：在服务器本机用浏览器，只在所有者和有权限的人发起的事里、点击输入每步确认；任何公开网站（受限站点除外）
     return await _screen_status(org_id, agent_id, request, "browser", {
         "allowedDomains": None, "available": on, "reason": None if on else "no_machine",
-        "detail": "在服务器上用无头浏览器：只在所有者发起的事里，点击和输入每步都要确认" if on else None,
+        "detail": "在服务器上用无头浏览器：只在所有者和有「让 agent 在服务器上看网页」权限的人发起的事里，点击和输入每步都要确认" if on else None,
         "machine": None,
     })
 

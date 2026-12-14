@@ -400,6 +400,17 @@ class MemberRegistry:
         except Missing:
             return "none"
 
+    def member_has(self, member_id: str, permission: str) -> bool:
+        """在册成员现在有没有这个权限项。不在册、登记读不出来都按没有；权限项写错是代码错误，照常抛。"""
+        if permission not in rules.PERMISSIONS:
+            raise ValueError(f"没有这个权限项：{permission!r}")
+        try:
+            state = self.snapshot()
+            held = self._member(state, str(member_id)).get("groups") or []
+        except (Missing, Damaged, OSError):
+            return False
+        return rules.has(permission, held, self._posts(state))
+
     def member_act_level_on(self, agent_id: str, member_id: str, *, required_permission: Optional[str] = None,
                             requires_shared_plan: bool = False) -> str:
         """在同一份快照核对成员、所需的权限项和对智能体的办事级别。不在册的抛 Missing。"""

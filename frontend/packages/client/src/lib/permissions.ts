@@ -22,6 +22,7 @@ export type RolePermission =
   | "own_computers"
   | "control_browsers"
   | "control_computers"
+  | "server_browser"
   | "manage_connectors"
   | "manage_credentials"
   | "edit_wiki"
