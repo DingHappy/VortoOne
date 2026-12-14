@@ -6,6 +6,7 @@ import { Button, Card } from "@vortoone/ui";
 import { Trans, useTranslation } from "react-i18next";
 import { StorageMeter } from "@/components/Limits";
 import { ErrorState, LoadingCards } from "@/components/Loading";
+import { OffsiteBackupCard } from "@/components/OffsiteBackup";
 import { useOrg } from "@/components/org-context";
 import { useRevealsFiles } from "@/components/ThisMac";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
@@ -44,30 +45,33 @@ export function StorageSection() {
   const cloud = edition === "cloud";
   const usage = config && !metered ? storageUsageLine(t, i18n.language, config) : null;
   return (
-    // The page's title names the card: a title of its own would say it twice.
-    <Card aria-label={t("storage.title")}>
-      <StorageMeter />
-      {storage.isError ? (
-        <ErrorState error={storage.error} onRetry={() => void storage.refetch()} />
-      ) : (
-        (storage.isLoading || (storage.data && !config)) && <LoadingCards count={1} />
-      )}
-      {config && (
-        <div className="stack-4" style={{ gap: 4 }}>
-          <strong>{t(cloud ? "storage.vortoone" : "storage.server")}</strong>
-          <p className="small muted">
-            {cloud ? t("storage.vortooneText") : <PlatformLine platform={config.platform} />}
-          </p>
-          {usage && <p className="small muted">{usage}</p>}
-          {!cloud && reveals && config.platform.folder && (
-            <div className="row">
-              <Button size="sm" variant="ghost" onClick={() => void thisMac.revealFiles().catch(() => {})}>
-                {t("storage.showFolder")}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-    </Card>
+    <>
+      {/* The page's title names the card: a title of its own would say it twice. */}
+      <Card aria-label={t("storage.title")}>
+        <StorageMeter />
+        {storage.isError ? (
+          <ErrorState error={storage.error} onRetry={() => void storage.refetch()} />
+        ) : (
+          (storage.isLoading || (storage.data && !config)) && <LoadingCards count={1} />
+        )}
+        {config && (
+          <div className="stack-4" style={{ gap: 4 }}>
+            <strong>{t(cloud ? "storage.vortoone" : "storage.server")}</strong>
+            <p className="small muted">
+              {cloud ? t("storage.vortooneText") : <PlatformLine platform={config.platform} />}
+            </p>
+            {usage && <p className="small muted">{usage}</p>}
+            {!cloud && reveals && config.platform.folder && (
+              <div className="row">
+                <Button size="sm" variant="ghost" onClick={() => void thisMac.revealFiles().catch(() => {})}>
+                  {t("storage.showFolder")}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+      <OffsiteBackupCard />
+    </>
   );
 }

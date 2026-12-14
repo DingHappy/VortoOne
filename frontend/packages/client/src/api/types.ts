@@ -4370,6 +4370,39 @@ export interface StorageConfig {
   usage?: StorageUsage;
 }
 
+/** One run of the off-site backup or of its weekly check, as last recorded. */
+export interface OffsiteRun {
+  ok: boolean;
+  at: string;
+  /** When it last worked; null if it never has. */
+  lastOk: string | null;
+  /** Failures in a row (0 after one that worked). */
+  failures: number;
+  error: string | null;
+}
+
+/**
+ * The server's encrypted off-site backup (docs/OFFSITE_BACKUP.md), for the owner only: read here, set in the server's
+ * environment file. Off until the store and the owner's public key are set there; `paused` when switched off with
+ * the settings kept; `incomplete` with `problem` when something is missing or wrong.
+ */
+export interface OffsiteBackup {
+  state: "off" | "incomplete" | "on";
+  paused: boolean;
+  problem: string;
+  /** Copies kept in the store. */
+  keep: number;
+  /** The server's local hour after which the day's backup runs. */
+  hour: number;
+  store: { endpoint: string; bucket: string; prefix: string };
+  backup: (OffsiteRun & { bytes: number | null }) | null;
+  /** The weekly check that the newest copy in the store is the one uploaded. */
+  drill: (OffsiteRun & { copies: number | null }) | null;
+  running: boolean;
+  /** When the owner was last reminded to run the full drill with the private key. */
+  fullDrillRemindedAt: string | null;
+}
+
 export interface StorageMigration {
   status: "running" | "failed" | "done";
   copied: number;

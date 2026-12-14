@@ -143,6 +143,7 @@ import type {
   DirectMessage,
   DmRead,
   DmTarget,
+  OffsiteBackup,
   OpenedDm,
   EmailChange,
   EndpointCheck,
@@ -1831,6 +1832,8 @@ export interface ApiClient {
   };
   storage: {
     get(orgId: string): Promise<StorageConfig>;
+    /** The server's off-site backup (owner only; read here, set on the server). */
+    offsite(orgId: string): Promise<OffsiteBackup>;
   };
   invites: {
     /**
