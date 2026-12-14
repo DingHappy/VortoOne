@@ -30,7 +30,7 @@ ADMINS = "admins"                # 内置身份组的 id
 _ITEMS: Dict[str, bool] = {
     "chat.speak": True, "chat.create_channel": True, "chat.mention_everyone": False, "chat.manage_channels": False,
     "roles.talk": True, "roles.dispatch": True, "roles.create_own": True, "roles.manage_routines": False,
-    "roles.approve": False, "roles.manage_all": False, "roles.set_auto_approval": False,
+    "roles.approve": False, "roles.manage_all": False,
     "roles.act_for_members": False, "roles.view_all": False,
     "roles.use_server_browser": False,     # 他发起的事里 agent 能在服务器本机看网页（ADR-039 第 5 步 C3）
     "computers.connect_own": True, "computers.manage_connections": False, "computers.manage_credentials": False,
@@ -42,7 +42,11 @@ _ITEMS: Dict[str, bool] = {
 PERMISSIONS: FrozenSet[str] = frozenset(_ITEMS) | {ADMIN}
 EVERYONE_DEFAULT: FrozenSet[str] = frozenset(item for item, default in _ITEMS.items() if default)
 # 只有所有者能做，任何身份组都给不了：不在 PERMISSIONS 里，判定时只看是不是所有者
-OWNER_ONLY: FrozenSet[str] = frozenset({"owners.manage", "space.delete", "space.transfer", "space.move"})
+OWNER_ONLY: FrozenSet[str] = frozenset({"owners.manage", "space.delete", "space.transfer", "space.move",
+                                        # 成员放行：让成员发起的事免确认写入、执行（ADR-039 第 6 步定为所有者专属）
+                                        "roles.set_auto_approval"})
+# 曾经是权限项、后来收回的：读旧的身份组记录时丢掉，免得整份登记因为一个旧名字读不出来
+RETIRED: FrozenSet[str] = frozenset({"roles.set_auto_approval"})
 
 # 人对角色电脑的权限是一条阶梯，每个身份组选一级，高一级包含低一级；多个身份组取最高
 COMPUTER_LEVELS = ("none", "own_browser", "own_computer", "all_browsers", "all_computers")

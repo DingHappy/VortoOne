@@ -139,7 +139,7 @@ def _look(value: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
 
 
 def _post(group_id: str, record: Mapping[str, Any]) -> Post:
-    return Post(group_id, frozenset(str(item) for item in record.get("items") or []),
+    return Post(group_id, frozenset(str(item) for item in record.get("items") or []) - rules.RETIRED,
                 str(record.get("computer") or "none"), str(record.get("act") or "none"))
 
 

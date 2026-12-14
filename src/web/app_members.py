@@ -126,10 +126,7 @@ def permission_keys(root: str, actor: Principal) -> List[str]:
 # 能授予、但服务端还没有任何接口按它放行的权限项（ADR-039 第 0 步盘点，docs/MULTI_ADMIN_INVENTORY.md）。
 # 界面把它们标成「尚未生效」。哪个接口改成用 may() 问它了，就从这里删掉——tests/unit/test_owner_checks_ratchet.py
 # 会拦下「用 may() 问了、这里还没删」的情况。
-NOT_ENFORCED: frozenset = frozenset({
-    "roles.view_all", "roles.set_auto_approval",
-    "material.upload", "space.manage_billing",
-})
+NOT_ENFORCED: frozenset = frozenset({"material.upload", "space.manage_billing"})
 # 只在一部分接口里生效：修改空间设置管得了名字、时区、开关、Logo、存储、反馈和 Wiki 管理，
 # 背景信息、个人 / 团队模式和向频道共享背景仍只有所有者能改（ADR-039 第 2 步 1c）；管理例行工作管得了成员建的例行工作，
 # 所有者自己的例行工作、批准提议和接手仍只有所有者能做（第 2 步 5a）。
@@ -861,9 +858,10 @@ def _own_assistant(root: str, actor: Principal, which: str) -> List[Dict[str, An
         return []
 
 
-def member_overview(root: str, actor: Principal) -> Dict[str, Any]:
+def member_overview(root: str, actor: Principal, *, sees_all: bool = False) -> Dict[str, Any]:
     return {"name": views.overview(root)["name"], "role": "member", "people": len(members(root)),
-            "agents": len(member_agents(root, actor)), "budgetUsedPercent": 0, "approvalsWaitingForMe": 0,
+            "agents": len(views.agents(root) if sees_all else member_agents(root, actor)), "budgetUsedPercent": 0,
+            "approvalsWaitingForMe": 0,
             "proposalsWaitingForMe": 0}
 
 
@@ -921,9 +919,19 @@ def _agent_line_keys(root: str, agents: List[Dict[str, Any]]) -> Dict[str, str]:
     return {agent["id"]: "main" if agent["id"] == main_id else f"staff:{agent['handle']}" for agent in agents}
 
 
-def directory_agents(root: str, actor: Principal) -> List[Dict[str, Any]]:
-    """从既有可见名册投影团队图；两端都已经可见才返回汇报连线。"""
-    agents = views.agents(root) if actor.is_owner else member_agents(root, actor)
+def directory_agents(root: str, actor: Principal, *, sees_all: bool = False) -> List[Dict[str, Any]]:
+    """从既有可见名册投影团队图；两端都已经可见才返回汇报连线。
+
+    ``sees_all``：成员持有「看到所有 agent」（``roles.view_all``，ADR-039 第 6 步）时，团队页上的名册和所有者的一样，
+    包括个人 agent 和别人的私人助理。他本来用不了的那些照旧不能对话、看不到详情——只是名册，不是授权。
+    只有团队页这样传；agent 列表、详情、角色卡、私聊列表仍按受众。"""
+    if actor.is_owner:
+        agents = views.agents(root)
+    elif sees_all:
+        usable = {agent["id"]: agent for agent in member_agents(root, actor)}
+        agents = [usable.get(agent["id"]) or _listed_only(agent) for agent in views.agents(root)]
+    else:
+        agents = member_agents(root, actor)
     if not views.owner_connection():
         return agents
     try:
@@ -969,10 +977,17 @@ def set_agent_lines(root: str, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
                           for agent, old in previous.items()]}
 
 
-def team_directory(root: str, actor: Principal, *, activity: bool, main_running: bool) -> Dict[str, Any]:
-    """团队页沿用人员和可见 agent 名册，只投影团队列表需要的字段。"""
-    agents = directory_agents(root, actor)
-    running = views.running_staff(root, None if actor.is_owner else actor.id) if activity else set()
+def _listed_only(agent: Dict[str, Any]) -> Dict[str, Any]:
+    """只在名册上露面的 agent：名字、岗位、归谁、外观；不能对话、不给详情。"""
+    return {**{key: value for key, value in agent.items() if key != "audience"}, "canTalk": False,
+            "seesDetails": False}
+
+
+def team_directory(root: str, actor: Principal, *, activity: bool, main_running: bool,
+                   sees_all: bool = False) -> Dict[str, Any]:
+    """团队页沿用人员和可见 agent 名册，只投影团队列表需要的字段。``sees_all`` 见 ``directory_agents``。"""
+    agents = directory_agents(root, actor, sees_all=sees_all)
+    running = views.running_staff(root, None if actor.is_owner or sees_all else actor.id) if activity else set()
     main = views.main_agent_id(root)
     return {
         "agents": [

@@ -753,7 +753,9 @@ async def calendar_list(org_id: str, request: Request, start: Optional[str] = Qu
     return await _calendar_call(org_id, request, lambda calendar, actor: app_calendar.listing(
         calendar, actor, *date_range(start, to),
         timezone if timezone is not None else app_calendar.workspace_timezone(calendar.root),
-        civil_dates=timezone is not None), listing=True)
+        civil_dates=timezone is not None,
+        member_routines=actor.is_member and _member_may(request, calendar.root, actor, "roles.manage_routines")),
+        listing=True)
 
 
 @router.post(_CALENDAR + "/events", status_code=201, member=member_auth.ALLOW)

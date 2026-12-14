@@ -555,7 +555,8 @@ async def overview(org_id: str, request: Request):
         return _error(403, "forbidden", _NOT_MEMBER)
     if who.is_owner:
         return views.overview(root)
-    return await _members_call(lambda: app_members.member_overview(root, who))
+    sees_all = _member_may(request, root, who, "roles.view_all")
+    return await _members_call(lambda: app_members.member_overview(root, who, sees_all=sees_all))
 
 
 @router.get(_ORG + "/settings", member=member_auth.ALLOW)
