@@ -618,8 +618,17 @@ export interface ApiClient {
     /** What removing them (or leaving) does; refused as the removal would be. */
     /** What removing them does; with `heir`, what goes to that successor (docs/DEPARTURE_HANDOVER.md). */
     removal(orgId: string, userId: string, heir?: string): Promise<RemovalPreview>;
-    /** Removes them; with `heir`, first hands their team work to that successor and says how it went. */
-    removeMember(orgId: string, userId: string, via?: string, heir?: string): Promise<{ handover?: HandoverResult } | void>;
+    /**
+     * Removes them; with `heir`, first hands their team work to that successor and says how it went, and with
+     * `drive` their Drive files too.
+     */
+    removeMember(
+      orgId: string,
+      userId: string,
+      via?: string,
+      heir?: string,
+      drive?: boolean,
+    ): Promise<{ handover?: HandoverResult } | void>;
     /**
      * A one-time new-password link for a member, on a server that sends no email (owners only, ADR 0158): it works
      * once, for an hour, and ends the earlier one. Refused (403) for oneself, the server's owner and someone in a

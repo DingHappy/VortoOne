@@ -352,7 +352,10 @@ def removal_preview(root: str, actor: Principal, member_id: str, heir: str = "")
         routines = sum(1 for item in Routines(root).created_by(member_id) if item["enabled"])
     except (OSError, ValueError):
         routines = 0
-    result: Dict[str, Any] = {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": routines}
+    from src.workflow.members.handover import drive_files
+    # 云盘里现有几个文件：不交给接手人就随个人空间 7 天后删，交就整份搬过去（移出的人勾选，默认不勾）
+    result: Dict[str, Any] = {"heir": None, "agents": [], "losePlan": [], "computers": [], "routines": routines,
+                              "driveFiles": drive_files(root, member_id)}
     if heir:
         from src.workflow.members import handover
         channels, who, name = _heir(root, member_id, heir)
@@ -361,12 +364,15 @@ def removal_preview(root: str, actor: Principal, member_id: str, heir: str = "")
     return result
 
 
-def remove_member(root: str, actor: Principal, member_id: str, heir: str = "") -> Optional[Dict[str, Any]]:
+def remove_member(root: str, actor: Principal, member_id: str, heir: str = "",
+                  drive: bool = False) -> Optional[Dict[str, Any]]:
     """移出空间，账号和登录一并作废。先删登记：登记里没有他，他的会话就已经不算成员了。
 
     给了接手人（docs/DEPARTURE_HANDOVER.md）：先核对能移出他，再把团队的事交给接手人，再移出；返回交接的结果。
-    自己退出不能指定接手人。"""
+    ``drive``：把他云盘里现有的文件也交给接手人，要有接手人。自己退出不能指定接手人。"""
     handed: Optional[Dict[str, Any]] = None
+    if drive and not heir:
+        raise ValueError("交云盘要先选接手人")
     if heir:
         from src.gateway.audit import append_audit
         from src.workflow.members import handover
@@ -375,7 +381,7 @@ def remove_member(root: str, actor: Principal, member_id: str, heir: str = "") -
         if not MemberRegistry(root).manages(actor, member_id):
             raise Refused("不能移除这个成员")
         channels, who, _ = _heir(root, member_id, heir)
-        handed = handover.hand_over(channels, actor, member_id, who)
+        handed = handover.hand_over(channels, actor, member_id, who, drive=drive)
         append_audit(root, {"category": "member", "operation": "离职交接", "operation_kind": "execute",
                             "decision": "allowed", "decision_source": "user", "actor": actor.id,
                             "member": member_id, "heir": heir, "result": handover.describe(handed)})

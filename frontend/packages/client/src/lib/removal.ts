@@ -11,7 +11,7 @@ import { joinNames } from "./format";
 export function removalLines(
   t: TFunction,
   p: RemovalPreview,
-  who: { name: string; org: string; mine: boolean; meId: string },
+  who: { name: string; org: string; mine: boolean; meId: string; drive?: boolean },
 ): string[] {
   const { name, mine } = who;
   const names = (list: { name: string }[]) =>
@@ -33,6 +33,12 @@ export function removalLines(
     // With a successor their routines are counted with what goes to them; without one they only pause.
     !p.handover && p.routines > 0 && t(`members.remove.routines${own}`, { count: p.routines, name }),
     ...(p.handover && p.heir ? handoverLines(t, p.handover, name, p.heir.name) : []),
+    // Their Drive: moved to the successor when ticked, otherwise deleted with their space after 7 days.
+    !mine &&
+      (p.driveFiles ?? 0) > 0 &&
+      (who.drive && p.heir
+        ? t("members.remove.handover.driveMoved", { count: p.driveFiles, name, heir: p.heir.name })
+        : t("members.remove.handover.driveKept", { count: p.driveFiles, name })),
     mine ? t("members.remove.messagesMine") : t("members.remove.messages", { name }),
   ];
   return lines.filter((l): l is string => typeof l === "string");

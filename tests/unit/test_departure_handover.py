@@ -14,8 +14,10 @@ from tests.unit.test_person_mentions import _post
 from tests.unit.test_team_channels import _create
 
 
-def _remove(home, member_id, heir=None):
+def _remove(home, member_id, heir=None, *, drive=False):
     params = {"heir": heir} if heir else {}
+    if drive:
+        params["drive"] = "true"
     return home["owner"].delete(f"{home['base']}/members/{member_id}", params=params)
 
 
@@ -196,3 +198,88 @@ def test_handing_over_rechecks_who_may_remove_him(home):
         app_members.remove_member(home["root"], Principal(MEMBER, bo.member_id, home["root"]), ana.member_id,
                                   bo.member_id)
     assert _assignee(home, card)["id"] == ana.member_id
+
+
+# ── 云盘（主人 2026-12-14 定：移出的人可勾选交给接手人，默认不勾） ──────────────────────────────────────
+
+def _upload(client, home, name="plan.md", body=b"# plan\n"):
+    made = client.post(f"{home['base']}/artifacts/files", files={"file": (name, body, "text/markdown")})
+    assert made.status_code == 201, made.text
+    return made.json()["id"]
+
+
+def _drive_ids(client, home):
+    answer = client.get(f"{home['base']}/artifacts")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    rows = body["artifacts"] if isinstance(body, dict) else body
+    return {row["id"] for row in rows}
+
+
+def test_the_drive_goes_to_the_heir_only_when_ticked(home):
+    ana, bo = _join(home), _join(home, "bo@example.com", "小波")
+    first, second = _upload(ana, home), _upload(ana, home, "notes.md")
+    assert _upload(bo, home, "bo.md") in _drive_ids(bo, home)
+    preview = _preview(home, ana.member_id, bo.member_id)
+    assert preview["driveFiles"] == 2 and "drive" not in preview["handover"]
+
+    gone = _remove(home, ana.member_id, bo.member_id, drive=True)
+    assert gone.status_code == 200, gone.text
+    assert gone.json()["handover"]["handed"]["drive"] == 2 and gone.json()["handover"]["failed"] == []
+    mine = _drive_ids(bo, home)
+    assert {first, second} <= mine and len(mine) == 3            # 他自己原有的还在
+    assert bo.get(f"{home['base']}/artifacts/{first}").status_code == 200
+    assert first not in _drive_ids(home["owner"], home)          # 进的是接手人的云盘，不是所有者的
+
+
+def test_without_the_tick_the_drive_stays_private_and_goes_with_the_space(home):
+    ana, bo = _join(home), _join(home, "bo@example.com", "小波")
+    made = _upload(ana, home)
+    gone = _remove(home, ana.member_id, bo.member_id)
+    assert gone.status_code == 200 and "drive" not in gone.json()["handover"]["handed"]
+    assert made not in _drive_ids(bo, home) and made not in _drive_ids(home["owner"], home)
+
+
+def test_the_owner_as_heir_gets_the_drive_in_the_owners_own(home):
+    ana = _join(home)
+    made = _upload(ana, home)
+    gone = _remove(home, ana.member_id, _owner_id(home), drive=True)
+    assert gone.status_code == 200, gone.text
+    assert made in _drive_ids(home["owner"], home)
+
+
+def test_handing_the_drive_needs_an_heir(home):
+    ana = _join(home)
+    _upload(ana, home)
+    answer = _remove(home, ana.member_id, drive=True)
+    assert answer.status_code == 400
+    assert any(row["userId"] == ana.member_id
+               for row in home["owner"].get(f"{home['base']}/members").json()["members"])
+
+
+def test_moving_the_drive_never_overwrites_and_skips_what_is_not_a_file(home, tmp_path):
+    """同 id 的文件接手人那边已有：不覆盖，报没搬成；暂存目录、链接不当文件搬。"""
+    import shutil
+
+    from src.web import app_views as views
+
+    ana, bo = _join(home), _join(home, "bo@example.com", "小波")
+    clash, plain = _upload(ana, home), _upload(ana, home, "notes.md")
+    source = views.member_drive(home["root"], ana.member_id).root
+    target = views.member_drive(home["root"], bo.member_id).root
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source / clash, target / clash)                    # 接手人那边已有同 id 的
+    (target / clash / "upload.bin").write_bytes(b"bo's own")
+    (source / ".upload-half").mkdir()                                   # 上传到一半的暂存目录
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "meta.json").write_text("{}")
+    (source / "linked").symlink_to(outside, target_is_directory=True)   # 指到别处的链接
+
+    gone = _remove(home, ana.member_id, bo.member_id, drive=True)
+    assert gone.status_code == 200, gone.text
+    result = gone.json()["handover"]
+    assert result["handed"]["drive"] == 1 and result["failed"] == ["drive"]
+    assert (target / clash / "upload.bin").read_bytes() == b"bo's own"
+    assert (target / plain).is_dir()
+    assert not (target / ".upload-half").exists() and not (target / "linked").exists()

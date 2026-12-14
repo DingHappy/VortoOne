@@ -7082,7 +7082,7 @@
       "handover": {
         "label": "交给谁接手",
         "none": "不交接，直接移出",
-        "help": "他设的 Mission、派给他的卡、他建的例行工作、找他的请求和他建的频道。个人邮箱、私人助理、私聊和云盘是私人的，不交。",
+        "help": "他设的 Mission、派给他的卡、他建的例行工作、找他的请求和他建的频道。个人邮箱、私人助理和私聊是私人的，不交；云盘要选了接手人、再勾选才交。",
         "missions_one": "{{name}} 设的 {{count}} 个 Mission 交给 {{heir}}。",
         "missions_other": "{{name}} 设的 {{count}} 个 Mission 交给 {{heir}}。",
         "cards_one": "派给 {{name}} 的 {{count}} 张未完成的卡交给 {{heir}}。",
@@ -7096,6 +7096,12 @@
         "skipped_one": "{{heir}} 看不到的 {{count}} 件保持原样。",
         "skipped_other": "{{heir}} 看不到的 {{count}} 件保持原样。",
         "nothing": "{{name}} 手上没有要交给 {{heir}} 的事。",
+        "drive_one": "把他云盘里的 {{count}} 个文件也交给这个人（放进对方的云盘）",
+        "drive_other": "把他云盘里的 {{count}} 个文件也交给这个人（放进对方的云盘）",
+        "driveMoved_one": "{{name}} 云盘里的 {{count}} 个文件搬进 {{heir}} 的云盘。",
+        "driveMoved_other": "{{name}} 云盘里的 {{count}} 个文件搬进 {{heir}} 的云盘。",
+        "driveKept_one": "{{name}} 云盘里的 {{count}} 个文件保留 7 天后删除，期间谁也看不到。",
+        "driveKept_other": "{{name}} 云盘里的 {{count}} 个文件保留 7 天后删除，期间谁也看不到。",
         "failed": "{{name}} 手上有一部分事没交接成，保持原样。"
       },
       "messages": "{{name}} 的消息会保留在原处。",
