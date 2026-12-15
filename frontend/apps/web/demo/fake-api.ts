@@ -65,6 +65,7 @@ import type {
   MySuggestion,
   NewAgentSetup,
   OffsiteBackup,
+  CredentialEncryption,
   OrgRole,
   OrgRoleActLevel,
   OrgSettings,
@@ -387,6 +388,8 @@ export interface FakeState {
   storageUsage?: StorageUsage;
   /** The server's off-site backup (`storage.offsite`); unset = off. */
   offsiteBackup?: OffsiteBackup;
+  /** Stored credential encryption (`storage.secrets`); unset = on, the key in the keychain. Set aside clears it. */
+  credentialEncryption?: CredentialEncryption;
   /** What `orgs.previewInvitation` answers per token (an invitation link's page); else "valid" is an email one. */
   previews?: Record<string, InvitationPreview>;
   /** Thrown by `orgs.previewInvitation`, one per call, before it answers (no answer from the server…). */
@@ -4276,6 +4279,14 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       () => state.storagePlatform,
       () => state.storageUsage,
       () => state.offsiteBackup,
+      {
+        get current() {
+          return state.credentialEncryption;
+        },
+        set current(value) {
+          state.credentialEncryption = value;
+        },
+      },
     ),
     artifacts,
     ...createMockPlanning(ctx, (method, ...args) => state.calls.push({ method, args })),

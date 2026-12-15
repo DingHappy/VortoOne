@@ -91,8 +91,9 @@ def _prepare_secrets(root: str) -> None:
         return
     from src.scheduling import notices
     notices.record_notice(root, "🔴 凭据加密出了问题：" + (state.get("problem") or state["state"])
-                          + "。模型密钥等凭据现在读不出来；把原来的 master.key 放回去（见 docs/CREDENTIAL_ENCRYPTION.md）"
-                          "后重启服务。", source="ops:secrets")
+                          + "。模型密钥、邮箱授权码等凭据现在读不出来，也没有被覆盖。找得回原来的主密钥，就放回去后重启服务；"
+                          "找不回来，在 Desktop「设置 → 存储」里把读不出来的凭据挪开后重新填（服务器上也可以运行 "
+                          "vortoone-runtime secrets-reset）。见 docs/CREDENTIAL_ENCRYPTION.md。", source="ops:secrets")
 
 
 @asynccontextmanager

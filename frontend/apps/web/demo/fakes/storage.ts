@@ -4,14 +4,31 @@
  * `platform` (its disk, no folder, unless a test says otherwise), and what the workspace's files take is `usage`
  * (none yet, no disk told, unless a test says otherwise).
  */
-import type { ApiClient, OffsiteBackup, StorageConfig, StoragePlatform, StorageUsage } from "@vortoone/client";
+import type {
+  ApiClient,
+  CredentialEncryption,
+  OffsiteBackup,
+  StorageConfig,
+  StoragePlatform,
+  StorageUsage,
+} from "@vortoone/client";
 import { clone } from "./context";
 
 export function createMockStorage(
   platform: () => StoragePlatform | undefined = () => undefined,
   usage: () => StorageUsage | undefined = () => undefined,
   offsite: () => OffsiteBackup | undefined = () => undefined,
+  secrets: { current?: CredentialEncryption } = {},
 ): ApiClient["storage"] {
+  // Credential encryption: on, with the key in the system keychain, unless a test says otherwise.
+  const encryption = (): CredentialEncryption =>
+    secrets.current ?? {
+      state: "on",
+      problem: "",
+      keyFile: null,
+      files: { "model_credentials.json": "sealed", "provider_keys.json": "sealed", "mailboxes.json": "absent" },
+      unreadable: [],
+    };
   const configs = new Map<string, StorageConfig>();
   const get = (orgId: string) => {
     let c = configs.get(orgId);
@@ -45,5 +62,11 @@ export function createMockStorage(
           fullDrillRemindedAt: null,
         },
       ),
+    secrets: async () => clone(encryption()),
+    setAsideSecrets: async () => {
+      const moved = encryption().unreadable;
+      secrets.current = { ...encryption(), state: "on", problem: "", unreadable: [] };
+      return clone({ ...encryption(), setAside: moved });
+    },
   };
 }

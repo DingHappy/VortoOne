@@ -91,6 +91,8 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
     const to = ((row.details.retention ?? {}) as { to?: unknown }).to;
     if (typeof to === "number") return t("audit.change.audit.retentionSet", { period: auditKeepPeriod(t, to) });
   }
+  // The master key lost: the credentials it couldn't open were set aside (docs/CREDENTIAL_ENCRYPTION.md).
+  if (row.action === "credentials.set_aside") return t("audit.change.credentials.setAside");
   if (area === "approval") {
     const status = (["approved", "refused", "expired"] as const).find((s) => s === rest);
     if (status) return t(`audit.change.approval.${status}`);

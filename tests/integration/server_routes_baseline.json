@@ -872,6 +872,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/secrets",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/secrets/set-aside",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/browser-profiles",
     "methods": [
       "GET"

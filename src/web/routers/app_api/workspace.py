@@ -22,6 +22,7 @@ from src.web import (
 )
 from src.workflow.members.registry import Damaged, MAX_GROUPS, MAX_MEMBERS, MemberRegistry, Refused, is_member_id
 from ._common import (
+    ADMIN_AUDIT_EVENT,
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
@@ -630,6 +631,67 @@ async def offsite_backup_status(org_id: str, request: Request):
         return _error(403, "owner_proof_required", "查看异地备份需要已认证的所有者")
     state = await asyncio.to_thread(offsite_backup.status, root)
     return JSONResponse(_offsite_view(state), headers={"Cache-Control": "no-store"})
+
+
+def _secrets_owner(org_id: str, request: Request, what: str):
+    """凭据加密的接口只给所有者（要所有者证明，经手机桥不给）：钥匙和凭据都是整个家的。返回家目录或拒绝。"""
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if not who.is_owner or _via_bridge(request):
+        return _error(403, "forbidden", f"{what}只有所有者能做")
+    if not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", f"{what}需要已认证的所有者")
+    return root
+
+
+def _secrets_view(root: str) -> Dict[str, Any]:
+    """凭据加密给 Desktop 看的：开没开、钥匙在哪（文件路径；宿主直接交的不给位置）、哪些读不出来。不给钥匙。"""
+    from src.utils import secret_box
+    state = secret_box.status(root)
+    return {"state": state["state"], "problem": state["problem"], "keyFile": state["keyFile"] or None,
+            "files": state["files"], "unreadable": secret_box.unreadable(root)}
+
+
+@router.get(_ORG + "/secrets", member=member_auth.ALLOW)
+async def credential_encryption_status(org_id: str, request: Request):
+    """凭据加密的状态（docs/CREDENTIAL_ENCRYPTION.md）：主密钥在不在、对不对，哪些凭据读不出来。"""
+    root = _secrets_owner(org_id, request, "查看凭据加密")
+    if isinstance(root, Response):
+        return root
+    return JSONResponse(await asyncio.to_thread(_secrets_view, root), headers={"Cache-Control": "no-store"})
+
+
+@router.post(_ORG + "/secrets/set-aside", member=member_auth.ALLOW)
+async def set_aside_unreadable_credentials(org_id: str, request: Request):
+    """主密钥找不回来时，把现在解不开的凭据挪开（原样保留在 .vortoone/unreadable-credentials/，不删），
+    好重新填。没有读不出来的就什么也不做（409）。记一笔团队审计（只记挪了哪几份，不记内容）。"""
+    from src.gateway.audit import append_audit
+    from src.utils import secret_box
+    root = _secrets_owner(org_id, request, "挪开读不出来的凭据")
+    if isinstance(root, Response):
+        return root
+
+    def run():
+        if not secret_box.unreadable(root):
+            return None
+        result = secret_box.set_aside(root)
+        if result["setAside"]:
+            append_audit(root, {"category": "event", "event": ADMIN_AUDIT_EVENT, "session": "app", "data": {
+                "actor": views.owner_id(root), "byMember": False, "item": "credentials",
+                "action": "credentials.set_aside", "files": result["setAside"]}}, durable=True)
+        return result
+    try:
+        result = await asyncio.to_thread(run)
+    except OSError:
+        return _error(409, "unavailable", "没挪成，稍后再试")
+    if result is None:
+        return _error(409, "nothing_to_set_aside", "没有读不出来的凭据")
+    if not result["setAside"]:
+        return _error(409, "key_file_broken", result["problem"] or "主密钥文件本身坏了：先修好或拿掉它")
+    view = await asyncio.to_thread(_secrets_view, root)
+    return JSONResponse({**view, "setAside": result["setAside"]}, headers={"Cache-Control": "no-store"})
 
 
 # 空间设置里有对应能力的：名字、个人或团队模式、默认时区（例行工作用的那个）、

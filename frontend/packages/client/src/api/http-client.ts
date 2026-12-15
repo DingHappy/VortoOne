@@ -173,6 +173,7 @@ import type {
   WorkProgressResult,
   NotificationPage,
   OffsiteBackup,
+  CredentialEncryption,
   OpenConsult,
   Organization,
   OrgOverview,
@@ -1580,6 +1581,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     storage: {
       get: (orgId) => request<StorageConfig>(`${org(orgId)}/storage`),
       offsite: (orgId) => request<OffsiteBackup>(`${org(orgId)}/backup/offsite`),
+      secrets: (orgId) => request<CredentialEncryption>(`${org(orgId)}/secrets`),
+      setAsideSecrets: (orgId) =>
+        request<CredentialEncryption>(`${org(orgId)}/secrets/set-aside`, { method: "POST" }),
     },
     artifacts: {
       list: async (orgId, filters = {}) =>

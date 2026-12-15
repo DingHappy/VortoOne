@@ -169,6 +169,7 @@ _MACHINE = {
     "channel-locks": "频道的进程锁",
     "mobile-v2": "手机网关 v2 的会话（凭据只存摘要）",
     "model_credentials.json": "装好的模型凭据",
+    "unreadable-credentials": "主密钥找不回来时挪开的旧凭据（密文，旧钥匙才解得开）",
     "resident_projects.json": "常驻电脑上的项目登记（运维写的）",
     "usage": "每天的模型用量（只记数字）",
     "app-turn-receipts.sqlite3": "对话回合的受理记录（不存正文）",

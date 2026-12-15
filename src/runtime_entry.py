@@ -61,6 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
     back = commands.add_parser("home-restore", help="把当前目录的家恢复成一份备份（先停服务；原来的挪到旁边）")
     back.add_argument("archive")
     commands.add_parser("secrets-status", help="凭据加密的状态：主密钥在不在、对不对，各凭据文件是不是密文")
+    reset = commands.add_parser("secrets-reset", help="主密钥找不回来时：把解不开的凭据挪开（不删），之后重新填")
+    reset.add_argument("--yes", action="store_true", help="确认挪开（不带就只列出会挪哪些）")
     # 异地备份（docs/OFFSITE_BACKUP.md）：默认不开，服务器环境文件里配了存储和公钥才开
     keygen = commands.add_parser("offsite-keygen", help="生成异地备份的钥匙：私钥存到你指定的新文件（拿走，别留在服务器上），打印公钥")
     keygen.add_argument("--private", required=True, help="私钥写到哪个还不存在的文件")
@@ -141,6 +143,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         import json
         from src.utils import secret_box
         state = secret_box.status(str(Path.cwd()))
+        print(json.dumps({"ok": state["state"] in ("off", "on"), **state}, ensure_ascii=False))
+        return 0 if state["state"] in ("off", "on") else 2
+    if args.command == "secrets-reset":
+        import json
+        from src.utils import secret_box
+        root = str(Path.cwd())
+        if not args.yes:
+            names = secret_box.unreadable(root)
+            print(json.dumps({"ok": True, "wouldSetAside": names, **secret_box.status(root)}, ensure_ascii=False))
+            return 0
+        state = secret_box.set_aside(root)
         print(json.dumps({"ok": state["state"] in ("off", "on"), **state}, ensure_ascii=False))
         return 0 if state["state"] in ("off", "on") else 2
     if args.command.startswith("offsite-"):
