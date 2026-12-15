@@ -29,6 +29,9 @@ dependencies = [
     # 服务启动时就导入（手机网关 v2、平台客户端）。openai/anthropic 3.x 改用 httpx2，不再顺带装 httpx，
     # 不在这里声明的话，服务器安装包（只装 llm,mcp）一启动就 ModuleNotFoundError。
     "httpx>=0.27",
+    # 凭据加密存储（utils/secret_box）与异地备份加密（utils/backup_crypto）：服务器安装包只装 llm,mcp，
+    # 原来只靠 mcp → PyJWT[crypto] 间接带进来，那条链一断，配了主密钥的服务存凭据就会失败。
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]

@@ -194,6 +194,7 @@ tiktoken==0.14.0
     # via vortocode (pyproject.toml)
 tomli==2.5.0 ; python_full_version <= '3.11'
     # via
+    #   vortocode (pyproject.toml)
     #   black
     #   coverage
     #   mypy
