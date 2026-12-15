@@ -12444,6 +12444,27 @@ export const en = {
       fullDrill: "Once a month, make sure a copy opens: run <cmd/> on the computer that holds the private key.",
       readOnly: "Set on the server, not here.",
     },
+    /** Stored credential encryption (owner only; docs/CREDENTIAL_ENCRYPTION.md). Hidden while it's off. */
+    secrets: {
+      title: "Credential encryption",
+      status: { on: "On", locked: "Can't read", brokenKey: "Key damaged" },
+      onText: "AI keys, service keys and mailbox auth codes are stored encrypted. The master key isn't in the workspace's backups.",
+      keyFile: "Master key: <path/>. Keep a copy somewhere safe away from this server, for example with the off-site backup's private key.",
+      keyHost: "The master key is kept in this computer's system keychain.",
+      locked: {
+        key_missing: "The master key is missing, so the saved credentials can't be read. Nothing was overwritten.",
+        wrong_key: "This isn't the master key the credentials were encrypted with, so they can't be read. Nothing was overwritten.",
+        damaged: "A saved credential file is damaged and can't be read. Nothing was overwritten.",
+      },
+      brokenKey: "The master key file can't be used: {{problem}}. Fix or remove it, then restart the server.",
+      unreadable: "Can't read: {{list}}.",
+      files: { model_credentials: "AI keys", provider_keys: "service keys (GIF, voice)", mailboxes: "mailbox auth codes" },
+      recover: "If you can find the original master key, put it back and restart. If not, set these aside and enter them again.",
+      setAside: "Set aside and start over",
+      confirmTitle: "Set aside the credentials that can't be read?",
+      confirmText: "They're moved to a folder in the workspace, not deleted: the original master key can still open them. You'll need to enter them again.",
+      done: "Set aside. Enter them again where you first added them.",
+    },
   },
   githubApp: {
     /** The line under what an agent writes on GitHub (pull requests, issues, comments), in the workspace's language. */
@@ -15947,6 +15968,9 @@ export const en = {
       audit: {
         exported: "Exported the audit from {{since}} to {{until}} ({{rows}} records)",
         retentionSet: "Changed how long the audit is kept to {{period}}",
+      },
+      credentials: {
+        setAside: "Set aside credentials the master key couldn't open",
       },
       pattern: "{{verb}} {{area}}",
       approval: {

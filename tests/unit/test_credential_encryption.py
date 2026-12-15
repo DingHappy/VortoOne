@@ -9,6 +9,7 @@ import base64
 import json
 import os
 import tarfile
+from pathlib import Path
 
 import pytest
 
@@ -326,3 +327,97 @@ async def test_the_server_seals_before_anything_starts(home, monkeypatch):
             pass  # pragma: no cover
     assert seen["host"] and MODEL_KEY.encode() not in seen["raw"] and seen["raw"].startswith(secret_box.MAGIC)
     assert seen["endpoints"][0][3] == MODEL_KEY
+
+
+# ── 主密钥找不回来：挪开读不出来的，重新填 ──────────────────────────────────────────────────────────────
+
+def test_a_home_that_was_sealed_but_has_no_key_set_up_says_so(home, monkeypatch):
+    """原来配过主密钥、现在环境里没了：不能报「没开」（那样启动时不会提醒所有者）。"""
+    secret_box.prepare(home["root"])
+    monkeypatch.setenv("VORTOONE_MASTER_KEY_FILE", "")
+    state = secret_box.status(home["root"])
+    assert state["state"] == "key_missing" and state["problem"]
+    assert sorted(secret_box.unreadable(home["root"])) == sorted(secret_box.SEALED_STATE_FILES)
+
+
+def test_setting_aside_keeps_the_old_files_and_lets_the_owner_start_again(home):
+    secret_box.prepare(home["root"])
+    old_key = secret_box.load_key()
+    before = {name: _raw(home, name) for name in secret_box.SEALED_STATE_FILES}
+    home["key"].unlink()
+    assert secret_box.status(home["root"])["state"] == "key_missing"
+
+    result = secret_box.set_aside(home["root"])
+    assert sorted(result["setAside"]) == sorted(secret_box.SEALED_STATE_FILES)
+    assert result["state"] == "on" and home["key"].is_file()               # 家里没有密文了：生成新钥匙
+    folder = Path(result["folder"])
+    assert folder.parent == home["state"] / secret_box.ASIDE_DIR
+    assert oct(folder.stat().st_mode & 0o777) == "0o700"
+    assert oct(folder.parent.stat().st_mode & 0o777) == "0o700"
+    for name, blob in before.items():
+        kept = folder / name
+        assert kept.read_bytes() == blob and not (home["state"] / name).exists()     # 原样挪走，不删
+        assert secret_box.open_sealed(blob, old_key, kept.name)                      # 找回旧钥匙还能解开
+
+    # 重新填：都能存，存的是新钥匙的密文
+    app_credentials._write(home["root"], _credentials())
+    provider_keys.update(home["root"], lambda data: data.__setitem__("giphy", GIPHY_KEY))
+    Mailboxes(home["root"]).add(Mailboxes.connection(
+        {"preset": "custom", "address": "again@example.com", "password": "new-code", "imapHost": "imap.example.com"}),
+        "owner")
+    assert _readable(home)[0][0][3] == MODEL_KEY and secret_box.unreadable(home["root"]) == []
+    assert secret_box.status(home["root"])["state"] == "on"
+
+
+def test_only_what_cannot_be_opened_is_set_aside(home):
+    secret_box.prepare(home["root"])
+    other = os.urandom(32)
+    (home["state"] / "provider_keys.json").write_bytes(
+        secret_box.seal(json.dumps({"giphy": "other"}).encode(), other, "provider_keys.json"))
+    assert secret_box.status(home["root"])["state"] == "wrong_key"
+    assert secret_box.unreadable(home["root"]) == ["provider_keys.json"]
+    model_before = _raw(home, "model_credentials.json")
+    result = secret_box.set_aside(home["root"])
+    assert result["setAside"] == ["provider_keys.json"] and result["state"] == "on"
+    assert _raw(home, "model_credentials.json") == model_before                # 读得出来的不动
+    assert _readable(home)[0][0][3] == MODEL_KEY
+
+
+def test_nothing_is_set_aside_while_the_key_file_itself_is_broken(home):
+    """钥匙文件坏了：先修它。挪开凭据也写不进去，还会让找回旧钥匙后少一份可用的。"""
+    secret_box.prepare(home["root"])
+    before = {name: _raw(home, name) for name in secret_box.SEALED_STATE_FILES}
+    home["key"].write_text("not a key\n")
+    result = secret_box.set_aside(home["root"])
+    assert result["state"] == "bad_key" and result["setAside"] == []
+    assert {name: _raw(home, name) for name in secret_box.SEALED_STATE_FILES} == before
+    assert not (home["state"] / secret_box.ASIDE_DIR).exists()
+
+
+def test_setting_aside_twice_keeps_both_sets(home, monkeypatch):
+    secret_box.prepare(home["root"])
+    home["key"].unlink()
+    first = secret_box.set_aside(home["root"])
+    provider_keys.update(home["root"], lambda data: data.__setitem__("giphy", GIPHY_KEY))
+    home["key"].unlink()
+    monkeypatch.setattr(secret_box.time, "strftime", lambda *_a: Path(first["folder"]).name)   # 同一秒再挪一次
+    second = secret_box.set_aside(home["root"])
+    assert second["setAside"] == ["provider_keys.json"] and second["folder"] != first["folder"]
+    assert (Path(first["folder"]) / "provider_keys.json").exists()
+    assert (Path(second["folder"]) / "provider_keys.json").exists()
+
+
+def test_the_command_lists_first_and_moves_only_when_told(home, monkeypatch, capsys):
+    from src import runtime_entry
+    monkeypatch.chdir(home["root"])
+    monkeypatch.setattr(runtime_entry, "prepare_runtime", lambda: None)
+    secret_box.prepare(home["root"])
+    home["key"].unlink()
+    assert runtime_entry.main(["secrets-reset"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert sorted(listed["wouldSetAside"]) == sorted(secret_box.SEALED_STATE_FILES)
+    assert all((home["state"] / name).exists() for name in secret_box.SEALED_STATE_FILES)
+    assert runtime_entry.main(["secrets-reset", "--yes"]) == 0
+    done = json.loads(capsys.readouterr().out)
+    assert done["ok"] and sorted(done["setAside"]) == sorted(secret_box.SEALED_STATE_FILES)
+    assert not any((home["state"] / name).exists() for name in secret_box.SEALED_STATE_FILES)

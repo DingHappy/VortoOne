@@ -4,6 +4,7 @@ import { can } from "@vortoone/client/lib/permissions";
 import { storageUsageLine } from "@vortoone/client/lib/storage";
 import { Button, Card } from "@vortoone/ui";
 import { Trans, useTranslation } from "react-i18next";
+import { CredentialEncryptionCard } from "@/components/CredentialEncryption";
 import { StorageMeter } from "@/components/Limits";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { OffsiteBackupCard } from "@/components/OffsiteBackup";
@@ -72,6 +73,7 @@ export function StorageSection() {
         )}
       </Card>
       <OffsiteBackupCard />
+      <CredentialEncryptionCard />
     </>
   );
 }

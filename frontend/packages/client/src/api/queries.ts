@@ -3844,6 +3844,29 @@ export const useOffsiteBackup = (orgId: string, enabled = true) => {
   return useQuery({ queryKey: keys.offsiteBackup(orgId), queryFn: () => api.storage.offsite(orgId), enabled });
 };
 
+/** Stored credential encryption: the owner only, so only asked for when `enabled`. */
+export const useCredentialEncryption = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.credentialEncryption(orgId),
+    queryFn: () => api.storage.secrets(orgId),
+    enabled,
+  });
+};
+
+/** Set the unreadable credentials aside; everything that lists credentials is asked again. */
+export function useSetAsideCredentials(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.storage.setAsideSecrets(orgId),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.credentialEncryption(orgId), data);
+      void qc.invalidateQueries({ queryKey: ["org", orgId] });
+    },
+  });
+}
+
 /**
  * The Drive's files for `filters`, a page of 100 at a time (`fetchNextPage` while `hasNextPage`): `artifacts` is what
  * loaded so far, `counts` how many each kind has for these filters (kinds left out), from the first page.

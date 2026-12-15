@@ -732,6 +732,10 @@
  "src/web/routers/app_api/workspace.py::_public_join_call": {
   "owner_connection": 1
  },
+ "src/web/routers/app_api/workspace.py::_secrets_owner": {
+  "is_owner": 1,
+  "proof": 1
+ },
  "src/web/routers/app_api/workspace.py::_workspace_unread_counts": {
   "is_owner": 1
  },

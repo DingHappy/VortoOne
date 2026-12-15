@@ -144,6 +144,7 @@ import type {
   DmRead,
   DmTarget,
   OffsiteBackup,
+  CredentialEncryption,
   OpenedDm,
   EmailChange,
   EndpointCheck,
@@ -1834,6 +1835,10 @@ export interface ApiClient {
     get(orgId: string): Promise<StorageConfig>;
     /** The server's off-site backup (owner only; read here, set on the server). */
     offsite(orgId: string): Promise<OffsiteBackup>;
+    /** Stored credential encryption (owner only). */
+    secrets(orgId: string): Promise<CredentialEncryption>;
+    /** The master key is lost: move the credentials it can't open aside (kept, not deleted) to enter them again. */
+    setAsideSecrets(orgId: string): Promise<CredentialEncryption>;
   };
   invites: {
     /**

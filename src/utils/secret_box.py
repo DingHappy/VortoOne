@@ -19,6 +19,7 @@ import json
 import os
 import stat
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -261,6 +262,8 @@ def status(root: str) -> Dict[str, Any]:
     kinds = _kinds(root)
     result: Dict[str, Any] = {"state": "off", "keyFile": str(key_file() or ""), "files": kinds, "problem": ""}
     if not configured():
+        if "sealed" in kinds.values():              # 原来配过、现在没配：凭据读不出来，不能报「没开」
+            return {**result, "state": "key_missing", "problem": "凭据是加密的，但没配主密钥"}
         return result
     try:
         key = load_key()
@@ -275,4 +278,60 @@ def status(root: str) -> Dict[str, Any]:
         if blob[len(MAGIC):len(MAGIC) + _KEY_ID_BYTES] != kid:
             return {**result, "state": "wrong_key", "problem": f"{path.name} 是用另一把主密钥加密的"}
     return {**result, "state": "on"}
+
+
+# ── 主密钥找不回来时：把读不出来的凭据挪开，重新填 ─────────────────────────────────────────────────────────
+
+ASIDE_DIR = "unreadable-credentials"
+
+
+def _current_key() -> Optional[bytes]:
+    try:
+        return load_key()
+    except SecretBoxError:
+        return None
+
+
+def unreadable(root: str) -> List[str]:
+    """现在的钥匙解不开的凭据文件（相对状态目录）：钥匙不在、不对，或者文件坏了。"""
+    key = _current_key()
+    found = []
+    for name, path in zip(SEALED_STATE_FILES, _state_files(root)):
+        try:
+            blob = _read_bytes(path)
+        except SecretBoxError:
+            continue
+        if blob is None or not is_sealed(blob):
+            continue
+        try:
+            open_sealed(blob, key, path.name)
+        except SecretBoxError:
+            found.append(name)
+    return found
+
+
+def set_aside(root: str) -> Dict[str, Any]:
+    """主密钥找不回来时，所有者确认后调用：把现在解不开的凭据文件挪到
+    ``.vortoone/unreadable-credentials/<时间>/``（原样保留，不删；找回旧钥匙还能解开），然后照启动时一样准备，
+    好让所有者重新填。返回 ``status``，加上挪了哪些、挪到哪。
+
+    钥匙文件本身坏了（bad_key）不挪：那要先修好或拿掉钥匙文件，挪开凭据也写不进去。"""
+    from src.utils.state_dir import state_dir
+    if status(root)["state"] == "bad_key":
+        return {**status(root), "setAside": [], "folder": ""}
+    with _LOCK:
+        names = unreadable(root)
+        folder = state_dir(root) / ASIDE_DIR / time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        if names:
+            suffix = 1
+            while folder.exists():
+                suffix += 1
+                folder = folder.with_name(folder.name.split("-")[0] + f"-{suffix}")
+            for name in names:
+                target = folder / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                for directory in {folder.parent, folder, target.parent}:     # 只有本人能进
+                    os.chmod(directory, 0o700)
+                os.replace(state_dir(root) / name, target)
+    return {**prepare(root), "setAside": names, "folder": str(folder) if names else ""}
 

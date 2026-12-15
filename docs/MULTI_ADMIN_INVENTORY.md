@@ -98,7 +98,7 @@
 - Desktop 审计页对非所有者去掉按 agent 和按结果的筛选，说明只看得到管理员做过的事。
 - 没有审计导出接口，导出与重新验证、保留期限随 ADR-037 第 4 节第 4 条再做。后面各批放开的管理写操作照同样方式加 `_admin(...)`。
 
-### A4 连接、凭据与电脑权限（6 个函数）
+### A4 连接、凭据与电脑权限（7 个函数）
 
 敏感操作要重新验证，第 2 步第 4 批。
 
@@ -110,6 +110,7 @@
 | `web/routers/app_api/chat.py` | `_gif_key_owner` |  | `computers.manage_credentials` | 第三方服务 Key |
 | `web/routers/app_api/knowledge.py` | `_connector_call` |  | `computers.manage_connections` | 连接器 |
 | `web/routers/app_api/knowledge.py` | `_credential_call` |  | `computers.manage_credentials` | AI 密钥（P3：要重新验证） |
+| `web/routers/app_api/workspace.py` | `_secrets_owner` | GET ORG/secrets、POST ORG/secrets/set-aside | 不开放 | 2026-12-14 新增：凭据加密的状态，主密钥找不回来时挪开读不出来的凭据。主密钥和整个家的凭据都是所有者的，只给所有者 |
 
 **已做**：`computers.manage_connections`、`computers.manage_credentials` 从「尚未生效」改为「部分生效」。
 - **AI 密钥与价格**：持有「管凭据」的人能看、能加新的、能试、能改价格；加、换、改模型、删要 15 分钟内凭密码登录过。仍只认所有者：设默认、决策的备用钥匙，以及动一把正在用的密钥（`app_credentials.in_use`：服务配置那一行、默认的、或有 agent 的模型写着它）。理由：换掉正在用的 key 或改默认，会把正在发生的对话（包括所有者私聊）送到另一个账号，对方后台可能看得到请求。加一把新的不会接走任何流量：每把密钥是单独的供应商，没人选它就没人用。

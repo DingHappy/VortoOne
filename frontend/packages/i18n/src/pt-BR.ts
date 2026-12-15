@@ -12297,6 +12297,31 @@ export const ptBR = {
       fullDrill: "Uma vez por mês, confirme que uma cópia abre: rode <cmd/> no computador que guarda a chave privada.",
       readOnly: "Configurado no servidor, não aqui.",
     },
+    /** Criptografia das credenciais guardadas (só o dono; docs/CREDENTIAL_ENCRYPTION.md). Some enquanto está desligada. */
+    secrets: {
+      title: "Criptografia das credenciais",
+      status: { on: "Ativa", locked: "Ilegíveis", brokenKey: "Chave danificada" },
+      onText: "As chaves de IA, as chaves de serviço e os códigos de acesso dos e-mails ficam guardados criptografados. A chave mestra não vai nos backups do espaço.",
+      keyFile: "Chave mestra: <path/>. Guarde uma cópia em lugar seguro fora deste servidor, por exemplo junto com a chave privada do backup externo.",
+      keyHost: "A chave mestra fica nas chaves do sistema deste computador.",
+      locked: {
+        key_missing: "A chave mestra não está aqui, então as credenciais salvas não podem ser lidas. Nada foi sobrescrito.",
+        wrong_key: "Esta não é a chave mestra usada para criptografar as credenciais, então elas não podem ser lidas. Nada foi sobrescrito.",
+        damaged: "Um arquivo de credenciais está danificado e não pode ser lido. Nada foi sobrescrito.",
+      },
+      brokenKey: "O arquivo da chave mestra não pode ser usado: {{problem}}. Corrija ou remova o arquivo e reinicie o servidor.",
+      unreadable: "Ilegíveis: {{list}}.",
+      files: {
+        model_credentials: "chaves de IA",
+        provider_keys: "chaves de serviço (GIF, voz)",
+        mailboxes: "códigos de acesso dos e-mails",
+      },
+      recover: "Se encontrar a chave mestra original, coloque-a de volta e reinicie. Se não, separe estas credenciais e cadastre-as de novo.",
+      setAside: "Separar e recomeçar",
+      confirmTitle: "Separar as credenciais ilegíveis?",
+      confirmText: "Elas vão para uma pasta no espaço, não são apagadas: a chave mestra original ainda consegue abri-las. Você vai precisar cadastrá-las de novo.",
+      done: "Separadas. Cadastre-as de novo onde as adicionou.",
+    },
   },
   githubApp: {
     /** A linha no fim do que um agente escreve no GitHub (pull requests, issues, comentários). */
@@ -15709,6 +15734,9 @@ export const ptBR = {
       audit: {
         exported: "Exportou a auditoria de {{since}} a {{until}} ({{rows}} registros)",
         retentionSet: "Mudou por quanto tempo a auditoria fica guardada para {{period}}",
+      },
+      credentials: {
+        setAside: "Separou credenciais que a chave mestra não conseguia abrir",
       },
       pattern: "{{verb}} {{area}}",
       approval: {

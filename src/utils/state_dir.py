@@ -251,6 +251,7 @@ _STATE_ENTRIES = [
     "calendar.sqlite3",
     "wiki/",
     "provider_keys.json",
+    "unreadable-credentials/",
     "voice/",
     "ops_heartbeats.json",
     "cli_session.json",

@@ -11829,6 +11829,26 @@
       "drillOk": "上次核对：{{when}} · 最新那份和上传时一致 · 存储里共 {{count}} 份",
       "fullDrill": "每月确认一次备份能解开：在放私钥的电脑上运行 <cmd/>。",
       "readOnly": "在服务器上配置，这里只能看。"
+    },
+    "secrets": {
+      "title": "凭据加密",
+      "status": { "on": "已开启", "locked": "读不出来", "brokenKey": "钥匙坏了" },
+      "onText": "AI 密钥、服务密钥和邮箱授权码都加密存放。主密钥不在工作区的备份里。",
+      "keyFile": "主密钥：<path/>。另外存一份在这台服务器以外的安全地方，比如和异地备份的私钥放在一起。",
+      "keyHost": "主密钥存在这台电脑的系统钥匙串里。",
+      "locked": {
+        "key_missing": "主密钥不在，存着的凭据读不出来。没有覆盖任何东西。",
+        "wrong_key": "这不是加密时用的那把主密钥，存着的凭据读不出来。没有覆盖任何东西。",
+        "damaged": "有凭据文件坏了，读不出来。没有覆盖任何东西。"
+      },
+      "brokenKey": "主密钥文件用不了：{{problem}}。修好或拿掉它，再重启服务。",
+      "unreadable": "读不出来的：{{list}}。",
+      "files": { "model_credentials": "AI 密钥", "provider_keys": "服务密钥（GIF、语音）", "mailboxes": "邮箱授权码" },
+      "recover": "找得回原来的主密钥，就放回去再重启；找不回来，就把这些挪开，重新填。",
+      "setAside": "挪开，重新填",
+      "confirmTitle": "把读不出来的凭据挪开？",
+      "confirmText": "它们会挪到工作区里的一个文件夹，不会删掉：找回原来的主密钥还能解开。挪开后要重新填一遍。",
+      "done": "已挪开。到原来填的地方重新填。"
     }
   },
   "githubApp": {
@@ -15388,6 +15408,9 @@
       "audit": {
         "exported": "导出了 {{since}} 到 {{until}} 的审计（{{rows}} 条）",
         "retentionSet": "把审计保留期限改为 {{period}}"
+      },
+      "credentials": {
+        "setAside": "挪开了主密钥解不开的凭据"
       },
       "pattern": "{{verb}}{{area}}",
       "approval": {

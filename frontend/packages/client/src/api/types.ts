@@ -4403,6 +4403,22 @@ export interface OffsiteBackup {
   fullDrillRemindedAt: string | null;
 }
 
+/**
+ * Stored credential encryption (docs/CREDENTIAL_ENCRYPTION.md), for the owner only. `off` when no master key is set up
+ * (development); `key_missing`, `wrong_key` or `bad_key` when the saved credentials can't be read, which ones in
+ * `unreadable` (paths under the home's `.vortoone`). `keyFile` is where the key file is, null when the host hands the
+ * key over itself (the system keychain).
+ */
+export interface CredentialEncryption {
+  state: "off" | "on" | "key_missing" | "wrong_key" | "bad_key" | "damaged";
+  problem: string;
+  keyFile: string | null;
+  files: Record<string, "absent" | "plain" | "sealed">;
+  unreadable: string[];
+  /** After setting aside: what was moved. */
+  setAside?: string[];
+}
+
 export interface StorageMigration {
   status: "running" | "failed" | "done";
   copied: number;
