@@ -11,6 +11,7 @@ mod microphone_settings;
 mod opencode_handoff;
 mod connector;
 mod connector_secrets;
+mod master_key;
 #[cfg(target_os = "linux")]
 mod deb_update;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -576,13 +577,16 @@ fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart, generation: u64
     shell::notify_status(app);
     let home = data.join("home");
     let log = data.join("backend.log");
+    // 凭据加密的主密钥（docs/CREDENTIAL_ENCRYPTION.md）：macOS 在系统钥匙串，其余在家旁边的钥匙文件。
+    let master = master_key::for_local_service(
+        &data, connector_secrets::supported_channel(&app.config().identifier).ok());
     let started = backend::owner_key(&data.join(places::OWNER_KEY_FILE)).and_then(|key| {
         let cancelled = || !gate.is_current(generation);
         if let Some(config) = config {
-            backend::start(&config, &home, &ui, &log, &key, cancelled)
+            backend::start(&config, &home, &ui, &log, &key, &master, cancelled)
         } else {
             backend::start_bundled(
-                &runtime, env_file.as_deref(), &home, &ui, &log, &key,
+                &runtime, env_file.as_deref(), &home, &ui, &log, &key, &master,
                 &app.package_info().version.to_string(), cancelled,
             )
         }
