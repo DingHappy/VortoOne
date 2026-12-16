@@ -331,12 +331,13 @@ def test_fresh_server_env_runs_routines_by_default(tmp_path):
     seen = tmp_path / "service-env.json"
     _executable(root / "versions" / "1" / "bin" / "vc", f"""
 import json, os, sys
-keys = ('VORTOONE_CRON', 'VORTOONE_HEARTBEAT', 'VORTOONE_API_TOKEN')
+keys = ('VORTOONE_CRON', 'VORTOONE_HEARTBEAT', 'VORTOONE_API_TOKEN', 'VORTOONE_WORKSPACE_SCOPE')
 with open({str(seen)!r}, 'w') as out:
     json.dump({{'argv': sys.argv[1:], 'env': {{k: os.environ.get(k) for k in keys}}}}, out)
 """)
     env.pop("VORTOONE_CRON", None)
     env.pop("VORTOONE_HEARTBEAT", None)
+    env["VORTOONE_WORKSPACE_SCOPE"] = "project"          # 调用方环境里带着别的范围也不算数
     result = _shell(root, library, env, 'write_server_env\nwrite_scripts\nsh "$DIR/run.sh"')
     assert result.returncode == 0, result.stdout + result.stderr
     assert oct((root / "server.env").stat().st_mode & 0o777) == "0o600"
@@ -345,6 +346,8 @@ with open({str(seen)!r}, 'w') as out:
     assert started["env"]["VORTOONE_CRON"] == "1"
     assert started["env"]["VORTOONE_HEARTBEAT"] == "0"
     assert len(started["env"]["VORTOONE_API_TOKEN"]) == 64
+    # 团队工作空间按通用范围跑，和 Desktop 一样：不然 agent 派活、频道接续和话题目标都没有执行池
+    assert started["env"]["VORTOONE_WORKSPACE_SCOPE"] == "general"
 
 
 
