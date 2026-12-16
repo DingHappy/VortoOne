@@ -927,8 +927,15 @@ export interface Agent {
   joinsTeamChannels?: boolean;
   /** A project-writing agent cannot join local-model channels. */
   writesCode?: boolean;
-  /** Runs on the owner's personal subscription on this computer: only the owner can call it. */
+  /**
+   * Runs on the owner's personal subscription on this computer: only the owner can call it, unless the owner has
+   * shared it (`planShared`).
+   */
   localSubscription?: boolean;
+  /** For a `localSubscription` agent: the owner shared it, so members can call it at their own action level. */
+  planShared?: boolean;
+  /** Whether I can turn that sharing on or off (the owner, for agents that are neither personal Codex nor code writers). */
+  canManagePlanSharing?: boolean;
   /** This workspace's main assistant can join team channels by explicit enrollment. */
   channelJoinable?: boolean;
   /** Whether I can talk to it (absent = yes). */

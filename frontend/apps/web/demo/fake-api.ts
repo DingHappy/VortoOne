@@ -2241,6 +2241,16 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         memberPolicies.set(agentId, updated);
         return structuredClone(updated);
       },
+      setPlanSharing: async (_orgId, agentId, change) => {
+        const agent = state.agents.find((a) => a.id === agentId);
+        if (!agent) throw new ApiError(404, "not_found", "Agent not found");
+        if (!agent.canManagePlanSharing)
+          throw new ApiError(409, "plan_sharing.not_applicable", "This agent has no personal subscription to share");
+        if (change.shared && change.acknowledged !== true)
+          throw new ApiError(400, "plan_sharing.unacknowledged", "Confirm the plan allows sharing first");
+        agent.planShared = change.shared;
+        return structuredClone(agent);
+      },
       planUsage: async (_orgId, agentId) => {
         const money = seesCost();
         const account = fakePlanAccount(money);

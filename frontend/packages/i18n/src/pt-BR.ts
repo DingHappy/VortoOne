@@ -5379,6 +5379,18 @@ export const ptBR = {
     notFound: "Este agente não existe ou foi arquivado.",
   },
   agentPage: {
+    planSharing: {
+      title: "Compartilhar sua assinatura",
+      label: "Membros podem usar este agente",
+      off: "Só você pode pedir que ele faça coisas. Todos no canal continuam vendo as respostas.",
+      on: "Membros podem pedir que ele faça coisas no próprio nível de ação. Ele roda na sua assinatura e no seu computador.",
+      dialogTitle: "Deixar membros usarem sua assinatura?",
+      dialogBody: "Este agente roda na sua própria assinatura neste computador. Depois de compartilhar, membros podem pedir que ele faça coisas, dentro do nível de ação deles e do público deste agente; os pedidos usam a cota da sua assinatura.",
+      terms: "Muitos planos pessoais não permitem compartilhar com outras pessoas. Conferi que o meu plano permite.",
+      confirm: "Compartilhar",
+      shared: "Membros já podem usá-lo",
+      unshared: "Agora só você pode usá-lo",
+    },
     work: {
       sentenceMember: "Pensa com <brain/><end>.</end>",
       sentenceCloud: "Pensa com <brain/> na <computer/> e <browser/><end>.</end>",
@@ -15737,6 +15749,10 @@ export const ptBR = {
       },
       credentials: {
         setAside: "Separou credenciais que a chave mestra não conseguia abrir",
+      },
+      agent: {
+        planShared: "Deixou membros usarem um agente na assinatura do proprietário",
+        planUnshared: "Parou de deixar membros usarem um agente na assinatura do proprietário",
       },
       pattern: "{{verb}} {{area}}",
       approval: {

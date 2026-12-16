@@ -5502,6 +5502,18 @@ export const en = {
       write: "Write",
       execute: "Execute",
     },
+    planSharing: {
+      title: "Share your subscription",
+      label: "Members can use this agent",
+      off: "Only you can ask it to do things. Everyone in a channel still sees its answers.",
+      on: "Members can ask it to do things at their own action level. It runs on your subscription and computer.",
+      dialogTitle: "Let members use your subscription?",
+      dialogBody: "This agent runs on your own subscription on this computer. Once shared, members can ask it to do things, within their action level and this agent's audience; their requests use your subscription's quota.",
+      terms: "Many personal plans don't allow sharing with other people. I've checked that my plan allows this.",
+      confirm: "Share",
+      shared: "Members can use it now",
+      unshared: "Only you can use it now",
+    },
     memberActionLevels: {
       title: "Member action levels",
       description: "Set what a member can ask this agent to do, within the tools it already has. The level takes effect when the member is in this agent's audience.",
@@ -15971,6 +15983,10 @@ export const en = {
       },
       credentials: {
         setAside: "Set aside credentials the master key couldn't open",
+      },
+      agent: {
+        planShared: "Let members use an agent on the owner's subscription",
+        planUnshared: "Stopped members using an agent on the owner's subscription",
       },
       pattern: "{{verb}} {{area}}",
       approval: {

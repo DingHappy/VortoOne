@@ -22,11 +22,11 @@
 | A7 频道与 Wiki 管理 | 8 | 8 | 0 | 原第 2 步没有列，新增第 7 批 |
 | V 所有者看得到全部 | 10 | 10 | 0 | 不随管理员自动开放；第 6 步已逐项定，见[第 6 步](MULTI_ADMIN_STEP6.md) |
 | C 所有者发起才放行 | 2 | 3 | 1 | 逐项决定，见[第 5 步](MULTI_ADMIN_C_ITEMS.md) |
-| D 资源的主人 | 60 | 64 | 41 | 不交给管理员 |
+| D 资源的主人 | 61 | 65 | 42 | 不交给管理员 |
 | 已按权限项判断 | 12 | 17 | 1 | 所有者恒通过，其余问权限项或办事级别；不用改 |
 | B 认证强度与身份核对 | 52 | 33 | 47 | 不是权限问题；管理员要有同等证明（决定 4） |
 | E 身份分流 | 82 | 94 | 15 | 所有者和成员走各自的存储或流程，事情本身人人能做；不用改 |
-| **合计** | **296** | **310** | **142** | |
+| **合计** | **297** | **311** | **143** | |
 
 盘点之后新增（不计入上表）：2026-12-14 [离职交接](DEPARTURE_HANDOVER.md)判断的是**接手人**是不是所有者，用来选存储的写法，不是权限判断。`web/app_members.py` 的 `_heir`，`workflow/members/handover.py` 的 `_key`、`_person`、`hand_over`、`_drive_of`（接手人是所有者时用所有者自己上传的私有库）归 E；`handover._card_visible` 照看板卡 `can_see` 的规则判断接手人看不看得到，和它一样归 D。
 
@@ -226,7 +226,7 @@
 | `web/routers/app_api/knowledge.py` | `_mail_call` |  |  | 团队邮箱（ADR-029），P2 |
 | `web/routers/app_api/knowledge.py` | `mail_providers` | GET ORG/mail/providers |  | 团队邮箱（ADR-029），P2 |
 
-### D 资源的主人（60 个函数）
+### D 资源的主人（61 个函数）
 
 不交给管理员。
 
@@ -289,6 +289,7 @@
 | `workflow/board/channel_tasks.py` | `submit_managed_delivery` |  |  |  |
 | `workflow/members/mission_drafts.py` | `MissionDrafts._owner` |  |  | 所有者助理起草的任务草案 |
 | `workflow/members/registry.py` | `MemberRegistry.share_plan` |  |  | 所有者的订阅回不回应别人 |
+| `web/routers/app_api/agents.py` | `agent_plan_sharing` | PUT ORG/agents/{agent_id}/plan-sharing |  | 2026-12-15 新增：共享订阅的开关（调 `share_plan`）。订阅是所有者本人的，经手机桥也不给 |
 | `workflow/staff/codex_managed.py` | `_work_context` |  |  |  |
 | `workflow/staff/codex_work_submission.py` | `_scope` |  |  |  |
 | `workflow/wiki.py` | `Wiki.import_notes` |  |  | GitHub 导入与私有 Drive 附件用所有者的凭据 |

@@ -147,7 +147,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
     titles = {str(role.get("id")): str(role.get("title") or role.get("id")) for role in staff.get("roles") or []}
     briefs = {str(role.get("id")): str(role.get("brief") or "") for role in staff.get("roles") or []}
     roles_by_id = {role["id"]: role for role in staff.get("roles") or []}
-    profiles, audiences = _agent_extras(root)
+    profiles, audiences, shared_plans = _agent_extras(root)
     can_manage_levels = owner_connection()
     for member in staff.get("members") or []:
         if member.get("status") == "retired":
@@ -180,6 +180,11 @@ def agents(root: str) -> List[Dict[str, Any]]:
             # 本机外部引擎跑在所有者的个人订阅上（ADR-038）：所有者能在频道里叫它，成员不能
             "localSubscription": local_subscription(member, role),
             **({"harnessSpecialist": True} if harness else {}),
+            # 所有者能不能把这份个人订阅标成共享，让成员也能叫它（ADR-038 第 10 条）。个人 Codex 只给所有者，
+            # 写代码的 agent 在所有者电脑的项目里改代码，频道里也只有所有者能叫：这两种都不给开关
+            **({"planShared": member_id in shared_plans,
+                "canManagePlanSharing": can_manage_levels and not writes_code and member.get("engine") != "codex"}
+               if local_subscription(member, role) else {}),
             # 能不能被所有者拉进团队频道：原有能进的，加上外部 harness 专员（界面的频道成员选择器读它）
             # 个人 Codex 也能进（ADR-038，主人 2026-12-10 定）：只有所有者能叫，读写由它的权限配置限在临时目录或项目副本
             "joinsTeamChannels": member.get("status", "active") == "active" and (
@@ -218,17 +223,17 @@ def _agent_extras(root: str):
     except (OSError, ValueError):
         profiles = {}
     try:
-        audiences = MemberRegistry(root).snapshot().get("agent_audiences") or {}
+        state = MemberRegistry(root).snapshot()
     except (OSError, ValueError):
-        audiences = {}
-    return profiles, audiences
+        state = {}
+    return profiles, state.get("agent_audiences") or {}, frozenset(state.get("plans_shared") or ())
 
 
 def former_agents(root: str) -> List[Dict[str, Any]]:
     """不在团队里的 agent：归档的（还能恢复）和删掉的。只给名字、角色和样子，留给它们留下的消息显示用。"""
     staff = _staff(root)
     titles = {str(role.get("id")): str(role.get("title") or role.get("id")) for role in staff.get("roles") or []}
-    profiles, _ = _agent_extras(root)
+    profiles, _, _ = _agent_extras(root)
     rows = []
     for member in staff.get("members") or []:
         member_id = str(member.get("id") or "")

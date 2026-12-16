@@ -93,6 +93,9 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
   }
   // The master key lost: the credentials it couldn't open were set aside (docs/CREDENTIAL_ENCRYPTION.md).
   if (row.action === "credentials.set_aside") return t("audit.change.credentials.setAside");
+  // The owner shared (or took back) an agent that runs on their personal subscription (ADR-038 §10).
+  if (row.action === "agent.plan_shared") return t("audit.change.agent.planShared");
+  if (row.action === "agent.plan_unshared") return t("audit.change.agent.planUnshared");
   if (area === "approval") {
     const status = (["approved", "refused", "expired"] as const).find((s) => s === rest);
     if (status) return t(`audit.change.approval.${status}`);
