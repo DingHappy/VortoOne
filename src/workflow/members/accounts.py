@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from src.utils import parsed_cache
 from src.utils.state_dir import state_dir
 from src.workflow.members.registry import login_name
 
@@ -138,8 +139,13 @@ class MemberAccounts:
             return {"version": 1, "accounts": {}, "sessions": {}}
         if path.is_symlink() or path.stat().st_size > _MAX_BYTES:
             raise Damaged("账号文件无效或过大")
+        # 内容和上次一样就不再解析（每个请求校验会话都要读一遍）；每次拿到的都是新副本
+        return parsed_cache.load(path, MemberAccounts._parse)
+
+    @staticmethod
+    def _parse(raw: bytes) -> Dict[str, Any]:
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, ValueError) as error:
             raise Damaged("账号文件损坏") from error
         if not isinstance(value, dict) or value.get("version") != 1 \

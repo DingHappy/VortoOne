@@ -5,11 +5,13 @@
 - 单次操作耗时：读登记、校验会话、列频道、读消息、发消息、带 @ 的消息、加入一个新成员；
 - 并发：多个线程模拟同时在线的成员（同一进程，接近单个 uvicorn 进程的线程池），统计吞吐和延迟分位。
 
-不经过 HTTP 层，所以结果是下限：真实请求还要加上路由、鉴权中间件与序列化。
+默认不经过 HTTP 层，所以结果是下限。加 ``--http`` 时另在同一个家上起一个真实的服务（``vortoone-runtime server``，
+单个进程），用成员的登录 Cookie 走真实的接口：列频道、读 50 条消息、发消息，算上路由、鉴权中间件与序列化。
 
 用法：
     python scripts/bench_team_scale.py                       # 默认 200 与 500 人
     python scripts/bench_team_scale.py --members 50 200 --threads 8 32 --seconds 10
+    python scripts/bench_team_scale.py --http                # 再经 HTTP 测一遍并发
     python scripts/bench_team_scale.py --json out.json
 """
 
@@ -18,8 +20,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import http.client
 import random
+import secrets
+import socket
 import statistics
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,6 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.agents.principal import MEMBER, OWNER, Principal  # noqa: E402
 from src.workflow.members.accounts import MemberAccounts  # noqa: E402
 from src.workflow.members.channels import TeamChannels  # noqa: E402
+from src.utils.ids import workspace_owner_id  # noqa: E402
+from src.web.member_auth import MEMBER_COOKIE  # noqa: E402
 from src.workflow.members.registry import MAX_MEMBERS, MemberRegistry  # noqa: E402
 
 DEPARTMENTS = 10
@@ -65,7 +73,8 @@ class Home:
 
     def __init__(self, root: str, members: int):
         self.root = root
-        self.owner = Principal(OWNER, "owner-bench", root)
+        # 和服务认的是同一个所有者：--http 时服务读的就是这个家
+        self.owner = Principal(OWNER, workspace_owner_id(root), root)
         self.registry = MemberRegistry(root)
         self.accounts = MemberAccounts(root)
         self.channels = TeamChannels(root, self.owner.id)
@@ -197,7 +206,130 @@ def concurrent(home: Home, threads: int, seconds: float, write_ratio: float) -> 
     }
 
 
-def run(members: int, threads: List[int], seconds: float, repeat: int, write_ratio: float) -> Dict[str, Any]:
+class Server:
+    """在这个家上起一个真实的服务（单个进程），测完就停。"""
+
+    def __init__(self, root: str):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.token = secrets.token_urlsafe(32)
+        keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "PYTHONPATH")
+        env = {name: os.environ[name] for name in keep if name in os.environ}
+        env.update(VORTOONE_API_TOKEN=self.token, VORTOONE_TURN_DIGEST="0", PYTHONUNBUFFERED="1")
+        self.log = open(Path(root) / "bench-server.log", "wb")
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "src.runtime_entry", "server", "--port", str(self.port)],
+            cwd=root, env={**env, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+            stdout=self.log, stderr=subprocess.STDOUT)
+        deadline = time.time() + 90
+        while True:
+            try:
+                status, body = self.request("GET", "/api/app/me", bearer=True)
+                if status == 200:
+                    self.org = json.loads(body)["organizations"][0]["id"]
+                    return
+            except OSError:
+                pass
+            if self.process.poll() is not None or time.time() > deadline:
+                self.stop()
+                raise RuntimeError(f"服务没起来，日志在 {self.log.name}")
+            time.sleep(0.3)
+
+    def request(self, method: str, path: str, *, cookie: str = "", body: Any = None, bearer: bool = False,
+                connection: http.client.HTTPConnection | None = None) -> tuple[int, bytes]:
+        conn = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        headers = {"Origin": f"http://127.0.0.1:{self.port}"}
+        if bearer:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if cookie:
+            headers["Cookie"] = f"{MEMBER_COOKIE}={cookie}"
+        data = None if body is None else json.dumps(body).encode()
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=data, headers=headers)
+        answer = conn.getresponse()
+        payload = answer.read()
+        if connection is None:
+            conn.close()
+        return answer.status, payload
+
+    def stop(self) -> None:
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.log.close()
+
+
+def concurrent_http(home: Home, server: Server, threads: int, seconds: float, write_ratio: float) -> Dict[str, Any]:
+    """和 concurrent 同样的混合负载，但每一步都是一个真实的 HTTP 请求（每个线程一条长连接）。"""
+    base = f"/api/app/organizations/{server.org}"
+    stop = time.perf_counter() + seconds
+    reads: List[float] = []
+    writes: List[float] = []
+    errors: List[str] = []
+    lock = threading.Lock()
+
+    def worker(seed: int) -> None:
+        rng = random.Random(seed)
+        conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=60)
+        local_r: List[float] = []
+        local_w: List[float] = []
+        while time.perf_counter() < stop:
+            person = rng.choice(home.members)
+            cookie = home.tokens[person.id]
+            channel = rng.choice(home.channels_of(person))
+            start = time.perf_counter()
+            try:
+                if rng.random() < write_ratio:
+                    status, _ = server.request("POST", f"{base}/channels/{channel}/messages", cookie=cookie,
+                                               body={"body": "并发消息"}, connection=conn)
+                    bucket = local_w
+                elif rng.random() < 0.5:
+                    status, _ = server.request("GET", f"{base}/channels", cookie=cookie, connection=conn)
+                    bucket = local_r
+                else:
+                    status, _ = server.request("GET", f"{base}/channels/{channel}/messages?limit=50", cookie=cookie,
+                                               connection=conn)
+                    bucket = local_r
+                if status >= 400:
+                    raise RuntimeError(f"HTTP {status}")
+                bucket.append(time.perf_counter() - start)
+            except Exception as error:  # noqa: BLE001 - 记下来，压测不中断
+                with lock:
+                    errors.append(f"{type(error).__name__}: {error}")
+                conn.close()
+                conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=60)
+        conn.close()
+        with lock:
+            reads.extend(local_r)
+            writes.extend(local_w)
+
+    pool = [threading.Thread(target=worker, args=(i,)) for i in range(threads)]
+    began = time.perf_counter()
+    for thread in pool:
+        thread.start()
+    for thread in pool:
+        thread.join()
+    elapsed = time.perf_counter() - began
+    reads.sort()
+    writes.sort()
+    total = len(reads) + len(writes)
+    return {
+        "threads": threads, "seconds": round(elapsed, 1), "ops_per_s": round(total / elapsed, 1),
+        "read": {"n": len(reads), "p50_ms": _pct(reads, 0.5), "p95_ms": _pct(reads, 0.95), "p99_ms": _pct(reads, 0.99)},
+        "write": {"n": len(writes), "p50_ms": _pct(writes, 0.5), "p95_ms": _pct(writes, 0.95),
+                  "p99_ms": _pct(writes, 0.99)},
+        "errors": len(errors), "first_error": errors[0] if errors else "",
+    }
+
+
+def run(members: int, threads: List[int], seconds: float, repeat: int, write_ratio: float,
+        over_http: bool = False) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="vortoone-bench-") as root:
         began = time.perf_counter()
         home = Home(root, members)
@@ -212,6 +344,12 @@ def run(members: int, threads: List[int], seconds: float, repeat: int, write_rat
             "single": single_ops(home, repeat),
             "concurrent": [concurrent(home, t, seconds, write_ratio) for t in threads],
         }
+        if over_http:
+            server = Server(root)
+            try:
+                result["http"] = [concurrent_http(home, server, t, seconds, write_ratio) for t in threads]
+            finally:
+                server.stop()
     return result
 
 
@@ -222,6 +360,7 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=10.0)
     parser.add_argument("--repeat", type=int, default=50)
     parser.add_argument("--write-ratio", type=float, default=0.2)
+    parser.add_argument("--http", action="store_true", help="另起一个真实的服务，经 HTTP 再测一遍并发")
     parser.add_argument("--json", help="把结果另存为 JSON")
     args = parser.parse_args()
     for name in ("OPENAI_API_KEY", "VORTOONE_API_TOKEN"):
@@ -232,7 +371,7 @@ def main() -> int:
             print(f"跳过 {count}：超过成员上限 MAX_MEMBERS={MAX_MEMBERS}", file=sys.stderr)
             continue
         print(f"== {count} 人：准备中…", file=sys.stderr, flush=True)
-        result = run(count, args.threads, args.seconds, args.repeat, args.write_ratio)
+        result = run(count, args.threads, args.seconds, args.repeat, args.write_ratio, args.http)
         results.append(result)
         print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     if args.json:
