@@ -49,6 +49,9 @@ set +a
 [ -n "${VORTOONE_PUBLIC_URL:-}" ] || unset VORTOONE_PUBLIC_URL
 # 凭据加密的主密钥：在卷里、家目录外（docs/CREDENTIAL_ENCRYPTION.md），第一次启动时生成；不进家备份，要另外保管
 export VORTOONE_MASTER_KEY_FILE="${VORTOONE_MASTER_KEY_FILE:-/data/master.key}"
+# 团队工作空间：和 Desktop 本机的服务一样按通用范围运行（agent 派活、频道接续、话题目标都靠它）；
+# 不按项目范围给主助理仓库和宿主命令工具。
+export VORTOONE_WORKSPACE_SCOPE=general
 export VORTOONE_APP_UI_DIR=/opt/vortoone/web
 cd /data/home
 link=$(/opt/vortoone/venv/bin/vc owner-claim --url "${VORTOONE_PUBLIC_URL:-http://127.0.0.1:8080}" 2>/dev/null \
