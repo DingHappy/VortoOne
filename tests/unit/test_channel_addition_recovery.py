@@ -39,27 +39,37 @@ async def _queued(team, client, monkeypatch):
 
 
 async def _pause_after_delivery(team, owner, monkeypatch):
+    """Hold additions after the first delivery; return a release that lets them resume.
+
+    One finished task reaches the completion callback more than once (each terminal save schedules it), so the
+    stub must stay until the caller has checked the paused state: restoring it as soon as the first call landed
+    let a later call resume the additions early under load.
+    """
     # Seeing the Board projection alone does not mean the worker callback has returned.
     stopped = asyncio.Event()
+    real = app_channel_agents.resume_additions
 
     def stop_before_claim(*args):
         stopped.set()
         return True
 
-    with monkeypatch.context() as hold:
-        hold.setattr(app_channel_agents, "resume_additions", stop_before_claim)
-        root, note, task = await _queued(team, owner, hold)
-        await asyncio.wait_for(stopped.wait(), 30)
-        [issue] = Board(team.root).issues()
-        assert issue["status"] == "in_review"
-        assert len(_attempts(team)) == 1
-        return root, note, task, issue
+    monkeypatch.setattr(app_channel_agents, "resume_additions", stop_before_claim)
+    root, note, task = await _queued(team, owner, monkeypatch)
+    await asyncio.wait_for(stopped.wait(), 30)
+    [issue] = Board(team.root).issues()
+    assert issue["status"] == "in_review"
+    assert len(_attempts(team)) == 1
+
+    def release():
+        monkeypatch.setattr(app_channel_agents, "resume_additions", real)
+
+    return root, note, task, issue, release
 
 
 async def test_deferred_delivery_blocks_old_review_and_recovers_only_once(team, alex, monkeypatch):
     board = Board(team.root)
     async with _client(team) as owner:
-        root, note, task, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        root, note, task, issue, release = await _pause_after_delivery(team, owner, monkeypatch)
         detail = f"{team.base}/issues/by-number/{issue['number']}"
         review = f"{team.base}/issues/{issue['id']}/review"
         prior = (await owner.get(detail)).json()["channelDispatch"]
@@ -69,6 +79,7 @@ async def test_deferred_delivery_blocks_old_review_and_recovers_only_once(team, 
         assert (await owner.post(review, json=old)).status_code == 409
         card = (await owner.get(f"{team.channel}/delivery-cards/{prior['channelDeliveryId']}")).json()
         assert card["work"]["pendingAdditions"] and not card["work"]["current"] and not card["canPublish"]
+        release()
         await app_channel_relays.sweep(team.root)
         await app_channel_relays.sweep(team.root)
         await _until(lambda: not board.additions_pending(issue["id"]), timeout=30)
@@ -82,12 +93,13 @@ async def test_deferred_delivery_blocks_old_review_and_recovers_only_once(team, 
 async def test_failed_continuation_keeps_old_review_blocked_until_explicit_withdrawal(team, alex, monkeypatch):
     board = Board(team.root)
     async with _client(team) as owner:
-        root, note, task, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        root, note, task, issue, release = await _pause_after_delivery(team, owner, monkeypatch)
 
         async def fail(*args, **kwargs):
             raise ValueError("测试中断")
 
         monkeypatch.setattr(team_engines, "run_developer", fail)
+        release()
         await app_channel_relays.sweep(team.root)
         await _until(lambda: len(_attempts(team)) == 2 and board.issue(issue["id"])["status"] == "in_review", timeout=30)
         assert board.additions_pending(issue["id"])
@@ -107,12 +119,13 @@ async def test_crash_after_reservation_rechecks_shared_basis(team, alex, monkeyp
 
     board = Board(team.root)
     async with _client(team) as owner:
-        _, note, task, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        _, note, task, issue, release = await _pause_after_delivery(team, owner, monkeypatch)
         [row] = board.pending_additions(task.id)
         card = app_deliveries._store(team.root).get(row["delivery_id"])
         next_id = channel_mention_task_id(team.channel_id, note["id"], "alex")
         board.reserve_additions(task.id, [note["id"]], next_id, card, row["revision"])
         team_memory.share(team.root, "product", "团队已更改登录规则", "owner")
+        release()
         await app_channel_relays.sweep(team.root)
         assert len(_attempts(team)) == 1
         assert board.issue(issue["id"])["status"] == "in_review"
@@ -133,8 +146,9 @@ async def test_addition_can_resume_after_its_own_quota_pause(team, alex, monkeyp
         return SimpleNamespace(text="", networked=False, error="usage limit reached", rate_limited=True)
 
     async with _client(team) as owner:
-        _, _, _, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        _, _, _, issue, release = await _pause_after_delivery(team, owner, monkeypatch)
         monkeypatch.setattr(team_engines, "run_developer", limited)
+        release()
         await app_channel_relays.sweep(team.root)
         await _until(lambda: _waits(team).next_at(), timeout=30)
         assert board.additions_pending(issue["id"])
@@ -151,21 +165,20 @@ async def test_addition_can_resume_after_its_own_quota_pause(team, alex, monkeyp
 async def test_sweep_never_recreates_removed_work_or_runs_with_revoked_access(team, alex, monkeypatch, change):
     board = Board(team.root)
     async with _client(team) as owner:
-        # Simulate a stopped process: even a duplicate terminal callback must
-        # stay suspended until after access changes and the explicit startup sweep.
-        with monkeypatch.context() as offline:
-            offline.setattr(app_channel_agents, "resume_additions", lambda *_: True)
-            thread, _, task, issue = await _pause_after_delivery(team, owner, monkeypatch)
-            if change == "deleted":
-                assert (await owner.delete(f"{team.base}/issues/{issue['id']}")).status_code == 204
-            else:
-                assert (await owner.delete(f"{team.channel}/members/agents/{alex.agent}")).status_code == 204
-                from src.web import app_channels
-                service = app_channels.channels(team.root)
-                assert "alex" not in service.agents_here(alex.actor, team.channel_id)
-                assert len(_attempts(team)) == 1, "continued during removal"
-            prior = _agent_replies(team, team.owner, thread)
-            assert len(_attempts(team)) == 1, "continued before sweep"
+        # Simulate a stopped process: the held resume keeps even a duplicate terminal callback
+        # suspended until after access changes and the explicit startup sweep.
+        thread, _, task, issue, release = await _pause_after_delivery(team, owner, monkeypatch)
+        if change == "deleted":
+            assert (await owner.delete(f"{team.base}/issues/{issue['id']}")).status_code == 204
+        else:
+            assert (await owner.delete(f"{team.channel}/members/agents/{alex.agent}")).status_code == 204
+            from src.web import app_channels
+            service = app_channels.channels(team.root)
+            assert "alex" not in service.agents_here(alex.actor, team.channel_id)
+            assert len(_attempts(team)) == 1, "continued during removal"
+        prior = _agent_replies(team, team.owner, thread)
+        assert len(_attempts(team)) == 1, "continued before sweep"
+        release()
         await app_channel_relays.sweep(team.root)
         assert _agent_replies(team, team.owner, thread) == prior
         assert len(_attempts(team)) == len(alex.calls) == 1

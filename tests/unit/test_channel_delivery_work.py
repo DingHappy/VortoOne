@@ -107,13 +107,11 @@ async def test_channel_delivery_owner_review_is_versioned_and_never_executes_aga
 
 
 async def test_board_hint_waits_for_supplements_without_exposing_review_details(team, alex, monkeypatch):
-    from src.web import app_channel_agents
     from tests.unit.test_channel_addition_recovery import _pause_after_delivery
 
-    # Keep the hold through subsequent completion callbacks while reading both viewers' boards.
-    monkeypatch.setattr(app_channel_agents, "resume_additions", lambda *_: True)
+    # The helper keeps additions held through later completion callbacks while both viewers' boards are read.
     async with _client(team) as owner, _client(team, team.member) as member:
-        _, _, _, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        _, _, _, issue, _ = await _pause_after_delivery(team, owner, monkeypatch)
         detail = f"{team.base}/issues/by-number/{issue['number']}"
         review = (await owner.get(detail)).json()["channelDispatch"]
         assert review.get("pendingAdditions") and not review.get("canAccept")
