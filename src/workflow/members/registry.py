@@ -20,13 +20,13 @@ import secrets
 import threading
 import uuid
 from contextlib import contextmanager
-from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from src.agents import identity_groups as rules
 from src.agents.identity_groups import ADMIN, ADMINS, EVERYONE, Post
 from src.agents.principal import ALLOWABLE, MEMBER, OWNER, Principal
+from src.utils import parsed_cache
 from src.utils.state_dir import ensure_state_gitignore, state_dir
 
 _FILE = "space.json"
@@ -168,8 +168,13 @@ class MemberRegistry:
             return _fresh()
         if path.is_symlink() or path.stat().st_size > _MAX_BYTES:
             raise Damaged("成员登记文件无效或过大")
+        # 内容和上次一样就不再解析、校验（每个请求要读好几次）；每次拿到的都是新副本
+        return parsed_cache.load(path, self._parse)
+
+    @classmethod
+    def _parse(cls, raw: bytes) -> Dict[str, Any]:
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, ValueError) as error:
             # 读坏了就停：不回到默认登记，那等于把所有人的身份组悄悄清掉
             raise Damaged("成员登记文件损坏，未恢复默认登记") from error
@@ -190,7 +195,7 @@ class MemberRegistry:
         if any(not isinstance(value[key], dict) for key in ("plans_shared", "agent_audiences", "agent_policies", "channels")):
             raise Damaged("成员登记文件结构无效")
         try:
-            self._check(value)
+            cls._check(value)
         except Damaged:
             raise
         except ValueError as error:
@@ -349,7 +354,7 @@ class MemberRegistry:
     def snapshot(self) -> Dict[str, Any]:
         """当前登记的副本（邀请只带摘要，没有令牌本身）。"""
         with _LOCK:
-            return deepcopy(self._load())
+            return self._load()                       # 已经是一份新副本
 
     def standing(self, member_id: str) -> Dict[str, Any]:
         """一个成员现在的权限：权限项集合、电脑权限级别、按身份组得到的办事级别。不在册的抛 Missing。"""
