@@ -569,10 +569,13 @@ pub fn start(
     ui: &Path,
     log: &Path,
     token: &str,
+    master: &crate::master_key::MasterKey,
     cancelled: impl Fn() -> bool,
 ) -> Result<(Child, u16, String, NativeBootstrap), String> {
     start_with(home, ui, log, token, cancelled, |port, token| {
-        command(config, home, ui, port, token)
+        let mut command = command(config, home, ui, port, token);
+        crate::master_key::hand_over(&mut command, master);
+        command
     })
 }
 
@@ -583,11 +586,14 @@ pub fn start_bundled(
     ui: &Path,
     log: &Path,
     token: &str,
+    master: &crate::master_key::MasterKey,
     version: &str,
     cancelled: impl Fn() -> bool,
 ) -> Result<(Child, u16, String, NativeBootstrap), String> {
     start_with(home, ui, log, token, cancelled, |port, token| {
-        bundled_command(runtime, env_file, home, ui, port, token, version)
+        let mut command = bundled_command(runtime, env_file, home, ui, port, token, version);
+        crate::master_key::hand_over(&mut command, master);
+        command
     })
 }
 
@@ -1323,6 +1329,7 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
             &var("VORTO_DEV_UI"),
             &scratch.join("backend.log"),
             &new_token().unwrap(),
+            &crate::master_key::MasterKey::Unavailable,
             || false,
         )
         .unwrap();
