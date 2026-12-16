@@ -51,6 +51,7 @@ import { BrakesCard } from "./BrakesCard";
 import { CardHead, useAgentEdit, WasLine } from "./context";
 import { MemberActionLevels } from "./MemberActionLevels";
 import { MemberPolicy } from "./MemberPolicy";
+import { PlanSharing } from "./PlanSharing";
 import { ReadOnlyNote, useVisibleChannels } from "./pieces";
 
 const SECTION_ICON: Record<AgentSection, IconName> = {
@@ -318,6 +319,7 @@ export function SettingsTab({
               <AudienceEditor />
               {agent.canManageMemberActionLevels && <MemberActionLevels agentId={agent.id} />}
               {agent.canManageMemberPolicy && <MemberPolicy agentId={agent.id} />}
+              {agent.canManagePlanSharing && <PlanSharing agent={agent} />}
             </Section>
           )}
 

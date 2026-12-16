@@ -5070,6 +5070,18 @@
       "write": "写入",
       "execute": "执行"
     },
+    "planSharing": {
+      "title": "共享你的订阅",
+      "label": "成员也能用这个 agent",
+      "off": "只有你能叫它办事。频道里的人照样看得到它的回答。",
+      "on": "成员能按各自的办事级别叫它办事。它跑在你的订阅和这台电脑上。",
+      "dialogTitle": "让成员用你的订阅？",
+      "dialogBody": "这个 agent 跑在你本人在这台电脑上的订阅上。共享后，成员能在自己的办事级别和这个 agent 的受众范围内叫它办事，用的是你订阅的额度。",
+      "terms": "很多个人订阅不允许给别人用。我已确认我的订阅允许这样用。",
+      "confirm": "共享",
+      "shared": "成员现在能用它了",
+      "unshared": "现在只有你能用它"
+    },
     "memberActionLevels": {
       "title": "成员办事级别",
       "description": "为成员单独设置此智能体的办事级别。级别约束智能体已有的工具权限，在成员属于此智能体的受众时生效。",
@@ -15411,6 +15423,10 @@
       },
       "credentials": {
         "setAside": "挪开了主密钥解不开的凭据"
+      },
+      "agent": {
+        "planShared": "允许成员使用一个用所有者订阅的 agent",
+        "planUnshared": "不再允许成员使用一个用所有者订阅的 agent"
       },
       "pattern": "{{verb}}{{area}}",
       "approval": {

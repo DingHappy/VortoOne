@@ -306,6 +306,10 @@
  "src/web/routers/app_api/agents.py::agent_member_policy.run": {
   "is_owner": 1
  },
+ "src/web/routers/app_api/agents.py::agent_plan_sharing": {
+  "is_owner": 1,
+  "proof": 1
+ },
  "src/web/routers/app_api/agents.py::agent_update.run": {
   "is_owner": 1
  },

@@ -825,6 +825,7 @@ def member_agents(root: str, actor: Principal) -> List[Dict[str, Any]]:
         shown.append({**{key: value for key, value in agent.items() if key != "audience"},
                       "seesDetails": False, "audienceMode": "people",
                       "canManageMemberActionLevels": "manage_agents" in permissions,
+                      "canManagePlanSharing": False,      # 订阅是所有者本人的：只有所有者能决定共不共享
                       "canManageMemberPolicy": agent.get("supportsMemberPolicy", False) and rules.may_set_act_for_members(
                           level, grants["operations"], holds_permission="act_for_members" in permissions,
                           private=bool(grants["sees"] or grants["project"]), owner=False)})

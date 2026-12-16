@@ -739,6 +739,8 @@ export interface ApiClient {
     setMemberActionLevel(orgId: string, agentId: string, userId: string, level: OrgRoleActLevel | null): Promise<void>;
     memberPolicy(orgId: string, agentId: string): Promise<AgentMemberPolicy>;
     setMemberPolicy(orgId: string, agentId: string, change: AgentMemberPolicyChange): Promise<AgentMemberPolicy>;
+    /** Share (or stop sharing) the owner's personal subscription with members; turning on needs `acknowledged`. */
+    setPlanSharing(orgId: string, agentId: string, change: { shared: boolean; acknowledged?: true }): Promise<Agent>;
     /** Its month by account and day, and the account it thinks with now (ADR 0063). */
     planUsage(orgId: string, agentId: string): Promise<AgentPlanUsage>;
     /** The agents as a team: grouped by person, with who consulted whom in the last day. */

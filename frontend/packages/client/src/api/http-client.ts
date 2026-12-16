@@ -822,6 +822,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<AgentMemberPolicy>(`${org(orgId)}/agents/${enc(agentId)}/member-policy`),
       setMemberPolicy: (orgId, agentId, change) =>
         request<AgentMemberPolicy>(`${org(orgId)}/agents/${enc(agentId)}/member-policy`, { method: "PUT", json: change }),
+      setPlanSharing: (orgId, agentId, change) =>
+        request<Agent>(`${org(orgId)}/agents/${enc(agentId)}/plan-sharing`, { method: "PUT", json: change }),
       planUsage: (orgId, agentId) => request<AgentPlanUsage>(`${org(orgId)}/agents/${enc(agentId)}/usage`),
       team: (orgId) => request<Team>(`${org(orgId)}/team`),
       teamCards: (orgId) => request<TeamCards>(`${org(orgId)}/team-cards`),

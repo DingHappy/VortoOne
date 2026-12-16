@@ -17,6 +17,7 @@ from src.web import app_members, app_staff, member_auth
 from src.workflow.members.channels import is_team_channel
 from src.workflow.members.registry import MemberRegistry, Refused, is_member_id
 from ._common import (
+    ADMIN_AUDIT_EVENT,
     _AUTO_REPLY_OFF,
     _AgentChannels,
     _NOT_MEMBER,
@@ -40,6 +41,7 @@ from ._common import (
     _pkg,
     _staff_of,
     _team_call,
+    _via_bridge,
     _who,
 )
 
@@ -218,6 +220,55 @@ async def set_agent_member_action_level(org_id: str, agent_id: str, member_id: s
 
     result = await _members_call(run, write=True)
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
+
+
+@router.put(_ORG + "/agents/{agent_id}/plan-sharing", member=member_auth.ALLOW)
+async def agent_plan_sharing(org_id: str, agent_id: str, request: Request):
+    """把用所有者本机个人订阅的 agent 标成共享，成员就能按各自的办事级别叫它；或者收回（ADR-038 第 10 条）。
+
+    只给所有者（要所有者证明，经手机桥不给）：订阅是他本人的。打开时要带 ``acknowledged``，界面先让他看过
+    「订阅条款可能不允许给别人用」的提示。个人 Codex 和写代码的 agent 没有这个开关（409）。记一笔团队审计。"""
+    from src.gateway.audit import append_audit
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if not who.is_owner or _via_bridge(request):
+        return _error(403, "forbidden", "订阅是所有者本人的，只有所有者能决定给不给别人用")
+    if not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "共享订阅需要已认证的所有者")
+    body = await _body(request)
+    if (not isinstance(body, dict) or not isinstance(body.get("shared"), bool)
+            or set(body) - {"shared", "acknowledged"}):
+        return _error(400, "invalid", "只接受 shared（开或关）和 acknowledged")
+    if body["shared"] and body.get("acknowledged") is not True:
+        return _error(400, "plan_sharing.unacknowledged", "打开前要先确认订阅条款允许给团队用")
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        return _error(404, "not_found", "没有这个角色")
+
+    def run():
+        agent = _agent_view(root, staff_id)
+        if agent is None or not agent.get("canManagePlanSharing"):
+            return None
+        MemberRegistry(root).share_plan(who, staff_id, body["shared"])
+        append_audit(root, {"category": "event", "event": ADMIN_AUDIT_EVENT, "session": "app", "data": {
+            "actor": views.owner_id(root), "byMember": False, "item": "agents",
+            "action": "agent.plan_shared" if body["shared"] else "agent.plan_unshared",
+            "target": {"agent_id": agent_id}}}, durable=True)
+        return _agent_view(root, staff_id)
+
+    try:
+        result = await asyncio.to_thread(run)
+    except Refused as error:
+        return _error(403, "forbidden", str(error))
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+    except OSError:
+        return _error(409, "unavailable", "没改成，稍后再试")
+    if result is None:
+        return _error(409, "plan_sharing.not_applicable", "这个 agent 不用个人订阅，或者只能给所有者用")
+    return _no_store(result)
 
 
 @router.get(_ORG + "/agents/{agent_id}/member-policy", member=member_auth.ALLOW)
