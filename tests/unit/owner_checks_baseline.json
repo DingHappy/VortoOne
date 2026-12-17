@@ -21,7 +21,7 @@
   "is_owner": 1
  },
  "src/web/app_board.py::_view": {
-  "is_owner": 1
+  "is_owner": 2
  },
  "src/web/app_board.py::ask_agent": {
   "is_owner": 1
@@ -917,6 +917,9 @@
   "proof": 1
  },
  "src/workflow/board/channel_deliveries.py::_owner_project": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_deliveries.py::can_continue_delivery": {
   "is_owner": 1
  },
  "src/workflow/board/channel_deliveries.py::register_intake": {
