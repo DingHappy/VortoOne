@@ -384,7 +384,7 @@
             <h1 class="text-lg font-semibold tracking-tight">VortoOne UI 2.0 设计套件</h1>
             <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] font-medium">晴空蓝白 · 像素史莱姆 · 安全内核可视</span>
           </div>
-          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">已按 <span class="v-mono">UI_2_0_SPEC.md</span> 修订：侧栏 5 个工作区，「等你拍板」只在总览汇总，叫法与 main 一致。原型里 main 还没有的功能（规格第四节）只作示意，各自另行批准。</p>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">已按 <span class="v-mono">UI_2_0_SPEC.md</span> 修订，并逐屏对照 main 核对过：侧栏 5 个工作区，等你处理的完整清单只在总览，侧栏、看板、设置、浮窗与首次启动按 main 画。原型里 main 还没有的功能（规格第四节）与待确认的方案（第五节）只作示意。</p>
         </div>
       </div>
 
@@ -449,6 +449,12 @@
             <button onclick="toggleSidebar()" title="收起/展开侧栏" class="v-btn-ghost p-1.5" aria-label="切换侧栏">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
             </button>
+            <button onclick="showToast('后退（⌘[）')" title="后退" class="v-btn-ghost p-1.5" aria-label="后退">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button onclick="showToast('前进（⌘]）')" title="前进" class="v-btn-ghost p-1.5" aria-label="前进">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
             <div class="hidden sm:flex items-center gap-1.5 text-xs truncate" style="color: var(--v-muted);">
               <span id="titlebar-space" class="font-medium" style="color: var(--v-ink);">星辰研发团队</span>
               <span>/</span>
@@ -460,13 +466,18 @@
           <button onclick="toggleCmdPalette(true)" class="flex-1 max-w-md h-7 px-3 rounded-lg flex items-center justify-between text-xs border transition-colors" style="background: var(--v-surface); border-color: var(--v-border); color: var(--v-muted);">
             <span class="flex items-center gap-2 truncate">
               <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <span class="truncate">跳转频道、角色、Wiki 或本机 Codex 会话...</span>
+              <span class="truncate">前往…</span>
             </span>
             <kbd class="v-mono px-1.5 py-0.5 rounded text-xs shrink-0" style="background: var(--v-surface-subtle); color: var(--v-muted);">⌘K</kbd>
           </button>
 
-          <!-- Right Minimal Controls (Only 2 icons, no Agora/NoticeIsland noise) -->
+          <!-- 「现在」(main 的 Agora)：几个智能体在工作、几件事等你处理；右侧两个是原型自己的演示开关 -->
           <div class="flex items-center gap-1 shrink-0">
+            <button id="tb-agora" onclick="toggleAgoraMenu()" class="v-btn-secondary h-7 px-2.5 text-xs inline-flex items-center gap-1.5" title="现在：在工作的智能体与等你处理的事" aria-haspopup="true">
+              <span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-accent);"></span>
+              <span>现在</span>
+              <span id="tb-agora-count" class="v-badge-wait px-1.5 rounded-full font-semibold leading-4 tabular-nums">4</span>
+            </button>
             <button onclick="setVortoTheme(state.theme === 'light' ? 'dark' : 'light')" title="切换深浅主题" class="v-btn-ghost p-1.5" aria-label="切换主题">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
             </button>
@@ -494,11 +505,14 @@
                   </span>
                   <div class="min-w-0">
                     <div id="sb-ws-name" class="text-sm font-semibold truncate leading-tight">星辰研发团队</div>
-                    <div id="sb-ws-sub" class="text-xs truncate" style="color: var(--v-muted);">常驻主机 · 3 成员 · 4 角色</div>
+                    <div id="sb-ws-sub" class="text-xs truncate" style="color: var(--v-muted);">3 位成员 · 5 个智能体</div>
                   </div>
                 </div>
                 <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--v-muted);" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
               </div>
+
+              <!-- 主助理：main 侧栏顶部单独一组（团队空间） -->
+              <div id="sb-coord"></div>
 
               <!-- 5 WORKSPACES: 总览 / 工作面板 / 日程 / 本机 Codex / 知识库 -->
               <nav class="space-y-0.5" aria-label="主导航">
@@ -543,7 +557,7 @@
 
               </nav>
 
-              <!-- COLLABORATION: pinned 私人助理 above 频道 | 智能体 | 成员 -->
+              <!-- 协作区：main 的上下分段 频道 / 智能体 / 私信，可折叠 -->
               <div id="sb-roster" class="pt-3 border-t v-divider space-y-2"></div>
             </div>
 
@@ -552,12 +566,13 @@
               <!-- Multi-Platform Host & Quota Trigger (Rendered dynamically by JS) -->
               <div id="sb-quota-card"></div>
               <div class="flex items-center justify-between px-1.5 pt-0.5">
-                <button onclick="setView('settings','general')" class="flex items-center gap-2 min-w-0 text-left hover:opacity-85 transition-opacity" title="修改像素头像与个人外观">
+                <button onclick="setView('settings','account')" data-nav="settings" class="flex items-center gap-2 min-w-0 text-left hover:opacity-85 transition-opacity" title="头像菜单：你的账号、设置、切换空间（原型直接打开设置）">
                   <span id="sb-user-avatar" class="shrink-0"></span>
                   <span class="text-xs font-medium truncate">Happy · 所有者</span>
                 </button>
-                <button onclick="setView('settings', 'general')" data-nav="settings" class="v-btn-ghost p-1.5" title="设置 (⌘,)" aria-label="设置">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <button onclick="showToast('通知：沿用 main 的通知铃与 /notifications')" class="v-btn-ghost p-1.5 relative" title="通知" aria-label="通知">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                  <span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full" style="background: var(--v-accent);"></span>
                 </button>
               </div>
             </div>
@@ -576,6 +591,8 @@
 
         <!-- Workspace Switcher & Invite Menu Popover (Unclipped over shell) -->
         <div id="ws-menu-backdrop" class="hidden absolute inset-0 z-20" onclick="toggleWorkspaceMenu(false)"></div>
+        <div id="agora-backdrop" class="hidden absolute inset-0 z-20" onclick="toggleAgoraMenu(false)"></div>
+        <div id="agora-menu" class="hidden absolute right-20 top-[40px] z-30 w-[300px] rounded-2xl overflow-hidden" style="background: var(--v-surface); box-shadow: var(--v-shadow-popover); border: 1px solid var(--v-border-strong);"></div>
         <div id="ws-menu" class="hidden absolute left-2.5 top-[96px] z-30 w-[264px] rounded-2xl overflow-hidden" style="background: var(--v-surface); box-shadow: var(--v-shadow-popover); border: 1px solid var(--v-border-strong);"></div>
 
         <!-- Multi-Platform Quota Upward Popover (Unclipped over shell) -->
@@ -746,9 +763,9 @@
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center space-y-2 v-slime-hover">
-            <img data-slime="general" alt="总助理史莱姆" class="v-slime v-slime-alive w-20 h-20 mx-auto" />
-            <div class="text-sm font-semibold">珊瑚 · 总助理</div>
-            <div class="text-xs text-[var(--muted-foreground)]">私人主助理 / 空间形象</div>
+            <img data-slime="general" alt="助理史莱姆" class="v-slime v-slime-alive w-20 h-20 mx-auto" />
+            <div class="text-sm font-semibold">珊瑚 · 助理</div>
+            <div class="text-xs text-[var(--muted-foreground)]">主助理与得力助手的形象</div>
           </div>
           <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center space-y-2 v-slime-hover">
             <img data-slime="research" alt="研究助手史莱姆" class="v-slime w-20 h-20 mx-auto" />
@@ -811,9 +828,9 @@
           </div>
 
           <div class="space-y-2">
-            <div class="text-xs font-medium" style="color: var(--v-muted);">统一状态词（Desktop / iPhone 同词同色）</div>
+            <div class="text-xs font-medium" style="color: var(--v-muted);">状态词与颜色（Desktop 现叫「等你处理」、iPhone 叫「等你拍板」，统一用哪个见规格第五节第 7 项）</div>
             <div class="flex flex-wrap items-center gap-2 text-xs font-medium">
-              <span class="v-badge-wait px-2.5 py-1 rounded-full inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-wait-dot);"></span>等你拍板</span>
+              <span class="v-badge-wait px-2.5 py-1 rounded-full inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-wait-dot);"></span>等你处理</span>
               <span class="v-badge-accent px-2.5 py-1 rounded-full inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-accent);"></span>在忙 · 第 3/5 步</span>
               <span class="v-badge-ok px-2.5 py-1 rounded-full">✓ 已验收</span>
               <span class="v-badge-danger px-2.5 py-1 rounded-full">✕ 阻塞 / 不可逆</span>
@@ -903,36 +920,36 @@
           <div class="text-xs text-[var(--muted-foreground)] mt-1">总览 / 工作面板 / 日程 / 本机 Codex / 知识库</div>
         </div>
         <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
-          <div class="text-xs text-[var(--muted-foreground)]">协作区名录</div>
+          <div class="text-xs text-[var(--muted-foreground)]">协作区</div>
           <div class="mt-1 text-2xl font-bold">3 段</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-1">置顶私人助理；频道 | 智能体 | 成员</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-1">顶部主助理；频道 / 智能体 / 私信上下分段，可折叠</div>
         </div>
         <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
-          <div class="text-xs text-[var(--muted-foreground)]">「等你拍板」完整清单</div>
+          <div class="text-xs text-[var(--muted-foreground)]">等你处理的完整清单</div>
           <div class="mt-1 text-2xl font-bold">1 处</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-1">只在总览；别处只放数量、就地单条确认和回到总览的链接</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-1">只在总览；别处只放数量、就地处理和回到总览的链接</div>
         </div>
         <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
-          <div class="text-xs text-[var(--muted-foreground)]">设置中心</div>
-          <div class="mt-1 text-2xl font-bold">6 组</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-1">通用与外观 · 模型与引擎 · 团队与权限 · 工具与连接器 · 设备与目录 · 安全与审计</div>
+          <div class="text-xs text-[var(--muted-foreground)]">设置</div>
+          <div class="mt-1 text-2xl font-bold">19 + 7 + 5</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-1">Web 设置 6 个入口 + 高级共 19 分区；偏好设置 7 页；原生小窗 5 个；只换样式</div>
         </div>
         <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
           <div class="text-xs text-[var(--muted-foreground)]">仍待确认</div>
-          <div class="mt-1 text-2xl font-bold">4 项</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-1">侧栏自定义、话题、改进建议等去处、知识库范围（规格第五节）</div>
+          <div class="mt-1 text-2xl font-bold">7 项</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-1">侧栏自定义、话题、改进建议等、知识库范围、频道、仪表盘、清单叫法（规格第五节）</div>
         </div>
       </div>
 
-      <div class="p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-x-auto">
-        <h3 class="text-sm font-semibold mb-1">main 现有入口的去处</h3>
-        <p class="text-xs text-[var(--muted-foreground)] mb-3">与 <span class="v-mono">UI_2_0_SPEC.md</span> 第二节一致；迁移只挪入口，不改接口和数据。</p>
-        <table class="w-full text-left text-xs border-collapse min-w-[680px]">
+      <div class="p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3">
+        <h3 class="text-sm font-semibold">main 现有入口的去处</h3>
+        <p class="text-xs text-[var(--muted-foreground)]">与 <span class="v-mono">UI_2_0_SPEC.md</span> 第二节一致；迁移只挪入口和换样式，不改接口和数据。</p>
+        <table class="w-full text-xs">
           <thead>
-            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
-              <th class="py-2.5 pr-4 font-medium">main 入口</th>
-              <th class="py-2.5 pr-4 font-medium">UI 2.0 去处</th>
-              <th class="py-2.5 font-medium">备注</th>
+            <tr class="text-left text-[var(--muted-foreground)] border-b border-[var(--border)]">
+              <th class="py-2 pr-4 font-medium">main 入口</th>
+              <th class="py-2 pr-4 font-medium">UI 2.0 去处</th>
+              <th class="py-2 font-medium">备注</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--border)]">
@@ -943,58 +960,63 @@
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">等你处理（/waiting）</td>
-              <td class="py-3 pr-4">并入总览「等你拍板」组件</td>
-              <td class="py-3 text-[var(--muted-foreground)]">总览是唯一完整清单</td>
+              <td class="py-3 pr-4">并入总览清单</td>
+              <td class="py-3 text-[var(--muted-foreground)]">总览是唯一完整清单；Desktop 现叫「等你处理」</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">审批</td>
-              <td class="py-3 pr-4">待处理的并入总览「等你拍板」</td>
-              <td class="py-3 text-[var(--muted-foreground)]">历史记录 ⚠ 待确认，建议放设置 › 安全与审计</td>
+              <td class="py-3 pr-4">待处理的并入总览清单</td>
+              <td class="py-3 text-[var(--muted-foreground)]">历史记录 ⚠ 待确认</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">任务</td>
               <td class="py-3 pr-4">工作面板</td>
-              <td class="py-3 text-[var(--muted-foreground)]">看板 | 列表；任务可以不绑定频道</td>
+              <td class="py-3 text-[var(--muted-foreground)]">沿用项目、阶段、分组；任务可以不绑频道</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">话题</td>
               <td class="py-3 pr-4">⚠ 待确认</td>
-              <td class="py-3 text-[var(--muted-foreground)]">建议第一期任务讨论区复用话题，不占一级入口</td>
+              <td class="py-3 text-[var(--muted-foreground)]">建议任务讨论区复用话题，不占一级入口</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">Wiki、Drive</td>
               <td class="py-3 pr-4">知识库</td>
-              <td class="py-3 text-[var(--muted-foreground)]">第一期只合并这两个</td>
+              <td class="py-3 text-[var(--muted-foreground)]">main 已有反链与关系图；第一期只合并这两个</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">日历、例行工作</td>
               <td class="py-3 pr-4">日程</td>
-              <td class="py-3 text-[var(--muted-foreground)]">页头切换「日历 | 例行工作」</td>
+              <td class="py-3 text-[var(--muted-foreground)]">页头切换「日历 | 例行工作」，两边功能照旧</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">团队</td>
-              <td class="py-3 pr-4">智能体名录里的团队视角页</td>
+              <td class="py-3 pr-4">智能体段的团队视角页</td>
               <td class="py-3 text-[var(--muted-foreground)]"></td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">仪表盘</td>
-              <td class="py-3 pr-4">总览组件</td>
-              <td class="py-3 text-[var(--muted-foreground)]"></td>
+              <td class="py-3 pr-4">⚠ 待确认</td>
+              <td class="py-3 text-[var(--muted-foreground)]">main 是多个共享仪表盘，不是总览组件墙</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">改进建议、任务管理器</td>
               <td class="py-3 pr-4">⚠ 待确认</td>
-              <td class="py-3 text-[var(--muted-foreground)]"></td>
+              <td class="py-3 text-[var(--muted-foreground)]">任务管理器也从「现在」进</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">Codex 会话相关页</td>
               <td class="py-3 pr-4">本机 Codex</td>
-              <td class="py-3 text-[var(--muted-foreground)]">依赖 C7 合入 main</td>
+              <td class="py-3 text-[var(--muted-foreground)]">现在就能做；C7 合入后补交接</td>
             </tr>
             <tr>
-              <td class="py-3 pr-4 font-medium">通知</td>
-              <td class="py-3 pr-4">沿用现有入口</td>
-              <td class="py-3 text-[var(--muted-foreground)]">不算工作区</td>
+              <td class="py-3 pr-4 font-medium">通知、搜索</td>
+              <td class="py-3 pr-4">沿用</td>
+              <td class="py-3 text-[var(--muted-foreground)]">通知铃；搜索从「前往…」进</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-medium">成员目录、智能体详情与记忆、新建智能体、引导页</td>
+              <td class="py-3 pr-4">沿用</td>
+              <td class="py-3 text-[var(--muted-foreground)]">从协作区与设置进</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">侧栏自定义与「更多」面板</td>
@@ -1006,14 +1028,25 @@
       </div>
 
       <div class="p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2">
+        <h3 class="text-sm font-semibold">原型按 main 画的部分</h3>
+        <ul class="list-disc pl-5 text-xs space-y-1 text-[var(--muted-foreground)]">
+          <li>侧栏：标题栏放「前往… ⌘K」和「现在」，顶部主助理，频道 / 智能体 / 私信三段，「你的得力助手」在智能体段第一行，底部头像与通知铃</li>
+          <li>工作面板：项目筛选，阶段「待办 / 进行中 / 审核中 / 已完成 / 已取消」，可按阶段、负责人、优先级分组</li>
+          <li>设置：Web 设置「你的账号 / 常规 / 成员 / 角色 / AI 和用量 / 连接器和 MCP」+ 高级；偏好设置是独立窗口</li>
+          <li>菜单栏浮窗：当前、等你处理数量、本机文件夹请求就地允许、暂停智能体；首次启动：登录已有工作区 / 邀请加入 / 在这台 Mac 上新建；刘海岛：需要你、已完成、已暂停</li>
+          <li>频道：⚠ 是否只做群聊待确认，原型频道页仍是旧方案，落地前保持 main 现状</li>
+        </ul>
+      </div>
+
+      <div class="p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2">
         <h3 class="text-sm font-semibold">原型里 main 还没有的功能（规格第四节，各自单独批准）</h3>
         <ol class="list-decimal pl-5 text-xs space-y-1 text-[var(--muted-foreground)]">
-          <li>任务优先级改档（原型已按 main 现有的高 / 普通 / 低显示）</li>
-          <li>日程月视图拖拽改期</li>
-          <li>知识库的反链与本地关系图</li>
-          <li>额度卡里的按量付费 API 月预算、本机 Ollama、额度耗尽自动切换</li>
+          <li>任务优先级四档（原型已按 main 现有的高 / 普通 / 低显示）</li>
+          <li>日程月视图拖拽改期（日、周视图 main 已能拖）</li>
+          <li>额度卡里集中显示 API 月预算与本机模型、额度用完自动切换（预算与预算暂停 main 已有）</li>
           <li>频道头像的成员拼贴与自定义封面图</li>
           <li>连接器目录扩到 60+</li>
+          <li>例行工作卡片上显示无人值守安全档</li>
         </ol>
       </div>
     </section>
@@ -1034,11 +1067,11 @@
             <button onclick="setP2Focus('notch')" id="p2f-notch" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">macOS 灵动刘海岛</button>
             <button onclick="setP2Focus('tray')" id="p2f-tray" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">菜单栏浮窗</button>
             <button onclick="setP2Focus('invite')" id="p2f-invite" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">受邀落地页</button>
-            <button onclick="setP2Focus('onboard')" id="p2f-onboard" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">首次启动 3 步</button>
+            <button onclick="setP2Focus('onboard')" id="p2f-onboard" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">首次启动</button>
             <button onclick="setP2Focus('login')" id="p2f-login" class="px-2.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">私有化登录</button>
           </div>
         </div>
-        <span class="text-[var(--muted-foreground)]">复用 UI 2.0 Token、官方 App Icon 与实时额度/任务状态 · 全项可交互</span>
+        <span class="text-[var(--muted-foreground)]">复用 UI 2.0 Token 与官方 App Icon · 原生窗口内容照 main · 全项可交互</span>
       </div>
 
       <div id="p2-stage" class="vorto-stage rounded-2xl p-5" data-vorto-theme="light" style="background: var(--v-bg); border: 1px solid var(--v-border);">
@@ -1056,7 +1089,8 @@
     };
 
     const SLIME_AGENTS = {
-      general: { name: 'VortoOne 总助理', role: '私人主助理', desc: '私人空间 · 仅你可见 · 本机可信档', model: 'Claude Sonnet · 自动路由', engineShort: 'Claude', slime: 'general', color: '#F06449', quota: 94, permTier: 'confirm', handoff: '协调各角色 · 直接对你负责' },
+      coord: { name: '主助理', role: '统筹进展与待办', desc: '团队空间 · 统筹进展与待办', model: 'Claude Sonnet · 自动路由', engineShort: 'Claude', slime: 'general', color: '#F06449', quota: 94, permTier: 'confirm', handoff: '汇总各智能体进展 · 待办交给你' },
+      general: { name: '你的得力助手', role: '得力助手', desc: '每人一个 · 只有你能看到', model: 'Claude Sonnet · 自动路由', engineShort: 'Claude', slime: 'general', color: '#F06449', quota: 94, permTier: 'confirm', handoff: '协调各角色 · 直接对你负责' },
       research: { name: '小维', role: '产品与研究专员', desc: '结构化研讨 · 规格书撰写 · 紫色眼镜史莱姆', model: 'Claude Code 订阅', engineShort: 'Claude', slime: 'research', color: '#8A73E6', quota: 82, permTier: 'wiki', handoff: '交给：开发 / 拍板：所有者' },
       developer: { name: 'Alex', role: '后端与核心开发', desc: '独立 worktree 写代码 · 薄荷绿耳机史莱姆', model: 'Codex 席位 #1', engineShort: 'Codex', slime: 'developer', color: '#1F9D68', quota: 64, permTier: 'worktree', busy: true, handoff: '交给：测试 / 拍板：所有者' },
       schedule: { name: 'Mira', role: '测试验收与例行', desc: '交叉厂商验收 · 暖黄围巾史莱姆', model: 'Codex 只读席位', engineShort: 'Codex', slime: 'schedule', color: '#D99100', quota: 91, permTier: 'readonly', handoff: '交给：所有者验收' }
@@ -1076,7 +1110,7 @@
 
     function selectSlimeAgent(key) {
       state.activeAgent = key;
-      if (key !== 'general') state.sidebarTab = 'agents';
+      if (key !== 'coord') state.sbCollapsed.agents = false;
       setView('assistant');
     }
 
@@ -1142,8 +1176,8 @@
           {
             id: 'cm-rd-5',
             who: 'slime',
-            key: 'general',
-            name: 'VortoOne 总助理',
+            key: 'coord',
+            name: '主助理',
             time: '10:35',
             text: '很赞同！现在手机端只放「待拍板 + 任务进度 + 对话」三栏最轻巧。如果你准备正式推进这件事，直接点上面那句消息右上角的「转为任务 →」，就会建到工作面板里专门围绕它讨论。'
           }
@@ -1157,7 +1191,7 @@
         customImage: CUSTOM_COVERS.growth,
         members: [
           { type: 'human', label: '林', name: '林晨', role: '增长与社区', bg: '#FBECE8', color: '#8C3221' },
-          { type: 'slime', key: 'general', bg: '#FEF0EC' },
+          { type: 'slime', key: 'coord', bg: '#FEF0EC' },
           { type: 'slime', key: 'research', bg: '#F2EEFE' }
         ],
         chatMessages: [
@@ -1180,8 +1214,8 @@
           {
             id: 'cm-gr-3',
             who: 'slime',
-            key: 'general',
-            name: 'VortoOne 总助理',
+            key: 'coord',
+            name: '主助理',
             time: '昨天',
             text: '旧上手指南里还保留着 v0.2 的截图和 19 个设置项路径，等 UI 2.0 拍板定稿后我顺手一起重截更新。'
           }
@@ -1395,7 +1429,7 @@
           { id: 't-c7-2', text: '补 Codex 并发交还离线回归测试', done: false }
         ],
         messages: [
-          { who: 'slime', key: 'general', name: 'VortoOne 总助理', time: '09:15', text: '已建入「待开始」队列。等你随时点「开始推进」时，我会先提醒备份当前工作区，再让 Alex 在隔离 worktree 迁移到最新 main。' }
+          { who: 'slime', key: 'coord', name: '主助理', time: '09:15', text: '已建入「待开始」队列。等你随时点「开始推进」时，我会先提醒备份当前工作区，再让 Alex 在隔离 worktree 迁移到最新 main。' }
         ]
       },
       {
@@ -1443,7 +1477,7 @@
           { id: 't-qt-1', text: '兼容 4 个平台与本机无上限状态', done: true }
         ],
         messages: [
-          { who: 'slime', key: 'general', name: 'VortoOne 总助理', time: '昨天', text: '多平台额度卡已验收完成，左下角随时可以点开看 4 个平台余量与绑定智能体。' }
+          { who: 'slime', key: 'coord', name: '主助理', time: '昨天', text: '多平台额度卡已验收完成，左下角随时可以点开看 4 个平台余量与绑定智能体。' }
         ]
       },
       {
@@ -1470,7 +1504,7 @@
           { id: 't-rel-3', text: '核对 macOS DMG 签名与 iPhone 2.0 测试版', done: false }
         ],
         messages: [
-          { who: 'slime', key: 'general', name: 'VortoOne 总助理', time: '35 分钟前', text: '这是一个不绑单一频道的跨团队任务，方便你一站统筹研发、官网和移动端发版节奏。' }
+          { who: 'slime', key: 'coord', name: '主助理', time: '35 分钟前', text: '这是一个不绑单一频道的跨团队任务，方便你一站统筹研发、官网和移动端发版节奏。' }
         ]
       }
     ];
@@ -1499,7 +1533,7 @@
         authorized: ['research', 'developer', 'schedule'],
         linkedThemeId: 'th-ui2',
         markdown: `## 1. 六柱主导航心智边界
-侧栏收敛为 6 个单一职责入口：工作面板（多任务看板/列表与编辑）、独立日历（排期与里程碑）、私人助理、本机 Codex、Obsidian 文件树知识库、例行工作；频道彻底卸下任务包袱，回归纯净单流群聊 + 直接成员列表行。
+侧栏 5 个工作区：总览、工作面板、日程（日历 + 例行工作）、本机 Codex、知识库；顶部是主助理，协作区沿用 main 的频道 / 智能体 / 私信三段。频道是否只做群聊还待主人确认，确认前保留 main 的任务看板与各类进度。
 
 ## 2. 品牌资产与视觉语言
 保留官方 App Icon、4 款原始像素史莱姆、成员拼贴/自定义频道头像，以及左下多平台额度微状态条与向上弹层。切片资产已归档至同目录附件 \`vortoone-ui2-slime-pack.zip\`。
@@ -1563,7 +1597,7 @@
         badge: '协作中',
         badgeCls: 'v-badge-accent',
         updated: '35 分钟前',
-        author: 'VortoOne 总助理',
+        author: '主助理',
         tags: ['#release', '#v0.4', '#里程碑'],
         authorized: ['general', 'research', 'developer', 'schedule'],
         linkedThemeId: 'th-v04-release',
@@ -1688,11 +1722,37 @@
     ];
 
     const STATUS_META = {
-      backlog: { label: '待开始', badgeCls: 'v-badge-neutral', dot: 'var(--v-faint)' },
-      running: { label: '推进中', badgeCls: 'v-badge-accent', dot: 'var(--v-accent)' },
-      waiting: { label: '等你拍板', badgeCls: 'v-badge-wait', dot: 'var(--v-wait-dot)' },
-      done: { label: '已交付', badgeCls: 'v-badge-ok', dot: 'var(--v-ok)' }
+      // 原型内部键沿用旧名，显示用 main 的阶段：todo / in_progress / in_review / done / canceled
+      backlog: { label: '待办', badgeCls: 'v-badge-neutral', dot: 'var(--v-faint)' },
+      running: { label: '进行中', badgeCls: 'v-badge-accent', dot: 'var(--v-accent)' },
+      waiting: { label: '审核中', badgeCls: 'v-badge-wait', dot: 'var(--v-wait-dot)' },
+      done: { label: '已完成', badgeCls: 'v-badge-ok', dot: 'var(--v-ok)' },
+      canceled: { label: '已取消', badgeCls: 'v-badge-neutral', dot: 'var(--v-faint)' }
     };
+
+    // main 的任务项目（IssueProjects，带颜色）；任务可以不属于任何项目
+    const PROJECTS = [
+      { id: 'v04', name: 'v0.4 发版', color: '#5B8DEF' },
+      { id: 'ui2', name: 'UI 2.0', color: '#8A73E6' },
+      { id: 'core', name: '内核与企业底座', color: '#1F9D68' }
+    ];
+    const THEME_PROJECT = {
+      'th-v04-release': 'v04', 'th-site': 'v04', 'th-c7-rebase': 'v04', 'th-links': 'v04',
+      'th-ui2': 'ui2', 'th-quota-panel': 'ui2',
+      'th-wal': 'core', 'th-admin': 'core', 'th-audit-export': 'core'
+    };
+    THEMES.forEach(t => { if (t.projectId === undefined) t.projectId = THEME_PROJECT[t.id] || null; });
+
+    // 审核中的任务等你做什么：交付验收、批准规格、拍板决定，其余是验收
+    function reviewActionLabel(t) {
+      return t.template === 'wal' ? '验收开 PR' : t.template === 'spec' ? '批准交开发' : t.template === 'decision' ? '拍板' : '验收';
+    }
+
+    function renderProjectChip(pid) {
+      const p = PROJECTS.find(x => x.id === pid);
+      if (!p) return '';
+      return `<span class="inline-flex items-center gap-1 min-w-0" style="color: var(--v-muted);"><span class="w-2 h-2 rounded-sm shrink-0" style="background: ${p.color};"></span><span class="truncate">${p.name}</span></span>`;
+    }
 
     function getActiveChannel() {
       return CHANNELS[state.activeChannel] || CHANNELS.rd;
@@ -1733,156 +1793,195 @@
         homeBadge.textContent = total;
         homeBadge.classList.toggle('hidden', total === 0);
       }
+      const agoraCount = document.getElementById('tb-agora-count');
+      if (agoraCount) {
+        agoraCount.textContent = total;
+        agoraCount.classList.toggle('hidden', total === 0);
+      }
+      if (state.agoraOpen) renderAgoraMenu();
       const badge = document.getElementById('sb-inbox-badge');
       if (badge) {
         badge.textContent = THEMES.filter(t => t.status !== 'done').length;
       }
     }
 
-    function setSidebarTab(tab) {
-      state.sidebarTab = tab;
+
+    function wsSummary() {
+      return `${TEAM_MEMBERS.length} 位成员 · ${Object.keys(SLIME_AGENTS).length} 个智能体`;
+    }
+
+    function toggleSbSection(id) {
+      state.sbCollapsed[id] = !state.sbCollapsed[id];
       renderSidebarRoster();
     }
 
+    function sbAgentRow(k, ag, label) {
+      const active = state.view === 'assistant' && state.activeAgent === k;
+      return `
+        <button onclick="selectSlimeAgent('${k}')" data-agent="${k}" class="v-nav-item v-slime-hover ${active ? 'is-active' : ''} w-full flex items-center justify-between px-2 h-9 text-sm">
+          <span class="flex items-center gap-2 min-w-0">
+            <img src="${getSlimeImg(k)}" alt="${ag.name}" class="v-slime w-6 h-6 shrink-0" />
+            <span class="truncate">${label || `${ag.name} · ${ag.role.replace('专员','').replace('与核心','')}`}</span>
+          </span>
+          <span class="text-xs shrink-0" style="color: ${ag.busy ? 'var(--v-accent)' : 'var(--v-muted)'}; font-weight: ${ag.busy ? 600 : 400};">${ag.busy ? '在工作' : (ag.engineShort || 'Claude')}</span>
+        </button>
+      `;
+    }
+
+    function sbSectionHead(id, label, meta, plus) {
+      const open = !state.sbCollapsed[id];
+      return `
+        <div class="flex items-center justify-between gap-1 px-1">
+          <button onclick="toggleSbSection('${id}')" aria-expanded="${open}" class="v-btn-ghost flex-1 min-w-0 h-7 px-1.5 inline-flex items-center gap-1 text-xs font-medium" style="color: var(--v-muted);">
+            <svg class="w-3 h-3 shrink-0 transition-transform" style="transform: rotate(${open ? 90 : 0}deg);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+            <span class="truncate">${label}</span>
+            ${meta ? `<span class="ml-1 font-normal truncate" style="color: var(--v-accent);">${meta}</span>` : ''}
+          </button>
+          ${plus ? `<button onclick="${plus.action}" class="v-btn-ghost w-7 h-7 text-sm leading-none shrink-0" title="${plus.title}" aria-label="${plus.title}">+</button>` : ''}
+        </div>
+      `;
+    }
+
+    function renderSidebarCoord() {
+      const wrap = document.getElementById('sb-coord');
+      if (!wrap) return;
+      if (state.mode === 'personal') { wrap.innerHTML = ''; return; }
+      const active = state.view === 'assistant' && state.activeAgent === 'coord';
+      wrap.innerHTML = `
+        <button onclick="selectSlimeAgent('coord')" data-agent="coord" class="v-nav-item v-slime-hover ${active ? 'is-active' : ''} w-full flex items-center justify-between px-2 h-9 text-sm" title="主助理：统筹进展与待办">
+          <span class="flex items-center gap-2 min-w-0">
+            <img src="${getSlimeImg('coord')}" alt="主助理" class="v-slime w-6 h-6 shrink-0" />
+            <span class="truncate font-medium">主助理</span>
+          </span>
+          <span class="text-xs truncate" style="color: var(--v-muted);">统筹进展与待办</span>
+        </button>
+      `;
+    }
+
     function renderSidebarRoster() {
+      renderSidebarCoord();
       const wrap = document.getElementById('sb-roster');
       if (!wrap) return;
 
-      const teamSlimes = Object.entries(SLIME_AGENTS).filter(([k]) => k !== 'general');
+      // 得力助手每人一个，排在智能体段第一行；主助理在侧栏顶部，不进这一段
+      const teamSlimes = Object.entries(SLIME_AGENTS).filter(([k]) => k !== 'general' && k !== 'coord');
       const others = TEAM_MEMBERS.filter(u => u.perm !== 'owner');
-      const hasBusySlime = teamSlimes.some(([, ag]) => ag.busy);
-      const hasChannelWait = Object.values(CHANNELS).some(ch => getChannelThemes(ch.id).some(t => t.status === 'waiting'));
-      const hasPendingJoin = TEAM_INVITES.some(x => x.kind === 'request' && x.status === 'pending');
-
-      const assistantActive = state.view === 'assistant' && state.activeAgent === 'general';
-      const pinnedAssistantHtml = `
-        <button onclick="selectSlimeAgent('general')" data-nav="assistant" class="v-nav-item v-slime-hover ${assistantActive ? 'is-active' : ''} w-full flex items-center justify-between px-2 h-9 text-sm">
-          <span class="flex items-center gap-2 min-w-0">
-            <img src="${getSlimeImg('general')}" alt="私人助理" class="v-slime w-6 h-6 shrink-0" />
-            <span class="truncate font-medium">私人助理</span>
-          </span>
-          <span class="inline-flex items-center gap-1 text-xs shrink-0" style="color: var(--v-ok);">
-            <span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-ok);"></span>
-            <span>在线</span>
-          </span>
+      const busyCount = teamSlimes.filter(([, ag]) => ag.busy).length;
+      const rightHandRow = sbAgentRow('general', SLIME_AGENTS.general, '你的得力助手');
+      const newAgentRow = `
+        <button onclick="openAgentModal()" class="v-nav-item w-full flex items-center gap-2 px-2 h-8 text-xs" style="color: var(--v-muted);">
+          <span class="w-6 text-center text-sm leading-none">+</span><span>新智能体</span>
         </button>
       `;
 
-      // Personal mode: pinned Personal Assistant + personal Agents cleanly
+      // 个人空间：智能体排在前面，不显示分段标题；只有自己一个人，没有私信
       if (state.mode === 'personal') {
         wrap.innerHTML = `
-          ${pinnedAssistantHtml}
-          <div class="px-2 pt-1 flex items-center justify-between text-xs font-medium" style="color: var(--v-muted);">
-            <span>我的智能体 (${teamSlimes.length})</span>
-            <button onclick="openAgentModal()" class="v-btn-ghost px-1.5 py-0.5 text-xs leading-none" title="新增 AI Agent">+</button>
-          </div>
           <div class="space-y-0.5">
-            ${teamSlimes.map(([k, ag]) => {
-              const active = state.view === 'assistant' && state.activeAgent === k;
-              return `
-                <button onclick="selectSlimeAgent('${k}')" data-agent="${k}" class="v-nav-item v-slime-hover ${active?'is-active':''} w-full flex items-center justify-between px-2.5 h-9 text-sm">
-                  <span class="flex items-center gap-2 min-w-0">
-                    <img src="${getSlimeImg(k)}" alt="${ag.name}" class="v-slime w-6 h-6 shrink-0" />
-                    <span class="truncate">${ag.name} · ${ag.role.replace('专员','').replace('与核心','')}</span>
-                  </span>
-                  <span class="text-xs shrink-0" style="color: ${ag.busy ? 'var(--v-accent)' : 'var(--v-muted)'};">${ag.busy ? '在忙' : (ag.engineShort || 'Claude')}</span>
-                </button>
-              `;
-            }).join('')}
+            ${rightHandRow}
+            ${teamSlimes.map(([k, ag]) => sbAgentRow(k, ag)).join('')}
+            ${newAgentRow}
           </div>
         `;
         return;
       }
 
-      const tab = state.sidebarTab || 'channels';
+      const channelRows = Object.values(CHANNELS).map(ch => {
+        const active = state.view === 'channel' && state.activeChannel === ch.id;
+        const chThemes = getChannelThemes(ch.id);
+        const waitingCnt = chThemes.filter(t => t.status === 'waiting').length;
+        const runningCnt = chThemes.filter(t => t.status === 'running').length;
+        return `
+          <button onclick="selectChannel('${ch.id}')" class="v-nav-item ${active ? 'is-active' : ''} w-full flex items-center justify-between px-2 h-9 text-sm">
+            <span class="flex items-center gap-2 min-w-0">
+              ${renderChannelAvatar(ch, 'sm')}
+              <span class="truncate">${ch.name}</span>
+            </span>
+            <span class="flex items-center gap-1 shrink-0">
+              ${runningCnt > 0 ? `<span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-accent);" title="${runningCnt} 个任务进行中"></span>` : ''}
+              ${waitingCnt > 0 ? `<span class="v-badge-wait text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none" title="${waitingCnt} 个任务等你验收">${waitingCnt}</span>` : ''}
+            </span>
+          </button>
+        `;
+      }).join('');
 
-      const tabs = [
-        { id: 'channels', label: '频道', dot: hasChannelWait ? 'var(--v-wait-dot)' : null },
-        { id: 'agents', label: '智能体', dot: hasBusySlime ? 'var(--v-accent)' : null },
-        { id: 'people', label: '成员', dot: hasPendingJoin ? 'var(--v-wait-dot)' : null }
+      const agentRows = rightHandRow + teamSlimes.map(([k, ag]) => sbAgentRow(k, ag)).join('') + newAgentRow + `
+        <button onclick="setView('team')" data-nav="team" class="v-nav-item ${state.view==='team'?'is-active':''} w-full flex items-center justify-between px-2 h-8 text-xs" style="color: var(--v-muted);">
+          <span>团队：分工、组织图与用量</span><span>→</span>
+        </button>
+      `;
+
+      const peopleRows = others.map((u, ui) => {
+        const active = state.view === 'dm_person' && state.activePersonId === u.id;
+        return `
+          <button onclick="openPersonDM('${u.id}')" class="v-nav-item ${active?'is-active':''} w-full flex items-center justify-between px-2 h-9 text-sm">
+            <span class="flex items-center gap-2 min-w-0">
+              ${renderPixelPortrait({ skin: ui===0?'#FCE0C9':'#E5B28C', hair: ui===0?'#5C3A21':'#1D3557', shirt: ui===0?'#FF6E54':'#1F7A45', bg: u.bg, glasses: ui===1 }, 'w-6 h-6')}
+              <span class="truncate">${u.name} <span class="text-xs" style="color: var(--v-muted);">· ${u.title}</span></span>
+            </span>
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--v-ok);"></span>
+          </button>
+        `;
+      }).join('');
+
+      const sections = [
+        { id: 'channels', head: sbSectionHead('channels', '频道', '', { action: 'openNewChannelModal()', title: '新建频道' }), rows: channelRows },
+        { id: 'agents', head: sbSectionHead('agents', '智能体', busyCount ? `${busyCount} 个工作中` : '', { action: 'openAgentModal()', title: '新智能体' }), rows: agentRows },
+        { id: 'people', head: sbSectionHead('people', '私信', '', { action: 'toggleCmdPalette(true)', title: '前往…找人' }), rows: peopleRows }
       ];
 
-      let listHtml = '';
-      if (tab === 'channels') {
-        listHtml = Object.values(CHANNELS).map(ch => {
-          const active = state.view === 'channel' && state.activeChannel === ch.id;
-          const chThemes = getChannelThemes(ch.id);
-          const waitingCnt = chThemes.filter(t => t.status === 'waiting').length;
-          const runningCnt = chThemes.filter(t => t.status === 'running').length;
-          return `
-            <button onclick="selectChannel('${ch.id}')" class="v-nav-item ${active ? 'is-active' : ''} w-full flex items-center justify-between px-2 h-9 text-sm">
-              <span class="flex items-center gap-2 min-w-0">
-                ${renderChannelAvatar(ch, 'sm')}
-                <span class="truncate">${ch.name}</span>
-              </span>
-              <span class="flex items-center gap-1 shrink-0">
-                ${runningCnt > 0 ? `<span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-accent);" title="${runningCnt} 个任务推进中"></span>` : ''}
-                ${waitingCnt > 0 ? `<span class="v-badge-wait text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none">${waitingCnt}</span>` : ''}
-              </span>
-            </button>
-          `;
-        }).join('') + `
-          <button onclick="openNewChannelModal()" class="v-nav-item w-full flex items-center justify-between px-2.5 h-8 text-xs mt-1" style="color: var(--v-muted);">
-            <span>+ 新建频道</span>
-          </button>
-        `;
-      } else if (tab === 'agents') {
-        listHtml = teamSlimes.map(([k, ag]) => {
-          const active = state.view === 'assistant' && state.activeAgent === k;
-          return `
-            <button onclick="selectSlimeAgent('${k}')" data-agent="${k}" class="v-nav-item v-slime-hover ${active?'is-active':''} w-full flex items-center justify-between px-2 h-9 text-sm">
-              <span class="flex items-center gap-2 min-w-0">
-                <img src="${getSlimeImg(k)}" alt="${ag.name}" class="v-slime w-6 h-6 shrink-0" />
-                <span class="truncate">${ag.name} · ${ag.role.replace('专员','').replace('与核心','')}</span>
-              </span>
-              <span class="text-xs shrink-0" style="color: ${ag.busy ? 'var(--v-accent)' : 'var(--v-muted)'}; font-weight: ${ag.busy ? 600 : 400};">${ag.busy ? '在忙' : (ag.engineShort || 'Claude')}</span>
-            </button>
-          `;
-        }).join('') + `
-          <button onclick="openAgentModal()" class="v-nav-item w-full flex items-center justify-between px-2.5 h-8 text-xs mt-1" style="color: var(--v-muted);">
-            <span>+ 新增 AI Agent</span>
-          </button>
-          <button onclick="setView('team')" data-nav="team" class="v-nav-item ${state.view==='team'?'is-active':''} w-full flex items-center justify-between px-2.5 h-8 text-xs" style="color: var(--v-muted);">
-            <span>查看团队架构与分工</span>
-            <span>→</span>
-          </button>
-        `;
-      } else {
-        listHtml = others.map((u, ui) => {
-          const active = state.view === 'dm_person' && state.activePersonId === u.id;
-          return `
-            <button onclick="openPersonDM('${u.id}')" class="v-nav-item ${active?'is-active':''} w-full flex items-center justify-between px-2 h-9 text-sm">
-              <span class="flex items-center gap-2 min-w-0">
-                ${renderPixelPortrait({ skin: ui===0?'#FCE0C9':'#E5B28C', hair: ui===0?'#5C3A21':'#1D3557', shirt: ui===0?'#FF6E54':'#1F7A45', bg: u.bg, glasses: ui===1 }, 'w-6 h-6')}
-                <span class="truncate">${u.name} <span class="text-xs" style="color: var(--v-muted);">· ${u.title}</span></span>
-              </span>
-              <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--v-ok);"></span>
-            </button>
-          `;
-        }).join('') + `
-          <button onclick="openInviteModal()" class="v-nav-item w-full flex items-center justify-between px-2.5 h-8 text-xs mt-1" style="color: var(--v-muted);">
-            <span>+ 邀请团队成员加入</span>
-            ${hasPendingJoin ? `<span class="v-badge-wait px-1.5 py-0.5 rounded-full font-semibold leading-none">待审</span>` : ''}
-          </button>
-        `;
-      }
-
-      wrap.innerHTML = `
-        ${pinnedAssistantHtml}
-        <div class="pt-0.5">
-          <div class="w-full flex items-center p-0.5 rounded-lg text-xs font-medium min-w-0" style="background: var(--v-surface-subtle);">
-            ${tabs.map(t => {
-              const active = tab === t.id;
-              return `
-                <button onclick="setSidebarTab('${t.id}')" class="flex-1 h-7 px-1.5 rounded-md inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors" style="${active ? 'background: var(--v-surface); color: var(--v-ink); box-shadow: 0 1px 2px rgba(0,0,0,0.06);' : 'color: var(--v-muted);'}">
-                  <span>${t.label}</span>
-                  ${!active && t.dot ? `<span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${t.dot};"></span>` : ''}
-                </button>
-              `;
-            }).join('')}
-          </div>
+      wrap.innerHTML = sections.map(sec => `
+        <div class="space-y-0.5">
+          ${sec.head}
+          ${state.sbCollapsed[sec.id] ? '' : sec.rows}
         </div>
-        <div class="space-y-0.5">${listHtml}</div>
+      `).join('');
+    }
+
+    function toggleAgoraMenu(force) {
+      state.agoraOpen = typeof force === 'boolean' ? force : !state.agoraOpen;
+      renderAgoraMenu();
+    }
+
+    function renderAgoraMenu() {
+      const pop = document.getElementById('agora-menu');
+      const bd = document.getElementById('agora-backdrop');
+      if (!pop || !bd) return;
+      pop.classList.toggle('hidden', !state.agoraOpen);
+      bd.classList.toggle('hidden', !state.agoraOpen);
+      if (!state.agoraOpen) return;
+      const waitingThemes = THEMES.filter(t => t.status === 'waiting');
+      const pendingGates = state.approvals.filter(a => a.status === 'pending');
+      const total = waitingThemes.length + pendingGates.length;
+      const top = pendingGates[0]
+        ? { title: pendingGates[0].action || pendingGates[0].title || '高风险动作等你确认', sub: '安全确认' }
+        : waitingThemes[0] ? { title: waitingThemes[0].title, sub: '任务 · 审核中' } : null;
+      const busy = Object.entries(SLIME_AGENTS).filter(([, a]) => a.busy);
+      pop.innerHTML = `
+        <div class="p-3 space-y-3 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">现在</span>
+            <span style="color: var(--v-muted);">${busy.length} 个智能体在工作 · ${total} 件事等你处理</span>
+          </div>
+          <div class="space-y-1.5">
+            <div class="font-medium" style="color: var(--v-muted);">等你处理</div>
+            ${top ? `
+              <button onclick="toggleAgoraMenu(false); setView('home')" class="v-subtle w-full text-left p-2.5 rounded-xl space-y-0.5">
+                <div class="font-semibold truncate">${top.title}</div>
+                <div style="color: var(--v-wait);">${top.sub} · 最紧要的一条</div>
+              </button>` : `<div class="py-2" style="color: var(--v-ok);">没有等你处理的事</div>`}
+            ${total > 0 ? `<button onclick="toggleAgoraMenu(false); setView('home')" class="v-btn-ghost w-full h-8 px-2 text-left text-xs" style="color: var(--v-accent);">查看 ${total} 件等你处理的事 · 去总览 →</button>` : ''}
+          </div>
+          <div class="space-y-1 border-t v-divider pt-2.5">
+            <div class="font-medium" style="color: var(--v-muted);">工作中</div>
+            ${busy.map(([k, a]) => `
+              <button onclick="toggleAgoraMenu(false); selectSlimeAgent('${k}')" class="v-nav-item w-full flex items-center gap-2 px-2 h-8 text-xs">
+                <img src="${getSlimeImg(k)}" alt="" class="v-slime w-5 h-5 shrink-0" />
+                <span class="truncate">${a.name} · 正在 #研发频道 工作</span>
+              </button>`).join('') || `<div style="color: var(--v-muted);">没有智能体在工作</div>`}
+          </div>
+          <button onclick="toggleAgoraMenu(false); showToast('任务管理器的去处待确认（规格第五节第 3 项）')" class="v-btn-secondary w-full h-8 text-xs">打开任务管理器</button>
+        </div>
       `;
     }
 
@@ -1890,7 +1989,7 @@
       const u = TEAM_MEMBERS.find(x => x.id === userId);
       if (!u || u.perm === 'owner') return;
       state.activePersonId = u.id;
-      state.sidebarTab = 'people';
+      state.sbCollapsed.people = false;
       setView('dm_person');
     }
 
@@ -2164,7 +2263,7 @@
 
     function selectChannel(id) {
       state.activeChannel = id;
-      state.sidebarTab = 'channels';
+      state.sbCollapsed.channels = false;
       state.channelIconPickerOpen = false;
       setView('channel');
     }
@@ -2286,14 +2385,15 @@
       const isEdit = !!state.editingThemeId;
       const statusChoices = isEdit
         ? [
-            { k: 'backlog', l: '待开始' },
-            { k: 'running', l: '推进中' },
-            { k: 'waiting', l: '等你拍板' },
-            { k: 'done', l: '已交付' }
+            { k: 'backlog', l: '待办' },
+            { k: 'running', l: '进行中' },
+            { k: 'waiting', l: '审核中' },
+            { k: 'done', l: '已完成' },
+            { k: 'canceled', l: '已取消' }
           ]
         : [
-            { k: 'backlog', l: '先放待开始' },
-            { k: 'running', l: '立即推进' }
+            { k: 'backlog', l: '先放待办' },
+            { k: 'running', l: '立即开始' }
           ];
       wrap.innerHTML = `
         <form onsubmit="submitNewTheme(event, ${isEdit ? 'false' : 'true'})" class="w-full max-w-[540px] rounded-2xl overflow-hidden" style="background: var(--v-surface); box-shadow: var(--v-shadow-popover); border: 1px solid var(--v-border-strong);">
@@ -2445,6 +2545,7 @@
       THEMES.unshift({
         id,
         channelId: state.mode === 'personal' ? null : (state.newThemeChannel || null),
+        projectId: (state.view === 'work' && PROJECTS.some(p => p.id === state.workProjectFilter)) ? state.workProjectFilter : null,
         priority: state.newThemePriority || 'normal',
         dueDate: state.newThemeDueDate || '2026-12-22',
         title,
@@ -2605,8 +2706,8 @@
       ch.chatMessages.push({
         id: 'cm-r-' + Date.now(),
         who: 'slime',
-        key: 'general',
-        name: 'VortoOne 总助理',
+        key: 'coord',
+        name: '主助理',
         time: '刚刚',
         text: `收到！先在「${ch.name}」群里记下。如果这件事值得展开深入讨论或排期推进，点消息右上角「转为任务 →」就会直接沉淀到工作面板。`
       });
@@ -2999,7 +3100,7 @@
       browserControl: {
         'th-wal': { mode: 'watching', url: 'https://github.com/star-rd/vortoone/pull/1472', caption: 'VortoOne 开发正在核对 SQLite WAL CI 压测报告页面', needsHuman: false },
         'th-ui2': { mode: 'handoff', url: 'https://figma.com/file/vortoone-ui-2/tokens', caption: '遇到 Figma 企业 SSO 二次验证，等待 Happy 接管点一次确认后继续导出切片', needsHuman: true },
-        'assistant': { mode: 'watching', url: 'macOS Desktop · Terminal (vortoone-0.4)', caption: '私人助理正在只读检查本地 521 条已合并分支列表', needsHuman: false }
+        'assistant': { mode: 'watching', url: 'macOS Desktop · Terminal (vortoone-0.4)', caption: '你的得力助手正在只读检查本地 521 条已合并分支列表', needsHuman: false }
       },
       workLayout: 'board', // 'board' | 'list'
       workChannelFilter: 'all',
@@ -3024,6 +3125,8 @@
       workSearch: '',
       workOnlyWaiting: false,
       workShowDone: false,
+      workProjectFilter: 'all', // main 的工作面板按项目筛选
+      workGroupBy: 'stage', // 'stage' | 'assignee' | 'priority'，与 main 的分组方式一致
       draggingThemeId: null,
       newThemeModalOpen: false,
       newThemeChannel: 'rd',
@@ -3080,14 +3183,15 @@
       p2LoginMode: 'passkey', // 'passkey' | 'qr' | 'password'
       p2LoginHost: 'https://star-rd.vorto.local',
       p2LoginDone: false,
-      p2TrayReply: '早安！目前有 3 个任务等你拍板，Codex 窗口剩余 14%，需要我先将常规任务自动切换至 Claude 席位吗？',
       mobileTab: 'work',
       expandedLogs: {},
-      settingsGroup: 'models',
+      settingsGroup: 'usage',
+      settingsTab: 0,
       inspectorOpen: false,
       inspectorTab: 'activity',
       sidebarOpen: true,
-      sidebarTab: 'channels', // 'channels' | 'agents' | 'people'
+      sbCollapsed: { channels: false, agents: false, people: false }, // main 的侧栏分段可折叠
+      agoraOpen: false,
       showAllInspectorMembers: false,
       codexControlled: true,
       quotaPopoverOpen: false,
@@ -3098,7 +3202,7 @@
           kind: 'gate',
           badge: '高风险 · 读过外部内容，须确认',
           badgeClass: 'v-badge-danger',
-          source: '私人助理 · 运行命令',
+          source: '你的得力助手 · 运行命令',
           time: '18 分钟前',
           title: '清理本地 521 个已删除远端的过期 Git 分支',
           desc: '将执行 git branch -D 批量清理已合并分支（保留 codex/codex-external-sessions 现场）。',
@@ -3122,7 +3226,7 @@
         general: [
           { who: 'assistant', time: '09:32', text: '早上好！工作面板里目前有 3 个任务等你拍板（SQLite WAL 验收、UI 2.0 架构收敛、ADR-039 权限矩阵），另外有 1 条清理过期 Git 分支的安全确认。' },
           { who: 'user', time: '09:34', text: '先别动我的未提交改动，把 UI 2.0 的工作面板与纯净频道方案先定稿。' },
-          { who: 'assistant', time: '09:35', text: '收到，已保持本地工作区零改动。我把 UI 2.0 任务放到了「工作面板」的等你拍板列，随时可以点进去集中讨论。' }
+          { who: 'assistant', time: '09:35', text: '收到，已保持本地工作区零改动。我把 UI 2.0 任务放到了工作面板的「审核中」，等你验收，随时可以点进去集中讨论。' }
         ],
         research: [
           { who: 'assistant', time: '10:02', text: '嗨 Happy！我刚把 UI 2.0 原型里的「工作面板」和「纯净频道」彻底拆干净了，新建任务也改成了居中弹窗。' },
@@ -3150,7 +3254,7 @@
       { name: '--v-ink', label: '主文字/主按钮', light: '#151514', dark: '#EFEFEC' },
       { name: '--v-brand', label: '珊瑚史莱姆', light: '#FF6E54', dark: '#FF7A61' },
       { name: '--v-accent', label: 'Vorto 品牌蓝', light: '#0063D1', dark: '#5AA8FF' },
-      { name: '--v-wait', label: '等你拍板', light: '#9A5B00', dark: '#E0A84A' },
+      { name: '--v-wait', label: '等你处理', light: '#9A5B00', dark: '#E0A84A' },
       { name: '--v-ok', label: '已验收 / 在线', light: '#1F7A45', dark: '#5FC48A' },
       { name: '--v-danger', label: '危险 / 阻塞', light: '#B42A20', dark: '#F08A80' },
       { name: '--v-border', label: '1px 细描边', light: 'rgba(23,23,22,.08)', dark: 'rgba(255,255,255,.10)' }
@@ -3162,14 +3266,15 @@
       { label: '前往：团队日历（日/周/月/议程 + 像素带）', hint: 'G D', action: () => setView('calendar') },
       { label: '新建：在工作面板创建新任务', hint: 'N', action: () => openNewThemeModal() },
       { label: '组件：向总览画布添加自定义 AI 组件', hint: 'W', action: () => { setView('home'); openWidgetModal(); } },
-      { label: '连接器：浏览 60+ 外部连接器与邮箱目录', hint: 'C', action: () => { setView('settings', 'tools'); openConnectorModal(); } },
+      { label: '连接器：浏览 60+ 外部连接器与邮箱目录', hint: 'C', action: () => { setView('settings', 'connectors'); openConnectorModal(); } },
       { label: '导入：向知识库导入 Obsidian Vault / GitHub 文档', hint: 'O', action: () => { setView('wiki'); openWikiImportModal(); } },
       { label: '新增：创建新 智能体', hint: 'A', action: () => openAgentModal() },
       { label: '邀请：邀请新成员加入团队', hint: 'I', action: () => openInviteModal() },
       { label: '配对：扫码配对新手机（iPhone / Android）', hint: 'P', action: () => openPairModal() },
       { label: '凭据：打开团队加密凭据库（Vault）', hint: 'V', action: () => openVaultModal() },
       { label: '前往：产品研发（纯群聊频道）', hint: 'G C', action: () => selectChannel('rd') },
-      { label: '前往：私人助理对话', hint: 'G A', action: () => selectSlimeAgent('general') },
+      { label: '前往：你的得力助手', hint: 'G A', action: () => selectSlimeAgent('general') },
+      { label: '前往：主助理', hint: '', action: () => selectSlimeAgent('coord') },
       { label: '前往：本机 Codex 会话接管（C7）', hint: 'G X', action: () => setView('codex') },
       { label: '前往：知识库（Obsidian 文件树与双链）', hint: 'G K', action: () => setView('wiki') },
       { label: '前往：日程 › 日历', hint: 'G D', action: () => setView('calendar') },
@@ -3177,7 +3282,7 @@
       { label: '前往：团队架构（列表 / 分工 / 组织图 / 阵型 / 用量）', hint: 'G T', action: () => setView('team') },
       { label: '查看：macOS 灵动刘海岛与壳外原生浮窗', hint: 'G N', action: () => { setStudioTab('p2'); setP2Focus('notch'); } },
       { label: '查看：多平台额度与席位面板', hint: 'G Q', action: () => toggleQuotaPopover(true) },
-      { label: '设置：App 图标与像素头像工坊', hint: '⌘,', action: () => setView('settings', 'general') },
+      { label: '设置：你的账号（外观、App 图标、头像）', hint: '', action: () => setView('settings', 'account') },
       { label: '外观：切换晴空浅色 / 深色石墨主题', hint: 'T', action: () => setVortoTheme(state.theme === 'light' ? 'dark' : 'light') }
     ];
 
@@ -3329,7 +3434,7 @@
           <button onclick="state.codexExhausted=!state.codexExhausted;renderAll()" class="v-btn-ghost px-2 py-1 text-xs">
             ${state.codexExhausted ? '恢复 Codex 额度' : '模拟 Codex 耗尽'}
           </button>
-          <button onclick="toggleQuotaPopover(false);setView('settings','models')" class="v-btn-primary h-7 px-2.5 text-xs">管理引擎与限额 →</button>
+          <button onclick="toggleQuotaPopover(false);setView('settings','usage')" class="v-btn-primary h-7 px-2.5 text-xs">管理引擎与限额 →</button>
         </div>
       `;
     }
@@ -3648,24 +3753,6 @@
       renderP2Showcase();
     }
 
-    function toggleP2OnboardEngine(id) {
-      const idx = state.p2OnboardEngines.indexOf(id);
-      if (idx >= 0) {
-        if (state.p2OnboardEngines.length > 1) state.p2OnboardEngines.splice(idx, 1);
-      } else {
-        state.p2OnboardEngines.push(id);
-      }
-      renderP2Showcase();
-    }
-
-    function toggleP2OnboardSlime(key) {
-      if (key === 'general') return;
-      const idx = state.p2OnboardSlimes.indexOf(key);
-      if (idx >= 0) state.p2OnboardSlimes.splice(idx, 1);
-      else state.p2OnboardSlimes.push(key);
-      renderP2Showcase();
-    }
-
     function finishP2Onboarding() {
       setWorkspaceMode(state.p2OnboardMode);
       setStudioTab('prototype');
@@ -3677,20 +3764,6 @@
       const hostEl = document.getElementById('p2-login-host');
       if (hostEl && hostEl.value.trim()) state.p2LoginHost = hostEl.value.trim();
       state.p2LoginDone = true;
-      renderP2Showcase();
-    }
-
-    function submitP2TrayAsk(e) {
-      e.preventDefault();
-      const inp = document.getElementById('p2-tray-input');
-      const val = inp ? inp.value.trim() : '';
-      if (!val) return;
-      const safe = escapeHtml(val);
-      state.agentMessages.general.push({ who: 'user', time: '刚刚（浮窗）', text: safe });
-      const reply = `已通过菜单栏浮窗收到「${safe}」，已同步写入私人助理会话，如需改动本地文件会先弹确认卡。`;
-      state.agentMessages.general.push({ who: 'assistant', time: '刚刚', text: reply });
-      state.p2TrayReply = reply;
-      inp.value = '';
       renderP2Showcase();
     }
 
@@ -3714,6 +3787,8 @@
       const waitingCnt = THEMES.filter(t => t.status === 'waiting').length;
       const pendingGateCnt = state.approvals.filter(a => a.status === 'pending').length;
       const totalAttention = waitingCnt + pendingGateCnt;
+      const trayPaused = state.p2TrayPaused || null;
+      const trayFolder = state.p2TrayFolder || 'pending';
 
       const inviteCard = `
         <div class="v-surface rounded-2xl overflow-hidden flex flex-col">
@@ -3799,105 +3874,86 @@
         </div>
       `;
 
-      const onboardEngines = [
-        { id: 'codex', name: 'OpenAI Codex 订阅', sub: '已检测到本机 OAuth 登录态', tag: '推荐开发' },
-        { id: 'claude', name: 'Claude Max 团队席位', sub: '长文档、架构评审与产品协作', tag: '推荐调研' },
-        { id: 'api', name: '按量付费 API 密钥', sub: '支持月预算软顶与自动降级', tag: '弹性兜底' },
-        { id: 'ollama', name: 'Ollama 本机 32B', sub: 'http://127.0.0.1:11434 · 离线隐私', tag: '零数据出网' }
-      ];
-
+      const frScreen = state.p2FirstRun || 'connect';
       const onboardCard = `
         <div class="v-surface rounded-2xl overflow-hidden flex flex-col">
           <div class="px-4 py-2.5 border-b v-divider flex items-center justify-between gap-2 text-xs" style="background: var(--v-sidebar);">
-            <span class="font-semibold" style="color: var(--v-ink);">2. Desktop 0.4 首次启动 3 步引导</span>
-            <span class="v-mono" style="color: var(--v-muted);">FirstRun.tsx · 步骤 ${state.p2OnboardStep}/3</span>
+            <span class="font-semibold" style="color: var(--v-ink);">2. Desktop 首次启动</span>
+            <span class="v-mono" style="color: var(--v-muted);">FirstRun.tsx · 流程照 main</span>
           </div>
           <div class="p-6 flex-1 flex items-center justify-center" style="background: var(--v-bg);">
-            <div class="v-surface rounded-2xl p-6 w-full max-w-[460px] space-y-5 shadow-sm">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                  ${renderAppIcon('w-8 h-8')}
-                  <div>
-                    <div class="text-sm font-semibold">欢迎使用 VortoOne 0.4</div>
-                    <div class="text-xs" style="color: var(--v-muted);">三步完成空间、模型与初始智能体配置</div>
+            <div class="v-surface rounded-2xl p-6 w-full max-w-[440px] space-y-4 shadow-sm text-xs">
+              <div class="flex items-center gap-2.5">
+                ${renderAppIcon('w-8 h-8')}
+                <div class="inline-flex p-0.5 rounded-lg font-medium" style="background: var(--v-surface-subtle);" role="tablist">
+                  ${[['connect', '登录已有的工作区'], ['join', '用邀请链接加入'], ['here', '在这台 Mac 上新建']].map(([k, l]) => `<button role="tab" aria-selected="${frScreen===k}" onclick="state.p2FirstRun='${k}';renderP2Showcase()" class="h-7 px-2 rounded-md" style="${frScreen===k?'background:var(--v-surface);color:var(--v-ink)':'color:var(--v-muted)'}">${l}</button>`).join('')}
+                </div>
+              </div>
+
+              ${frScreen === 'connect' ? `
+                <div class="space-y-1">
+                  <div class="text-base font-semibold tracking-tight">登录到已有的工作区</div>
+                  <div style="color: var(--v-muted);">它的地址，就是你在浏览器中打开的那个。</div>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="font-medium" style="color: var(--v-muted);">已找到</div>
+                  ${[
+                    { name: '星辰研发团队', host: 'star-rd.tail-net.ts.net', where: '在你的 Tailscale 网络里' },
+                    { name: '这台 Mac', host: 'localhost:8080', where: 'VortoOne 正在这里运行' }
+                  ].map(sv => `
+                    <div class="p-2.5 rounded-xl flex items-center justify-between gap-2" style="background: var(--v-surface-subtle);">
+                      <div class="min-w-0">
+                        <div class="font-semibold truncate">${sv.name}</div>
+                        <div class="truncate" style="color: var(--v-muted);"><span class="v-mono">${sv.host}</span> · ${sv.where}</div>
+                      </div>
+                      <button onclick="state.p2OnboardMode='team';finishP2Onboarding()" class="v-btn-secondary h-7 px-2.5 text-xs shrink-0">使用</button>
+                    </div>
+                  `).join('')}
+                </div>
+                <form onsubmit="event.preventDefault();state.p2OnboardMode='team';finishP2Onboarding()" class="space-y-1.5">
+                  <label class="font-medium" style="color: var(--v-muted);" for="p2-fr-addr">工作区链接或地址</label>
+                  <div class="flex items-center gap-1.5">
+                    <input id="p2-fr-addr" type="text" placeholder="粘贴链接或输入服务器地址" class="flex-1 h-8 px-2.5 rounded-lg outline-none" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink);" />
+                    <button type="submit" class="v-btn-primary h-8 px-3 text-xs">连接</button>
                   </div>
+                  <div style="color: var(--v-faint);">一个 https 地址，或它以 .ts.net 结尾的 Tailscale 地址。</div>
+                </form>
+              ` : frScreen === 'join' ? `
+                <div class="space-y-1">
+                  <div class="text-base font-semibold tracking-tight">加入工作区</div>
+                  <div style="color: var(--v-muted);">使用工作区所有者发给你的链接。</div>
                 </div>
-              </div>
-
-              <!-- Stepper -->
-              <div class="grid grid-cols-3 gap-1.5 text-xs">
-                ${[
-                  { n: 1, t: '1. 空间模式' },
-                  { n: 2, t: '2. 多平台模型' },
-                  { n: 3, t: '3. 选择智能体' }
-                ].map(st => {
-                  const cur = state.p2OnboardStep === st.n;
-                  const done = state.p2OnboardStep > st.n;
-                  return `
-                    <button onclick="state.p2OnboardStep=${st.n};renderP2Showcase()" class="py-1.5 px-2 rounded-lg font-medium text-center transition-colors" style="${cur?'background:var(--v-ink);color:var(--v-surface)':done?'background:var(--v-ok-bg);color:var(--v-ok)':'background:var(--v-surface-subtle);color:var(--v-muted)'}">
-                      ${done ? '✓ ' : ''}${st.t}
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-
-              ${state.p2OnboardStep === 1 ? `
-                <div class="space-y-2.5">
-                  <button onclick="state.p2OnboardMode='personal';renderP2Showcase()" class="w-full p-3.5 rounded-xl text-left space-y-1 transition-all" style="background:${state.p2OnboardMode==='personal'?'var(--v-selected)':'var(--v-bg)'};border:1px solid ${state.p2OnboardMode==='personal'?'var(--v-border-strong)':'var(--v-border)'};">
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="font-semibold">个人本机空间（1 人随包运行）</span>
-                      <span class="px-2 py-0.5 rounded-full v-subtle" style="color: var(--v-muted);">零部署</span>
-                    </div>
-                    <p class="text-xs" style="color: var(--v-muted);">适合个人研发与日常助理：数据留在当前电脑，隐藏频道与同事私聊，界面极简聚焦。</p>
-                  </button>
-                  <button onclick="state.p2OnboardMode='team';renderP2Showcase()" class="w-full p-3.5 rounded-xl text-left space-y-1 transition-all" style="background:${state.p2OnboardMode==='team'?'var(--v-selected)':'var(--v-bg)'};border:1px solid ${state.p2OnboardMode==='team'?'var(--v-border-strong)':'var(--v-border)'};">
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="font-semibold">团队常驻主机（多人协作 · 私有化）</span>
-                      <span class="v-badge-ok px-2 py-0.5 rounded-full font-medium">推荐团队</span>
-                    </div>
-                    <p class="text-xs" style="color: var(--v-muted);">共享频道、工作面板、知识库与多平台模型池；支持邀请链接、两级管理员与手机审批。</p>
-                  </button>
+                <form onsubmit="event.preventDefault();state.p2OnboardMode='team';finishP2Onboarding()" class="flex items-center gap-1.5">
+                  <input type="text" placeholder="粘贴邀请链接" class="flex-1 h-8 px-2.5 rounded-lg outline-none" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink);" />
+                  <button type="submit" class="v-btn-primary h-8 px-3 text-xs">加入</button>
+                </form>
+                <div style="color: var(--v-faint);">链接打开后是「1. 受邀加入」那一屏。</div>
+              ` : state.p2HereDone ? `
+                <div class="space-y-1">
+                  <div class="text-base font-semibold tracking-tight">工作区已就绪</div>
+                  <div style="color: var(--v-muted);">关闭窗口后，VortoOne 会留在 Dock，智能体继续运行。按 ⌘Q 退出。</div>
                 </div>
-              ` : state.p2OnboardStep === 2 ? `
-                <div class="space-y-2">
-                  ${onboardEngines.map(eg => {
-                    const checked = state.p2OnboardEngines.includes(eg.id);
-                    return `
-                      <button onclick="toggleP2OnboardEngine('${eg.id}')" class="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-all" style="background:${checked?'var(--v-selected)':'var(--v-bg)'};border:1px solid ${checked?'var(--v-border-strong)':'var(--v-border)'};">
-                        <div class="min-w-0">
-                          <div class="font-semibold" style="color: var(--v-ink);">${eg.name}</div>
-                          <div style="color: var(--v-muted);">${eg.sub}</div>
-                        </div>
-                        <span class="px-2 py-0.5 rounded-full font-medium shrink-0" style="${checked?'background:var(--v-ok-bg);color:var(--v-ok)':'background:var(--v-surface-subtle);color:var(--v-muted)'}">${checked ? '✓ 已连接' : eg.tag}</span>
-                      </button>
-                    `;
-                  }).join('')}
+                <div class="space-y-1.5">
+                  ${['正在为你的数据腾出空间', '正在开启 VortoOne', '正在创建你的账号', '正在呼叫你的智能体'].map(st => `
+                    <div class="flex items-center justify-between"><span>${st}</span><span style="color: var(--v-ok);">完成</span></div>
+                  `).join('')}
                 </div>
+                <button onclick="state.p2OnboardMode='personal';state.p2HereDone=false;finishP2Onboarding()" class="v-btn-primary w-full h-8 text-xs">打开</button>
               ` : `
-                <div class="grid grid-cols-2 gap-2.5">
-                  ${['general', 'developer', 'research', 'schedule'].map(k => {
-                    const ag = SLIME_AGENTS[k];
-                    const on = state.p2OnboardSlimes.includes(k);
-                    return `
-                      <button onclick="toggleP2OnboardSlime('${k}')" class="p-3 rounded-xl text-left flex items-start gap-2.5 transition-all" style="background:${on?'var(--v-selected)':'var(--v-bg)'};border:1px solid ${on?'var(--v-border-strong)':'var(--v-border)'};opacity:${on?'1':'0.62'};">
-                        <img src="${getSlimeImg(k)}" class="v-slime w-9 h-9 shrink-0" />
-                        <div class="min-w-0">
-                          <div class="text-xs font-semibold truncate">${ag.name}</div>
-                          <div class="text-xs truncate" style="color: var(--v-muted);">${ag.role}</div>
-                          <div class="text-xs mt-1 font-medium" style="color: ${on?'var(--v-ok)':'var(--v-muted)'};">${k==='general'?'默认必选':on?'✓ 已领养':'+ 点击领养'}</div>
-                        </div>
-                      </button>
-                    `;
-                  }).join('')}
+                <div class="space-y-1">
+                  <div class="text-base font-semibold tracking-tight">一起准备这台 Mac</div>
+                  <div style="color: var(--v-muted);">只需一分钟。一切都保存在这里，只属于你。</div>
                 </div>
+                <div class="space-y-2">
+                  <input type="text" placeholder="你的名字" class="w-full h-8 px-2.5 rounded-lg outline-none" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink);" />
+                  <input type="text" placeholder="邮箱（选填）" class="w-full h-8 px-2.5 rounded-lg outline-none" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink);" />
+                </div>
+                <div class="p-2.5 rounded-xl space-y-1" style="background: var(--v-surface-subtle);">
+                  <div class="font-medium">可选设置 · 让手机和团队成员连进来</div>
+                  <div style="color: var(--v-muted);">通过 Tailscale（免费的私有网络）连进来：只有你自己的设备和你邀请的人能打开。</div>
+                </div>
+                <button onclick="state.p2HereDone=true;renderP2Showcase()" class="v-btn-primary w-full h-8 text-xs">开始</button>
               `}
-
-              <div class="flex items-center justify-between pt-2 border-t v-divider">
-                <button onclick="state.p2OnboardStep=Math.max(1,state.p2OnboardStep-1);renderP2Showcase()" class="v-btn-secondary h-8 px-3 text-xs ${state.p2OnboardStep===1?'opacity-40 pointer-events-none':''}">上一步</button>
-                ${state.p2OnboardStep < 3
-                  ? `<button onclick="state.p2OnboardStep=Math.min(3,state.p2OnboardStep+1);renderP2Showcase()" class="v-btn-primary h-8 px-3.5 text-xs">下一步 →</button>`
-                  : `<button onclick="finishP2Onboarding()" class="v-btn-primary h-8 px-3.5 text-xs">完成并打开工作面板 →</button>`}
-              </div>
             </div>
           </div>
         </div>
@@ -3977,14 +4033,14 @@
       const trayCard = `
         <div class="v-surface rounded-2xl overflow-hidden flex flex-col">
           <div class="px-4 py-2.5 border-b v-divider flex items-center justify-between gap-2 text-xs" style="background: var(--v-sidebar);">
-            <span class="font-semibold" style="color: var(--v-ink);">4. macOS 菜单栏轻量浮窗</span>
-            <span class="v-mono" style="color: var(--v-muted);">Popover.tsx · 320px 常驻胶囊</span>
+            <span class="font-semibold" style="color: var(--v-ink);">4. macOS 菜单栏浮窗</span>
+            <span class="v-mono" style="color: var(--v-muted);">Popover.tsx · 内容照 main</span>
           </div>
           <div class="flex-1 flex flex-col" style="background: var(--v-bg);">
             <!-- Simulated macOS Menu Bar -->
             <div class="h-8 px-3.5 border-b v-divider flex items-center justify-between text-xs shrink-0" style="background: var(--v-sidebar); color: var(--v-ink-2);">
               <div class="flex items-center gap-3 font-medium">
-                <span></span>
+                <span></span>
                 <span class="font-semibold">VortoOne</span>
                 <span style="color: var(--v-muted);">文件</span>
                 <span style="color: var(--v-muted);">窗口</span>
@@ -3998,75 +4054,90 @@
               </div>
             </div>
 
-            <!-- Anchored 320px Popover -->
             <div class="p-5 flex-1 flex items-start justify-end sm:justify-center">
-              <div class="v-surface rounded-2xl w-full max-w-[332px] overflow-hidden shadow-lg" style="border: 1px solid var(--v-border-strong);">
-                <!-- Popover Top -->
-                <div class="px-3.5 py-2.5 border-b v-divider flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    ${renderAppIcon('w-6 h-6')}
-                    <div class="min-w-0">
-                      <div class="text-xs font-semibold truncate">星辰研发团队</div>
-                      <div class="text-xs flex items-center gap-1" style="color: var(--v-ok);">
-                        <span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-ok);"></span>
-                        <span>主机在线 · C7 已控</span>
-                      </div>
+              <div class="v-surface rounded-2xl w-full max-w-[332px] overflow-hidden shadow-lg text-xs" style="border: 1px solid var(--v-border-strong);">
+                ${trayPaused ? `
+                  <div class="p-3.5 space-y-1.5 border-b v-divider" style="background: var(--v-bg);">
+                    <div class="font-semibold">${trayPaused === '1h' ? '已暂停 1 小时' : trayPaused === 'tomorrow' ? '已暂停到明天上午 9 点' : '已暂停，直到你恢复'}</div>
+                    <div style="color: var(--v-muted);">任何工作区的智能体都不会在这台 Mac 上开始新工作。</div>
+                    <div class="flex items-center gap-1.5 pt-1">
+                      <button onclick="state.p2TrayPaused=null;renderP2Showcase()" class="v-btn-secondary h-7 px-2.5 text-xs">立即恢复</button>
+                      ${trayPaused === '1h' ? `<button onclick="showToast('已延长 1 小时')" class="v-btn-ghost h-7 px-2 text-xs">+1 小时</button>` : ''}
                     </div>
                   </div>
-                  <button onclick="jumpFromP2ToWork('work')" class="v-btn-secondary h-7 px-2 text-xs shrink-0">打开主窗 ↗</button>
-                </div>
-
-                <!-- 1-Line Multi-Platform Quota Strip -->
-                <div class="px-3.5 py-2.5 border-b v-divider space-y-1.5" style="background: var(--v-bg);">
-                  <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium" style="color: var(--v-muted);">多平台额度</span>
-                    <button onclick="jumpFromP2ToWork('quota')" class="hover:underline" style="color: var(--v-accent);">详情 →</button>
-                  </div>
-                  <div class="grid grid-cols-3 gap-1.5 text-xs tabular-nums">
-                    ${platforms.slice(0, 3).map(p => `
-                      <div class="px-2 py-1.5 rounded-lg" style="background: var(--v-surface); border: 1px solid var(--v-border);">
-                        <div class="truncate" style="color: var(--v-muted);">${p.short}</div>
-                        <div class="font-semibold" style="color: ${p.state==='danger'?'var(--v-danger)':p.state==='warn'?'var(--v-wait)':'var(--v-ok)'};">${p.pct !== null ? p.pct + '%' : p.metric.split(' ')[0]}</div>
+                ` : `
+                  <!-- 当前 -->
+                  <div class="p-3.5 space-y-2 border-b v-divider">
+                    <div class="font-medium" style="color: var(--v-muted);">当前</div>
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <img src="${getSlimeImg('developer')}" class="v-slime w-6 h-6 shrink-0" />
+                        <div class="min-w-0">
+                          <div class="font-medium truncate">Alex · 正在 #产品研发 工作</div>
+                          <div class="truncate" style="color: var(--v-muted);">在这台 Mac 上运行命令</div>
+                        </div>
                       </div>
-                    `).join('')}
-                  </div>
-                </div>
-
-                <!-- Active Slimes & Attention Counter -->
-                <div class="p-3.5 space-y-2.5 border-b v-divider">
-                  <button onclick="jumpFromP2ToWork('home')" class="w-full px-3 py-2 rounded-xl text-left text-xs transition-colors space-y-0.5" style="background: var(--v-wait-bg); color: var(--v-wait);">
-                    <span class="flex items-center justify-between gap-2"><span class="font-semibold">${totalAttention} 项等你拍板</span><span>去总览 →</span></span>
-                    <span class="block truncate" style="color: var(--v-ink-2);">最紧要：小维等你接管 Figma 登录</span>
-                  </button>
-                  <div class="flex items-center justify-between gap-2 text-xs">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <img src="${getSlimeImg('developer')}" class="v-slime w-6 h-6 shrink-0" />
-                      <div class="min-w-0">
-                        <div class="font-medium truncate">VortoOne 开发 · 工作中</div>
-                        <div class="truncate" style="color: var(--v-muted);">正在修原生窗口主题同步</div>
-                      </div>
+                      <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--v-accent);"></span>
                     </div>
-                    <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--v-accent);"></span>
+                    <div class="flex items-center justify-between gap-2 p-2 rounded-xl" style="background: var(--v-surface-subtle);">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <img src="${getSlimeImg('research')}" class="v-slime w-6 h-6 shrink-0" />
+                        <div class="min-w-0">
+                          <div class="font-medium truncate">小维 需要你</div>
+                          <div class="truncate" style="color: var(--v-muted);">在浏览器中 · figma.com 登录</div>
+                        </div>
+                      </div>
+                      <button onclick="setStudioTab('prototype');openTheme('th-ui2')" class="v-btn-secondary h-7 px-2.5 text-xs shrink-0">查看</button>
+                    </div>
+                    <button onclick="jumpFromP2ToWork('home')" class="w-full flex items-center justify-between gap-2 pt-0.5" style="color: var(--v-wait);">
+                      <span class="font-semibold">${totalAttention} 项等你处理</span>
+                      <span style="color: var(--v-accent);">查看全部 →</span>
+                    </button>
                   </div>
-                </div>
 
-                <!-- Quick Ask -->
-                <div class="p-3 space-y-2" style="background: var(--v-bg);">
-                  <div class="p-2.5 rounded-xl text-xs leading-relaxed flex items-start gap-2" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink-2);">
-                    <img src="${getSlimeImg('general')}" class="v-slime w-5 h-5 shrink-0 mt-0.5" />
-                    <span>${state.p2TrayReply}</span>
+                  <!-- 请求：本机文件夹，就地处理 -->
+                  <div class="p-3.5 space-y-2 border-b v-divider" style="background: var(--v-bg);">
+                    <div class="font-medium" style="color: var(--v-muted);">请求</div>
+                    ${trayFolder === 'pending' ? `
+                      <div class="space-y-2">
+                        <div><span class="font-semibold">小维</span> 想使用一个文件夹 <span class="v-mono">~/projects/vortoone</span></div>
+                        <div class="flex items-center gap-1.5">
+                          <span style="color: var(--v-muted);">允许范围</span>
+                          <div class="inline-flex p-0.5 rounded-lg" style="background: var(--v-surface-subtle);">
+                            ${[['one', '仅 小维'], ['all', '所有智能体']].map(([k, l]) => `<button onclick="state.p2TrayScope='${k}';renderP2Showcase()" class="h-6 px-2 rounded-md font-medium" style="${(state.p2TrayScope || 'one') === k ? 'background:var(--v-surface);color:var(--v-ink)' : 'color:var(--v-muted)'}">${l}</button>`).join('')}
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button onclick="state.p2TrayFolder=(state.p2TrayScope||'one')==='all'?'allowedAll':'allowedOne';renderP2Showcase()" class="v-btn-primary h-7 px-3 text-xs">允许</button>
+                          <button onclick="state.p2TrayFolder='denied';renderP2Showcase()" class="v-btn-ghost h-7 px-2.5 text-xs">以后再说</button>
+                        </div>
+                      </div>
+                    ` : `
+                      <div class="flex items-center justify-between gap-2">
+                        <span style="color: ${trayFolder === 'denied' ? 'var(--v-muted)' : 'var(--v-ok)'};">${trayFolder === 'allowedAll' ? '已允许所有智能体使用 vortoone' : trayFolder === 'allowedOne' ? '已允许 小维 使用 vortoone' : '已拒绝。小维 会在聊天中告知。'}</span>
+                        <button onclick="state.p2TrayFolder='pending';renderP2Showcase()" class="v-btn-ghost h-6 px-2 text-xs shrink-0">${trayFolder === 'denied' ? '重来' : '撤销'}</button>
+                      </div>
+                    `}
                   </div>
-                  <form onsubmit="submitP2TrayAsk(event)" class="flex items-center gap-1.5">
-                    <input id="p2-tray-input" type="text" placeholder="随时问私人助理（回车直发）…" class="flex-1 h-8 px-2.5 rounded-lg text-xs outline-none" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-ink);" />
-                    <button type="submit" class="v-btn-primary h-8 px-2.5 text-xs shrink-0">发</button>
-                  </form>
+                `}
+
+                <!-- 暂停与菜单 -->
+                <div class="p-2 space-y-0.5">
+                  ${trayPaused ? '' : `
+                    <div class="px-2 pt-1 pb-0.5 font-medium" style="color: var(--v-muted);">暂停智能体</div>
+                    <div class="flex flex-wrap gap-1 px-1.5 pb-1">
+                      ${[['1h', '1 小时'], ['tomorrow', '到明天上午 9 点'], ['manual', '直到我恢复']].map(([k, l]) => `<button onclick="state.p2TrayPaused='${k}';renderP2Showcase()" class="v-btn-secondary h-7 px-2 text-xs">${l}</button>`).join('')}
+                    </div>
+                  `}
+                  <button onclick="jumpFromP2ToWork('home')" class="v-nav-item w-full h-8 px-2 text-left text-xs">打开 VortoOne</button>
+                  <button onclick="showToast('偏好设置是独立窗口（⌘,）：通用、服务器、这台电脑、更新')" class="v-nav-item w-full h-8 px-2 text-left text-xs">偏好设置…</button>
+                  <button onclick="showToast('退出前会确认：应用关闭期间，智能体无法使用这台 Mac')" class="v-nav-item w-full h-8 px-2 text-left text-xs">退出 VortoOne</button>
                 </div>
               </div>
             </div>
           </div>
         </div>
       `;
-
       const nm = state.p2NotchMode || 'peek';
       const notchCard = `
         <div class="v-surface rounded-2xl overflow-hidden flex flex-col ${f === 'all' ? 'xl:col-span-2' : ''}">
@@ -4077,9 +4148,11 @@
             </div>
             <div class="inline-flex p-0.5 rounded-lg font-medium" style="background: var(--v-surface-subtle);">
               ${[
-                { id: 'closed', l: '收起双翼' },
-                { id: 'peek', l: '通知下拉 (Peek)' },
-                { id: 'open', l: '展开列表 (Open)' }
+                { id: 'closed', l: '收起' },
+                { id: 'peek', l: '需要你' },
+                { id: 'done', l: '已完成' },
+                { id: 'paused', l: '已暂停' },
+                { id: 'open', l: '展开' }
               ].map(m => `
                 <button onclick="state.p2NotchMode='${m.id}';renderP2Showcase()" class="px-2.5 py-1 rounded-md transition-colors" style="${nm===m.id?'background:var(--v-surface);color:var(--v-ink);box-shadow:0 1px 2px rgba(0,0,0,.06)':'color:var(--v-muted)'}">${m.l}</button>
               `).join('')}
@@ -4114,16 +4187,35 @@
                   <div class="flex items-center gap-2 min-w-0">
                     <img src="${getSlimeImg('research')}" class="w-6 h-6 shrink-0" />
                     <div class="min-w-0">
-                      <div class="font-semibold text-white truncate">小维等待你接管 Figma SSO 登录</div>
-                      <div class="text-white/60 truncate">点一次确认即可继续导出 UI 2.0 切片</div>
+                      <div class="font-semibold text-white truncate">小维 需要你</div>
+                      <div class="text-white/60 truncate">在浏览器中 · figma.com 登录，接管后交回小维继续</div>
                     </div>
                   </div>
                   <button onclick="setStudioTab('prototype');openTheme('th-ui2')" class="px-2.5 py-1 rounded-lg font-medium shrink-0" style="background: #fff; color: #111112;">去接管</button>
                 </div>
+              ` : nm === 'done' ? `
+                <div class="px-4 pb-3 pt-1.5 border-t border-white/10 flex items-center justify-between gap-3 text-xs">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <img src="${getSlimeImg('developer')}" class="w-6 h-6 shrink-0" />
+                    <div class="min-w-0">
+                      <div class="font-semibold text-white truncate">Alex 已完成</div>
+                      <div class="text-white/60 truncate">统一 SQLite WAL · 等你验收</div>
+                    </div>
+                  </div>
+                  <button onclick="setStudioTab('prototype');openTheme('th-wal')" class="px-2.5 py-1 rounded-lg font-medium shrink-0" style="background: #fff; color: #111112;">打开</button>
+                </div>
+              ` : nm === 'paused' ? `
+                <div class="px-4 pb-3 pt-1.5 border-t border-white/10 flex items-center justify-between gap-3 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-semibold text-white truncate">这台 Mac 上的智能体已暂停</div>
+                    <div class="text-white/60 truncate">在你恢复之前，这里不会开始任何新工作。</div>
+                  </div>
+                  <button onclick="state.p2NotchMode='closed';renderP2Showcase()" class="px-2.5 py-1 rounded-lg font-medium shrink-0" style="background: #fff; color: #111112;">恢复</button>
+                </div>
               ` : nm === 'open' ? `
                 <div class="p-4 pt-2 border-t border-white/10 space-y-2.5 text-xs">
                   <div class="flex items-center justify-between text-white/60">
-                    <span>正在 Mac Studio 后台运行</span>
+                    <span>在这台 Mac 上</span>
                     <button onclick="jumpFromP2ToWork('home')" class="text-sky-300 hover:underline">打开总览画布 ↗</button>
                   </div>
                   <div class="p-2.5 rounded-xl bg-white/8 flex items-center justify-between gap-2">
@@ -4147,14 +4239,14 @@
                     <button onclick="setStudioTab('prototype');openTheme('th-wal')" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0">看画面</button>
                   </div>
                   <div class="flex items-center justify-between pt-1 text-white/60">
-                    <span>${totalAttention} 项等你拍板 · Codex 14% / Claude 82%</span>
+                    <span>${totalAttention} 项等你处理</span>
                     <button onclick="jumpFromP2ToWork('home')" class="text-amber-300 font-semibold hover:underline">去总览 →</button>
                   </div>
                 </div>
               ` : ''}
             </div>
 
-            <p class="mt-auto pt-4 text-xs text-center" style="color: var(--v-muted);">点击刘海区域或上方按钮切换三态：日常无打扰贴边双翼 → 有审批/完成时丝滑 Peek 下拉 → 点击展开快速接管与拍板</p>
+            <p class="mt-auto pt-4 text-xs text-center" style="color: var(--v-muted);">内容照 main 的 Notch.tsx：某个智能体需要你、在浏览器中、已完成；暂停时显示「恢复」。只给数量和最紧要的一条，完整清单回总览。</p>
           </div>
         </div>
       `;
@@ -4175,7 +4267,7 @@
       renderWorkspaceMenu();
       toggleBtnPair('btn-mode-team', 'btn-mode-personal', mode === 'team');
       document.getElementById('sb-ws-name').textContent = mode === 'team' ? '星辰研发团队' : '我的个人空间';
-      document.getElementById('sb-ws-sub').textContent = mode === 'team' ? `常驻主机 · ${TEAM_MEMBERS.length} 成员 · ${Object.keys(SLIME_AGENTS).length} 角色` : '本机随包运行 · 仅自己';
+      document.getElementById('sb-ws-sub').textContent = mode === 'team' ? wsSummary() : '本机随包运行 · 仅自己';
       document.getElementById('titlebar-space').textContent = mode === 'team' ? '星辰研发团队' : '我的个人空间';
       if (mode === 'personal' && (state.view === 'channel' || state.view === 'dm_person')) setView('work');
       else renderAll();
@@ -4200,7 +4292,7 @@
           <button onclick="setWorkspaceMode('team')" class="v-nav-item ${state.mode==='team'?'is-active':''} w-full px-2.5 py-2 flex items-center justify-between text-left">
             <div class="min-w-0">
               <div class="text-xs font-semibold">星辰研发团队</div>
-              <div style="color: var(--v-muted);">${TEAM_MEMBERS.length} 成员 · ${Object.keys(SLIME_AGENTS).length} 智能体</div>
+              <div style="color: var(--v-muted);">${wsSummary()}</div>
             </div>
             ${state.mode==='team' ? `<span style="color: var(--v-ok);">✓</span>` : ''}
           </button>
@@ -4218,7 +4310,7 @@
               <span>+ 邀请成员加入团队</span>
               <kbd class="v-mono px-1.5 py-0.5 rounded" style="background: var(--v-surface-subtle); color: var(--v-muted);">I</kbd>
             </button>
-            <button onclick="toggleWorkspaceMenu(false);setView('settings','team')" class="v-nav-item w-full px-2.5 py-2 flex items-center justify-between text-left">
+            <button onclick="toggleWorkspaceMenu(false);setView('settings','members')" class="v-nav-item w-full px-2.5 py-2 flex items-center justify-between text-left">
               <span>成员、审核与权限</span>
               ${pendingJoin > 0 ? `<span class="v-badge-wait px-1.5 py-0.5 rounded-full font-semibold">${pendingJoin} 待审</span>` : ''}
             </button>
@@ -4334,7 +4426,7 @@
           }
         });
         const sub = document.getElementById('sb-ws-sub');
-        if (sub && state.mode === 'team') sub.textContent = `常驻主机 · ${TEAM_MEMBERS.length} 成员 · ${Object.keys(SLIME_AGENTS).length} 角色`;
+        if (sub && state.mode === 'team') sub.textContent = wsSummary();
       } else {
         TEAM_INVITES.splice(idx, 1);
       }
@@ -4378,7 +4470,7 @@
       state.offboardMemberId = null;
       state.teamOffboardTip = `已移出 ${m.name}：其关联的 Wiki 文档与任务已自动交接给主所有者 Happy，私人记忆与历史会话已加密归档。`;
       const sub = document.getElementById('sb-ws-sub');
-      if (sub && state.mode === 'team') sub.textContent = `常驻主机 · ${TEAM_MEMBERS.length} 成员 · ${Object.keys(SLIME_AGENTS).length} 角色`;
+      if (sub && state.mode === 'team') sub.textContent = wsSummary();
       renderAll();
     }
 
@@ -4442,7 +4534,7 @@
               <button type="button" onclick="state.inviteTab='link';renderInviteModal()" class="px-3 py-1 rounded-md" style="${state.inviteTab==='link'?'background:var(--v-surface);color:var(--v-ink);box-shadow:0 1px 2px rgba(0,0,0,.06)':'color:var(--v-muted)'}">邀请链接 / 扫码</button>
               <button type="button" onclick="state.inviteTab='direct';renderInviteModal()" class="px-3 py-1 rounded-md" style="${state.inviteTab==='direct'?'background:var(--v-surface);color:var(--v-ink);box-shadow:0 1px 2px rgba(0,0,0,.06)':'color:var(--v-muted)'}">定向邮箱邀请</button>
             </div>
-            <button type="button" onclick="closeInviteModal();setView('settings','team')" class="hover:underline" style="color: var(--v-accent);">
+            <button type="button" onclick="closeInviteModal();setView('settings','members')" class="hover:underline" style="color: var(--v-accent);">
               管理成员与待审 (${pendingCnt}) →
             </button>
           </div>
@@ -4583,7 +4675,7 @@
         theme: `工作面板 / ${th.channelId && CHANNELS[th.channelId] ? CHANNELS[th.channelId].name : '跨频道任务'} / ${th.title}`,
         channel: `${ch.name} · 群聊频道`,
         dm_person: `同事私聊 · ${person ? person.name : ''}`,
-        assistant: `${SLIME_AGENTS[state.activeAgent]?.name || '私人助理'} · 对话`,
+        assistant: `${SLIME_AGENTS[state.activeAgent]?.name || '你的得力助手'} · 对话`,
         codex: '本机 Codex 接管 (C7)',
         team: '团队分工与引擎排班',
         wiki: '知识库',
@@ -4788,7 +4880,7 @@
       if (view === 'schedules') { view = 'calendar'; state.scheduleTab = 'routines'; }
       else if (view === 'calendar') state.scheduleTab = 'calendar';
       state.view = view;
-      if (sub) state.settingsGroup = sub;
+      if (sub) { state.settingsGroup = sub; state.settingsTab = 0; }
       if (view === 'calendar') state.inspectorOpen = state.scheduleTab === 'calendar' && shellWidth() >= 1280;
       else if (view === 'channel' || view === 'theme' || view === 'assistant' || view === 'wiki') state.inspectorOpen = true;
       else if (view === 'home' || view === 'work' || view === 'dm_person' || view === 'settings' || view === 'team' || view === 'codex') state.inspectorOpen = false;
@@ -5640,7 +5732,7 @@
                 <div class="min-w-0">
                   <h2 class="text-xl font-semibold tracking-tight">早上好，Happy</h2>
                   <p class="text-xs mt-0.5 flex flex-wrap items-center gap-2" style="color: var(--v-muted);">
-                    <span>${totalWait > 0 ? `${totalWait} 项等你拍板` : '暂无阻塞拍板'}</span>
+                    <span>${totalWait > 0 ? `${totalWait} 项等你处理` : '没有等你处理的事'}</span>
                     <span>·</span>
                     <span class="inline-flex items-center gap-1.5" style="color: var(--v-accent);">${renderPixelSpinner()} ${busySlimes.length} 个智能体正在工作</span>
                     <span>·</span>
@@ -5689,7 +5781,7 @@
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full" style="background: var(--v-wait-dot);"></span>
-                    <span class="text-sm font-semibold">等你拍板</span>
+                    <span class="text-sm font-semibold">等你处理</span>
                     <span class="v-badge-wait text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums">${totalWait}</span>
                   </div>
                   <span class="text-xs" style="color: var(--v-muted);">完整清单只在这里</span>
@@ -5713,10 +5805,10 @@
                           <div class="truncate" style="color: var(--v-muted);">排期 ${formatShortDate(t.dueDate)} · ${t.messages.length} 条讨论</div>
                         </div>
                       </div>
-                      <button onclick="approveThemeAction('${t.id}', event)" class="v-btn-secondary h-7 px-2.5 text-xs shrink-0">拍板</button>
+                      <button onclick="approveThemeAction('${t.id}', event)" class="v-btn-secondary h-7 px-2.5 text-xs shrink-0">${reviewActionLabel(t)}</button>
                     </div>
                   `).join('')}
-                  ${totalWait === 0 ? `<div class="py-6 text-center text-xs" style="color: var(--v-ok);">✓ 没有等你拍板的事</div>` : ''}
+                  ${totalWait === 0 ? `<div class="py-6 text-center text-xs" style="color: var(--v-ok);">✓ 没有等你处理的事</div>` : ''}
                 </div>
               </div>
 
@@ -5857,26 +5949,30 @@
         const waitingThemes = THEMES.filter(t => t.status === 'waiting');
         const q = (state.workSearch || '').trim().toLowerCase();
 
+        const isClosed = (t) => t.status === 'done' || t.status === 'canceled';
         const filteredThemes = THEMES.filter(t => {
-          if (state.mode === 'team') {
-            if (state.workChannelFilter === 'none' && t.channelId !== null) return false;
-            if (state.workChannelFilter !== 'all' && state.workChannelFilter !== 'none' && t.channelId !== state.workChannelFilter) return false;
-          }
+          // 从频道「在工作面板查看」进来时带着频道条件，筛选条上显示可清除的标记
+          if (state.mode === 'team' && state.workChannelFilter !== 'all' && t.channelId !== state.workChannelFilter) return false;
+          if (state.workProjectFilter === 'none' && t.projectId) return false;
+          if (state.workProjectFilter !== 'all' && state.workProjectFilter !== 'none' && t.projectId !== state.workProjectFilter) return false;
           if (state.workPriorityFilter !== 'all' && (t.priority || 'normal') !== state.workPriorityFilter) return false;
           if (state.workOnlyWaiting && t.status !== 'waiting') return false;
-          if (!state.workShowDone && t.status === 'done') return false;
+          if (!state.workShowDone && isClosed(t)) return false;
           if (q && !(t.title.toLowerCase().includes(q) || t.summary.toLowerCase().includes(q))) return false;
           return true;
         });
 
+        const stageCol = (k) => ({ key: k, label: STATUS_META[k].label, dot: STATUS_META[k].dot, match: (t) => t.status === k, drop: true });
+        const groupBy = state.workOnlyWaiting ? 'stage' : state.workGroupBy;
         const columns = state.workOnlyWaiting
-          ? [{ key: 'waiting', label: '等你拍板', dot: 'var(--v-wait-dot)' }]
-          : [
-              { key: 'backlog', label: '待开始', dot: 'var(--v-faint)' },
-              { key: 'running', label: '推进中', dot: 'var(--v-accent)' },
-              { key: 'waiting', label: '等你拍板', dot: 'var(--v-wait-dot)' },
-              ...(state.workShowDone ? [{ key: 'done', label: '已交付', dot: 'var(--v-ok)' }] : [])
-            ];
+          ? [stageCol('waiting')]
+          : groupBy === 'assignee'
+            ? Object.entries(SLIME_AGENTS).filter(([k]) => filteredThemes.some(t => t.agents[0] === k)).map(([k, ag]) => ({
+                key: k, label: ag.name, dot: 'var(--v-faint)', img: getSlimeImg(k), match: (t) => t.agents[0] === k, drop: false
+              }))
+          : groupBy === 'priority'
+            ? ['high', 'normal', 'low'].map(p => ({ key: p, label: PRIORITY_META[p].label, dot: 'var(--v-faint)', match: (t) => (t.priority || 'normal') === p, drop: false }))
+            : ['backlog', 'running', 'waiting', ...(state.workShowDone ? ['done', 'canceled'] : [])].map(stageCol);
 
         const renderThemeOrigin = (t) => {
           if (state.mode === 'personal') return `<span style="color: var(--v-muted);">个人任务</span>`;
@@ -5897,7 +5993,7 @@
               <div class="flex items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-1.5 min-w-0">
                   ${renderPriorityBadge(t.priority)}
-                  ${renderThemeOrigin(t)}
+                  ${t.projectId ? renderProjectChip(t.projectId) : renderThemeOrigin(t)}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button onclick="openEditThemeModal('${t.id}', event)" class="v-btn-ghost px-1.5 py-0.5 text-xs opacity-75 group-hover:opacity-100" title="编辑任务">编辑</button>
@@ -5917,9 +6013,9 @@
                   <span class="v-mono shrink-0" style="color: var(--v-faint);">${t.messages.length} 讨论</span>
                 </div>
                 ${isBacklog ? `
-                  <button onclick="setThemeStatus('${t.id}','running',event)" class="v-btn-secondary h-6 px-2 text-xs shrink-0">开始推进</button>
+                  <button onclick="setThemeStatus('${t.id}','running',event)" class="v-btn-secondary h-6 px-2 text-xs shrink-0">开始</button>
                 ` : isWait ? `
-                  <button onclick="approveThemeAction('${t.id}',event)" class="v-btn-secondary h-6 px-2.5 text-xs shrink-0">${t.template==='wal'?'验收开 PR':t.template==='spec'?'批准交开发':'拍板'}</button>
+                  <button onclick="approveThemeAction('${t.id}',event)" class="v-btn-secondary h-6 px-2.5 text-xs shrink-0">${reviewActionLabel(t)}</button>
                 ` : `
                   <span class="font-medium shrink-0" style="color: var(--v-accent);">讨论 →</span>
                 `}
@@ -5936,7 +6032,7 @@
                 <h2 class="text-base font-semibold tracking-tight">工作面板</h2>
                 <span class="text-xs px-2 py-0.5 rounded-full v-subtle tabular-nums" style="color: var(--v-muted);">${filteredThemes.length} 个任务</span>
               </div>
-              <p class="text-xs mt-0.5 truncate" style="color: var(--v-muted);">按优先级与状态推进任务，可拖拽改状态，截止日同步到「日程」</p>
+              <p class="text-xs mt-0.5 truncate" style="color: var(--v-muted);">按项目筛选、按阶段推进，可拖拽改阶段；审核中由你验收的任务也出现在总览</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <div class="inline-flex p-0.5 rounded-lg text-xs font-medium" style="background: var(--v-surface-subtle);">
@@ -5951,28 +6047,22 @@
           <!-- CHANNEL, SEARCH & STATUS FILTER BAR -->
           <div class="px-6 py-2.5 border-b v-divider flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs" style="background: var(--v-bg);">
             <div class="flex flex-wrap items-center gap-1.5">
-              ${state.mode === 'team' ? `
-                <button onclick="state.workChannelFilter='all';renderMain()" class="h-7 px-2.5 rounded-lg font-medium transition-colors" style="${state.workChannelFilter==='all'?'background:var(--v-primary-bg);color:var(--v-primary-ink)':'background:var(--v-surface);border:1px solid var(--v-border);color:var(--v-ink-2)'}">
-                  全部 (${THEMES.filter(t => state.workShowDone || t.status !== 'done').length})
-                </button>
-                <button onclick="state.workChannelFilter='none';renderMain()" class="h-7 px-2.5 rounded-lg font-medium inline-flex items-center gap-1 transition-colors" style="${state.workChannelFilter==='none'?'background:var(--v-primary-bg);color:var(--v-primary-ink)':'background:var(--v-surface);border:1px solid var(--v-border);color:var(--v-ink-2)'}">
-                  <span>跨频道</span>
-                  <span class="opacity-70 tabular-nums">${THEMES.filter(t => !t.channelId && (state.workShowDone || t.status !== 'done')).length}</span>
-                </button>
-                ${Object.values(CHANNELS).map(ch => {
-                  const active = state.workChannelFilter === ch.id;
-                  const cnt = THEMES.filter(t => t.channelId === ch.id && (state.workShowDone || t.status !== 'done')).length;
-                  return `
-                    <button onclick="state.workChannelFilter='${ch.id}';renderMain()" class="h-7 px-2 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors" style="${active?'background:var(--v-primary-bg);color:var(--v-primary-ink)':'background:var(--v-surface);border:1px solid var(--v-border);color:var(--v-ink-2)'}">
-                      ${renderChannelAvatar(ch, 'sm')}
-                      <span>${ch.name}</span>
-                      <span class="opacity-70 tabular-nums">${cnt}</span>
-                    </button>
-                  `;
-                }).join('')}
-              ` : `
-                <span class="font-medium" style="color: var(--v-muted);">个人任务视图</span>
-              `}
+              ${(() => {
+                const open = (t) => state.workShowDone || !isClosed(t);
+                const pill = (key, label, cnt, chip) => {
+                  const active = state.workProjectFilter === key;
+                  return `<button onclick="state.workProjectFilter='${key}';renderMain()" class="h-7 px-2.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors" style="${active ? 'background:var(--v-primary-bg);color:var(--v-primary-ink)' : 'color:var(--v-muted)'}">${chip || ''}<span>${label}</span><span class="opacity-70 tabular-nums">${cnt}</span></button>`;
+                };
+                return [
+                  pill('all', '全部项目', THEMES.filter(open).length),
+                  ...PROJECTS.map(p => pill(p.id, p.name, THEMES.filter(t => t.projectId === p.id && open(t)).length, `<span class="w-2 h-2 rounded-sm" style="background:${p.color};"></span>`)),
+                  pill('none', '无项目', THEMES.filter(t => !t.projectId && open(t)).length)
+                ].join('');
+              })()}
+              ${state.mode === 'team' && state.workChannelFilter !== 'all' && CHANNELS[state.workChannelFilter] ? `
+                <button onclick="state.workChannelFilter='all';renderMain()" class="h-7 px-2 rounded-lg inline-flex items-center gap-1.5 v-subtle" title="清除频道条件">
+                  <span style="color: var(--v-muted);">来自频道</span>${renderChannelAvatar(CHANNELS[state.workChannelFilter], 'sm')}<span>${CHANNELS[state.workChannelFilter].name}</span><span style="color: var(--v-muted);">✕</span>
+                </button>` : ''}
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5">
@@ -5988,12 +6078,18 @@
                 <input id="work-search-input" type="text" value="${escapeHtml(state.workSearch)}" oninput="setWorkSearch(this.value)" placeholder="筛选任务..." class="w-20 sm:w-28 bg-transparent outline-none text-xs" style="color: var(--v-ink);" />
                 ${state.workSearch ? `<button onclick="setWorkSearch('')" class="text-xs" style="color: var(--v-muted);">✕</button>` : ''}
               </div>
+              <label class="h-7 px-2 rounded-lg inline-flex items-center gap-1.5" style="background: var(--v-surface); border: 1px solid var(--v-border); color: var(--v-muted);">
+                <span>分组</span>
+                <select onchange="state.workGroupBy=this.value;renderMain()" class="bg-transparent outline-none text-xs" style="color: var(--v-ink);" aria-label="分组方式">
+                  ${[['stage','阶段'],['assignee','负责人'],['priority','优先级']].map(([k,l]) => `<option value="${k}" ${state.workGroupBy===k?'selected':''}>${l}</option>`).join('')}
+                </select>
+              </label>
               <button onclick="state.workOnlyWaiting=!state.workOnlyWaiting;renderMain()" class="h-7 px-2.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors" style="${state.workOnlyWaiting?'background:var(--v-wait-bg);color:var(--v-wait);border:1px solid var(--v-wait-dot)':'background:var(--v-surface);border:1px solid var(--v-border);color:var(--v-ink-2)'}">
                 <span class="w-1.5 h-1.5 rounded-full" style="background: var(--v-wait-dot);"></span>
-                <span>只看等我 (${waitingThemes.length})</span>
+                <span>等我验收 (${waitingThemes.length})</span>
               </button>
               <button onclick="state.workShowDone=!state.workShowDone;renderMain()" class="h-7 px-2.5 rounded-lg font-medium transition-colors" style="${state.workShowDone?'background:var(--v-selected);color:var(--v-ink)':'color:var(--v-muted)'}">
-                ${state.workShowDone ? '✓ 含已交付' : '显示已交付'}
+                ${state.workShowDone ? '✓ 含已完成与已取消' : '显示已完成与已取消'}
               </button>
             </div>
           </div>
@@ -6003,23 +6099,23 @@
 
             <!-- BOARD OR LIST VIEW -->
             ${state.workLayout === 'board' ? `
-              <div class="grid grid-cols-1 ${columns.length === 1 ? 'md:grid-cols-1 max-w-[640px]' : columns.length === 4 ? 'lg:grid-cols-4 md:grid-cols-2' : 'lg:grid-cols-3'} gap-4 items-start">
+              <div class="grid grid-cols-1 ${columns.length === 1 ? 'md:grid-cols-1 max-w-[640px]' : columns.length >= 4 ? 'lg:grid-cols-4 md:grid-cols-2' : 'lg:grid-cols-3'} gap-4 items-start">
                 ${columns.map(col => {
-                  const items = filteredThemes.filter(t => t.status === col.key);
+                  const items = filteredThemes.filter(col.match);
                   return `
-                    <div class="v-col-dropzone space-y-2.5 min-w-0 min-h-[240px]" ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop('${col.key}', event)">
+                    <div class="${col.drop ? 'v-col-dropzone ' : ''}space-y-2.5 min-w-0 min-h-[240px]" ${col.drop ? `ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop('${col.key}', event)"` : ''}>
                       <div class="px-1 flex items-center justify-between text-xs">
                         <div class="flex items-center gap-2 font-semibold" style="color: var(--v-ink);">
-                          <span class="w-2 h-2 rounded-full" style="background: ${col.dot};"></span>
+                          ${col.img ? `<img src="${col.img}" alt="" class="v-slime w-5 h-5" />` : `<span class="w-2 h-2 rounded-full" style="background: ${col.dot};"></span>`}
                           <span>${col.label}</span>
                           <span class="v-mono font-normal" style="color: var(--v-muted);">${items.length}</span>
                         </div>
-                        ${col.key !== 'done' ? `<button onclick="openNewThemeModal(undefined, '${col.key==='waiting'?'running':col.key}')" class="v-btn-ghost px-1.5 py-0.5 text-xs" title="新建任务">+</button>` : ''}
+                        ${col.drop && col.key !== 'done' && col.key !== 'canceled' ? `<button onclick="openNewThemeModal(undefined, '${col.key==='waiting'?'running':col.key}')" class="v-btn-ghost px-1.5 py-0.5 text-xs" title="新建任务">+</button>` : ''}
                       </div>
                       <div class="space-y-2.5">
                         ${items.map(renderThemeCard).join('') || `
                           <div class="rounded-xl p-5 text-center text-xs border border-dashed" style="border-color: var(--v-border-strong); color: var(--v-muted);">
-                            拖拽卡片至此或点击 + 新建
+                            ${col.drop ? '拖拽卡片至此或点击 + 新建' : '没有任务'}
                           </div>
                         `}
                       </div>
@@ -6044,7 +6140,7 @@
                         </div>
                       </div>
                       <div class="flex items-center gap-2.5 shrink-0 text-xs">
-                        ${state.mode === 'team' ? `<span class="hidden sm:inline-flex items-center gap-1.5" style="color: var(--v-muted);">${renderThemeOrigin(t)}</span>` : ''}
+                        <span class="hidden sm:inline-flex items-center gap-1.5" style="color: var(--v-muted);">${t.projectId ? renderProjectChip(t.projectId) : renderThemeOrigin(t)}</span>
                         ${todos.length ? `<span class="v-mono hidden md:inline" style="color: var(--v-muted);">✓ ${doneCnt}/${todos.length}</span>` : ''}
                         <div class="flex -space-x-1.5">
                           ${t.agents.map(k => `<img src="${getSlimeImg(k)}" alt="" class="w-5 h-5 rounded-full" style="background: var(--v-surface-subtle); border: 1px solid var(--v-surface);" />`).join('')}
@@ -6563,6 +6659,10 @@
         const chThemes = getChannelThemes(ch.id);
 
         main.innerHTML = `
+          <!-- ⚠ 频道是否只做群聊待确认（规格第五节第 5 项）：这一屏仍是旧方案 -->
+          <div class="px-5 py-1.5 border-b v-divider text-xs shrink-0 v-subtle" style="color: var(--v-muted);">
+            ⚠ 待确认：这一屏是「频道只做群聊」的旧方案。main 的频道还有任务看板、项目与运行进度、工作评审、Codex 交付与检查、约定，确认前落地保持 main 现状。
+          </div>
           <!-- PURE SINGLE-STREAM CHANNEL HEADER -->
           <div class="px-5 py-3 border-b v-divider flex items-center justify-between gap-3 shrink-0 relative">
             <div class="flex items-center gap-3 min-w-0">
@@ -6702,7 +6802,7 @@
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <button onclick="setView('settings','models')" class="v-btn-secondary h-8 px-2.5 text-xs inline-flex items-center gap-1.5">
+              <button onclick="setView('settings','usage')" class="v-btn-secondary h-8 px-2.5 text-xs inline-flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full" style="background: var(--v-ok);"></span>
                 <span>${cur.model}</span>
               </button>
@@ -7055,7 +7155,7 @@
                     <div class="flex items-center gap-2.5">
                       <img src="${getSlimeImg('general')}" class="v-slime w-9 h-9" />
                       <div>
-                        <div class="text-xs font-semibold">VortoOne 私人助理</div>
+                        <div class="text-xs font-semibold">你的得力助手</div>
                         <div class="text-xs" style="color: var(--v-muted);">直属汇报 Happy</div>
                       </div>
                     </div>
@@ -7518,20 +7618,40 @@
       }
 
       if (state.view === 'settings') {
-        const groups = [
-          { id: 'general', name: '常规与外观', sub: '账号、外观、通知安静时段' },
-          { id: 'models', name: '模型与引擎', sub: '多平台额度、席位排班与容灾' },
-          { id: 'team', name: '团队与权限', sub: '成员、多管理员与安全档位' },
-          { id: 'tools', name: '工具与连接', sub: 'MCP、技能、邮箱与凭据库' },
-          { id: 'devices', name: '设备与节点', sub: '常驻主机、授权目录、iPhone 配对' },
-          { id: 'security', name: '安全与诊断', sub: '审计日志、备份恢复、更新通道' }
+        // 沿用 main 的 Web 设置：6 个入口 + 高级，共 19 个分区（settings-sections.ts / settings-nav.ts），按权限显示。
+        // 这台电脑的设置在 Desktop 的「偏好设置」独立窗口（⌘,），不并进这里。
+        const groups = state.mode === 'personal'
+          ? [
+              { id: 'account', name: '你的账号', tabs: ['个人资料', '通知', '审批', 'AI 应用'] },
+              { id: 'general', name: '关于你', tabs: [] },
+              { id: 'usage', name: 'AI 和应用', tabs: [] },
+              { id: 'connectors', name: '连接器和 MCP', tabs: ['连接器和 MCP', '技能', 'Vault'] },
+              { id: 'devices', name: '设备', tabs: ['设备', '电脑'] }
+            ]
+          : [
+              { id: 'account', name: '你的账号', tabs: ['个人资料', '通知', '审批', 'AI 应用'] },
+              { id: 'general', name: '常规', tabs: ['常规', 'GIF 和贴纸', '语音'] },
+              { id: 'members', name: '成员', tabs: ['成员', '邀请'] },
+              { id: 'roles', name: '角色', tabs: [] },
+              { id: 'usage', name: 'AI 和用量', tabs: ['AI 和用量', '执行器', '套餐和账单'] },
+              { id: 'connectors', name: '连接器和 MCP', tabs: ['连接器和 MCP', '技能', 'Vault'] }
+            ];
+        const advanced = state.mode === 'personal' ? [] : [
+          { id: 'devices', name: '设备', tabs: [] },
+          { id: 'storage', name: '存储', tabs: [] },
+          { id: 'audit', name: '审计日志', tabs: [] },
+          { id: 'about', name: '关于 VortoOne', tabs: [] }
         ];
+        const allGroups = [...groups, ...advanced];
+        if (!allGroups.some(g => g.id === state.settingsGroup)) state.settingsGroup = 'account';
+        const curGroup = allGroups.find(g => g.id === state.settingsGroup);
+        const curTab = curGroup.tabs.length ? Math.min(state.settingsTab || 0, curGroup.tabs.length - 1) : 0;
         const platforms = getQuotaPlatforms();
         const settingsRows = {
-          general: `
+          account: `
             <div class="p-4 flex items-center justify-between gap-4">
               <div>
-                <div class="text-sm font-medium">外观主题（晴空浅色纸面 / 深色石墨，全窗实时同步）</div>
+                <div class="text-sm font-medium">外观（浅色 / 深色）</div>
                 <div class="text-xs mt-0.5" style="color: var(--v-muted);">严格对齐 design/tokens.json，Web 与 Desktop 原生窗口共享协议</div>
               </div>
               <button onclick="setVortoTheme(state.theme==='light'?'dark':'light')" class="v-btn-secondary h-8 px-3 text-xs">当前：${state.theme==='light'?'晴空浅色':'深色石墨'}</button>
@@ -7590,15 +7710,24 @@
                 </div>
               </div>
             </div>
+          `,
+          general: `
             <div class="p-4 flex items-center justify-between gap-4">
               <div>
-                <div class="text-sm font-medium">默认工作空间模式</div>
-                <div class="text-xs mt-0.5" style="color: var(--v-muted);">支持在个人空间与团队常驻主机之间一键切换</div>
+                <div class="text-sm font-medium">${state.mode === 'personal' ? '你的名字与时区' : '工作空间名称与时区'}</div>
+                <div class="text-xs mt-0.5" style="color: var(--v-muted);">${state.mode === 'personal' ? 'Happy · Asia/Shanghai' : '星辰研发团队 · Asia/Shanghai'}</div>
+              </div>
+              <button onclick="showToast('原型未画编辑框')" class="v-btn-secondary h-8 px-3 text-xs">编辑</button>
+            </div>
+            <div class="p-4 flex items-center justify-between gap-4">
+              <div>
+                <div class="text-sm font-medium">工作空间类型</div>
+                <div class="text-xs mt-0.5" style="color: var(--v-muted);">个人空间或团队空间（原型里可在两者之间切换演示）</div>
               </div>
               <button onclick="setWorkspaceMode(state.mode==='team'?'personal':'team')" class="v-btn-secondary h-8 px-3 text-xs">${state.mode==='team'?'团队工作空间':'个人空间'}</button>
             </div>
           `,
-          models: `
+          usage: `
             ${platforms.map(p => `
               <div class="p-4 flex items-center justify-between gap-4">
                 <div class="min-w-0">
@@ -7614,13 +7743,13 @@
             `).join('')}
             <div class="p-4 flex items-center justify-between gap-4">
               <div>
-                <div class="text-sm font-medium">订阅耗尽自动容灾切换</div>
-                <div class="text-xs mt-0.5" style="color: var(--v-muted);">Codex 窗口耗尽时自动存检查点并切至 Claude 备选席位</div>
+                <div class="text-sm font-medium">额度用完自动切换 <span class="text-xs font-normal px-1.5 py-0.5 rounded v-subtle" style="color: var(--v-muted);">新功能 · 未批准</span></div>
+                <div class="text-xs mt-0.5" style="color: var(--v-muted);">规格第四节第 3 项；main 已有每月预算与预算用完自动暂停</div>
               </div>
               <button onclick="state.codexExhausted=!state.codexExhausted;renderAll()" class="v-btn-secondary h-8 px-3 text-xs">${state.codexExhausted?'恢复 Codex 演示':'模拟 Codex 耗尽'}</button>
             </div>
           `,
-          team: `
+          members: `
             <div class="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="text-sm font-medium">团队成员（${TEAM_MEMBERS.length} 位真人 · ${Object.keys(SLIME_AGENTS).length} 个智能体）</div>
@@ -7683,7 +7812,7 @@
                     <div class="font-semibold" style="color: var(--v-danger);">确认移出「${m.name}」并触发资产交接？</div>
                     <ul class="space-y-1 pl-4 list-disc" style="color: var(--v-ink-2);">
                       <li>该成员参与的<strong>任务、知识库文档与上传交付件</strong>自动交接给主所有者（Happy），协作记录不丢失；</li>
-                      <li>该成员的<strong>私人助理记忆与 1 对 1 私聊记录</strong>加密归档封存，空间访问令牌立即吊销。</li>
+                      <li>该成员的<strong>得力助手的记忆与 1 对 1 私聊记录</strong>加密归档封存，空间访问令牌立即吊销。</li>
                     </ul>
                     <div class="flex items-center justify-end gap-2 pt-1">
                       <button onclick="state.offboardMemberId=null;renderMain()" class="v-btn-secondary h-7 px-2.5 text-xs">取消</button>
@@ -7693,6 +7822,8 @@
                 ` : ''}
               </div>
             `).join('')}
+          `,
+          roles: `
             <div class="p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -7741,7 +7872,7 @@
               ` : ''}
             </div>
           `,
-          tools: `
+          connectors: `
             <!-- 60+ VISUAL CONNECTORS & MAILBOXES (Connectors.tsx) -->
             <div class="p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -7849,7 +7980,7 @@
               </div>
             </div>
           `,
-          security: `
+          audit: `
             <div class="p-4 space-y-2">
               <div class="flex items-center justify-between gap-4">
                 <div>
@@ -7860,12 +7991,23 @@
               </div>
               ${state.auditExportTip ? `<div class="text-xs font-medium" style="color: var(--v-ok);">${state.auditExportTip}</div>` : ''}
             </div>
+          `,
+          storage: `
             <div class="p-4 flex items-center justify-between gap-4">
               <div>
                 <div class="text-sm font-medium">自动快照与一键回滚</div>
                 <div class="text-xs mt-0.5" style="color: var(--v-muted);">上次备份：今日 08:30 · 完整加密快照（18.4 MB）</div>
               </div>
               <span class="v-badge-ok text-xs font-medium px-2.5 py-1 rounded-full">正常</span>
+            </div>
+          `,
+          about: `
+            <div class="p-4 flex items-center justify-between gap-4">
+              <div>
+                <div class="text-sm font-medium">VortoOne</div>
+                <div class="text-xs mt-0.5 v-mono" style="color: var(--v-muted);">服务器 0.3.47 · 私有化部署</div>
+              </div>
+              <span class="v-badge-ok text-xs font-medium px-2.5 py-1 rounded-full">已是最新</span>
             </div>
           `
         };
@@ -7874,23 +8016,30 @@
           <div class="px-6 py-4 border-b v-divider flex items-center justify-between">
             <div>
               <h2 class="text-base font-semibold">设置</h2>
-              <p class="text-xs mt-0.5" style="color: var(--v-muted);">账号、模型引擎、权限边界与常驻主机统一管理</p>
+              <p class="text-xs mt-0.5" style="color: var(--v-muted);">${state.mode === 'personal' ? '你的个人空间' : '这个工作空间'}的设置，按你的权限显示；这台电脑的设置在 Desktop 的「偏好设置」（⌘,）</p>
             </div>
           </div>
           <div class="flex-1 flex min-h-0 overflow-hidden">
             <div class="w-52 shrink-0 border-r v-divider p-3 space-y-1 overflow-y-auto v-scroll" style="background: var(--v-bg);">
               ${groups.map(g => `
-                <button onclick="state.settingsGroup='${g.id}';renderMain()" class="v-nav-item ${state.settingsGroup===g.id?'is-active':''} w-full text-left px-3 py-2">
-                  <div class="text-sm leading-tight">${g.name}</div>
-                  <div class="text-xs truncate mt-0.5" style="color: var(--v-muted);">${g.sub}</div>
-                </button>
+                <button onclick="state.settingsGroup='${g.id}';state.settingsTab=0;renderMain()" class="v-nav-item ${state.settingsGroup===g.id?'is-active':''} w-full text-left px-3 h-9 text-sm">${g.name}</button>
               `).join('')}
+              ${advanced.length ? `
+                <div class="px-3 pt-3 pb-1 text-xs font-medium" style="color: var(--v-muted);">高级</div>
+                ${advanced.map(g => `
+                  <button onclick="state.settingsGroup='${g.id}';state.settingsTab=0;renderMain()" class="v-nav-item ${state.settingsGroup===g.id?'is-active':''} w-full text-left px-3 h-9 text-sm">${g.name}</button>
+                `).join('')}
+              ` : ''}
             </div>
             <div class="flex-1 overflow-y-auto v-scroll p-6">
               <div class="max-w-[620px] space-y-4">
-                <h3 class="text-lg font-semibold">${groups.find(g => g.id === state.settingsGroup).name}</h3>
+                <h3 class="text-lg font-semibold">${curGroup.name}</h3>
+                ${curGroup.tabs.length > 1 ? `
+                  <div class="flex flex-wrap items-center gap-1 text-xs" role="tablist">
+                    ${curGroup.tabs.map((tb, i) => `<button role="tab" aria-selected="${i===curTab}" onclick="state.settingsTab=${i};renderMain()" class="h-7 px-2.5 rounded-lg font-medium" style="${i===curTab?'background:var(--v-selected);color:var(--v-ink)':'color:var(--v-muted)'}">${tb}</button>`).join('')}
+                  </div>` : ''}
                 <div class="v-surface rounded-2xl divide-y v-divider">
-                  ${settingsRows[state.settingsGroup] || settingsRows.models}
+                  ${curTab === 0 ? (settingsRows[state.settingsGroup] || '') : `<div class="p-6 text-xs text-center" style="color: var(--v-muted);">「${curGroup.tabs[curTab]}」沿用 main 现有内容，原型没有画</div>`}
                 </div>
               </div>
             </div>
@@ -8629,16 +8778,35 @@
         },
         sidebarArchitecture: {
           topWorkspaceNav: ['home (总览 HomeMural)', 'work (工作面板: 任务)', 'calendar (日程: 日历 | 例行工作)', 'codex (本机 Codex)', 'wiki (知识库: Wiki + Drive)'],
-          pinnedChatEntry: 'assistant (私人助理 — placed directly above roster switcher)',
-          rosterTabs: ['频道 (channels)', '智能体 (agents)', '成员 (people)'],
-          footer: ['HarnessQuotaIndicator + upward popover', 'User Pixel Portrait + Settings (6 groups)']
+          coordination: '主助理 — its own group at the top of the sidebar',
+          rightHand: '你的得力助手 — first row of the agents section, one per person (ADR-032)',
+          collaboration: 'stacked, collapsible sections as in main: 频道 / 智能体 / 私信; personal space puts agents first with no headings',
+          titleBar: ['back / forward', '前往… ⌘K (CommandMenu)', '现在 (Agora: agents at work, things waiting for you, task manager)'],
+          footer: ['HarnessQuotaIndicator + upward popover', 'feedback (beta)', 'SidebarHorizon', 'AccountMenu (account, settings, workspaces) + notification bell']
         },
-        waitingRule: '总览「等你拍板」组件是唯一完整清单；其它位置只放数量、就地的单条确认卡和回到总览的链接',
+        workBoard: {
+          stages: ['todo (待办)', 'in_progress (进行中)', 'in_review (审核中)', 'done (已完成)', 'canceled (已取消)'],
+          filterBy: 'project (IssueProjects)',
+          groupBy: ['stage', 'assignee', 'priority']
+        },
+        settings: {
+          web: ['account (你的账号: 个人资料 / 通知 / 审批 / AI 应用)', 'general (常规: GIF 和贴纸 / 语音)', 'members (成员: 邀请)', 'roles (角色)', 'usage (AI 和用量: 执行器 / 套餐和账单)', 'connectors (连接器和 MCP: 技能 / Vault)'],
+          advanced: ['devices', 'storage', 'audit', 'about'],
+          desktopPrefs: 'separate window (⌘,): 通用 / 服务器 / 这台电脑 (文件夹、工具、动态、高级) / 更新',
+          rule: 'keep main grouping, restyle only'
+        },
+        nativeWindows: {
+          popover: 'now, waiting count, folder requests answered in place, browser, pause agents, open / preferences / quit',
+          notch: 'needs you, in browser, done, paused + resume',
+          firstRun: 'sign in to an existing workspace (found on LAN / Tailscale or typed), join with an invite link, set up on this Mac'
+        },
+        waitingRule: '总览「等你处理」是唯一完整清单（Desktop 用 main 现有叫法；iPhone 仍叫「等你拍板」，统一待确认）；其它位置只放数量、就地处理和回到总览的链接',
         priorityLevels: ['high (高)', 'normal (普通)', 'low (低)'],
         mobileTabs: ['消息', '工作台', '团队'],
         dataSnapshots: {
           homeWidgets: HOME_WIDGETS,
-          tasks: THEMES.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate, status: t.status, channelId: t.channelId, agents: t.agents })),
+          projects: PROJECTS,
+          tasks: THEMES.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate, stage: (STATUS_META[t.status] || STATUS_META.backlog).label, projectId: t.projectId, channelId: t.channelId, agents: t.agents })),
           channels: Object.values(CHANNELS).map(c => ({ id: c.id, name: c.name, desc: c.desc, memberCount: c.members.length })),
           agents: Object.entries(SLIME_AGENTS).map(([k, a]) => ({ key: k, name: a.name, role: a.role, model: a.model, slime: a.slime })),
           wikiFolders: WIKI_FOLDERS,

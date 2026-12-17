@@ -1,16 +1,18 @@
 # VortoOne UI 2.0 — 设计规范与实现交接
 
-> **状态**：方向已定，尚未开始实现。2026-12-17 首版随原型生成；同日对照 main（v0.3.47，`de4198c0`）修订，第〇节三项由主人确认。
+> **状态**：方向已定，尚未开始实现。2026-12-17 首版随原型生成；同日对照 main（v0.3.47，`de4198c0`）修订，第〇节三项由主人确认；同日又逐节拿 main 的代码核对，改正了信息架构、设置、新功能清单与原生窗口的写法。
 >
-> **优先级**：本规格 > 原型 HTML > `tokens-v2.json`。三者冲突时以本规格为准。原型已按本次修订改过一轮（叫法、5 个工作区、「等你拍板」收口、三档优先级、iPhone 三栏）；原型里第四节列的新功能只作示意，未批准。
+> **优先级**：本规格 > 原型 HTML > `tokens-v2.json`。三者冲突时以本规格为准。原型已按本规格改过；原型里第四节列的新功能、第五节待确认的方案只作示意，未批准。
 
 ## 文件清单
 
 | 文件 | 是什么 | 不是什么 |
 | --- | --- | --- |
-| [`vortoone-ui-2.0-prototype.html`](./vortoone-ui-2.0-prototype.html) | 单文件可交互原型：桌面 0.4、iPhone、Design Tokens 色卡、架构对照、壳外与刘海岛 5 屏。用来对齐方案和对照截图 | 不是实现代码。它用 Tailwind 工具类、内联样式和 `onclick` 字符串写成，而 `frontend/` 不用 Tailwind；Tailwind 从在线 CDN 加载，断网打开是一张没有样式的裸页 |
+| [`vortoone-ui-2.0-prototype.html`](./vortoone-ui-2.0-prototype.html) | 单文件可交互原型：桌面 0.4、iPhone、Design Tokens 色卡、入口去处对照、壳外与刘海岛 5 屏。用来对齐方案和对照截图 | 不是实现代码。它用 Tailwind 工具类、内联样式和 `onclick` 字符串写成，而 `frontend/` 不用 Tailwind；Tailwind 从在线 CDN 加载，断网打开是一张没有样式的裸页 |
 | [`tokens-v2.json`](./tokens-v2.json) | 原型用到的颜色、字号、圆角汇总，外加 App 图标预设 | 不是事实来源，不进生成链路，见第一节 |
 | `UI_2_0_SPEC.md` | 本文：已定决定、信息架构、新功能清单、待确认项、实施方式 | — |
+
+**原则**：UI 2.0 是在 main 现有界面上调整入口和样式，不是照原型重做。main 已有的能力，除非第五节确认去掉，否则一律保留。
 
 ---
 
@@ -18,7 +20,7 @@
 
 1. **工作事项叫「任务」**。沿用 main 的「任务」页与 issue 接口，不用「主题」：main 里「主题」已经指深浅色外观（`shell.theme`）和邮件主题。原型的「转为工作主题」改为「转为任务」，「单主题讨论区」改为「任务讨论区」。
 2. **侧栏一级工作区 5 个**：日历与例行工作合成「日程」，守住「侧栏一级入口不超过 5 个」。
-3. **「等你拍板」的完整清单只在总览**：总览的「等你拍板」组件是唯一完整清单；其它位置只放数量、就地的单条确认卡和回到总览的链接（规则见第二节）。
+3. **等你处理的完整清单只在总览**：总览里的清单是唯一完整清单；其它位置只放数量、就地的单条确认和回到总览的链接（规则见第二节）。清单叫「等你处理」还是「等你拍板」见第五节第 7 项。
 
 ---
 
@@ -30,14 +32,14 @@
 - iPhone：`design/tokens.json`，改完运行 `python scripts/design_tokens.py` 生成 `DesignTokens.swift`。
 - **不新增第三份来源**。`tokens-v2.json` 只作对照：它的颜色与 `design/tokens.json` 逐项相同，只是换了名字（如 `surface-subtle` 即 `fill`、`brand` 即 `slime-coral`、`ok` 即 `done-text`），字号与圆角也取自那里（只多了 14px 正文和 8px 导航圆角；侧栏项圆角沿用 `tokens.css` 现有变量，不为此新增 8px）。颜色唯一的新值是 `brand-soft`（浅 `#FEF0EC` / 深 `#311C18`），等真有组件用到时再同时补进上面两份。
 - **字体沿用 main 的 Onest + Martian Mono**，不采用原型的 Inter / PingFang SC / JetBrains Mono：`tokens.css` 里大写字母的位置（`--cap-mid`、`--cap-top`）是按 Onest 量的，换字体要重新量，不是改一个变量。
-- 字号、圆角、阴影、控件尺寸（32 / 40 / 48）、同心圆角、焦点环、选中按压效果都沿用 `tokens.css` 现有变量。原型色卡页写的字号「12/13/14/15/18/22/28」、圆角「6/8/10/14/16」与 `tokens-v2.json` 自相矛盾，两者都不作数。
+- 字号、圆角、阴影、控件尺寸（32 / 40 / 48）、同心圆角、焦点环、选中按压效果都沿用 `tokens.css` 现有变量。
 
 ### 颜色规则
 
-- 强调色只有品牌蓝（`--agent`：浅 `#0063D1` / 深 `#5AA8FF`）；主按钮用墨黑。
+- 强调色只有品牌蓝（`--agent`：浅 `#0063D1` / 深 `#5AA8FF`）；主按钮用墨黑，每屏一个。
 - 珊瑚色（`slime-coral`）只用于史莱姆形象和 App 图标，不用于按钮、链接、徽标或状态。
-- 晴空渐变只用在总览的问候顶区，以及 main 已经在用的地方（欢迎页、浏览器卡等），不往别的页面铺。
-- 状态色只表达状态：等你、在忙、完成、失败、无法确认。任务重要度用文字标签加中性底，不占用状态色；只有「卡住了」「失败」用红。
+- 晴空渐变只用在 main 已经在用的地方（侧栏顶部的 `WorkspaceSky`、总览问候区、欢迎页、浏览器卡等），不往别的页面铺。
+- 状态色只表达状态：等你、在忙、完成、失败、无法确认。任务优先级用文字标签加中性底，不占用状态色；只有「卡住了」「失败」用红。
 
 ### 保留的品牌资产（main 已有）
 
@@ -48,7 +50,9 @@
 ### 叫法
 
 - 规格、文档、注释里写 **agent**；中文界面沿用 i18n 现有的「智能体」。
-- 「史莱姆」只指 agent 的形象家族，不当作 agent 的称呼。原型里的「请史莱姆修订」「按页给史莱姆只读授权」「史莱姆排班」等，落地时改成 agent 或「智能体」。
+- 「史莱姆」只指 agent 的形象家族，不当作 agent 的称呼。
+- 两个助理沿用 main 的叫法：侧栏顶部的「**主助理**」（团队统筹进展与待办），和每人一个的「**你的得力助手**」（ADR-032）。不另起「私人助理」这个名字。
+- 侧栏第三段叫「**私信**」，不叫「成员」。
 - 周期性的自动工作沿用 main 的「例行工作」，不改叫「定时巡检」。
 - 界面词以 `frontend/packages/i18n` 与 `design/copy.json` 为准；新词先放进去，不在组件里写死。
 
@@ -56,92 +60,128 @@
 
 ## 二、信息架构
 
-左侧栏分 4 层，宽度沿用 main 现值。
+左侧栏从上到下：顶部、5 个工作区、协作区、底部。宽度、收窄成图标条（rail）、手机抽屉的行为都沿用 main。
 
-### 1. 顶部空间切换器
+### 1. 顶部（main 已有，沿用）
 
-App 图标 + 空间名（团队空间 ↔ 个人空间）+ 下拉菜单（邀请成员与待审徽标）。
+- 团队空间：晴空背景 + 工作空间菜单（空间名、「N 位成员 · N 个智能体」、切换空间、邀请）+「前往… ⌘K」+「现在」按钮（`Agora`：几个智能体在工作、几件事等你处理、打开任务管理器）+ 收起侧栏。
+- 个人空间：顶部是自己的头像菜单 +「现在」+ 通知铃 + 收起侧栏。
+- 顶部单独一组「主助理」。
 
 ### 2. 5 个工作区
 
-| 工作区 | 内容 | main 现状 |
+替换 main 现在的「首页 + 自选工具 + 更多」（是否去掉侧栏自定义见第五节第 1 项）。
+
+| 工作区 | main 现在有什么 | UI 2.0 要做的 |
 | --- | --- | --- |
-| **总览** | 晴空问候 + 快捷派活 + HomeMural 组件墙。两个固定组件：「等你拍板」（唯一完整清单）和「谁正在工作 · 实时画面」；其余组件可调宽、调序、增删 | `HomePage` + `HomeMural` 已有；团队空间默认落在这里 |
-| **工作面板** | 任务的「看板 \| 列表」；居中弹窗新建、编辑、删除；任务可以不绑定频道；点开进入任务讨论区 | `IssuesPage` / `IssueBoard` / `IssuePage` 已有；任务的 `channelId` 可为空，跨频道任务已支持 |
-| **日程** | 日历「日 \| 周 \| 月 \| 议程」+ `MiniMonth` + 来源筛选（任务截止日、真人日程、agent 例行工作）+「例行工作」视角：启停、立即试跑、无人值守安全档、近 10 次像素状态带与最近回执 | `CalendarPage`、`components/calendar/*`（含 `RoutineBand`）与 `RoutinesPage` 各自已有，本次合成一个入口 |
-| **本机 Codex** | 不经 agent 直接接管本机 Codex 会话：一眼看清谁在控、在哪个目录、能不能写；接管前确认权限；下一轮指令直接发 | 现散在 `CodexSessionsPage`、`CodexAgentInbox`、`ExternalCodexSessions`；依赖 C7 合入 main |
-| **知识库** | 嵌套文件树统一放 `.md` 笔记与交付附件；Markdown 编辑、`[[双链]]`、按页给 agent 只读授权、导入 Obsidian Vault 与 GitHub `docs/`、`WikiAsk`（请 agent 修订并留版本） | `WikiPage`、`DrivePage` 两个入口；导入（`WikiImport`、`WikiProjectImportDialog`）与 `WikiAsk` 已有 |
+| **总览** | `HomePage`：等你处理（通知里的待办、失败、话题目标等你决定的事、@我）、正在工作、已完成，下方 `HomeMural` 组件墙；团队空间默认落在这里 | 把审批待处理并进「等你处理」，成为唯一完整清单；「正在工作」里保留实时画面与接管入口 |
+| **工作面板** | `IssuesPage` / `IssueBoard` / `IssuePage`：项目（带颜色）、阶段「待办 / 进行中 / 审核中 / 已完成 / 已取消」、阶段内自定义列、按阶段 / 负责人 / 优先级分组、标签、负责人、可见范围、验收标准、PR、卡住标记、后台进度；任务可以不绑频道 | 改名「工作面板」并升为一级入口。沿用按项目筛选和现有阶段，不另造「按频道筛选」，也不新增「等你拍板」阶段：审核中且由你验收的任务计入总览清单 |
+| **日程** | 日历 `CalendarPage`：日 / 周 / 月 / 议程，侧栏（`MiniMonth`、智能体和成员、即将到来、4 个来源：真人、智能体、例行工作、任务截止日），日 / 周视图拖拽新建、移动、改时长，重复事件，时区。例行工作 `RoutinesPage`：定时与 webhook 两种、暂停 / 恢复、立即运行、最近一次结果、投递到哪个对话、复制、接管、改进提议审核、按成员查看，`RoutineBand` | 合成一个入口，页头切换「日历 \| 例行工作」，两边功能照旧 |
+| **本机 Codex** | `CodexSessionsPage`、`CodexAgentInbox`、`ExternalCodexSessions`；不经 agent 继续本机 Codex 会话已在 main（C6），现在从「更多」进 | 升为一级入口：谁在控、在哪个目录、能不能写，接管前确认权限。从 Codex Desktop 交接（C7）合入 main 后再接上 |
+| **知识库** | `WikiPage`：文件夹、标签、置顶、`[[双链]]`、大纲、反链、关系图、回收站、按页可见范围、Obsidian 与项目文档导入、`WikiAsk`；`DrivePage` 是另一个入口 | 合并 Wiki 与 Drive 成一个文件树入口；范围见第五节第 4 项 |
 
-**「等你拍板」规则（决定 3）**
+**等你处理的规则（决定 3）**
 
-- 总览组件收录全部要你处理的事：main 现有「等你处理」页（`/waiting`）的内容、审批里待处理的部分、话题目标里等你的决定与交付（`MissionWaiting`）、要你确认的高风险动作。
-- 工作面板按状态分列，「等你拍板」只是其中一列；卡片上可以就地处理这一件，但不另做汇总条。原型工作面板顶部的「安全确认条」去掉：那条确认回到发起它的会话里，以确认卡出现，并计入总览清单。
-- 频道里的确认卡只出现在发起它的那条消息处。
-- 侧栏角标、菜单栏浮窗、刘海岛只显示数量和最紧要的一条，点开回到总览；数量口径与总览一致，来源不全时标「+」。
+- 总览清单收录：main 首页现有的「等你处理」（通知里的待办、失败、话题目标等你决定的事、@我），加上审批里待处理的部分、要你确认的高风险动作。
+- 工作面板按阶段分列，不另做汇总条；审核中的任务可以就地验收。
+- 频道和对话里的确认卡只出现在发起它的那条消息处。
+- 侧栏角标、「现在」按钮、刘海岛：只显示数量和最紧要的一条，点开回到总览。
+- 菜单栏浮窗：保留 main 的就地处理（本机文件夹请求的「允许 / 以后再说」、浏览器里「需要你」、暂停智能体）；「N 项等你处理」那一行只给数量和「查看全部」，回到总览。
+- 各处数量口径与总览一致，来源不全时标「+」。
 
-### 3. 协作区（分隔线下方）
+### 3. 协作区（main 已有，沿用分段与叫法）
 
-- **置顶私人助理**：史莱姆头像 + 在线点。
-- **三段名录** `频道 | 智能体 | 成员`：新建频道、新建 agent、邀请成员放在各自列表底部，不加旁置的「+」。
-  - **频道**：只做群聊，去掉频道内看板（`ChannelTaskBoard`）；消息可「转为任务」（main 已有）；右侧是成员列表行（超过 5 行折叠，不做 2×2 方块）、「添加成员」和关联任务。
-  - **智能体**：点开私聊；新建、编辑 agent；团队视角页（列表、分工、组织图、频道阵型、用量，main 的 `components/team/*` 已有）。
-  - **成员**：点开 1 对 1 私聊，底部邀请。
-- **个人空间**：隐藏频道与成员，只留私人助理和我的 agent；打开时沿用 main 现行规则，落在最近的对话。
+- main 是上下排列、可折叠、可调顺序的分段，不是切换标签：
+  - **频道**：可分组、可归档；新建频道和分组在段标题的菜单里。
+  - **智能体**：可分组、可置顶；第一行是「你的得力助手」，末行是「新建智能体」；段标题旁显示几个在工作。点开私聊；智能体详情与记忆页、团队视角页（`TeamPage`：列表、分工、组织图、频道阵型、部门、汇报关系、用量）从这里进。
+  - **私信**：真人 1 对 1；「+」打开「前往…」找人。
+- 个人空间：智能体排在频道前、不显示分段标题，只有自己一个人时不显示私信，工具默认都收进「更多」。
+- **频道的内容**：main 的频道除了群聊，还有任务看板（侧面板）、项目进度、运行进度、工作评审、Codex 交付与检查、约定、置顶、负责人推荐；消息可「转为任务」。原型画的「频道只做群聊、去掉看板」⚠ 待确认（第五节第 5 项），确认前保持 main 现状。
 
-### 4. 底部状态区
+### 4. 底部（main 已有，沿用）
 
-- **额度卡**：复用 main 的 `HarnessQuotaIndicator`（Codex、Claude Code、OpenCode 等 harness 的额度），向上弹层看明细。
-- **个人头像 + 设置中心**，分 6 组：通用与外观、模型与引擎、团队与权限、工具与连接器、设备与目录、安全与审计。把 Web 设置各区和 Desktop Prefs 各页收进同一套分组；只是挪位置，各项的保存位置和失效状态照旧写清楚。
+- 额度卡（`HarnessQuotaIndicator`：Codex、Claude Code、OpenCode 等 harness 的额度），向上弹层看明细。
+- 反馈入口（测试期）。
+- 在工作的智能体条（`SidebarHorizon`）。
+- 头像菜单（账号、设置、切换空间）+ 通知铃。设置从头像菜单进，不单独放齿轮。
+- 个人空间没有底部这一栏，头像和铃在顶部。
+
+### 5. 设置（main 已有，只换样式）
+
+- **Web 设置**沿用 main 的「6 个入口 + 高级」（`settings-sections.ts`、`settings-nav.ts`），共 19 个分区，按权限显示，普通成员只看到自己的部分：
+  1. 你的账号：通知、审批（谁替我审批）、AI 应用；深浅色外观也在这里
+  2. 常规：GIF 和贴纸、语音（仅私有化部署）
+  3. 成员：邀请
+  4. 角色
+  5. AI 和用量：执行器、套餐和账单
+  6. 连接器和 MCP：技能、Vault
+  - 高级：设备（云端版提到主入口）、存储、审计日志、关于
+  - 个人空间另有一套短清单（「关于你」等）；「得力助手」有自己的设置页。
+- **Desktop 偏好设置**保持独立窗口（⌘,），管的是这台电脑：通用、服务器；「这台电脑」组（文件夹、工具、动态、高级，只在智能体用这台电脑时出现）；更新。另有 5 个原生小窗：连接的电脑、设备登记、配置模型、启动中、更新进度。
+- 不重新分组，不把偏好设置并进 Web 设置：两边管的东西不同（这台电脑 vs 工作空间），Web 和 iPhone 也打不开偏好设置。原型早先的「设置中心 6 组」作废。
 
 ### main 现有入口的去处
 
 | main 入口 | UI 2.0 去处 |
 | --- | --- |
 | 首页 | 总览 |
-| 等你处理（`/waiting`） | 并入总览「等你拍板」组件 |
-| 审批 | 待处理的并入总览「等你拍板」；历史记录 ⚠ 待确认（建议放设置 › 安全与审计） |
+| 等你处理（`/waiting`） | 并入总览清单 |
+| 审批 | 待处理的并入总览清单；历史记录 ⚠ 待确认（建议放设置 › 安全相关分区） |
 | 任务 | 工作面板 |
 | 话题 | ⚠ 待确认（第五节第 2 项） |
 | Wiki、Drive | 知识库 |
 | 日历、例行工作 | 日程 |
-| 团队 | 智能体名录里的团队视角页 |
-| 仪表盘 | 总览组件 |
-| 改进建议、任务管理器 | ⚠ 待确认（第五节第 3 项） |
+| 团队 | 智能体段的团队视角页 |
+| 仪表盘 | ⚠ 待确认（第五节第 6 项） |
+| 改进建议、任务管理器 | ⚠ 待确认（第五节第 3 项）；任务管理器也从「现在」进 |
 | Codex 会话相关页 | 本机 Codex |
-| 通知 | 沿用现有入口，不算工作区 |
+| 通知（`/notifications`） | 沿用通知铃 |
+| 搜索（`/search`） | 沿用，从「前往…」进 |
+| 成员目录（`/members`） | 沿用，从团队视角页和设置 › 成员进 |
+| 智能体详情与记忆、新建智能体 | 沿用，从智能体段进 |
+| 引导页（`/onboarding`） | 沿用 |
+| 「打开后先到哪一页」 | 沿用；默认团队空间进总览，个人空间进最近的对话或得力助手 |
 | 侧栏自定义与「更多」面板 | ⚠ 待确认（第五节第 1 项） |
 
 ---
 
 ## 三、招牌组件（main 已有，落地时保留并换上统一样式）
 
-1. **实时画面与人机接管**（`BrowserCard`、`DesktopView`、`AgentCursor`）：只读观看 → 等待人工接管（SSO、验证码）→ 你正在操控 → 交回 agent 继续。出现在任务讨论区、私人助理对话和总览「谁正在工作」组件里。
-2. **macOS 原生窗**：刘海岛（`Notch.tsx`）、菜单栏浮窗（`Popover.tsx`）、首次启动引导（`FirstRun.tsx`），统一用 `tokens.css` 变量。浮窗与刘海岛遵守「等你拍板」规则。
+1. **实时画面与人机接管**（`BrowserCard`、`DesktopView`、`AgentCursor`）：只读观看 → 等待人工接管（SSO、验证码）→ 你正在操控 → 交回 agent 继续。出现在任务讨论区、对话和总览「正在工作」里。
+2. **macOS 原生窗**，统一用 `tokens.css` 变量，内容照 main：
+   - 刘海岛（`Notch.tsx`）：某个智能体需要你、在浏览器中、已完成；暂停时显示「恢复」。
+   - 菜单栏浮窗（`Popover.tsx`）：当前在做什么、等你处理的数量、本机文件夹请求（允许范围：仅这个智能体 / 所有智能体；允许 / 以后再说）、浏览器、暂停智能体（1 小时 / 到明天 9 点 / 直到我恢复）、离线与更新提示、打开 VortoOne / 偏好设置 / 退出。
+   - 首次启动（`FirstRun.tsx`）：登录已有的工作区（粘贴链接或地址，自动查找局域网与 Tailscale 里的服务器）、用邀请链接加入、在这台电脑上新建（名字、邮箱，可选让手机和成员经 Tailscale 连进来）。原型早先画的「个人 / 团队 → 选引擎 → 领养智能体」和浮窗里的额度、快问不是 main 的流程，已按 main 改。
 3. **壳外页**：受邀加入（`InvitePage`）、私有化直连登录（`AuthPage`）。
-4. **⌘K 全局搜索**（`CommandMenu`）：任务、知识库笔记与附件、频道消息、成员与 agent、快捷指令。
+4. **「前往…」与搜索**（`CommandMenu`、`SearchPage`）：任务、知识库、频道消息、成员与 agent、快捷指令。
 5. **iPhone**：以 main 现有 iOS 2.0 的三栏「消息 / 工作台 / 团队」为准（原型已对齐），手机发起的回合仍受 `owner_device` 档案约束：可以拍板、验收、查资料，不跑命令、不写文件。
 
 ---
 
 ## 四、新功能（不随 UI 迁移一起做，每项单独批准）
 
-原型里下面这些 main 还没有，有的要动后端或数据。UI 迁移只按 main 现有能力做，这些各自立项：
+原型里下面这些 main 还没有。UI 迁移只按 main 现有能力做，这些各自立项：
 
-1. 任务重要度四档 P0 / P1 / P2 / Idea。main 是 `low / normal / high` 三档，改档要动数据与接口；迁移期间按现有三档显示。
-2. 日程月视图拖拽改期。
-3. 知识库的反链与本地关系图。
-4. 额度卡里的按量付费 API 月预算、本机 Ollama、额度耗尽自动切换。
-5. 频道头像的成员拼贴与自定义封面图。
-6. 连接器目录扩到 60+：以 main 现有 `Connectors` 为准，扩充另议。
+1. 任务优先级四档 P0 / P1 / P2 / Idea。main 是 `low / normal / high` 三档（原型已按三档显示），改档要动数据与接口。
+2. 日程月视图拖拽改期。main 的日、周视图已能拖拽新建与移动，月视图不能。
+3. 额度卡里集中显示 API 月预算与本机模型，额度用完自动切换。main 已有每月预算与预算用完自动暂停、接 Ollama 等兼容端点、没有自己的套餐时改用工作区密钥；新的是在额度卡里集中显示，以及用完自动切换。
+4. 频道头像的成员拼贴与自定义封面图。
+5. 连接器目录扩到 60+：以 main 现有 `Connectors` 为准，扩充另议。
+6. 例行工作卡片上显示无人值守安全档。main 有这个档案（后端），界面上没有显示。
+
+（早先列的「知识库反链与本地关系图」main 已有，已从本节删去。）
 
 ---
 
 ## 五、仍需主人确认（做到相关批次前先问）
 
 1. **取消侧栏自定义**：main 允许每人调整工具顺序、把工具收进「更多」（`SidebarSetup`、`SidebarOrder`、`sidebar-items.ts`；个人空间的默认布局也靠它）。固定 5 个工作区，意味着去掉这套，或只保留协作区的排序。
-2. **话题与话题目标**：main 的话题是从频道、私信里分出来的讨论，话题目标（Mission，ADR-021/022）挂在话题上。原稿要求频道只留单流群聊、任务有专属讨论区，但没说话题和话题目标去哪。建议第一期不动数据：任务讨论区复用话题，话题列表从频道和工作面板进入，不占一级入口；话题目标是否并入任务另议。
+2. **话题与话题目标**：main 的话题是从频道、私信里分出来的讨论，话题目标（Mission，ADR-021/022）挂在话题上。建议第一期不动数据：任务讨论区复用话题，话题列表从频道和工作面板进入，不占一级入口；话题目标是否并入任务另议。
 3. **改进建议、任务管理器、审批历史**放哪。
 4. **知识库的范围**：原稿想把 agent 文件、团队记忆也收进文件树，这会改变数据归属。建议第一期只合并 Wiki 与 Drive。
+5. **频道是否只做群聊**：去掉的话，任务看板、项目进度、运行进度、工作评审、Codex 交付与检查、约定、负责人推荐都要找新位置，是一次大改。建议第一期保持 main 现状。
+6. **仪表盘去处**：main 是多个共享仪表盘（智能体维护、按可见范围分组、可从别处钉进来），和总览上每人自己的组件墙不是一回事。建议保留共享仪表盘，从总览的一个组件进入。
+7. **清单叫「等你处理」还是「等你拍板」**：Desktop 现在叫「等你处理」，iPhone 叫「等你拍板」。清单里有失败、@我这类不需要拍板的事，建议统一用「等你处理」，iPhone 一起改。
 
 ---
 
@@ -152,42 +192,45 @@ Web 路径相对 `frontend/apps/web/src/`。
 | 模块 | main 上的路径 |
 | --- | --- |
 | Tokens | `frontend/packages/ui/src/styles/tokens.css`、`frontend/apps/desktop-dev/native-theme.css`、`design/tokens.json` |
-| 侧栏与外壳 | `components/Sidebar.tsx`、`components/SidebarSetup.tsx`、`components/SidebarOrder.tsx`、`routes/org.$orgId.tsx`、`routes/org.$orgId.index.tsx`、`frontend/packages/client/src/lib/sidebar-items.ts` |
-| 总览 | `pages/HomePage.tsx`、`components/widgets/HomeMural.tsx`、`routes/org.$orgId.waiting.tsx`、`components/missions/MissionWaiting.tsx`、`pages/ApprovalsPage.tsx` |
-| 工作面板 | `pages/IssuesPage.tsx`、`pages/IssueBoard.tsx`、`pages/IssuePage.tsx`、`pages/NewIssueDialog.tsx` |
-| 频道 | `pages/ChannelPage.tsx`、`components/ChannelTaskBoard.tsx`、`components/MessageMore.tsx` |
+| 侧栏与外壳 | `components/Sidebar.tsx`、`components/Sky.tsx`、`components/Agora.tsx`、`components/DesktopTitleBar.tsx`、`components/SidebarSetup.tsx`、`components/SidebarOrder.tsx`、`routes/org.$orgId.tsx`、`routes/org.$orgId.index.tsx`、`frontend/packages/client/src/lib/sidebar-items.ts` |
+| 总览 | `pages/HomePage.tsx`、`components/widgets/HomeMural.tsx`、`routes/org.$orgId.waiting.tsx`、`pages/NotificationsPage.tsx`、`components/missions/MissionWaiting.tsx`、`pages/ApprovalsPage.tsx` |
+| 工作面板 | `pages/IssuesPage.tsx`、`pages/IssueBoard.tsx`、`pages/IssuePage.tsx`、`pages/IssuesToolbar.tsx`、`pages/IssueProjects.tsx`、`pages/NewIssueDialog.tsx` |
+| 频道 | `pages/ChannelPage.tsx`、`components/ChannelTaskBoard.tsx`、`components/Channel*.tsx`、`components/MessageMore.tsx` |
 | 日程 | `pages/CalendarPage.tsx`、`components/calendar/*`、`pages/RoutinesPage.tsx` |
 | 本机 Codex | `pages/CodexSessionsPage.tsx`、`pages/CodexAgentInbox.tsx`、`pages/ExternalCodexSessions.tsx` |
-| 知识库 | `pages/WikiPage.tsx`、`pages/DrivePage.tsx`、`components/wiki/*` |
+| 知识库 | `pages/WikiPage.tsx`、`pages/DrivePage.tsx`、`components/wiki/*`、`components/WikiGraph.tsx` |
+| 仪表盘 | `pages/DashboardsPage.tsx`、`pages/DashboardPage.tsx`、`components/widgets/PinToDashboard.tsx` |
 | 实时画面 | `components/browser/BrowserCard.tsx`、`components/desktop/DesktopView.tsx` |
 | 额度卡 | `components/HarnessHubCard.tsx`（`HarnessQuotaIndicator`） |
-| 设置 | `pages/SettingsPage.tsx`、`components/Connectors.tsx`、`components/AppIconPicker.tsx`、`components/AvatarBuilder.tsx`、`frontend/apps/desktop/src/windows/Prefs.tsx`、`frontend/apps/desktop/src/windows/prefs/*` |
-| 团队视角 | `pages/TeamPage.tsx`、`components/team/*` |
+| 设置 | `pages/SettingsPage.tsx`、`pages/settings-sections.ts`、`frontend/packages/client/src/lib/settings-nav.ts`、`components/Connectors.tsx`、`components/AppIconPicker.tsx`、`components/AvatarBuilder.tsx` |
+| 偏好设置与原生小窗 | `frontend/apps/desktop/src/windows/Prefs.tsx`、`frontend/apps/desktop/src/windows/prefs/*`、`frontend/apps/desktop-dev/*.html` |
+| 团队视角与成员 | `pages/TeamPage.tsx`、`components/team/*`、`pages/MembersPage.tsx` |
 | 原生窗 | `frontend/apps/desktop/src/windows/Notch.tsx`、`Popover.tsx`、`FirstRun.tsx` |
-| 搜索 | `components/CommandMenu.tsx` |
+| 搜索 | `components/CommandMenu.tsx`、`pages/SearchPage.tsx` |
 
 ---
 
 ## 七、实施方式
 
-1. **分支**：从最新 main 开自己的分支（Claude 用 `vorto/*`，Codex 用 `codex/*`），需要时另开 worktree。不在 `codex/codex-external-sessions` 上做：它落后 main 三百多个提交，还有未提交的 C7 改动。不动别人未提交的工作区。
+1. **分支**：从最新 main 开自己的分支（Claude 用 `vorto/*`，Codex 用 `codex/*`），需要时另开 worktree。不在 `codex/codex-external-sessions` 上做：它落后 main 三百多个提交，主仓库目录里还有未提交的 C7 改动。不动别人未提交的工作区。
 2. **不搬原型代码**：用 `@vortoone/ui` 现有组件和 `tokens.css` 变量实现，不引入 Tailwind，不写死颜色、字号、圆角。原型只用来对照截图。
 3. **一批一个 PR**，装好后截图对照原型；迁移不改接口和数据。建议顺序（标 ⚠ 的批次先等第五节对应项确认）：
-   1. 总览「等你拍板」成为唯一完整清单：`/waiting`、审批待处理、话题目标待办并进来；其它位置改成数量加链接。
+   1. 总览清单补齐：审批待处理并进 main 首页已有的「等你处理」；侧栏角标、「现在」、刘海岛改成数量加链接，浮窗保留就地处理。⚠ 叫法依赖第五节第 7 项。
    2. 日程：日历与例行工作合成一个入口。
    3. 知识库：Wiki 与 Drive 合成一个文件树入口。
-   4. 本机 Codex 一级入口（C7 合入 main 之后）。
-   5. 频道只留群聊，工作面板接住任务。⚠ 依赖第五节第 2 项。
-   6. 侧栏收口为 5 个工作区加三段名录。⚠ 依赖第五节第 1、3 项。
-   7. 设置中心 6 组，合并 Web 设置与 Desktop Prefs。
+   4. 本机 Codex 一级入口（现在就能做；C7 合入后补交接）。
+   5. 侧栏：5 个工作区替换「首页 + 自选工具 + 更多」，协作区沿用 main。⚠ 依赖第五节第 1、3、6 项。
+   6. 频道。⚠ 依赖第五节第 5 项，不定就不做。
+   7. 设置与偏好设置换上统一样式，不重新分组。
 4. **门禁**：每批跑 `./scripts/ci-local.sh`（含 frontend 段）。删掉的页面连同路由与 i18n 键一并清理。
-5. **iPhone** 不在本轮，按第三节第 5 条另议。
+5. **iPhone** 不在本轮；第五节第 7 项定了以后再改它的叫法。
 
 ---
 
 ## 八、继续改原型时
 
-- 原型是零构建单文件：样式变量在 `<style>` 顶部（作用域 `.vorto-stage`），状态与渲染函数在 `<script>` 里。改完可用 `node -e` 解析脚本，检查语法和漏绑定的事件函数。
-- 原型已按第〇节、第一节「叫法」与第二节改过一轮；再改时保持：每屏只有一个墨黑主按钮、珊瑚色不进按钮与状态、正文不小于 12px、可点击的卡片能用键盘聚焦和触发。
+- 原型是零构建单文件：样式变量在 `<style>` 顶部（作用域 `.vorto-stage`），状态与渲染函数在 `<script>` 里。改完可用 `node --check` 检查抽出的脚本，并核对事件里调用的函数都有定义。
+- 先看 main 现在怎么做，再画：本规格第二、三节写了 main 的现状，原型不得画出与之相反、又没列进第四、五节的东西。
+- 保持：每屏只有一个墨黑主按钮、珊瑚色不进按钮与状态、正文不小于 12px、可点击的卡片能用键盘聚焦和触发。
 - 原型的日程页在窗口宽度不足 1280 时不自动打开右侧议程，不足 1200 时隐藏迷你月历，避免月视图被挤窄。
 - 打开原型需要联网（Tailwind CDN）；要离线看，先把 CDN 换成本地文件。
