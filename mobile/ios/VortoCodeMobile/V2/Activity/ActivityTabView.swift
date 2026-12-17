@@ -806,7 +806,7 @@ private struct NotificationRow: View {
         case "mention": return ("at", Palette.accent)
         case "dm": return ("bubble.left.fill", Palette.accent)
         case "approval": return ("checkmark.shield.fill", Palette.warnText)
-        case "mission_decision", "mission_delivery", "mission_blocked", "work_review":
+        case "mission_decision", "mission_delivery", "mission_blocked", "work_blocked", "work_review":
             return ("checklist", Palette.warnText)
         case "task_failed", "task_stuck": return ("exclamationmark.triangle.fill", Palette.dangerText)
         default: return ("sparkles", Palette.accent)

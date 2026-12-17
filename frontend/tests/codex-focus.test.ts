@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CodexAgentOverview, CodexOverviewWork } from "../packages/client/src/api/types";
-import { codexFocus, focusTitle, topicRoots } from "../packages/client/src/lib/codex-focus";
+import { codexFocus, focusTitle, needsAttention, topicRoots } from "../packages/client/src/lib/codex-focus";
 
 const agent = { id: "id-alex", name: "Alex" };
 const work = (id: string, status = "in_review"): CodexOverviewWork => ({
@@ -109,4 +109,11 @@ test("a blocked execution comes before newer ordinary deliveries", () => {
   const blocked = { ...work("2", "in_progress"), phase: "waiting" as const };
   const { groups } = codexFocus({ agent, works: [review, blocked], sessions: [] });
   assert.deepEqual(groups.attention, [blocked, review].map(work => ({ work, sessions: [] })));
+});
+
+test("unresolved checks require attention even when the Board still has a delivery to review", () => {
+  for (const phase of ["verification", "dependencies", "not_run"] as const) {
+    assert.equal(needsAttention({ ...work("7"), phase }), true);
+    assert.equal(needsAttention({ ...work("7", "done"), phase }), false);
+  }
 });

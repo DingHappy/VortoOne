@@ -1593,7 +1593,7 @@ export interface NewCodexSessionOptions {
 
 export interface CodexOverviewWork {
   /** Display-only hints from the current viewer's authorized channel work. */
-  phase?: ChannelProjectWork["phase"];
+  phase?: ChannelProjectWork["phase"] | "verification" | "dependencies" | "not_run";
   review?: Pick<ChannelBoardItem, "reviewHint" | "unlocatedRequirements" | "reviewConcerns"> & { revision: number };
   assignee?: Actor | null;
   updatedAt?: string | null;
@@ -7003,6 +7003,7 @@ export type NotificationKind =
   | "mission_decision"
   | "mission_delivery"
   | "mission_blocked"
+  | "work_blocked"
   | "work_review"
   | "mission_finished"
   | "mission_stopped"

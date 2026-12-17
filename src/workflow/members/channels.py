@@ -517,7 +517,7 @@ class TeamChannels:
         _, access = self._find(state, actor, channel_id, archived=False, joined=True)
         return "talk_to_agents" in access.permissions
 
-    def check_task_mention(self, task, *, state=None, reattaching=False):
+    def check_task_mention(self, task, *, state=None, reattaching=False, stopped_issue=None):
         """重新核对一件频道呼叫：发起人现在还能在这个频道叫 agent、agent 还在频道里、原消息还在原话题里。
         恢复排队、开始执行和交回结果前都要过这一关。返回原消息在频道里的顺序号。"""
         from contextlib import nullcontext
@@ -547,7 +547,7 @@ class TeamChannels:
                 raise Refused("频道原消息的发起人或话题已变化")
             if source.get("continuationOf"):
                 from src.workflow.board.channel_additions import check_batch
-                check_batch(self.registry.root, task, self, conn, current, reattaching)
+                check_batch(self.registry.root, task, self, conn, current, reattaching, stopped_issue=stopped_issue)
             return message["sequence"]
 
     def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None,

@@ -2139,6 +2139,9 @@
     "checking": "正在核对交付",
     "waiting": "正在等待处理",
     "unknown": "暂时无法确认进度",
+    "verification": "交付检查未通过，请回原话题查看",
+    "dependencies": "隔离检查无法加载依赖，请在项目环境验证",
+    "not_run": "尚未运行要求的项目测试",
     "unchanged": "未产生代码改动，请查看话题回复",
     "stopped": "已停止",
     "quota": "Codex 用量已达上限",
@@ -4568,6 +4571,8 @@
       "unavailable": "这项待办已处理，或你已没有查看权限。",
       "checkFailed": "暂时无法核对这项待办，请重试。",
       "pushDecision": "有一项工作待决定。",
+      "stopped": "工作遇到阻碍 · {{title}}",
+      "pushBlocked": "有一项工作遇到阻碍，请查看原话题。",
       "pushCi": "你关注的构建未通过，请查看工作收件箱。",
       "pushReview": "有一项工作待验收或复核。"
     },

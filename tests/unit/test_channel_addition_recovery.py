@@ -103,10 +103,14 @@ async def test_failed_continuation_keeps_old_review_blocked_until_explicit_withd
         await app_channel_relays.sweep(team.root)
         await _until(lambda: len(_attempts(team)) == 2 and board.issue(issue["id"])["status"] == "in_review", timeout=30)
         assert board.additions_pending(issue["id"])
+        [stop] = app_work_inbox.items(team.root, alex.actor)
+        assert stop["kind"] == "work_blocked" and stop["source"]["threadId"] == root
+        assert "测试中断" not in str(stop)
         detail = f"{team.base}/issues/by-number/{issue['number']}"
         assert not (await owner.get(detail)).json()["channelDispatch"].get("canAccept")
         await _say(owner, team, "@alex 撤回这条补充", threadId=root, replyTo=note["id"])
         assert not board.additions_pending(issue["id"])
+        assert [n["kind"] for n in app_work_inbox.items(team.root, alex.actor)] == ["work_review"]
         assert (await owner.get(detail)).json()["channelDispatch"]["canAccept"]
         await app_channel_relays.sweep(team.root)
         assert len(_attempts(team)) == 2

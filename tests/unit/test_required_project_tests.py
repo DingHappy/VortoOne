@@ -121,7 +121,9 @@ async def test_channel_delivery_checks_the_exact_card_before_owner_acceptance(te
         detail = f"{team.base}/issues/by-number/{work['issueNumber']}"
         dispatch = (await owner.get(detail)).json()["channelDispatch"]
         assert dispatch["verificationBlocker"] == "not_run" and not dispatch["canAccept"]
-        assert not [i for i in app_work_inbox.items(team.root, alex.actor) if i["kind"] == "work_review"]
+        [notice] = app_work_inbox.items(team.root, alex.actor)
+        assert notice["kind"] == "work_blocked" and not notice["allowedActions"]
+        assert notice["source"]["threadId"] == thread and "项目测试" in notice["latest"]["text"]
         decision = {"action": "accept", "taskId": dispatch["taskId"], "revision": dispatch["revision"]}
         response = await owner.post(f"{team.base}/issues/{work['issueId']}/review", json=decision)
         assert response.status_code == 409, response.text

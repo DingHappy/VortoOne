@@ -37,6 +37,7 @@ const WAITING_ORDER: NotificationKind[] = [
   "mission_decision",
   "mission_delivery",
   "mission_blocked",
+  "work_blocked",
   "work_review",
   "join_request",
   "team_watch",
@@ -44,7 +45,8 @@ const WAITING_ORDER: NotificationKind[] = [
 
 /** A live view of an original card, with its own workflow for completing it. */
 export const isWorkWaitingKind = (kind: string | null | undefined) =>
-  kind === "mission_decision" || kind === "mission_delivery" || kind === "mission_blocked" || kind === "work_review";
+  kind === "mission_decision" || kind === "mission_delivery" || kind === "mission_blocked" ||
+  kind === "work_blocked" || kind === "work_review";
 
 export const isSnoozed = (n: Pick<AppNotification, "snoozedUntil">, now = Date.now()) =>
   !!n.snoozedUntil && new Date(n.snoozedUntil).getTime() > now;
@@ -563,6 +565,10 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // The workspace held for its payment: Cobrança, where it is paid.
   if (n.kind === "org_standing" && n.latest.billingHold)
     return { to: "/org/$orgId/settings/$section", params: { section: "billing" } };
+  if (n.kind === "work_blocked")
+    return s.channelId && s.threadId
+      ? { to: "/org/$orgId/threads/$threadId", params: { threadId: s.threadId }, ...at }
+      : null;
   // The work review controls are on the issue. Its source message lives in a different conversation.
   if (n.kind === "work_review" && s.issueNumber != null)
     return { to: "/org/$orgId/issues/$number", params: { number: String(s.issueNumber) } };
@@ -587,6 +593,24 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (channelId) return { to: "/org/$orgId/c/$channelId", params: { channelId }, ...at };
   if (s.missionId) return { to: "/org/$orgId/threads", search: { tab: "missions" } };
   return null;
+}
+
+/** A work stop needs an exact topic. Keep the original request and agent output off the lock screen. */
+export function canAlertWorkBlock(n: AppNotification, now = Date.now()): boolean {
+  return n.kind === "work_blocked" && !!n.waiting && !n.doneAt && n.count === 1 &&
+    !isSnoozed(n, now) && !!n.source.channelId && !!n.source.threadId;
+}
+
+export function blockedWorkNotice(
+  orgId: string,
+  n: AppNotification,
+): { title: "desktopNotice.waiting"; body: "notifications.work.pushBlocked"; path: string } | null {
+  if (!canAlertWorkBlock(n)) return null;
+  return {
+    title: "desktopNotice.waiting",
+    body: "notifications.work.pushBlocked",
+    path: `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}&work=true`,
+  };
 }
 
 /**

@@ -1194,7 +1194,7 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
     public var parsedDate: Date? { V2DateParser.parse(updatedAt) ?? V2DateParser.parse(createdAt) }
     public var targetChannelId: String? { source.channelId ?? source.dmId }
     public var isWorkWaiting: Bool {
-        ["mission_decision", "mission_delivery", "mission_blocked", "work_review"].contains(kind)
+        ["mission_decision", "mission_delivery", "mission_blocked", "work_blocked", "work_review"].contains(kind)
     }
 
     public var headline: String {
@@ -1203,6 +1203,7 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
         case "mission_decision": requestLabel = "等你决定"
         case "mission_delivery": requestLabel = "等你验收"
         case "mission_blocked": requestLabel = "需要检查阻塞来源"
+        case "work_blocked": requestLabel = "工作遇到阻碍"
         case "work_review": requestLabel = "等你复核"
         default:
             switch (request?.state, request?.kind) {

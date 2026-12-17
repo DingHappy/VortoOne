@@ -39,7 +39,7 @@ def _links(sources, thread_id=None, message_id=None):
             "messageId": message_id if message_id in sources else None}
 
 
-def _review_hint(board, actor, issue, run):
+def _review_hint(board, actor, issue, run, *, private=False):
     """A transient, viewer-specific label, never a substitute for the actual review action."""
     import sqlite3
     from src.utils.state_dir import state_dir
@@ -54,6 +54,14 @@ def _review_hint(board, actor, issue, run):
         options = app_board.review_options(board, issue, actor, job, run, reviewer_only=True)
         if not options or board.read_message_task(issue["id"]) != job:
             return None  # The Board may have advanced while checking the submission.
+        if private and run.get("channelDeliveryId") and (options.get("canAccept") or options.get("verificationBlocker")):
+            from src.web import app_channel_tasks, app_channels
+
+            task = TaskLedger(board.root).load(run["taskId"], strict_io=True)
+            stop = app_channel_tasks.check_stop(app_channels.channels(board.root), task, run["channelDeliveryId"],
+                                                options.get("verificationBlocker"))
+            if stop and board.read_message_task(issue["id"]) == job:
+                return {"blockedPhase": stop["blocker"]}
     except (Missing, HomeIdentityError, OSError, ValueError, sqlite3.Error):
         return None
     if options.get("pendingAdditions"):
@@ -86,13 +94,17 @@ def private_work_review(board, actor, work):
     issue = _private_issue(board, work)
     if not issue or issue["status"] != "in_review":
         return None
+    from src.web.app_channel_tasks import _project_phase, blocked_work
+
+    if stop := next(blocked_work(board, actor, issue_id=issue["id"]), None):
+        return {"blockedPhase": _project_phase(stop[1])}
     job = board.read_message_task(issue["id"])
     if not job or not job["follow_dispatch"]:
         return None
     run = dispatch_view(board, issue, submission=job)
     if not run or not run.get("channelDeliveryId") or run["state"] != "in_review":
         return None
-    hint = _review_hint(board, actor, {**issue, "_channel_task": job}, run)
+    hint = _review_hint(board, actor, {**issue, "_channel_task": job}, run, private=True)
     if hint:
         return {**hint, "revision": run["revision"]}
 
@@ -131,7 +143,9 @@ def private_work_signals(root, actor, agent_id, works):
             value = private_work_review(board, actor, row) if kind == "review" else _private_phase(board, row)
         except (Missing, OSError, ValueError, sqlite3.Error):
             continue
-        if value:
+        if kind == "review" and value and "blockedPhase" in value:
+            hints[row["id"]] = {"phase": value["blockedPhase"]}
+        elif value:
             hints[row["id"]] = {kind: value}
     return [{**row, **hints.get(row["id"], {})} for row in works]
 

@@ -30,7 +30,8 @@ export function topicRoots(works: CodexOverviewWork[]) {
 export function needsAttention(work: CodexOverviewWork) {
   if (work.status === "done" || work.status === "canceled") return false;
   return work.status === "failed" || work.status === "paused" ||
-    ["waiting", "unknown", "unchanged", "stopped", "quota", "failed"].includes(work.phase ?? "");
+    ["waiting", "unknown", "unchanged", "stopped", "quota", "failed", "verification", "dependencies", "not_run"]
+      .includes(work.phase ?? "");
 }
 
 function sessionGroup(session: Session) {

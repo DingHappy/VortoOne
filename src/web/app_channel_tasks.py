@@ -245,6 +245,81 @@ def review(root, actor, issue_id, decision, *, owner_proof):
     return app_board.get(root, actor, issue["number"])
 
 
+def blocked_work(board, actor, *, issue_id=None):
+    """Re-authorize each current channel stop, including a failed revision of a pending delivery."""
+    from src.utils.state_dir import state_dir
+    from src.web.app_views import member_agent_id
+    from src.workflow.board.channel_deliveries import blocked_project
+    from src.workflow.home_identity import HomeIdentityError, IDENTITY_DIRECTORY
+    from src.workflow.members import channel_threads
+    from src.workflow.members.channel_history import AGENT_AUTHOR
+    from src.workflow.staff.channel_progress import run_progress
+    from src.workflow.tasks.tasks import TaskLedger
+
+    root = board.root
+    if actor.is_member or not (state_dir(root) / IDENTITY_DIRECTORY / "identity.json").is_file():
+        return
+    candidates = board.blocked_intakes(actor.id, issue_id=issue_id)
+    if not candidates:
+        return
+    service, ledger = app_channels.channels(root), TaskLedger(root)
+    for candidate in candidates:
+        issue, execution, number, thread, project = candidate
+        channel = issue["channelId"]
+        try:
+            task = ledger.load(execution, strict_io=True)
+            binding = blocked_project(root, task, actor, number)
+            if not binding:
+                continue
+            where, staff, name = binding
+            agent = member_agent_id(root, staff)
+            if (name != project or where["id"] != channel or where["thread"] != thread
+                    or issue["assignee"] != {"type": "agent", "id": agent}):
+                continue
+            with service.registry.while_actor_current(actor) as state:
+                service.check_task_mention(task, state=state, stopped_issue=issue["id"])
+                room, _ = service._find(state, actor, channel, archived=False, joined=True, permission="post")
+                if room.get("local_only"):
+                    continue
+                with service.history.database() as conn:
+                    conn.execute("BEGIN")
+                    channel_threads.read(conn, thread).allow_reply()
+                    original = service.history.find(conn, channel, issue["source"]["messageId"])
+                    if (original["thread"] or original["id"]) != thread:
+                        continue
+                    reply = conn.execute(
+                        "SELECT id FROM messages WHERE channel = ? AND author = ? AND client = ? "
+                        "AND thread = ? AND reply_to = ?",
+                        (channel, AGENT_AUTHOR + agent, f"{execution}:{number}", thread, where["message"])).fetchone()
+                    # A stopped worker can be interrupted before posting a reply.
+                    anchor = service.history.find(conn, channel, reply["id"] if reply else where["message"])
+            if candidate not in board.blocked_intakes(actor.id, issue_id=issue["id"]):
+                continue
+            source = {"issueId": issue["id"], "issueNumber": issue["number"], "channelId": channel,
+                      "threadId": thread, "messageId": anchor["id"]}
+            reason = run_progress(task).get("blocker") or "failed"
+        except (HomeIdentityError, LookupError, OSError, ValueError, sqlite3.Error):
+            continue
+        yield issue, task, source, reason
+
+
+def check_stop(service, task, delivery_id, required):
+    """Use the verified card from this exact authorized review. Never forward test output."""
+    from src.agents.codex_channel_verify import MISSING_DEPENDENCY
+    from src.workflow.board.channel_deliveries import review_card
+
+    card = review_card(service, task, delivery_id)
+    if not card:
+        return None
+    if card["verified"] is False:
+        reason = "dependencies" if card["verify_output"] == MISSING_DEPENDENCY else "verification"
+    elif required == "not_run" and card["verified"] is None:
+        reason = "not_run"
+    else:
+        return None
+    return {"channelId": card["channel"], "threadId": card["thread"], "messageId": card["message"], "blocker": reason}
+
+
 def waiting_reviews(root, actor):
     """Eligible review actions against the current source and submission revision."""
     from src.scheduling.staff_runner import get_staff_service
@@ -290,14 +365,18 @@ def waiting_reviews(root, actor):
         agent = task.collaboration["dispatch"]["member"]
         peer = peer_for(root, task, revision)
         actions = []
+        required = review_verification_blocker(root, task, basis, issue) if approves else None
         if approves:
             if any(not criterion["done"] for criterion in issue["criteria"]):
                 actions.append("check")
-            elif not peer_in_progress(peer) and not review_verification_blocker(root, task, basis, issue):
+            elif not peer_in_progress(peer) and not required:
                 actions.append("accept")
         if channel_delivery:
             # Only the inbox projection uses the Board revision. Do not alter the stored task.
             from dataclasses import replace
+            if stop := check_stop(service, task, channel_delivery, required):
+                source = stop
+                actions = []  # The original delivery still owns all review decisions.
             task = replace(task, collaboration={**task.collaboration, "round": revision})
         elif is_managed_delivery(task):
             if actor.is_owner and actor.id == review_actor(job):
@@ -317,5 +396,5 @@ def waiting_reviews(root, actor):
                     actions.append("peer")
                 if revision < MAX_ROUNDS and not peer_in_progress(peer):
                     actions.append("rework")
-        if actions:
+        if actions or source.get("blocker"):
             yield (issue, task, source, actions)

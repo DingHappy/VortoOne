@@ -521,7 +521,7 @@ export function RealtimeProvider({
       if (
         isNotificationEvent(event) &&
         event.type === "notification.upserted" &&
-        event.alert !== false &&
+        (event.notification.kind === "work_blocked" ? event.alert === true : event.alert !== false) &&
         inDesktopApp()
       ) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;

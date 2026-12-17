@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from src.workflow.board.channel_tasks import _current_receipt, _work_scope, channel_delivery_id, review_revision, task_origin
 from src.workflow.board.store import Board, MAX_DESCRIPTION, WorkChanged
+from src.workflow.members import inbox_events
 from src.workflow.members.channel_request import expectation, message_request
 from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
@@ -60,6 +61,27 @@ def _owner_project(root, saved, actor, *, starting=False, project=None):
         return None
     require_personal_codex_channel(root, saved, member, role)
     return where, member["id"], role["project_binding"]["name"]
+
+
+def blocked_project(root, task, actor, number):
+    """Recheck ownership and the exact stopped round before exposing a channel blocker."""
+    if (not task or task.kind != "delegation" or task.status not in {"failed", "interrupted"}
+            or task.collaboration["round"] != number):
+        return None
+    return _owner_project(root, task, actor)
+
+
+def review_card(service, task, delivery_id):
+    """Resolve the live card only for the current receipt of an already authorized review."""
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    where = task_origin(task)
+    if not where or not delivery_id or channel_delivery_id(task) != delivery_id:
+        return None
+    card = DeliveryCards(service.registry.directory).latest(where["id"], where["thread"], card_id=delivery_id)
+    if card and card["message"] == _current_receipt(task).get("deliveryMessageId"):
+        return card
+    return None
 
 
 def _delivery_execution(root, ledger, owner, card, project):
@@ -190,6 +212,7 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
                                            for item in saved.collaboration.get("messages", []))
                 board.begin_intake(saved.id, {"type": "person", "id": actor.id}, _fields(source, agent, project),
                                    _origin(source), project, predecessor, retry_round=number if retry else None)
+                inbox_events.notify_member(root, actor.id)
                 return board.read_intake(saved.id, channel)
 
 
@@ -211,8 +234,11 @@ def finish_intake(root, task) -> dict | None:
             landed = saved.status == "done" and (saved.collaboration.get("delivery") or {}).get("branch")
             quota = saved.collaboration.get("quota")
             limited = saved.status == "failed" and isinstance(quota, dict) and quota.get("engine") == "codex"
-            board.finish_intake(task.id, work["issueId"], restore=not landed, canceled=saved.status == "cancelled",
-                                quota_round=saved.collaboration["round"] if limited else None)
+            blocked = saved.status in {"failed", "interrupted"} and not limited
+            if board.finish_intake(task.id, work["issueId"], restore=not landed, canceled=saved.status == "cancelled",
+                                   quota_round=saved.collaboration["round"] if limited else None,
+                                   blocked_round=saved.collaboration["round"] if blocked else None):
+                inbox_events.notify_member(root, saved.collaboration["dispatch"].get("channel_mention_by"))
         return board.read_intake(task.id, channel)
 
 
@@ -292,7 +318,6 @@ def verified_receipt_delivery(root, actor, card, row, *, channel_id, thread) -> 
 
 def register_delivery(root, task, card_id, *, actor, service, agent_id, mentions) -> dict | None:
     """Project an already posted, direct owner request. Do not accept or run it again."""
-    from src.workflow.members import inbox_events
     from src.workflow.members.delivery_cards import DeliveryCards
     from src.workflow.staff.codex_channel_sessions import has_channel_session
 

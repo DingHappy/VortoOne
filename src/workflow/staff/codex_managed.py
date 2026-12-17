@@ -237,6 +237,11 @@ def _overview_state(work, sessions, board):
 
 
 def _review_status(hint):
+    if phase := hint.get("blockedPhase"):
+        return {"dependencies": "隔离检查无法加载依赖，请在项目环境验证",
+                "verification": "本次交付检查未通过，请回原话题查看",
+                "not_run": "尚未运行要求的项目测试"}.get(
+                    phase, "本次续做未交付，上一版仍可查看。请回原话题确认下一步")
     if hint["reviewHint"] == "updating":
         return "还有补充要求待处理，暂不能验收"
     if hint["reviewHint"] == "changed":

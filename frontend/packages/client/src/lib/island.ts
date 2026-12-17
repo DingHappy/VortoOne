@@ -1,6 +1,6 @@
 import type { AppNotification, MediaKind, NotificationEvent } from "../api/types";
 import { mediaKindOf } from "./media";
-import { channelOf, isSnoozed } from "./notifications";
+import { canAlertWorkBlock, channelOf, isSnoozed } from "./notifications";
 
 /**
  * The island (ADR 0071 §9): what reaches me while the app is open shows in a dark pill at the top of the screen
@@ -38,6 +38,8 @@ type Upserted = Extract<NotificationEvent, { type: "notification.upserted" }>;
 export function raisesIsland(event: Upserted, screens: readonly OnScreen[], now = Date.now()): boolean {
   const n = event.notification;
   if (event.alert === false) return false;
+  // Waiting work is marked read from birth. Only an explicit alert for a new stop should interrupt.
+  if (n.kind === "work_blocked") return event.alert === true && canAlertWorkBlock(n, now) && !isOnScreen(n, screens);
   if (n.readAt || n.doneAt || isSnoozed(n, now)) return false;
   return !isOnScreen(n, screens);
 }
@@ -47,7 +49,8 @@ export function settledBy(event: NotificationEvent, now = Date.now()): string | 
   if (event.type === "notification.removed") return event.id;
   if (event.type !== "notification.upserted") return null;
   const n = event.notification;
-  return n.readAt || n.doneAt || isSnoozed(n, now) ? n.id : null;
+  const settled = n.kind === "work_blocked" ? !n.waiting : n.readAt;
+  return settled || n.doneAt || isSnoozed(n, now) ? n.id : null;
 }
 
 /** Kinds whose `latest.title` says it better than its text (an approval's action, a routine's name). */

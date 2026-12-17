@@ -265,6 +265,8 @@ export function Headline({
       return t("notifications.work.delivery", { title: n.latest.title ?? label ?? "" });
     case "mission_blocked":
       return t("notifications.work.blocked", { title: n.latest.title ?? label ?? "" });
+    case "work_blocked":
+      return t("notifications.work.stopped", { title: n.latest.title ?? label ?? "" });
     case "work_review":
       return t("notifications.work.review", { title: n.latest.title ?? label ?? "" });
     case "mention":
