@@ -63,6 +63,27 @@ def _owner_project(root, saved, actor, *, starting=False, project=None):
     return where, member["id"], role["project_binding"]["name"]
 
 
+def blocked_project(root, task, actor, number):
+    """Recheck ownership and the exact stopped round before exposing a channel blocker."""
+    if (not task or task.kind != "delegation" or task.status not in {"failed", "interrupted"}
+            or task.collaboration["round"] != number):
+        return None
+    return _owner_project(root, task, actor)
+
+
+def review_card(service, task, delivery_id):
+    """Resolve the live card only for the current receipt of an already authorized review."""
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    where = task_origin(task)
+    if not where or not delivery_id or channel_delivery_id(task) != delivery_id:
+        return None
+    card = DeliveryCards(service.registry.directory).latest(where["id"], where["thread"], card_id=delivery_id)
+    if card and card["message"] == _current_receipt(task).get("deliveryMessageId"):
+        return card
+    return None
+
+
 def _delivery_execution(root, ledger, owner, card, project):
     """Check the same project, staff and branch lineage for the UI and native session reuse."""
     import os

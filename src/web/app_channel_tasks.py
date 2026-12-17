@@ -249,7 +249,7 @@ def blocked_work(board, actor, *, issue_id=None):
     """Re-authorize each current channel stop, including a failed revision of a pending delivery."""
     from src.utils.state_dir import state_dir
     from src.web.app_views import member_agent_id
-    from src.workflow.board.channel_deliveries import _owner_project
+    from src.workflow.board.channel_deliveries import blocked_project
     from src.workflow.home_identity import HomeIdentityError, IDENTITY_DIRECTORY
     from src.workflow.members import channel_threads
     from src.workflow.members.channel_history import AGENT_AUTHOR
@@ -268,10 +268,7 @@ def blocked_work(board, actor, *, issue_id=None):
         channel = issue["channelId"]
         try:
             task = ledger.load(execution, strict_io=True)
-            if (not task or task.kind != "delegation" or task.status not in {"failed", "interrupted"}
-                    or task.collaboration["round"] != number):
-                continue
-            binding = _owner_project(root, task, actor)
+            binding = blocked_project(root, task, actor, number)
             if not binding:
                 continue
             where, staff, name = binding
@@ -309,14 +306,10 @@ def blocked_work(board, actor, *, issue_id=None):
 def check_stop(service, task, delivery_id, required):
     """Use the verified card from this exact authorized review. Never forward test output."""
     from src.agents.codex_channel_verify import MISSING_DEPENDENCY
-    from src.workflow.board.channel_tasks import _current_receipt, task_origin
-    from src.workflow.members.delivery_cards import DeliveryCards
+    from src.workflow.board.channel_deliveries import review_card
 
-    where = task_origin(task)
-    if not where or channel_delivery_id(task) != delivery_id:
-        return None
-    card = DeliveryCards(service.registry.directory).latest(where["id"], where["thread"], card_id=delivery_id)
-    if not card or card["message"] != _current_receipt(task).get("deliveryMessageId"):
+    card = review_card(service, task, delivery_id)
+    if not card:
         return None
     if card["verified"] is False:
         reason = "dependencies" if card["verify_output"] == MISSING_DEPENDENCY else "verification"
@@ -324,7 +317,7 @@ def check_stop(service, task, delivery_id, required):
         reason = "not_run"
     else:
         return None
-    return {"channelId": where["id"], "threadId": where["thread"], "messageId": card["message"], "blocker": reason}
+    return {"channelId": card["channel"], "threadId": card["thread"], "messageId": card["message"], "blocker": reason}
 
 
 def waiting_reviews(root, actor):
