@@ -21,7 +21,8 @@ export interface WorkTarget {
   status: string;
   agentId: string;
   number: number;
-  taskId: string;
+  taskId?: string;
+  noticeId?: string;
   revision?: number;
   deliveryId?: string;
 }
@@ -29,9 +30,11 @@ export interface WorkTarget {
 function isWorkTarget(value: unknown): value is WorkTarget {
   if (!value || typeof value !== "object") return false;
   const ref = value as Record<string, unknown>;
-  return ["orgId", "channelId", "threadId", "issueId", "messageId", "agentId", "taskId"]
+  return ["orgId", "channelId", "threadId", "issueId", "messageId", "agentId", ref.status === "blocked" ? "noticeId" : "taskId"]
     .every(k => typeof ref[k] === "string" && !!ref[k] && ref[k].length <= 256) &&
-    (ref.status === "in_progress" || ref.status === "in_review") &&
+    (ref.status === "blocked"
+      ? ref.taskId === undefined && ref.deliveryId === undefined && ref.revision === undefined
+      : (ref.status === "in_progress" || ref.status === "in_review") && ref.noticeId === undefined) &&
     typeof ref.number === "number" && Number.isSafeInteger(ref.number) && ref.number > 0 &&
     (ref.revision === undefined || Number.isSafeInteger(ref.revision)) &&
     (ref.deliveryId === undefined || typeof ref.deliveryId === "string");

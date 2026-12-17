@@ -7274,6 +7274,7 @@ export interface NotificationSource {
   dmId?: string;
   issueId?: string;
   issueNumber?: number;
+  allowResume?: boolean;
   topicId?: string;
   approvalId?: string;
   questionId?: string;

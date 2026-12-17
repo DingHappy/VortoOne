@@ -72,6 +72,16 @@ def _batch_quotes(service, conn, channel, inputs):
             [text for key, text in quotes.items() if key in selected])
 
 
+def recovery_quotes(service, conn, channel, requests):
+    """Only a reference explicitly selected by the owner can survive a stop.
+
+    In particular, the replies naming the blocker are routing pointers, never requirements.
+    """
+    selected = [service.history.message(row, row["author"], conn=conn)
+                for row in requests if referenced_action(row["body"])]
+    return _batch_quotes(service, conn, channel, selected)
+
+
 def _check_budget(inputs, quotes):
     # With 12 additions and an 80-character channel title, two independently wrapped
     # reference groups cost up to 682 characters including the instructions and numbering.

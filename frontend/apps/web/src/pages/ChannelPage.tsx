@@ -236,7 +236,7 @@ import {
 } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { checkedWorkReply, instructionText, takeWorkReply } from "@/lib/codex-continuation";
+import { checkedBlockedReply, checkedWorkReply, instructionText, takeWorkReply } from "@/lib/codex-continuation";
 import {
   Children,
   type ComponentProps,
@@ -2311,12 +2311,21 @@ function ChannelView({
         toast.show(t("codexFocus.direct"), "warning");
         return;
       }
+      if (followUp.status === "blocked") {
+        const intro = "@" + recipient.handle + " " + t("codexFocus.resumePrefix", { number: followUp.number });
+        if (!followUp.noticeId || !text.startsWith(intro) || !text.slice(intro.length).trim()) {
+          toast.show(t("codexFocus.resumeMissing"), "warning");
+          return;
+        }
+      }
       const generation = followUpGeneration.current;
       reservingSend.current = true;
-      void api.issues.get(org.id, followUp.number).then(issue => {
+      const check = followUp.status === "blocked" && followUp.noticeId
+        ? api.notifications.read(org.id, followUp.noticeId, true).then(n => checkedBlockedReply(followUp, n))
+        : api.issues.get(org.id, followUp.number).then(issue => checkedWorkReply(followUp, issue));
+      void check.then(workChecked => {
         reservingSend.current = false;
         if (followUpGeneration.current !== generation) return;
-        const workChecked = checkedWorkReply(followUp, issue);
         if (!workChecked) {
           toast.show(t("codexFocus.unavailable"), "warning");
           return;
@@ -2710,7 +2719,9 @@ function ChannelView({
       return;
     }
     // Keep new instructions separate from quoted messages. Never truncate a selected draft.
-    const instruction = instructionText(intent.instruction ?? "", agent.handle, intent.target.number);
+    const instruction = intent.target.status === "blocked"
+      ? t("codexFocus.resumePrefix", { number: intent.target.number })
+      : instructionText(intent.instruction ?? "", agent.handle, intent.target.number);
     if (instruction.length + agent.handle.length + 2 > draftLimit) {
       toast.show(t("codexFocus.tooLong"), "warning");
       return;
@@ -3165,9 +3176,15 @@ function ChannelView({
                                 <>
                                   {followUp && <div className="composer-quote" role="note">
                                     <Icon name="edit" size={16} />
-                                    <span className="composer-quote__who">{t("codexFocus.ready", { number: followUp.number })}</span>
+                                    <span className="composer-quote__who">{t(followUp.status === "blocked" ? "codexFocus.resumeReady" : "codexFocus.ready", { number: followUp.number })}</span>
                                     <Button type="button" variant="ghost" size="sm"
-                                      onClick={() => editor.update(current => ({ ...current, workTarget: undefined }))}>
+                                      onClick={() => editor.update(current => {
+                                        const handle = channelAgents.find(a => a.id === followUp.agentId)?.handle;
+                                        const start = "@" + handle + " " + t("codexFocus.resumePrefix", { number: followUp.number });
+                                        const text = followUp.status === "blocked" && current.text.startsWith(start)
+                                          ? current.text.slice(start.length).trimStart() : current.text;
+                                        return { ...current, text, workTarget: undefined };
+                                      })}>
                                       {t("codexFocus.detach")}
                                     </Button>
                                   </div>}

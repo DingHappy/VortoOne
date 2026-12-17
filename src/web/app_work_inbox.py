@@ -47,7 +47,10 @@ def items(root, actor):
         if task.collaboration["dispatch"]["channel"].get("continuationOf"):
             text = "补充要求尚未处理。请回原话题核对，或回复对应补充并撤回。"
         elif reason == "no_changes":
-            text = text.format(handle=task.collaboration["dispatch"]["member"])
+            if source.get("allowResume"):
+                text = "本轮没有文件改动。打开原话题查看回复，补充要求并发送后继续这件工作。"
+            else:
+                text = text.format(handle=task.collaboration["dispatch"]["member"])
         if issue["status"] == "in_review":
             text = "续做未交付，上一版仍可查看。" + text
         result.append(_item(root, actor, "work_blocked", source, key, title, text,

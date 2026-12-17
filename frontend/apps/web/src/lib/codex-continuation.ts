@@ -1,4 +1,5 @@
-import type { CodexAgentOverview, CodexOverviewWork, Issue } from "@vortoone/client";
+import { blockedReplyTarget } from "@vortoone/client/lib/blocked-reply";
+import type { AppNotification, CodexAgentOverview, CodexOverviewWork, Issue } from "@vortoone/client";
 import { needsAttention } from "@vortoone/client/lib/codex-focus";
 import type { WorkTarget } from "@vortoone/client/lib/composer-drafts";
 import { canRequestInThread } from "../components/specs/delivery-review";
@@ -66,11 +67,12 @@ export function currentChannelWork(issue: Issue, agentId: string): CodexOverview
 
 /** Recheck at send time too. A draft can stay open while another surface accepts or replaces a delivery. */
 export function sameExecution(target: WorkTarget, issue: Issue) {
+  if (target.status === "blocked" || !target.taskId) return false;
   const run = issue.channelDispatch;
   const fresh = currentChannelWork(issue, target.agentId);
   return !!fresh && fresh.id === target.issueId && fresh.number === target.number && fresh.status === target.status &&
     fresh.channelId === target.channelId && fresh.messageId === target.messageId &&
-    (fresh.threadId || fresh.messageId) === target.threadId && run?.taskId === target.taskId &&
+    (fresh.threadId || fresh.messageId) === target.threadId && !!run && run.taskId === target.taskId &&
     run.revision === target.revision && run.channelDeliveryId === target.deliveryId;
 }
 
@@ -89,4 +91,14 @@ export function sameChannelWork(work: CodexOverviewWork, issue: Issue, agentId: 
     (!work.review || work.review.revision === issue.channelDispatch?.revision) &&
     work.status === fresh.status && work.channelId === fresh.channelId && work.messageId === fresh.messageId &&
     (work.threadId || work.messageId) === (fresh.threadId || fresh.messageId);
+}
+
+/** A locally restored draft never authorizes a replacement receipt, agent, or attempt. */
+export function checkedBlockedReply(target: WorkTarget, notice: AppNotification) {
+  const live = blockedReplyTarget(target.orgId, notice);
+  if (live && target.status === "blocked" && live.noticeId === target.noticeId &&
+    live.issueId === target.issueId && live.number === target.number && live.agentId === target.agentId &&
+    live.channelId === target.channelId && live.threadId === target.threadId && live.messageId === target.messageId) {
+    return { replyTo: live.messageId };
+  }
 }

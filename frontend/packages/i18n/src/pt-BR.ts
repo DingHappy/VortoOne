@@ -8,6 +8,9 @@ import type { LocaleStrings } from "./plurals";
  */
 export const ptBR = {
   codexFocus: {
+    resumePrefix: "Retomar #{{number}}:",
+    resumeReady: "Envie detalhes para retomar #{{number}}",
+    resumeMissing: "Mantenha o início e acrescente detalhes ou desvincule para enviar uma mensagem comum.",
     sameTopic: "Na mesma conversa de #{{number}}",
     history: "Histórico de progresso",
     direct: "Mencione só o agente original e descreva a alteração. Remova o vínculo para enviar uma resposta comum.",
@@ -2029,7 +2032,7 @@ export const ptBR = {
     returnToThread: "Abrir conversa original",
     showRun: "Ver sessão e alterações",
     hideRun: "Ocultar detalhes",
-    nativeRun: "Sessão local do Codex",
+    nativeRun: "Sessão do Codex gerenciada pelo VortoOne",
     defaultModel: "Modelo padrão do Codex",
     defaultEffort: "padrão do modelo",
     runEffort: "Esforço de raciocínio {{effort}}",
@@ -2138,7 +2141,7 @@ export const ptBR = {
       timeout: "Confira o que já foi feito antes de decidir se quer continuar.",
       busy: "Espere a operação atual terminar antes de enviar outro pedido.",
       verification: "Revise os resultados e corrija os problemas antes de aceitar.",
-      no_changes: "Veja a resposta no tópico e confirme se ainda precisa de alterações.",
+      no_changes: "Confira a resposta. Para continuar, abra o aviso de bloqueio e adicione detalhes aqui.",
       context: "Confira os requisitos atuais e o contexto da equipe antes de continuar.",
       failed: "Revise o pedido e os resultados parciais antes de tentar de novo.",
       interrupted: "Veja o que já foi feito antes de decidir de onde retomar."

@@ -1,5 +1,8 @@
 {
   "codexFocus": {
+    "resumePrefix": "恢复 #{{number}}，",
+    "resumeReady": "发送补充后继续 #{{number}}",
+    "resumeMissing": "请保留开头并补充具体要求。发普通消息可先取消关联。",
     "sameTopic": "同话题 · #{{number}}",
     "history": "历史进度问答",
     "direct": "请只提及原智能体并写明修改要求。要发普通消息，请先取消关联。",
@@ -1934,7 +1937,7 @@
     "returnToThread": "回到原话题",
     "showRun": "查看会话与代码改动",
     "hideRun": "收起详情",
-    "nativeRun": "本机 Codex 会话",
+    "nativeRun": "VortoOne 独立管理的 Codex 会话",
     "defaultModel": "Codex 默认模型",
     "defaultEffort": "模型默认",
     "runEffort": "思考强度 {{effort}}",
@@ -2088,7 +2091,7 @@
       "timeout": "请先核对已完成的部分，再决定是否继续。",
       "busy": "请等当前操作结束，避免重复发起。",
       "verification": "请核对检查结果，修复问题后再验收。",
-      "no_changes": "请查看原话题的说明，确认是否仍需修改。",
+      "no_changes": "请查看回复。如需继续，可从阻碍提醒回到这里补充要求。",
       "context": "请核对最新要求和团队背景，再决定是否继续。",
       "failed": "请核对原请求和已有结果，再决定是否重试。",
       "interrupted": "请核对已完成的部分，再决定从哪里继续。"

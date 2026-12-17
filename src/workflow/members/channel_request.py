@@ -87,6 +87,25 @@ def referenced_action(body: str) -> bool:
     return bool(reference and _ACTION.match(prose[reference.end():]))
 
 
+# Reserved, visible reply prepared by the blocker notification. The server must
+# independently bind its quoted message to the owner's current stop.
+_RESUME = re.compile(r"^@([A-Za-z0-9_-]+)\s+(?:恢复|resume|retomar)\s*[#＃](\d+)\s*[,，:：](.*)$", re.I | re.S)
+
+
+def resume_request(body: str):
+    return _RESUME.fullmatch(body.strip())
+
+
+def resume_instruction(body: str) -> bool:
+    match = resume_request(body)
+    if not match:
+        return False
+    text = authored_prose(match[3]).strip()
+    return bool(text and not _RESTRICT.search(text) and not _QUESTION.search(text) and not _REPLY.match(text)
+                and not re.match(r"^(?:先别|别|不用|取消|停止|暂停|不要|暂不|stop\b|cancel\b|don['’]t\b)", text, re.I)
+                and not re.fullmatch(r"(?:好[的吧]?|收到|嗯|ok(?:ay)?|thanks)[!！。.]*", text, re.I))
+
+
 def expectation(body: str) -> Expectation:
     """Narrow explicit limits first. Keep mixed or underspecified work open."""
     prose = message_request(authored_prose(body))
@@ -95,7 +114,7 @@ def expectation(body: str) -> Expectation:
     request = _REFERENCE.sub("", prose, count=1)
     if _RESTRICT.search(request):
         return "answer"
-    if review_retry(prose):
+    if resume_instruction(body) or review_retry(prose):
         return "result"
     first, *rest = re.split(r"[。，,；;\n]|\.\s", request, maxsplit=1)
     # A later instruction can turn a discussion into an assignment. A question
