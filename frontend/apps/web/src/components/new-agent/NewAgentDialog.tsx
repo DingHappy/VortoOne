@@ -1062,7 +1062,7 @@ function NewAgentDialog({
           onClose={() => setConnectingCodex(false)}
           onCreated={(agentId) => {
             onCreated(null);
-            void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId } });
+            void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId }, search: { agentInbox: true } });
           }}
         />
       )}

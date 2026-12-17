@@ -1,5 +1,6 @@
 import { type Agent, type CodexAgentOverview, type CodexOverviewWork, keys, newClientId } from "@vortoone/client";
 import { codexFocus, type CodexFocusGroup, type CodexFocusRow } from "@vortoone/client/lib/codex-focus";
+import { DEFAULT_CODEX_SESSION } from "@vortoone/client/lib/personal-codex-sessions";
 import { errorText } from "@vortoone/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +8,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { ContinueChannelWork } from "@/components/ContinueChannelWork";
+import { channelWork, followUpChoices } from "@/lib/codex-continuation";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { NavToggle } from "@/components/NavDrawer";
 import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
@@ -56,6 +59,7 @@ function FocusList({ data, handle, develop, onStart }: {
   function renderRow(row: CodexFocusRow) {
     if ("session" in row) return <li key={`session:${row.session.id}`}>{sessionLink(row.session)}</li>;
     const { work, sessions } = row;
+    const follow = develop && sessions.length === 0 && channelWork(work, data.agent.id);
     const waiting = sessions.filter(s => s.runtimeStatus === "waiting");
     const other = sessions.filter(s => s.runtimeStatus !== "waiting");
     const title = <>
@@ -71,12 +75,14 @@ function FocusList({ data, handle, develop, onStart }: {
         {work.number ? <Link className="codex-focus__link" to="/org/$orgId/issues/$number"
           params={{ orgId: org.id, number: String(work.number) }}>{title}</Link> :
           <div className="codex-focus__link">{title}</div>}
+        {follow && <ContinueChannelWork work={work} agentId={data.agent.id} />}
         {waiting.map(sessionLink)}
-        {other.length > 0 && <details className="codex-focus__related">
+        {other.length === 1 && sessionLink(other[0]!)}
+        {other.length > 1 && <details className="codex-focus__related">
           <summary><Icon name="chevronRight" size={14} />{t("codexFocus.related")} · {other.length}</summary>
           {other.map(sessionLink)}
         </details>}
-        {onStart && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
+        {onStart && !follow && !sessions.length && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
           aria-label={t("codexFocus.start", { work: work.title })} title={t("codexFocus.start", { work: work.title })}
           onClick={() => onStart(work)} />}
       </li>
@@ -128,8 +134,10 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
   const cache = useQueryClient();
   const navigate = useNavigate();
   const id = useId();
-  const [draft, setDraft] = useComposerDraft(me.user.id, `codex-inbox:${org.id}:${agent.id}`);
+  const [draft, setDraft, editor] = useComposerDraft(me.user.id, `codex-inbox:${org.id}:${agent.id}`);
+  const [choosing, setChoosing] = useState(false);
   const [opened, setOpened] = useState<CodexOverviewWork | null>();
+  const log = useRef<HTMLDivElement>(null);
   const lastQuestion = useRef<{ q: string; clientId: string } | undefined>(undefined);
   const overviewKey = ["org", org.id, "codex-overview", me.user.id, agent.id] as const;
   const overview = useQuery({
@@ -153,6 +161,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
         conversation: answer.conversation ?? [...old?.conversation ?? [], legacyAnswer],
       }));
       lastQuestion.current = undefined;
+      requestAnimationFrame(() => log.current?.lastElementChild?.scrollIntoView({ block: "nearest" }));
       setDraft((value) => value.trim() === question ? "" : value);
     },
   });
@@ -173,6 +182,8 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
   const data = overview.isSuccess ? overview.data : undefined;
   const local = data && isLocalCodexOwner(org.role);
   const conversation = data?.conversation ?? [];
+  const hasChannelWork = local && data.project && followUpChoices(data, "").length > 0;
+  const choices = choosing && local ? followUpChoices(data, draft) : [];
   const canStart = data?.managedAvailable && (!data.project || data.projectManagedAvailable);
   const linkedWork = workId ? data?.works.find(({ id }) => id === workId) : undefined;
   const dialog = canStart && (opened === undefined ? linkedWork : opened);
@@ -203,7 +214,12 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           <div className="codex-focus">
             <div className="codex-focus__toolbar">
               <h2>{t("codexFocus.title")}</h2>
-              <Link className="ac-btn ac-btn--sm ac-btn--primary" to="/org/$orgId/codex-sessions"
+              {local && data.sessions.some(s => s.id === DEFAULT_CODEX_SESSION && !s.archived) &&
+                <Link className="ac-btn ac-btn--sm ac-btn--primary" to="/org/$orgId/dm/agent/$agentId"
+                  params={{ orgId: org.id, agentId: agent.id }} search={{ sessionId: DEFAULT_CODEX_SESSION }}>
+                  <Icon name="message" size={16} />{t("codexFocus.chat", { agent: agent.name })}
+                </Link>}
+              <Link className="ac-btn ac-btn--sm" to="/org/$orgId/codex-sessions"
                 params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
                 <Icon name="plus" size={16} />{t("personalCodex.sessions.new")}
               </Link>
@@ -215,7 +231,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
               onStart={canStart ? work => { start.reset(); setOpened(work); } : undefined} />
           </div>
         </>}
-        {conversation.length > 0 && <div className="codex-overview__questions" role="log">
+        {conversation.length > 0 && <div ref={log} className="codex-overview__questions" role="log">
           {conversation.map(({ id: itemId, question, answer }) => <div key={itemId} className="codex-control__entry">
             <strong>{question}</strong><p>{answer}</p>
           </div>)}
@@ -226,20 +242,39 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
         if (draft.trim() && overview.isSuccess && !response.isPending) response.mutate(draft.trim());
       }}>
         <div className="codex-control__compose">
-          <label htmlFor={id}>{t("personalCodex.overview.compose", { agent: agent.name })}</label>
-          {local && data.project && <span className="small muted">{t("personalCodex.workspace.progress")}</span>}
-          <textarea id={id} rows={2} maxLength={2000} value={draft} onChange={(event) => setDraft(event.currentTarget.value)}
+          <label htmlFor={id}>{t(hasChannelWork ? "codexFocus.compose" : "personalCodex.overview.compose", { agent: agent.name })}</label>
+          {hasChannelWork && <span className="small muted">{t("personalCodex.workspace.progress")}</span>}
+          <textarea id={id} rows={2} placeholder={t("codexFocus.example")} maxLength={2000} value={draft} onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }} />
           {response.isError && <span role="alert">{errorText(t, response.error)}</span>}
-          <Button type="submit" variant={local && data.project ? "default" : "primary"} size="sm" loading={response.isPending} disabled={!draft.trim() || !overview.isSuccess}>
-            {t("personalCodex.overview.ask")}
-          </Button>
+          <div className="codex-focus__commands">
+            <Button type="submit" variant={hasChannelWork ? "default" : "primary"} size="sm" loading={response.isPending}
+              disabled={!draft.trim() || !overview.isSuccess}>{t("personalCodex.overview.ask")}</Button>
+            {hasChannelWork && <Button type="button" variant="primary" size="sm" disabled={response.isPending}
+              onClick={() => setChoosing(true)}>{t("codexFocus.choose")}</Button>}
+          </div>
         </div>
       </form>
+      {choosing && <Dialog open title={t("codexFocus.choose")} closeLabel={t("common.close")} onOpenChange={setChoosing}>
+        <DialogBody>
+          <p>{t(choices.length ? "codexFocus.copy" : "codexFocus.noMatch")}</p>
+          {draft.trim() && <p className="codex-focus__draft">{draft}</p>}
+          <div className="codex-overview__cards">
+            {choices.map(work => <div key={work.id} className="codex-overview__row">
+              <span className="codex-focus__title">#{work.number} {work.title}</span>
+              <ContinueChannelWork work={work} agentId={agent.id} instruction={draft.trim()}
+                onPrepared={() => editor.confirmSend(editor.value)} />
+            </div>)}
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setChoosing(false)}>{t("common.cancel")}</Button>
+        </DialogFooter>
+      </Dialog>}
       {dialog && <Dialog open title={t("personalCodex.overview.start", { agent: agent.name })} closeLabel={t("common.close")}
         onOpenChange={(open) => { if (!open && !start.isPending) setOpened(null); }}>
         <DialogBody>

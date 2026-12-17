@@ -11,7 +11,34 @@ export interface MissionReplyTarget {
   label: string;
 }
 
+/** A local continuation pointer. Never persist a private session, receipt or project path in a draft. */
+export interface WorkTarget {
+  orgId: string;
+  channelId: string;
+  threadId: string;
+  issueId: string;
+  messageId: string;
+  status: string;
+  agentId: string;
+  number: number;
+  taskId: string;
+  revision?: number;
+  deliveryId?: string;
+}
+
+function isWorkTarget(value: unknown): value is WorkTarget {
+  if (!value || typeof value !== "object") return false;
+  const ref = value as Record<string, unknown>;
+  return ["orgId", "channelId", "threadId", "issueId", "messageId", "agentId", "taskId"]
+    .every(k => typeof ref[k] === "string" && !!ref[k] && ref[k].length <= 256) &&
+    (ref.status === "in_progress" || ref.status === "in_review") &&
+    typeof ref.number === "number" && Number.isSafeInteger(ref.number) && ref.number > 0 &&
+    (ref.revision === undefined || Number.isSafeInteger(ref.revision)) &&
+    (ref.deliveryId === undefined || typeof ref.deliveryId === "string");
+}
+
 export interface ComposerDraftValue {
+  workTarget?: WorkTarget;
   text: string;
   missionReply?: MissionReplyTarget;
   missionSendId?: string;
@@ -45,7 +72,7 @@ export function readDraftBook(raw: string | null, now: number): DraftBook {
   const book: DraftBook = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
-    const { text, at, missionReply, missionSendId, personRequest } = value as Record<string, unknown>;
+    const { text, at, missionReply, missionSendId, personRequest, workTarget } = value as Record<string, unknown>;
     if (typeof text !== "string" || typeof at !== "number" || !text.trim()) continue;
     if (now - at > DRAFT_TTL_MS) continue;
     if (missionReply !== undefined) {
@@ -62,6 +89,9 @@ export function readDraftBook(raw: string | null, now: number): DraftBook {
           typeof handle === "string" && typeof label === "string") {
         book[key].personRequest = { personId, kind, handle, label, ...(typeof workRef === "string" && { workRef }) };
       }
+    } else if (workTarget !== undefined) {
+      if (!isWorkTarget(workTarget) || key !== draftKeyOf(workTarget.channelId, workTarget.threadId)) continue;
+      book[key] = { text, at, workTarget };
     } else {
       book[key] = { text, at };
     }
@@ -78,11 +108,13 @@ export function withDraft(
   missionReply?: MissionReplyTarget,
   missionSendId?: string,
   personRequest?: ComposerDraftValue["personRequest"],
+  workTarget?: WorkTarget,
 ): DraftBook {
   const next: DraftBook = { ...book };
   if (text.trim()) next[key] = {
     text, at: now, ...(missionReply && { missionReply, ...(missionSendId && { missionSendId }) }),
     ...(!missionReply && personRequest && { personRequest }),
+    ...(!missionReply && !personRequest && workTarget && { workTarget }),
   };
   else delete next[key];
   const keys = Object.keys(next);

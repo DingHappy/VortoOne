@@ -281,6 +281,7 @@ export function ExecutorSettings() {
             void navigate({
               to: "/org/$orgId/dm/agent/$agentId",
               params: { orgId: org.id, agentId },
+              search: { agentInbox: true },
             });
           }}
         />

@@ -126,6 +126,36 @@ async def test_three_revisions_resume_one_native_session_but_each_uses_a_new_cop
         assert call.thread not in json.dumps(task.collaboration)
 
 
+async def test_inbox_and_channel_questions_do_not_break_the_original_work_or_native_session(team, native):
+    async with _local_owner(team) as owner:
+        topic, first = await _turn(owner, team, "新增第一行")
+        route = f"{team.base}/personal-codex-agent/{native.agent}/overview"
+        result = await owner.post(route, json={"q": "做到哪了？"})
+        assert result.status_code == 200, result.text
+        overview = result.json()
+        [work] = overview["works"]
+        assert work["assignee"] == {"type": "agent", "id": native.agent}
+        assert overview["project"] and work["messageId"] == topic and work["threadId"] == topic
+        assert work["id"] == first["issueId"] and f'#{work["number"]}' in overview["answer"]
+        question = await _say(owner, team, "@alex 现在卡在哪？", threadId=topic)
+        replies = _agent_replies(team, team.owner, topic)
+        assert any((row.get("meta") or {}).get("replyTo") == question["id"] and "等待复核" in row["body"]
+                   for row in replies)
+        assert len(native.calls) == 1
+        detail = (await owner.get(f'{team.base}/issues/by-number/{work["number"]}')).json()
+        assert detail["id"] == work["id"] and detail["assignee"] == work["assignee"]
+        source = detail["source"]
+        assert source["channelId"] == work["channelId"] and source["messageId"] == topic
+        assert (source.get("threadId") or source["messageId"]) == topic
+        dispatch = detail["channelDispatch"]
+        assert dispatch["channelDeliveryId"] and dispatch["state"] == work["status"] == "in_review"
+        assert dispatch["canContinue"] is True
+        _, next_review = await _turn(owner, team, "保留第一行并补充第二行", topic)
+    assert next_review["revision"] == 2 and next_review["issueId"] == work["id"]
+    a, b = native.calls
+    assert b.resumed == a.thread == b.thread and b.initial == "original\nchange 1\n"
+
+
 async def test_accepted_work_cannot_donate_a_session_to_the_same_topic(team, native):
     async with _local_owner(team) as owner:
         topic, first = await _turn(owner, team, "完成本轮要求")

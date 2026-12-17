@@ -8,6 +8,20 @@ import type { Widen } from "./widen";
  */
 export const en = {
   codexFocus: {
+    direct: "Keep only the original agent and add your instructions. Remove the work link to send a regular reply.",
+    detach: "Remove work link",
+    compose: "Work with {{agent}}",
+    choose: "Continue work",
+    copy: "Choose a task to move this draft to its original thread. Review it before sending to the channel.",
+    noMatch: "No matching channel task is available. Check the number or open a linked session.",
+    tooLong: "This draft is too long for the channel. Your original draft is still in the overview.",
+    chat: "Chat with {{agent}}",
+    continue: "Continue editing",
+    add: "Add instructions",
+    return: "Reply in the original thread for #{{number}}",
+    ready: "Describe the change for #{{number}}. Send it when ready.",
+    unavailable: "This work may have changed. Open it to check the latest status.",
+    example: "How’s work going? Or ask about a specific task with # and its number.",
     title: "Work overview",
     attention: "Needs you",
     active: "In progress",
@@ -7227,7 +7241,7 @@ export const en = {
       available: "Visible work",
       develop: "Start coding",
       open: "Open session",
-      progress: "Ask about progress here. To edit code, open a session above.",
+      progress: "Enter asks privately. Continue work opens the original thread for you to review and send.",
       register: "Manage local projects"
     },
     setup: {

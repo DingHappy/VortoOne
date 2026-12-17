@@ -2,6 +2,10 @@ import { isPaidReturn } from "@vortoone/client/lib/billing";
 import { codexSessionSearch } from "@vortoone/client/lib/personal-codex-sessions";
 import { createFileRoute } from "@tanstack/react-router";
 import { agentPanelSearch, threadSearch } from "@/lib/open-param";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
+import { ChannelSkeleton } from "@/pages/ChannelPage";
 import { DmPage } from "@/pages/DmPage";
 
 /** Direct message with an agent (sidebar "Agentes"). */
@@ -23,7 +27,15 @@ export const Route = createFileRoute("/org/$orgId/dm/agent/$agentId")({
   }),
   component: function AgentDm() {
     const { agentId } = Route.useParams();
-    const { m, sessionId, agentInbox, workId } = Route.useSearch();
+    const search = Route.useSearch();
+    const { m, sessionId, workId } = search;
+    const { org } = useOrg();
+    const dir = useDirectory(org.id);
+    // A link to a specific message, thread or native session keeps its original destination.
+    const plain = sessionId === undefined && !search.agentInbox && !m && !search.thread && !search.agent && !search.paid;
+    const resolve = plain && isLocalCodexOwner(org.role);
+    if (resolve && dir.loading) return <ChannelSkeleton dm="agent" />;
+    const agentInbox = search.agentInbox || (resolve && dir.agentById.get(agentId)?.personalCodex === true);
     return (
       <DmPage key={JSON.stringify([agentId, sessionId, agentInbox, workId])}
         target={{ agentId, ...(sessionId !== undefined ? { sessionId } : {}), ...(agentInbox && { agentInbox }) }}

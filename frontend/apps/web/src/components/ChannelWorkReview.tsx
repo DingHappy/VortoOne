@@ -15,6 +15,8 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { ContinueChannelWork } from "@/components/ContinueChannelWork";
+import { currentChannelWork } from "@/lib/codex-continuation";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { SourceLink } from "@/components/SharedWorkBasis";
@@ -179,6 +181,9 @@ export function ChannelWorkReview({ issue, run, inline }: {
   };
   const canPeerReview = run.canPeerReview ?? (!run.managedCodex && !run.textDelivery && run.canRequestChanges);
   const feedback = reportReviewFeedback(run, canReadDraft);
+  const agentId = issue.assignee?.type === "agent" ? issue.assignee.id : undefined;
+  const follow = !inline && !form && agentId && isLocalCodexOwner(org.role)
+    ? currentChannelWork(issue, agentId) : undefined;
   const status = (
     <>
       {(!inline || run.pendingAdditions) && <p className="small muted">
@@ -199,6 +204,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
   return (
     <div className={run.textDelivery ? "issue-channel-review issue-channel-review--text" : "issue-channel-review"}>
       {run.textDelivery ? <div className="issue-channel-review__actions">{status}</div> : status}
+      {follow && agentId && <ContinueChannelWork work={follow} agentId={agentId} disabled={busy} />}
       {!run.pendingAdditions && run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
       {blocker && <Alert>{t(`channelMessageTask.verificationBlocker.${blocker}`)}</Alert>}
       {spec && (spec.source?.threadId ? (

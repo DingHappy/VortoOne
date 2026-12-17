@@ -150,13 +150,17 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
                 options["reportReview"] = review
         if channel_delivery and options["canAccept"]:
             from src.web import app_channels
+            from src.workflow.board.channel_deliveries import can_continue_delivery
             from src.workflow.board.requirement_review import review_items
 
-            review = review_items(app_channels.channels(board.root).history, task)
+            channels = app_channels.channels(board.root)
+            review = review_items(channels.history, task)
             if review:
                 if not reviewer_only and board.read_message_task(issue_id) != job:
                     return {}
                 options["requirementReview"] = review
+            if not reviewer_only and not basis:
+                options["canContinue"] = can_continue_delivery(board.root, who, issue, task, channels)
         if options["canAccept"] and (blocker := review_verification_blocker(board.root, task, basis, issue)):
             options.update(canAccept=False, verificationBlocker=blocker)
         if dispatch.get("managedCodex"):
@@ -204,6 +208,9 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                     progress = project_progress(board.root, execution, channel_id)
                     if progress and progress["issueNumber"] == issue["number"]:
                         dispatch["projectWork"] = progress
+                if who.is_owner and dispatch.get("channelDeliveryId") and dispatch["state"] == "in_review":
+                    # Stale, unavailable or pending review options must also produce an explicit refusal.
+                    dispatch["canContinue"] = False
                 dispatch.update(review_options(board, issue, who, job, dispatch))
                 row["channelDispatch"] = dispatch
     return row

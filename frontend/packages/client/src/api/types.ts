@@ -3723,6 +3723,8 @@ export interface ChannelMessageTaskDispatch {
   };
   projectWork?: ChannelProjectWork;
   channelDeliveryId?: string;
+  /** Owner-only check that this delivery is still the unique head for the original project. */
+  canContinue?: boolean;
   taskId?: string;
   state: ChannelBoardItem["state"];
   revision?: number;

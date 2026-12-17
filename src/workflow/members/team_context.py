@@ -13,15 +13,29 @@ from src.workflow.members import channel_threads
 from src.workflow.members.registry import Missing, Refused
 
 
+# Match the entire request. A trailing instruction must still go through normal routing.
 _STATUS_ASK = re.compile(
-    r"(?:(?:#(\d+)\s*)?(?:进展|进度)(?:如何|怎么样)?|(?:status|progress)(?:\s+(?:of|on)\s+#(\d+))?)[?？。]?$", re.I,
+    r"(?:(?:请问|请|麻烦|帮我|帮忙)?(?:看看|查一下|看一下|查查)?\s*"
+    r"(?:这项工作|这个任务|这件事|你)?(?:现在|目前|当前)?的?(?:工作|任务)?"
+    r"(?:(?:进展|进度|状态)(?:如何|怎么样|怎样)?|(?:做|进行|进展|处理|推进)到(?:哪(?:里|儿|一步)?|什么程度)"
+    r"|卡在?哪(?:里|儿|一步)?|有(?:没有|什么)(?:阻碍|卡点|阻塞)|做完了吗)(?:了|啦|呢)?"
+    r"|(?:(?:what(?:'s| is) (?:the )?|any |show (?:me )?(?:the )?)?(?:status|progress|updates)"
+    r"|any update|what(?:'s| is) blocking(?: you)?|how(?:'s| is) it going|are you blocked))", re.I,
 )
+_STATUS_NUMBER = re.compile(r"^(?:(?:任务|工作|work)\s*)?[#＃]\s*([0-9]{1,18})[\s，,：:]*(?:的)?", re.I)
+_STATUS_SUFFIX = re.compile(r"(?:(?:of|on|for)\s+)?[#＃]\s*([0-9]{1,18})$", re.I)
 
 
 def work_status_question(body: str) -> tuple[bool, str | None]:
-    query = re.sub(r"(?<![\w.@-])@[a-zA-Z0-9_\-]+", "", body).strip(" \t:：,，")
-    match = _STATUS_ASK.fullmatch(query)
-    return (True, match[1] or match[2]) if match else (False, None)
+    query = re.sub(r"(?<![\w.@-])@[a-zA-Z0-9_\-]+", " ", body).strip(" \t\n:：,，").rstrip("?？。.！!")
+    number = None
+    if match := _STATUS_NUMBER.match(query):
+        number, query = match[1], query[match.end():].strip()
+        if not query:
+            return True, number
+    elif match := _STATUS_SUFFIX.search(query):
+        number, query = match[1], query[:match.start()].strip()
+    return (True, number) if _STATUS_ASK.fullmatch(query) else (False, None)
 
 
 def shared_background(root, *, include_versions=False):
