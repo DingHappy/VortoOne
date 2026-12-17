@@ -95,6 +95,8 @@ def receive(root, service, actor, message, staff, agent_id, expected, *, overrid
             if not reply:
                 return "unavailable"
             if board.withdraw_addition(channel=channel, thread=thread, staff=staff, actor_id=actor.id, message_id=reply):
+                from src.workflow.members import inbox_events
+                inbox_events.notify_member(root, actor.id)
                 return "withdrawn"
             return "unavailable"
         if not requests_addition(message["body"], expected):
@@ -159,7 +161,7 @@ def _basis(root, actor, entry, *, state=None):
     require_review_basis(root, actor, review, for_continuation=True, state=state)
 
 
-def check_batch(root, task, service, conn, current, reattaching):
+def check_batch(root, task, service, conn, current, reattaching, *, stopped_issue=None):
     """Recheck all input references at queue recovery, execution and publication."""
     dispatch = task.collaboration["dispatch"]
     where = dispatch["channel"]
@@ -177,8 +179,13 @@ def check_batch(root, task, service, conn, current, reattaching):
     work = board.read_intake(task.id, where["id"])
     resuming = (task.status == "failed" and task.collaboration.get("quota")) or (
         reattaching and task.status == "queued" and task.collaboration["round"] > 1)
+    # Only a read of the current failure marker can inspect a batch after restoration.
+    # Dispatch, publication and reattachment still require their original active pointer.
+    stopped = (stopped_issue == batch[0]["issue_id"] and task.status in {"failed", "interrupted"}
+               and not reattaching)
     if (not work or work["issueId"] != batch[0]["issue_id"] or
-            (work["state"] not in {"in_progress", "failed"} and not (resuming and work["state"] == "in_review"))):
+            (work["state"] not in {"in_progress", "failed"} and not (
+                (resuming or stopped) and work["state"] == "in_review"))):
         raise WorkChanged(RECHECK)
     actor = context_actor(root, task)
     messages = _bound_messages(service, conn, batch, where, actor, dispatch["member"])

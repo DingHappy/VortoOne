@@ -106,6 +106,11 @@ CREATE TABLE IF NOT EXISTS channel_intakes (
     prior_task_id TEXT
 );
 CREATE INDEX IF NOT EXISTS channel_intake_topic ON channel_intakes(channel_id, thread_id, project);
+CREATE TABLE IF NOT EXISTS channel_intake_blocks (
+    issue_id TEXT PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
+    execution_id TEXT NOT NULL REFERENCES channel_intakes(execution_id) ON DELETE CASCADE,
+    round INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS channel_additions (
     channel_id TEXT NOT NULL,
     staff TEXT NOT NULL,
@@ -773,6 +778,9 @@ class Board:
                          (execution_id, channel, thread, project, issue["id"], _work_scope(issue), previous))
 
     def _intake_stage(self, conn, issue_id, stage):
+        # A new attempt supersedes any unresolved failure, including a reserved batch of additions.
+        if stage == "in_progress":
+            conn.execute("DELETE FROM channel_intake_blocks WHERE issue_id = ?", (issue_id,))
         conn.execute("UPDATE issues SET status = ?, column_id = ?, updated = ? WHERE id = ?",
                      (stage, self._column_for(conn, stage), _now(), issue_id))
 
@@ -781,7 +789,7 @@ class Board:
                      (prior_task_id, issue_id))
         self._intake_stage(conn, issue_id, "in_review")
 
-    def finish_intake(self, execution_id, issue_id, *, restore, canceled, quota_round=None):
+    def finish_intake(self, execution_id, issue_id, *, restore, canceled, quota_round=None, blocked_round=None):
         with self._db(write=True) as conn:
             row = conn.execute(
                 "SELECT r.prior_task_id FROM channel_intakes r JOIN channel_message_tasks j "
@@ -789,7 +797,7 @@ class Board:
                 "WHERE j.follow_dispatch = 1 AND j.state = 'in_progress' AND r.execution_id = ? AND r.issue_id = ?",
                 (execution_id, issue_id)).fetchone()
             if not row:
-                return
+                return False
             if quota_round is not None and restore and not canceled:
                 conn.execute(
                     "UPDATE channel_additions SET awaiting_quota = 1 "
@@ -802,6 +810,38 @@ class Board:
                 conn.execute("UPDATE channel_message_tasks SET state = ? WHERE issue_id = ?",
                              ("canceled" if canceled else "failed", issue_id))
                 self._intake_stage(conn, issue_id, "canceled" if canceled else "todo")
+
+            if restore and not canceled and quota_round is None and blocked_round is not None:
+                # A failed revision restores the previous delivery pointer. Keep only the attempt
+                # which actually caused the stop, so an older failure can never resurface.
+                conn.execute("INSERT OR REPLACE INTO channel_intake_blocks(issue_id, execution_id, round) VALUES (?, ?, ?)",
+                             (issue_id, execution_id, blocked_round))
+            return True
+
+    def blocked_intakes(self, actor_id, *, issue_id=None):
+        """Only the requester's current failed attempt or the failed update to their open review."""
+        from src.workflow.board.channel_tasks import _work_scope
+
+        with self._readonly() as conn:
+            if conn is None or not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'channel_intake_blocks'").fetchone():
+                return []
+            rows = conn.execute(
+                "SELECT i.*, r.project, r.thread_id, r.execution_id, r.scope, b.round "
+                "FROM channel_intake_blocks b JOIN channel_intakes r ON r.execution_id = b.execution_id "
+                "AND r.issue_id = b.issue_id JOIN issues i ON i.id = r.issue_id AND i.channel_id = r.channel_id "
+                "JOIN channel_message_tasks j ON j.issue_id = i.id WHERE j.follow_dispatch = 1 "
+                "AND j.review_actor_id = ? AND (? IS NULL OR i.id = ?) AND "
+                "((r.prior_task_id IS NULL AND j.state = 'failed' AND j.task_id = r.execution_id AND i.status = 'todo') "
+                "OR (r.prior_task_id = j.task_id AND j.state = 'in_review' AND i.status = 'in_review'))",
+                (actor_id, issue_id, issue_id))
+            result = []
+            for row in rows:
+                issue = self._row(row)
+                if (issue["audience"] == {"mode": "people", "userIds": [], "channelId": row["channel_id"]}
+                        and row["scope"] == _work_scope(issue)):
+                    result.append((issue, row["execution_id"], row["round"], row["thread_id"], row["project"]))
+            return result
 
     def read_work_predecessor(self, execution_id, actor_id, prior_task_id, card):
         """Resolve the review displaced by this execution, never a sibling or older revision."""

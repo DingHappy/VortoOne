@@ -19,6 +19,7 @@ import threading
 from src.agents.worktree import personal_git
 
 _SANDBOX = "/usr/bin/sandbox-exec"
+MISSING_DEPENDENCY = "测试无法加载依赖。只读沙箱仅提供提交中的 JS、TS 源码和 Node 内置模块。"
 _TIMEOUT = 20
 _MAX_OUTPUT = 256 * 1024
 _MAX_SOURCES = 2500
@@ -149,7 +150,7 @@ def _summary(tests: list[str], status: int, output: bytes) -> dict:
     total, passed, failed, cancelled, skipped, todo = (int(counts[name]) for name in
                                                        (b"tests", b"pass", b"fail", b"cancelled", b"skipped", b"todo"))
     if status and (b"ERR_MODULE_NOT_FOUND" in output or b"ERR_UNKNOWN_FILE_EXTENSION" in output):
-        return _result(False, "测试无法加载依赖。只读沙箱仅提供提交中的 JS、TS 源码和 Node 内置模块。", command)
+        return _result(False, MISSING_DEPENDENCY, command)
     if status == 0 and not passed and not failed and not cancelled:
         return _result(None, "所选文件没有实际执行的测试。", command)
     ok = status == 0 and total == passed > 0 and not (failed or cancelled or skipped or todo)

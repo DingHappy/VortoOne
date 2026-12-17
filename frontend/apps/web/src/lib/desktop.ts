@@ -3,7 +3,7 @@ import { deviceNoticeOf } from "@vortoone/client/lib/devices";
 import { firstName } from "@vortoone/client/lib/format";
 import { noticeLine } from "@vortoone/client/lib/island";
 import { mediaWord } from "@vortoone/client/lib/media";
-import { isWorkWaitingKind, openTarget, targetPath } from "@vortoone/client/lib/notifications";
+import { blockedWorkNotice, isWorkWaitingKind, openTarget, targetPath } from "@vortoone/client/lib/notifications";
 import type { i18n as I18n, TFunction } from "i18next";
 import { useEffect } from "react";
 import { desktopMetadata } from "./desktop-metadata";
@@ -100,15 +100,28 @@ export function desktopNotice(
   n: AppNotification,
   agentName?: (agentId: string) => string | undefined,
 ): { title: string; body: string; path: string; phoneId?: string } | null {
+  if (n.kind === "work_blocked") {
+    const notice = blockedWorkNotice(orgId, n);
+    if (!notice) return null;
+    return {
+      title: t(notice.title),
+      body: t(notice.body),
+      path: notice.path,
+    };
+  }
   if (isWorkWaitingKind(n.kind)) {
     if (n.doneAt) return null;
-    // A failed, explicitly watched run may alert its subscriber. Keep repository, commit and logs off the lock screen.
-    const ci = n.kind === "mission_blocked";
-    if (ci && (!n.source.ciRunId || n.count > 1)) return null;
+    let body: string;
+    if (n.kind === "mission_blocked") {
+      // A failed, explicitly watched run may alert its subscriber. Keep repository, commit and logs off the lock screen.
+      if (!n.source.ciRunId || n.count > 1) return null;
+      body = t("notifications.work.pushCi");
+    } else {
+      body = t(n.kind === "mission_decision" ? "notifications.work.pushDecision" : "notifications.work.pushReview");
+    }
     return {
       title: t("desktopNotice.waiting"),
-      body: ci ? t("notifications.work.pushCi") :
-        t(n.kind === "mission_decision" ? "notifications.work.pushDecision" : "notifications.work.pushReview"),
+      body,
       path: `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}&work=true`,
     };
   }

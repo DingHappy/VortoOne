@@ -274,6 +274,7 @@ async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_d
         question = await _say(owner, team, "@alex 修改测试应该怎么做？只分析，不改代码。")
         await _until(lambda: _agent_replies(team, team.owner, question["id"]), timeout=30)
         assert not board.issues()
+        assert not app_work_inbox.items(team.root, alex.actor)
         first = await _say(owner, team, "@alex 修复切换问题")
         [issue] = board.issues()
         run = board.message_task(issue["id"])["task_id"]
@@ -284,10 +285,19 @@ async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_d
         assert visible["phase"] in {"unchanged", "failed"} and "review" not in visible
         assert board.issue(issue["id"])["status"] == "todo"
         assert board.message_task(issue["id"])["state"] == "failed"
+        [stop] = app_work_inbox.items(team.root, alex.actor)
+        [answer] = _agent_replies(team, team.owner, first["id"])
+        assert stop["kind"] == "work_blocked" and stop["waiting"] and not stop["allowedActions"]
+        assert stop["source"] == {"channelId": team.channel_id, "threadId": first["id"], "messageId": answer["id"],
+                                  "issueId": issue["id"], "issueNumber": issue["number"]}
+        assert "没有文件改动" in stop["latest"]["text"] and "无法定位" not in str(stop)
+        assert app_work_inbox.items(team.root, alex.actor) == [stop]
         monkeypatch.setattr(team_engines, "run_developer", developer)
         _, _, card = await _deliver(owner, team, "请修改 app.txt", thread=first["id"])
         latest = await _until(lambda: app_channel_tasks.delivery_work(team.root, card))
         assert latest["issueId"] == issue["id"] and latest["revision"] == 1
+        assert not board.blocked_intakes(alex.actor.id)
+        assert [n["kind"] for n in app_work_inbox.items(team.root, alex.actor)] == ["work_review"]
         monkeypatch.setattr(team_engines, "run_developer", no_patch)
         await _say(owner, team, "@alex 新增一个用例", threadId=first["id"])
         await _until(lambda: app_channel_tasks.delivery_work(team.root, card)["current"], timeout=30)
@@ -295,6 +305,14 @@ async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_d
         assert len(board.issues()) == 1 and len(alex.calls) == 1
         assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]
         assert len(board.channel_delivery_history(issue["id"], 10)) == 1
+        [revision] = app_work_inbox.items(team.root, alex.actor)
+        assert revision["kind"] == "work_blocked" and revision["id"] != stop["id"]
+        assert "上一版" in revision["latest"]["text"] and revision["source"]["messageId"] != answer["id"]
+        restored = board.issue(issue["id"])
+        [visible] = private_work_signals(team.root, alex.actor, alex.agent, [{**restored, **restored["source"]}])
+        assert visible["phase"] == "unchanged" and "review" not in visible
+        assert (await owner.post(f"{team.base}/threads/{first['id']}/archive", json={})).status_code == 200
+        assert not app_work_inbox.items(team.root, alex.actor)
 
 
 @pytest.mark.parametrize(("request_text", "early"), [
@@ -359,6 +377,7 @@ async def test_channel_quota_resume_reopens_only_the_original_work(team, alex, m
         [issue] = board.issues()
         await _until(lambda: _waits(team).next_at(), timeout=30)
         assert board.message_task(issue["id"])["state"] == "failed"
+        assert not app_work_inbox.items(team.root, alex.actor)  # Seat handover already owns this wait.
         monkeypatch.setattr(team_engines, "run_developer", developer)
         _recovered(team)
         app_seat_handover.wake(team.root, now=time.time() + 4000)

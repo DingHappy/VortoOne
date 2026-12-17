@@ -173,6 +173,21 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertTrue(notice.isUnread)
     }
 
+    func testWorkStopReopensItsOriginalReplyEvenWhenAlreadyRead() throws {
+        let data = """
+        {"id":"n1","kind":"work_blocked","waiting":true,"actors":[],"count":1,
+         "source":{"channelId":"ch","threadId":"topic","messageId":"reply","issueNumber":7},
+         "latest":{"title":"#7 修复通知","text":"本轮未完成"},
+         "readAt":"now","createdAt":"now","updatedAt":"now"}
+        """
+        let notice = try JSONDecoder().decode(V2Notification.self, from: Data(data.utf8))
+        XCTAssertTrue(notice.isWorkWaiting)
+        XCTAssertFalse(notice.isUnread)
+        XCTAssertEqual(notice.headline, "工作遇到阻碍 · #7 修复通知")
+        XCTAssertEqual(notice.source.threadId, "topic")
+        XCTAssertEqual(notice.source.messageId, "reply")
+    }
+
     func testWorkNoticeKeepsItsOriginalTopicAndPaginatesIndependentlyOfUnread() throws {
         let page = """
         {"items":[{"id":"n1","kind":"mission_decision","waiting":true,"actors":[],"count":1,
