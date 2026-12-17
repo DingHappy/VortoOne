@@ -65,8 +65,7 @@
   font-weight: 650;
 }
 
-.codex-focus__group h2 > .ac-icon,
-.codex-focus__group[data-group="attention"] .codex-focus__action {
+.codex-focus__group h2 > .ac-icon {
   color: var(--focus-accent);
 }
 
@@ -250,5 +249,75 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+}
+
+.codex-focus__subject {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.codex-focus__signal {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--focus-accent, var(--ink-muted));
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.codex-focus__topic {
+  display: block;
+  color: var(--ink-muted);
+  font-size: .8125rem;
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.codex-focus__group[data-group="attention"] .codex-focus__action {
+  color: var(--ink);
+}
+
+.codex-focus__history {
+  width: min(100%, 54rem);
+  margin: var(--space-5) auto;
+  overflow-wrap: anywhere;
+}
+
+.codex-focus__history summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+  font-size: .875rem;
+  color: var(--ink-muted);
+}
+
+.codex-focus__history summary:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
+
+.codex-focus__history .codex-control__entry p {
+  white-space: pre-wrap;
+}
+
+.codex-focus__group li > a.ac-btn {
+  text-decoration: none;
+}
+
+@container codex-focus (max-width: 32rem) {
+  .codex-focus__group li {
+    align-items: center;
+    padding: var(--space-2);
+  }
+  .codex-focus__link:has(.codex-focus__subject) {
+    flex-basis: 100%;
+    padding: var(--space-1);
+  }
+  .codex-focus__link:has(.codex-focus__subject) .codex-focus__action {
+    font-size: .75rem;
+  }
+  .codex-focus__group li > .ac-btn {
+    margin-inline-start: auto;
   }
 }

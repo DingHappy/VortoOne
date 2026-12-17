@@ -1,4 +1,5 @@
 import type { CodexAgentOverview, CodexOverviewWork, Issue } from "@vortoone/client";
+import { needsAttention } from "@vortoone/client/lib/codex-focus";
 import type { WorkTarget } from "@vortoone/client/lib/composer-drafts";
 import { canRequestInThread } from "../components/specs/delivery-review";
 
@@ -25,6 +26,7 @@ export function takeWorkReply(key: string, scope: Scope) {
 export function channelWork(work: CodexOverviewWork, agentId: string) {
   return !!work.channelId && !!work.messageId && /^[1-9]\d*$/.test(String(work.number)) &&
     work.assignee?.type === "agent" && work.assignee.id === agentId &&
+    !needsAttention(work) && work.review?.reviewHint !== "updating" && work.review?.reviewHint !== "changed" &&
     (work.status === "in_review" || work.status === "in_progress");
 }
 
@@ -84,6 +86,7 @@ export function checkedWorkReply(target: WorkTarget, issue: Issue): { replyTo?: 
 export function sameChannelWork(work: CodexOverviewWork, issue: Issue, agentId: string) {
   const fresh = currentChannelWork(issue, agentId);
   return !!fresh && channelWork(work, agentId) && work.id === fresh.id && Number(work.number) === fresh.number &&
+    (!work.review || work.review.revision === issue.channelDispatch?.revision) &&
     work.status === fresh.status && work.channelId === fresh.channelId && work.messageId === fresh.messageId &&
     (work.threadId || work.messageId) === (fresh.threadId || fresh.messageId);
 }

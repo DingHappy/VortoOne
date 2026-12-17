@@ -1592,6 +1592,9 @@ export interface NewCodexSessionOptions {
 }
 
 export interface CodexOverviewWork {
+  /** Display-only hints from the current viewer's authorized channel work. */
+  phase?: ChannelProjectWork["phase"];
+  review?: Pick<ChannelBoardItem, "reviewHint" | "unlocatedRequirements" | "reviewConcerns"> & { revision: number };
   assignee?: Actor | null;
   updatedAt?: string | null;
   id: string;
