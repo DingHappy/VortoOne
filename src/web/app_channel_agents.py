@@ -370,7 +370,10 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}),
         **({"channel_expectation": expected} if expected else {}),
         **({"codex_override": {key: codex_override[key] for key in ("model", "effort")}} if codex_override else {}))
-    if assigned and not continuation and actor.is_owner and not caller_agent and agent.get("writesCode") and expected == "result":
+    # An open-ended reply to a specific delivery may produce an edit or
+    # only an answer. Reserve the Work without changing execution permissions.
+    track = expected == "result" or (expected == "open" and source.get("deliveryId"))
+    if assigned and not continuation and actor.is_owner and not caller_agent and agent.get("writesCode") and track:
         track_project(root, assigned, service, actor)
 
 

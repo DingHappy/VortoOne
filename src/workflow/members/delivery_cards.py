@@ -166,6 +166,21 @@ class DeliveryCards(CardFile):
                 " LIMIT 2", (channel, thread, card_id, card_id, project, project)).fetchall()
         return self._card(rows[0]) if len(rows) == 1 else None
 
+    def superseded_input(self, channel, thread, card_id, successor):
+        """Recheck one historical input only against the verified revision that replaced it."""
+        with self.database() as conn:
+            if conn is None:
+                return None
+            row = conn.execute(
+                "SELECT d.* FROM deliveries d JOIN deliveries n ON n.continues = d.branch "
+                "AND n.project = d.project AND n.channel = d.channel AND n.thread = d.thread "
+                "AND n.agent = d.agent AND n.staff = d.staff "
+                "WHERE d.id = ? AND d.channel = ? AND d.thread = ? AND d.state = 'superseded' "
+                "AND n.id = ? AND n.task = ? AND n.head = ? AND n.state = 'open' "
+                "AND d.message IS NOT NULL AND n.message IS NOT NULL",
+                (card_id, channel, thread, successor["id"], successor["task"], successor["head"])).fetchone()
+        return self._card(row) if row else None
+
     def claim(self, card_id: str) -> Dict[str, Any]:
         """开始推送：只有未推送、没作废的能推，两次点击只有一次生效。"""
         with self.database(write=True) as conn:

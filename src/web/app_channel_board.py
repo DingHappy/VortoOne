@@ -70,6 +70,25 @@ def _review_hint(board, actor, issue, run):
     return None
 
 
+def private_work_review(board, actor, work):
+    """Use the channel card's reviewer-only counts for one already visible private query."""
+    issue = board.read_issue(work["id"])
+    if (not issue or issue["status"] != "in_review" or issue["number"] != work["number"]
+            or issue.get("updatedAt") != work.get("updatedAt")
+            or issue["source"].get("channelId") != work.get("channelId")
+            or issue["source"].get("messageId") != work.get("messageId")):
+        return None
+    job = board.read_message_task(issue["id"])
+    if not job or not job["follow_dispatch"]:
+        return None
+    run = dispatch_view(board, issue, submission=job)
+    if not run or not run.get("channelDeliveryId") or run["state"] != "in_review":
+        return None
+    hint = _review_hint(board, actor, {**issue, "_channel_task": job}, run)
+    if hint:
+        return {**hint, "revision": run["revision"]}
+
+
 def status_items(root, service, actor, channel_id, agent_id, message, number):
     """Only Board work shareable with the entire channel, never the viewer's personal receipts."""
     from src.workflow.members.team_context import work_source

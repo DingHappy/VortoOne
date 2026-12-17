@@ -113,15 +113,23 @@ async def test_channel_delivery_is_visible_in_inbox_without_a_private_session(te
         assert initial.status_code == 200, initial.text
         assert number in initial.json()["answer"] and "等待复核" in initial.json()["answer"]
         assert not any(session.get("work") for session in initial.json()["sessions"])
+        for query in (number, f"{number} 还差什么？"):
+            answer = (await local.post(route, json={"q": query})).json()["answer"]
+            assert "第 1 版等待复核" in answer and "1 项待核对" in answer
+            assert "vorto/team-" not in answer and "task-channel-" not in answer
+        assert "第 1 版" not in initial.json()["answer"]
         issue_url = f"{team.base}/issues/by-number/{work['issueNumber']}"
         detail = await owner.get(issue_url)
         dispatch = detail.json()["channelDispatch"]
         assert dispatch["canContinue"] is True and dispatch["canAccept"] is True
-        assert "canContinue" not in team.member.get(issue_url).json()["channelDispatch"]
+        assert dispatch["continuationMessageId"] == dispatch["requirementReview"]["deliveryMessageId"]
+        for_member = team.member.get(issue_url).json()["channelDispatch"]
+        assert "canContinue" not in for_member and "continuationMessageId" not in for_member
         with monkeypatch.context() as patch:
             patch.setattr("src.workflow.staff.projects.target", lambda name: {"name": name, "repo_root": "moved"})
             moved = (await owner.get(issue_url)).json()["channelDispatch"]
             assert moved["canContinue"] is False and moved["canAccept"] is True
+            assert "continuationMessageId" not in moved
         review = await owner.post(f"{team.base}/issues/{work['issueId']}/review", json={
             "action": "accept", "taskId": dispatch["taskId"], "revision": dispatch["revision"],
         })
@@ -148,3 +156,5 @@ async def test_unquoted_continuation_refuses_a_second_delivery_head(team, alex):
         dispatch = (await owner.get(route)).json()["channelDispatch"]
         assert dispatch["channelDeliveryId"] == delivery
         assert dispatch["canContinue"] is False and dispatch["canAccept"] is True
+        assert dispatch["continuationMessageId"] == dispatch["requirementReview"]["deliveryMessageId"]
+        assert dispatch["continuationMessageId"] != "another-message"

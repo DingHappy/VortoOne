@@ -65,7 +65,7 @@ def load_context(root, task, work, *, full_spec):
     return task, render_context(context)
 
 
-def require_current_context(root, task, *, state=None):
+def require_current_context(root, task, *, state=None, successor=None):
     """Before returning or publishing, check that the originally read evidence is still valid."""
     from src.workflow.members.team_context import read_context
 
@@ -78,8 +78,11 @@ def require_current_context(root, task, *, state=None):
     # Older completed tasks have no read receipt. Their explicit version bindings still apply.
     if receipt is None and not any(where.get(key) for key in ("specId", "deliveryId", "issueId")):
         return
+    if successor is not None and (task.status != "done" or successor["task"] != task.id or not receipt):
+        raise ChannelEvidenceChanged()
     try:
         context = read_context(root, context_actor(root, task), where, full_spec=False, state=state, legacy_handoff=True,
+                               successor=successor,
                                exclude_decision_task_id=task.id if dispatch.get("mission") else None)
     except ValueError as error:
         raise ChannelEvidenceChanged() from error

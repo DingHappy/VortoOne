@@ -180,7 +180,7 @@ def dismiss_work_request(root, actor, member, session, request_id, version):
         return {"id": request_id, "dismissed": True}
 
 
-def work_overview(root, actor, agent_id, member, sessions, question="", client_id=None):
+def work_overview(root, actor, agent_id, member, sessions, question="", client_id=None, *, review_hint=None):
     role = role_for(root, member)
     works, working, private_sessions = {}, {}, []
     for row in sessions.list():
@@ -215,7 +215,8 @@ def work_overview(root, actor, agent_id, member, sessions, question="", client_i
               "works": list(works.values()), "project": role.get("project"),
               "managedAvailable": controls.enabled(), "projectManagedAvailable": controls.enabled() and project_enabled()}
     if question.strip():
-        result["answer"] = _answer_work_question(question, works, working, agent_id, board)
+        result["answer"] = _answer_work_question(question, works, working, agent_id, board,
+                                                 review_hint=review_hint, actor=actor)
     result["conversation"] = _overview_log(sessions.default, question, result.get("answer"), client_id)
     return result
 
@@ -235,7 +236,17 @@ def _overview_state(work, sessions, board):
     return state
 
 
-def _answer_work_question(question, works, working, agent_id, board):
+def _review_status(hint):
+    if hint["reviewHint"] == "updating":
+        return "还有补充要求待处理，暂不能验收"
+    if hint["reviewHint"] == "changed":
+        return "工作依据已变化，请先核对任务"
+    count = hint.get("unlocatedRequirements", 0) + hint.get("reviewConcerns", 0)
+    todo = f"{count} 项待核对" if count else "请查看交付内容后决定是否验收"
+    return f'第 {hint["revision"]} 版等待复核，{todo}'
+
+
+def _answer_work_question(question, works, working, agent_id, board, *, review_hint=None, actor=None):
     numbers = set(re.findall(r"[#＃]\s*(\d+)", question))
     summary = not numbers and work_status_question(question)[0]
     if numbers:
@@ -273,7 +284,13 @@ def _answer_work_question(question, works, working, agent_id, board):
         title = row["title"]
         if summary and len(title) > 60:
             title = title[:59] + "…"
-        lines.append(f'#{row["number"]} {title} · {labels.get(state, state)}')
+        status = labels.get(state, state)
+        # Keep the summary cheap. A specific follow-up should say what is
+        # waiting for this reviewer without copying a private receipt into chat.
+        if state == "in_review" and len(numbers) == 1 and review_hint:
+            if hint := review_hint(board, actor, row):
+                status = _review_status(hint)
+        lines.append(f'#{row["number"]} {title} · {status}')
     if summary and len(matches) > 1:
         lines.append("发送 #编号 可查看单项进度。")
     return "\n".join(lines)

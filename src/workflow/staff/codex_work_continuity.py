@@ -110,7 +110,7 @@ class WorkContinuity:
                 or proof["reasoningEffort"] != self.effort):
             return None
         original = TaskLedger(self.root).load(card["task"], strict_io=True)
-        require_current_context(self.root, original)
+        require_current_context(self.root, original, successor=card)
         runtime = self.directory / str(uuid.UUID(prior["runtime"]))
         if not native.check_runtime(runtime, prior["thread"], prior["seal"]):
             return None

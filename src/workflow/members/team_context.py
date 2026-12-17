@@ -18,6 +18,7 @@ _STATUS_ASK = re.compile(
     r"(?:(?:请问|请|麻烦|帮我|帮忙)?(?:看看|查一下|看一下|查查)?\s*"
     r"(?:这项工作|这个任务|这件事|你)?(?:现在|目前|当前)?的?(?:工作|任务)?"
     r"(?:(?:进展|进度|状态)(?:如何|怎么样|怎样)?|(?:做|进行|进展|处理|推进)到(?:哪(?:里|儿|一步)?|什么程度)"
+    r"|到哪一步|还差什么|还有什么需要我确认"
     r"|卡在?哪(?:里|儿|一步)?|有(?:没有|什么)(?:阻碍|卡点|阻塞)|做完了吗)(?:了|啦|呢)?"
     r"|(?:(?:what(?:'s| is) (?:the )?|any |show (?:me )?(?:the )?)?(?:status|progress|updates)"
     r"|any update|what(?:'s| is) blocking(?: you)?|how(?:'s| is) it going|are you blocked))", re.I,
@@ -114,11 +115,15 @@ def work_facts(board, issue, source, where=None):
     return result, bound_spec
 
 
-def _code_delivery(history, conn, channel, thread, where):
+def _code_delivery(history, conn, channel, thread, where, successor):
     from src.workflow.members.delivery_cards import DeliveryCards
 
     delivery_id = where["deliveryId"]
-    row = DeliveryCards(history.path.parent).latest(channel, thread, card_id=delivery_id)
+    store = DeliveryCards(history.path.parent)
+    # An old turn may have consumed the very receipt its output superseded.
+    # This exception is for rechecking that turn, never for selecting new input.
+    row = (store.superseded_input(channel, thread, delivery_id, successor) if successor is not None else
+           store.latest(channel, thread, card_id=delivery_id))
     if not row or where.get("deliveryRevision") not in {None, row["round"]}:
         raise ValueError("交付已更新或不可见，请重新选择当前版本")
     message = history.find(conn, channel, row["message"])
@@ -129,7 +134,7 @@ def _code_delivery(history, conn, channel, thread, where):
 
 
 def resolved_context(root, history, conn, channel, thread, *, work=None, bound_spec=None, where=None, full_spec=True,
-                     legacy_handoff=False, exclude_decision_task_id=None, require_spec=True):
+                     legacy_handoff=False, exclude_decision_task_id=None, require_spec=True, successor=None):
     """Collect facts after the caller checks access and resolves the canonical target."""
     where = where or {}
     facts = shared_background(root, include_versions=True)
@@ -150,7 +155,7 @@ def resolved_context(root, history, conn, channel, thread, *, work=None, bound_s
         facts["work"] = work
         target["issueId"] = work["id"]
     if where.get("deliveryId"):
-        facts["codeDelivery"] = _code_delivery(history, conn, channel, thread, where)
+        facts["codeDelivery"] = _code_delivery(history, conn, channel, thread, where, successor)
 
     def stamp(fields):
         return sha256(json.dumps([target, fields, missing], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -167,7 +172,7 @@ def resolved_context(root, history, conn, channel, thread, *, work=None, bound_s
 
 
 def read_context(root, actor, where, *, full_spec=True, state=None, legacy_handoff=False,
-                 exclude_decision_task_id=None):
+                 exclude_decision_task_id=None, successor=None):
     """Read the verified channel target and facts under the initiating person's current access."""
     from src.workflow.board.store import Board
     from src.workflow.members.channels import TeamChannels
@@ -201,7 +206,7 @@ def read_context(root, actor, where, *, full_spec=True, state=None, legacy_hando
             work, bound_spec = work_facts(board, issue, source, where)
         return resolved_context(root, service.history, conn, channel, thread, work=work, bound_spec=bound_spec, where=where,
                                 full_spec=full_spec, legacy_handoff=legacy_handoff,
-                                exclude_decision_task_id=exclude_decision_task_id)
+                                exclude_decision_task_id=exclude_decision_task_id, successor=successor)
 
 
 def channel_context(root, where, *, full_spec=True):
