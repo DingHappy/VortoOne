@@ -219,6 +219,14 @@ async def test_owner_development_request_is_visible_during_execution_and_reuses_
         [live] = (await owner.get(f"{team.channel}/active-runs")).json()["runs"]
         assert live["projectWork"]["issueNumber"] == issue["number"]
         assert live["projectWork"]["phase"] in {"queued", "preparing", "working"}
+        from src.web.app_channel_board import private_work_signals
+        row = {**issue, **issue["source"]}
+        [visible] = private_work_signals(team.root, alex.actor, alex.agent, [row])
+        assert visible["phase"] in {"queued", "preparing", "working"} and "review" not in visible
+        assert "phase" not in row
+        assert private_work_signals(team.root, alex.actor, "someone-else", [row]) == [row]
+        changed = {**row, "messageId": "different-source"}
+        assert private_work_signals(team.root, alex.actor, alex.agent, [changed]) == [changed]
         pointer = intake_work(team.root, run.id, team.channel_id)
         assert pointer["issueId"] == issue["id"] and pointer["issueNumber"] == issue["number"]
         assert intake_work(team.root, run.id, "other") is None
@@ -270,6 +278,10 @@ async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_d
         [issue] = board.issues()
         run = board.message_task(issue["id"])["task_id"]
         await _until(lambda: intake_work(team.root, run, team.channel_id)["state"] == "failed", timeout=30)
+        from src.web.app_channel_board import private_work_signals
+        failed = board.issue(issue["id"])
+        [visible] = private_work_signals(team.root, alex.actor, alex.agent, [{**failed, **failed["source"]}])
+        assert visible["phase"] in {"unchanged", "failed"} and "review" not in visible
         assert board.issue(issue["id"])["status"] == "todo"
         assert board.message_task(issue["id"])["state"] == "failed"
         monkeypatch.setattr(team_engines, "run_developer", developer)

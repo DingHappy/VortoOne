@@ -70,13 +70,21 @@ def _review_hint(board, actor, issue, run):
     return None
 
 
+def _private_issue(board, work):
+    """Match the exact channel source and revision of an already authorized overview row."""
+    issue = board.read_issue(work["id"])
+    source = (issue or {}).get("source") or {}
+    if (not issue or issue["status"] != work["status"] or issue["number"] != work["number"]
+            or issue.get("updatedAt") != work.get("updatedAt") or issue.get("assignee") != work.get("assignee")
+            or source.get("channelId") != work.get("channelId") or source.get("messageId") != work.get("messageId")):
+        return None
+    return issue
+
+
 def private_work_review(board, actor, work):
     """Use the channel card's reviewer-only counts for one already visible private query."""
-    issue = board.read_issue(work["id"])
-    if (not issue or issue["status"] != "in_review" or issue["number"] != work["number"]
-            or issue.get("updatedAt") != work.get("updatedAt")
-            or issue["source"].get("channelId") != work.get("channelId")
-            or issue["source"].get("messageId") != work.get("messageId")):
+    issue = _private_issue(board, work)
+    if not issue or issue["status"] != "in_review":
         return None
     job = board.read_message_task(issue["id"])
     if not job or not job["follow_dispatch"]:
@@ -87,6 +95,45 @@ def private_work_review(board, actor, work):
     hint = _review_hint(board, actor, {**issue, "_channel_task": job}, run)
     if hint:
         return {**hint, "revision": run["revision"]}
+
+
+def _private_phase(board, row):
+    from src.web.app_channel_tasks import project_progress
+
+    issue = _private_issue(board, row)
+    job = board.read_message_task(row["id"]) if issue else None
+    if not job or not job["follow_dispatch"] or not (job["task_id"] or "").startswith("task-channel-"):
+        return None
+    task = TaskLedger(board.root).load(job["task_id"], strict_io=True)
+    progress = project_progress(board.root, task, row["channelId"])
+    if progress and progress["issueNumber"] == row["number"] and board.read_message_task(row["id"]) == job:
+        return progress["phase"]
+    return None
+
+
+def private_work_signals(root, actor, agent_id, works):
+    """Bound the extra reads on the polling path. Keep hints out of session bindings and saved questions."""
+    import sqlite3
+
+    board = Board(root)
+    limits = {"review": 5, "phase": 5}
+    hints = {}
+    for row in sorted(works, key=lambda item: item.get("updatedAt") or "", reverse=True):
+        if row.get("assignee") != {"type": "agent", "id": agent_id} or not row.get("messageId"):
+            continue
+        if row["status"] not in {"in_review", "in_progress", "todo", "failed", "paused"}:
+            continue
+        kind = "review" if row["status"] == "in_review" else "phase"
+        if not limits[kind]:
+            continue
+        limits[kind] -= 1
+        try:
+            value = private_work_review(board, actor, row) if kind == "review" else _private_phase(board, row)
+        except (Missing, OSError, ValueError, sqlite3.Error):
+            continue
+        if value:
+            hints[row["id"]] = {kind: value}
+    return [{**row, **hints.get(row["id"], {})} for row in works]
 
 
 def status_items(root, service, actor, channel_id, agent_id, message, number):

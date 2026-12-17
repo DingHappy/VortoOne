@@ -94,3 +94,12 @@ test("the navigation key can prepare one mention only, scoped to the owner and t
   assert.equal(reviewReplyText({ ...composer, attachments: 1 }, agent, 2000), null);
   assert.equal(reviewReplyText({ ...composer, quoting: true }, agent, 2000), null);
 });
+
+test("a changed review, stale version or blocked execution cannot start a continuation", () => {
+  for (const reviewHint of ["updating", "changed"] as const) {
+    assert.equal(channelWork({ ...work, review: { revision: 2, reviewHint } }, agent), false);
+  }
+  assert.equal(sameChannelWork({ ...work, review: { revision: 1, reviewHint: "yours" } }, issue, agent), false);
+  assert.equal(sameChannelWork({ ...work, review: { revision: 2, reviewHint: "yours" } }, issue, agent), true);
+  assert.equal(channelWork({ ...work, phase: "quota", status: "in_progress" }, agent), false);
+});

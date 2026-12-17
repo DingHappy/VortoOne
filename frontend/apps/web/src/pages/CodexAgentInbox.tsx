@@ -1,5 +1,6 @@
 import { type Agent, type CodexAgentOverview, type CodexOverviewWork, keys, newClientId } from "@vortoone/client";
-import { codexFocus, type CodexFocusGroup, type CodexFocusRow } from "@vortoone/client/lib/codex-focus";
+import { reviewCount } from "@vortoone/client/lib/channel-work-rows";
+import { codexFocus, focusTitle, needsAttention, topicRoots, type CodexFocusGroup, type CodexFocusRow } from "@vortoone/client/lib/codex-focus";
 import { DEFAULT_CODEX_SESSION } from "@vortoone/client/lib/personal-codex-sessions";
 import { errorText } from "@vortoone/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@vortoone/ui";
@@ -53,6 +54,18 @@ function FocusList({ data, handle, develop, onStart }: {
   const { org } = useOrg();
   const { t } = useTranslation();
   const { groups, unlinked } = codexFocus(data);
+  const rootOf = topicRoots(data.works);
+  const otherSessions = unlinked.filter(s => !develop || s.id !== DEFAULT_CODEX_SESSION || s.managed);
+  const assigned = (work: CodexOverviewWork) => work.assignee?.type === "agent" && work.assignee.id === data.agent.id;
+
+  function statusLine(work: CodexOverviewWork) {
+    if (work.phase) return t(`projectProgress.${work.phase}`);
+    const review = work.review;
+    if (work.status !== "in_review" || !review?.reviewHint) return null;
+    const count = reviewCount(review);
+    return count ? t("projectProgress.checkRequirements", { version: review.revision, count })
+      : t(`projectProgress.${review.reviewHint}`, { version: review.revision });
+  }
   const sessionLink = (session: InboxSession) =>
     <SessionLink key={session.id} session={session} agentId={data.agent.id} develop={develop} />;
 
@@ -62,11 +75,20 @@ function FocusList({ data, handle, develop, onStart }: {
     const follow = develop && sessions.length === 0 && channelWork(work, data.agent.id);
     const waiting = sessions.filter(s => s.runtimeStatus === "waiting");
     const other = sessions.filter(s => s.runtimeStatus !== "waiting");
+    const phase = statusLine(work);
+    const root = rootOf(work);
+    const blocked = assigned(work) && needsAttention(work);
+    const topicId = work.threadId || work.messageId;
     const title = <>
       {work.number && <span className="codex-focus__number">#{work.number}</span>}
-      <span className="codex-focus__title">{work.title}</span>
+      <span className="codex-focus__title" title={work.title}>
+        <span className="codex-focus__subject">{focusTitle(work.title)}</span>
+        {phase && <span className="codex-focus__signal">{phase}</span>}
+        {root && <span className="codex-focus__topic">{t("codexFocus.sameTopic", { number: root.number })} {focusTitle(root.title)}</span>}
+      </span>
       <span className="codex-focus__action">
-        {work.status === "in_review" ? t("codexFocus.review") : t(`channelBoard.status.${work.status}`, { defaultValue: work.status })}
+        {work.status === "in_review" ? t("codexFocus.review") : phase ? t("channelBoard.openTask")
+          : t(`channelBoard.status.${work.status}`, { defaultValue: work.status })}
         {work.number && <Icon name="chevronRight" size={14} />}
       </span>
     </>;
@@ -75,6 +97,10 @@ function FocusList({ data, handle, develop, onStart }: {
         {work.number ? <Link className="codex-focus__link" to="/org/$orgId/issues/$number"
           params={{ orgId: org.id, number: String(work.number) }}>{title}</Link> :
           <div className="codex-focus__link">{title}</div>}
+        {blocked && !sessions.length && topicId && <Link className="ac-btn ac-btn--sm" to="/org/$orgId/threads/$threadId"
+          params={{ orgId: org.id, threadId: topicId }} aria-label={`${t("channelBoard.openThread")} #${work.number}`}>
+          {t("channelBoard.openThread")}
+        </Link>}
         {follow && <ContinueChannelWork work={work} agentId={data.agent.id} />}
         {waiting.map(sessionLink)}
         {other.length === 1 && sessionLink(other[0]!)}
@@ -82,7 +108,7 @@ function FocusList({ data, handle, develop, onStart }: {
           <summary><Icon name="chevronRight" size={14} />{t("codexFocus.related")} · {other.length}</summary>
           {other.map(sessionLink)}
         </details>}
-        {onStart && !follow && !sessions.length && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
+        {onStart && !follow && !blocked && !work.review && !sessions.length && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
           aria-label={t("codexFocus.start", { work: work.title })} title={t("codexFocus.start", { work: work.title })}
           onClick={() => onStart(work)} />}
       </li>
@@ -98,12 +124,13 @@ function FocusList({ data, handle, develop, onStart }: {
       <summary>{heading}<Icon name="chevronRight" size={16} /></summary>
       <ul>{rows.map(renderRow)}</ul>
     </details>;
-    const limit = kind === "recent" ? RECENT_LIMIT : rows.length;
+    const limit = kind === "active" ? 3 : RECENT_LIMIT;
     return <section className="codex-focus__group" data-group={kind}>
       <h2>{heading}</h2>
       <ul>{rows.slice(0, limit).map(renderRow)}</ul>
       {rows.length > limit && <details>
-        <summary><Icon name="chevronRight" size={14} />{t("codexFocus.older")} · {rows.length - limit}</summary>
+        <summary><Icon name="chevronRight" size={14} />{kind === "recent" ? t("codexFocus.older")
+          : t("projectProgress.more", { total: rows.length })}</summary>
         <ul>{rows.slice(limit).map(renderRow)}</ul>
       </details>}
     </section>;
@@ -111,16 +138,16 @@ function FocusList({ data, handle, develop, onStart }: {
   return <>
     {!groups.attention.length && !groups.active.length && !groups.recent.length &&
       <p className="codex-focus__empty">{t("codexFocus.empty", { agent: handle })}</p>}
-    {group("attention")}
     {group("active")}
+    {group("attention")}
     {group("recent")}
-    {unlinked.length > 0 && <section className="codex-focus__group">
+    {otherSessions.length > 0 && <section className="codex-focus__group">
       <h2><Icon name="message" size={18} />{t("codexFocus.unlinked")}
-        <span className="codex-focus__count">{unlinked.length}</span></h2>
-      <ul>{unlinked.slice(0, RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
-      {unlinked.length > RECENT_LIMIT && <details>
-        <summary><Icon name="chevronRight" size={14} />{t("codexFocus.moreSessions")} · {unlinked.length - RECENT_LIMIT}</summary>
-        <ul>{unlinked.slice(RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
+        <span className="codex-focus__count">{otherSessions.length}</span></h2>
+      <ul>{otherSessions.slice(0, RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
+      {otherSessions.length > RECENT_LIMIT && <details>
+        <summary><Icon name="chevronRight" size={14} />{t("codexFocus.moreSessions")} · {otherSessions.length - RECENT_LIMIT}</summary>
+        <ul>{otherSessions.slice(RECENT_LIMIT).map(session => <li key={session.id}>{sessionLink(session)}</li>)}</ul>
       </details>}
     </section>}
     {group("available")}
@@ -137,7 +164,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
   const [draft, setDraft, editor] = useComposerDraft(me.user.id, `codex-inbox:${org.id}:${agent.id}`);
   const [choosing, setChoosing] = useState(false);
   const [opened, setOpened] = useState<CodexOverviewWork | null>();
-  const log = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDetailsElement>(null);
   const lastQuestion = useRef<{ q: string; clientId: string } | undefined>(undefined);
   const overviewKey = ["org", org.id, "codex-overview", me.user.id, agent.id] as const;
   const overview = useQuery({
@@ -161,7 +188,11 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
         conversation: answer.conversation ?? [...old?.conversation ?? [], legacyAnswer],
       }));
       lastQuestion.current = undefined;
-      requestAnimationFrame(() => log.current?.lastElementChild?.scrollIntoView({ block: "nearest" }));
+      requestAnimationFrame(() => {
+        if (!log.current) return;
+        log.current.open = true;
+        log.current.lastElementChild?.lastElementChild?.scrollIntoView({ block: "nearest" });
+      });
       setDraft((value) => value.trim() === question ? "" : value);
     },
   });
@@ -231,18 +262,21 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
               onStart={canStart ? work => { start.reset(); setOpened(work); } : undefined} />
           </div>
         </>}
-        {conversation.length > 0 && <div ref={log} className="codex-overview__questions" role="log">
-          {conversation.map(({ id: itemId, question, answer }) => <div key={itemId} className="codex-control__entry">
-            <strong>{question}</strong><p>{answer}</p>
-          </div>)}
-        </div>}
+        {conversation.length > 0 && <details ref={log} className="codex-focus__history">
+          <summary>{t("codexFocus.history")} · {conversation.length}</summary>
+          <div className="codex-overview__questions" role="log">
+            {conversation.map(({ id: itemId, question, answer }) => <div key={itemId} className="codex-control__entry">
+              <strong>{question}</strong><p>{answer}</p>
+            </div>)}
+          </div>
+        </details>}
       </section>
       <form className="codex-control__footer" onSubmit={(event) => {
         event.preventDefault();
         if (draft.trim() && overview.isSuccess && !response.isPending) response.mutate(draft.trim());
       }}>
         <div className="codex-control__compose">
-          <label htmlFor={id}>{t(hasChannelWork ? "codexFocus.compose" : "personalCodex.overview.compose", { agent: agent.name })}</label>
+          <label htmlFor={id}>{t("personalCodex.overview.compose", { agent: agent.name })}</label>
           {hasChannelWork && <span className="small muted">{t("personalCodex.workspace.progress")}</span>}
           <textarea id={id} rows={2} placeholder={t("codexFocus.example")} maxLength={2000} value={draft} onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -252,9 +286,9 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
             }} />
           {response.isError && <span role="alert">{errorText(t, response.error)}</span>}
           <div className="codex-focus__commands">
-            <Button type="submit" variant={hasChannelWork ? "default" : "primary"} size="sm" loading={response.isPending}
+            <Button type="submit" variant="primary" size="sm" loading={response.isPending}
               disabled={!draft.trim() || !overview.isSuccess}>{t("personalCodex.overview.ask")}</Button>
-            {hasChannelWork && <Button type="button" variant="primary" size="sm" disabled={response.isPending}
+            {hasChannelWork && <Button type="button" variant="default" size="sm" disabled={response.isPending}
               onClick={() => setChoosing(true)}>{t("codexFocus.choose")}</Button>}
           </div>
         </div>
@@ -265,7 +299,9 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           {draft.trim() && <p className="codex-focus__draft">{draft}</p>}
           <div className="codex-overview__cards">
             {choices.map(work => <div key={work.id} className="codex-overview__row">
-              <span className="codex-focus__title">#{work.number} {work.title}</span>
+              <span className="codex-focus__title" title={work.title}>#{work.number} {focusTitle(work.title)}
+                {work.review && <span className="codex-focus__signal">{t("projectProgress.review", { version: work.review.revision })}</span>}
+              </span>
               <ContinueChannelWork work={work} agentId={agent.id} instruction={draft.trim()}
                 onPrepared={() => editor.confirmSend(editor.value)} />
             </div>)}

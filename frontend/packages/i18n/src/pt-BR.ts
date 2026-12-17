@@ -8,6 +8,8 @@ import type { LocaleStrings } from "./plurals";
  */
 export const ptBR = {
   codexFocus: {
+    sameTopic: "Na mesma conversa de #{{number}}",
+    history: "Histórico de progresso",
     direct: "Mencione só o agente original e descreva a alteração. Remova o vínculo para enviar uma resposta comum.",
     detach: "Remover vínculo",
     compose: "Trabalhar com {{agent}}",

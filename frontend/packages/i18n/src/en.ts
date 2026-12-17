@@ -8,6 +8,8 @@ import type { Widen } from "./widen";
  */
 export const en = {
   codexFocus: {
+    sameTopic: "Same thread as #{{number}}",
+    history: "Progress history",
     direct: "Keep only the original agent and add your instructions. Remove the work link to send a regular reply.",
     detach: "Remove work link",
     compose: "Work with {{agent}}",

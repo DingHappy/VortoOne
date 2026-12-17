@@ -109,6 +109,12 @@ async def test_channel_delivery_is_visible_in_inbox_without_a_private_session(te
         work = await _until(lambda: app_channel_tasks.delivery_work(team.root, card))
         before = {task.id for task in _tasks(team)}
         number = f"#{work['issueNumber']}"
+        snapshot = (await local.get(route)).json()
+        [pending] = [row for row in snapshot["works"] if row["id"] == work["issueId"]]
+        assert pending["review"]["reviewHint"] == "yours" and pending["review"]["revision"] == 1
+        assert pending["review"].get("unlocatedRequirements", 0) + pending["review"].get("reviewConcerns", 0) == 1
+        assert set(pending["review"]) <= {"reviewHint", "revision", "unlocatedRequirements", "reviewConcerns"}
+        assert "phase" not in pending and not snapshot["conversation"]
         initial = await local.post(route, json={"q": "进度如何？"})
         assert initial.status_code == 200, initial.text
         assert number in initial.json()["answer"] and "等待复核" in initial.json()["answer"]
@@ -158,3 +164,23 @@ async def test_unquoted_continuation_refuses_a_second_delivery_head(team, alex):
         assert dispatch["canContinue"] is False and dispatch["canAccept"] is True
         assert dispatch["continuationMessageId"] == dispatch["requirementReview"]["deliveryMessageId"]
         assert dispatch["continuationMessageId"] != "another-message"
+
+
+def test_private_signals_bound_polling_and_isolate_unavailable_hints(tmp_path, monkeypatch):
+    from src.web import app_channel_board
+
+    checked = []
+
+    def review(board, actor, row):
+        checked.append(row["number"])
+        if row["number"] == 7:
+            raise OSError("unavailable card")
+        return {"reviewHint": "yours", "revision": 1}
+
+    monkeypatch.setattr(app_channel_board, "private_work_review", review)
+    works = [{**_work(n, "in_review"), "messageId": "m"} for n in range(1, 8)]
+    works.append({**_work(8, "in_review", who="other"), "messageId": "m"})
+    rows = app_channel_board.private_work_signals(str(tmp_path), object(), "alex", works)
+    assert checked == [7, 6, 5, 4, 3]
+    assert [item["number"] for item in rows if "review" in item] == [3, 4, 5, 6]
+    assert len(rows) == 8 and all("review" not in item for item in works)

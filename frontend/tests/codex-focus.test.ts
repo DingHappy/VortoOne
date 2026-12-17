@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CodexAgentOverview, CodexOverviewWork } from "../packages/client/src/api/types";
-import { codexFocus } from "../packages/client/src/lib/codex-focus";
+import { codexFocus, focusTitle, topicRoots } from "../packages/client/src/lib/codex-focus";
 
 const agent = { id: "id-alex", name: "Alex" };
 const work = (id: string, status = "in_review"): CodexOverviewWork => ({
@@ -51,4 +51,62 @@ test("sorts active and finished work independently, and never guesses ownership 
   assert.deepEqual(groups.recent, [{ work: closed, sessions: [] }]);
   assert.deepEqual(groups.active, [{ work: current, sessions: [] }]);
   assert.deepEqual(groups.available, [{ work: unknown, sessions: [] }]);
+});
+
+test("keeps a short focus title unchanged", () => {
+  assert.equal(focusTitle("工作概览"), "工作概览");
+});
+
+test("shows only the first sentence of a Chinese instruction", () => {
+  assert.equal(
+    focusTitle("补齐模型切换测试。请在 frontend/tests/example.test.ts 修改用例"),
+    "补齐模型切换测试",
+  );
+});
+
+test("keeps periods in a filename when shortening an English instruction", () => {
+  assert.equal(focusTitle("Fix api.test.ts regressions. Add more cases"), "Fix api.test.ts regressions");
+});
+
+test("shows only the first line of a multiline focus title", () => {
+  assert.equal(focusTitle("补齐模型切换测试\n添加回归用例\n核对用例覆盖范围"), "补齐模型切换测试");
+});
+
+test("truncates an 80-character Chinese title to 55 characters and an ellipsis", () => {
+  assert.equal(focusTitle("长".repeat(80)), `${"长".repeat(55)}…`);
+});
+
+test("titles retain nonempty labels and never split astral characters", () => {
+  assert.equal(focusTitle("  。第二条"), "。第二条");
+  assert.equal(focusTitle("🌱".repeat(58)), `${"🌱".repeat(55)}…`);
+});
+
+test("failed and blocked project work stays visible even when the board folds its status", () => {
+  const failed = { ...work("5", "todo"), phase: "unchanged" as const };
+  const paused = { ...work("6", "in_progress"), phase: "quota" as const };
+  const other = { ...failed, id: "7", assignee: { type: "agent" as const, id: "other" } };
+  const queued = { ...work("8", "todo"), phase: "queued" as const };
+  const { groups } = codexFocus({ agent, works: [failed, paused, other, queued], sessions: [] });
+  assert.deepEqual(groups.attention, [failed, paused].map(work => ({ work, sessions: [] })));
+  assert.deepEqual(groups.active, [{ work: queued, sessions: [] }]);
+  assert.deepEqual(groups.available, [{ work: other, sessions: [] }]);
+});
+
+test("a vague follow-up can show its exact visible topic root without merging two tasks", () => {
+  const root = { ...work("4"), messageId: "root" };
+  const reply = { ...work("5"), messageId: "reply", threadId: "root" };
+  const roots = topicRoots([root, reply]);
+  assert.equal(roots(reply), root);
+  assert.equal(roots(root), undefined);
+  assert.equal(roots({ ...reply, channelId: "elsewhere" }), undefined);
+  assert.equal(topicRoots([reply])(reply), undefined);
+  assert.equal(topicRoots([root, { ...root, id: "other" }])(reply), undefined);
+  assert.equal(codexFocus({ agent, works: [root, reply], sessions: [] }).groups.attention.length, 2);
+});
+
+test("a blocked execution comes before newer ordinary deliveries", () => {
+  const review = { ...work("1"), updatedAt: "2026-12-13T00:00:00Z" };
+  const blocked = { ...work("2", "in_progress"), phase: "waiting" as const };
+  const { groups } = codexFocus({ agent, works: [review, blocked], sessions: [] });
+  assert.deepEqual(groups.attention, [blocked, review].map(work => ({ work, sessions: [] })));
 });

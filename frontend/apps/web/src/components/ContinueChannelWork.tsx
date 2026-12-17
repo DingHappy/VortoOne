@@ -49,6 +49,7 @@ export function ContinueChannelWork({ work, agentId, disabled, instruction, onPr
     },
   });
   return <Button type="button" size="sm" disabled={disabled} loading={follow.isPending}
+    aria-label={`${t(work.status === "in_review" ? "codexFocus.continue" : "codexFocus.add")} #${work.number}`}
     title={t("codexFocus.return", { number: work.number })} onClick={() => follow.mutate()}>
     {t(work.status === "in_review" ? "codexFocus.continue" : "codexFocus.add")}
   </Button>;

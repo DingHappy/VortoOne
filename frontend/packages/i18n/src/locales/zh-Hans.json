@@ -1,5 +1,7 @@
 {
   "codexFocus": {
+    "sameTopic": "同话题 · #{{number}}",
+    "history": "历史进度问答",
     "direct": "请只提及原智能体并写明修改要求。要发普通消息，请先取消关联。",
     "detach": "取消关联",
     "compose": "与 {{agent}} 协作",
