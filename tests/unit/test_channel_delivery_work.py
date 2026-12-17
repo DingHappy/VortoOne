@@ -289,7 +289,7 @@ async def test_consultations_stay_in_chat_and_failed_work_can_continue_without_d
         [answer] = _agent_replies(team, team.owner, first["id"])
         assert stop["kind"] == "work_blocked" and stop["waiting"] and not stop["allowedActions"]
         assert stop["source"] == {"channelId": team.channel_id, "threadId": first["id"], "messageId": answer["id"],
-                                  "issueId": issue["id"], "issueNumber": issue["number"]}
+                                  "issueId": issue["id"], "issueNumber": issue["number"], "allowResume": True}
         assert "没有文件改动" in stop["latest"]["text"] and "无法定位" not in str(stop)
         assert app_work_inbox.items(team.root, alex.actor) == [stop]
         monkeypatch.setattr(team_engines, "run_developer", developer)

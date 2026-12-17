@@ -298,6 +298,10 @@ def blocked_work(board, actor, *, issue_id=None):
             source = {"issueId": issue["id"], "issueNumber": issue["number"], "channelId": channel,
                       "threadId": thread, "messageId": anchor["id"]}
             reason = run_progress(task).get("blocker") or "failed"
+            if (reply and not where.get("specId") and not where.get("continuationOf")
+                    and reason in {"no_changes", "failed", "interrupted", "timeout", "login", "model", "busy", "unavailable"}
+                    and not board.additions_pending(issue["id"])):
+                source["allowResume"] = True
         except (HomeIdentityError, LookupError, OSError, ValueError, sqlite3.Error):
             continue
         yield issue, task, source, reason
@@ -320,7 +324,7 @@ def check_stop(service, task, delivery_id, required):
     return {"channelId": card["channel"], "threadId": card["thread"], "messageId": card["message"], "blocker": reason}
 
 
-def waiting_reviews(root, actor):
+def waiting_reviews(root, actor, *, issue_id=None):
     """Eligible review actions against the current source and submission revision."""
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.board.channel_tasks import (message_channel, peer_for, peer_in_progress, require_review_basis,
@@ -337,6 +341,8 @@ def waiting_reviews(root, actor):
     except (BoardError, sqlite3.Error) as error:
         raise Damaged("频道工作提交记录不可用") from error
     for issue, job in candidates:
+        if issue_id is not None and issue["id"] != issue_id:
+            continue
         channel = message_channel(issue)
         if not channel:
             continue
@@ -375,7 +381,13 @@ def waiting_reviews(root, actor):
             # Only the inbox projection uses the Board revision. Do not alter the stored task.
             from dataclasses import replace
             if stop := check_stop(service, task, channel_delivery, required):
+                from src.workflow.board.channel_deliveries import can_continue_delivery
+                from src.workflow.board.channel_tasks import task_origin
+
                 source = stop
+                if (not task_origin(task).get("specId") and not peer_in_progress(peer)
+                        and can_continue_delivery(root, actor, issue, task, service, message_id=stop["messageId"])):
+                    source["allowResume"] = True
                 actions = []  # The original delivery still owns all review decisions.
             task = replace(task, collaboration={**task.collaboration, "round": revision})
         elif is_managed_delivery(task):

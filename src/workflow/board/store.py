@@ -777,6 +777,33 @@ class Board:
                          "prior_task_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
                          (execution_id, channel, thread, project, issue["id"], _work_scope(issue), previous))
 
+    @contextmanager
+    def resume_intake(self, execution_id, *, issue, actor_id, thread, project, job, block):
+        """Claim exactly the authorized stop. Failed admission rolls back the claim and the original review."""
+        from src.workflow.board.channel_tasks import _work_scope
+
+        issue_id = issue["id"]
+        with self._db(write=True) as conn:
+            current = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+            marker = conn.execute("SELECT execution_id, round FROM channel_intake_blocks WHERE issue_id = ?",
+                                  (issue_id,)).fetchone()
+            pending = conn.execute("SELECT 1 FROM channel_additions WHERE issue_id = ? AND withdrawn = 0 "
+                                   "AND applied_revision IS NULL LIMIT 1", (issue_id,)).fetchone()
+            review = issue["status"] == "in_review"
+            if (not current or dict(current) != job or not job["follow_dispatch"] or job["review_actor_id"] != actor_id
+                    or self._issue(conn, issue_id) != issue or (tuple(marker) if marker else None) != block or pending
+                    or job["state"] != ("in_review" if review else "failed")
+                    or (not review and (issue["status"] != "todo" or not block or block[0] != job["task_id"]))):
+                raise WorkChanged("原工作已变化，请查看最新进展")
+            conn.execute("INSERT INTO channel_intakes(execution_id, channel_id, thread_id, project, issue_id, scope, "
+                         "prior_task_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (execution_id, issue["channelId"], thread, project, issue_id, _work_scope(issue),
+                          job["task_id"] if review else None))
+            conn.execute("UPDATE channel_message_tasks SET task_id = ?, state = 'in_progress' WHERE issue_id = ?",
+                         (execution_id, issue_id))
+            self._intake_stage(conn, issue_id, "in_progress")
+            yield
+
     def _intake_stage(self, conn, issue_id, stage):
         # A new attempt supersedes any unresolved failure, including a reserved batch of additions.
         if stage == "in_progress":

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import logging
 import re
 from typing import Any, Dict, List
@@ -293,7 +294,7 @@ def check_can_call(root: str, service, actor, channel_id: str, staff: str, *, lo
 
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
            *, replayed: bool = False, bindings: Dict[str, Any] | None = None,
-           continuation: dict | None = None, codex_override: dict[str, str] | None = None) -> None:
+           continuation: dict | None = None, recovery: dict | None = None, codex_override: dict[str, str] | None = None) -> None:
     from src.gateway.audit import append_audit
     from src.workflow.staff.service import assign_channel_mention
     agent = check_can_call(root, service, actor, channel_id, staff)
@@ -313,13 +314,18 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     if (not is_handoff(message) and message.get("author") == {"type": "person", "id": actor.id}
             and staff in mention_handles(message["body"])):
         expected = expectation(message["body"])
-        if (not (continuation or spec or bindings or codex_override or agent.get("writesCode")
+        if (not (recovery or continuation or spec or bindings or codex_override or agent.get("writesCode")
                  or agent.get("localSubscription")) and agent.get("joinable")):
             from src.web import app_channel_reports
 
             if app_channel_reports.receive(root, service, actor, message, staff, agent["id"], replayed=replayed):
                 return
-        if continuation:
+        if recovery:
+            if spec or not agent.get("writesCode") or recovery["agent"] != agent["id"] or expected != "result":
+                raise ValueError("原工作范围已变化")
+            if recovery["delivery"]:
+                source["deliveryId"] = recovery["delivery"]
+        elif continuation:
             if spec or continuation["agent"] != agent["id"]:
                 raise ValueError("补充要求涉及的成员或规格已变化")
             source.update(continuationOf=continuation["task"], deliveryId=continuation["id"],
@@ -339,11 +345,14 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
                 return
     if continuation and not source.get("continuationOf"):
         raise ValueError("补充要求的原消息无法核对")
-    prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"],
+    if recovery and (not expected or is_handoff(message)):
+        raise ValueError("请本人在原话题补充要求")
+    request = {**message, "body": recovery["body"]} if recovery else message
+    prompt = _prompt(root, service, actor, channel_id, request, thread, agent_id=agent["id"],
                      approved_page=spec["page"] if spec else None, expected=expected,
                      developer=staff if agent.get("writesCode") else "",
-                     batch_quotes=continuation["quotes"] if continuation else None)
-    if not continuation and (reply_to := (message.get("meta") or {}).get("replyTo")):
+                     batch_quotes=(recovery or continuation or {}).get("quotes"))
+    if not (continuation or recovery) and (reply_to := (message.get("meta") or {}).get("replyTo")):
         from src.web import app_deliveries
         delivery_id = app_deliveries._store(root).for_message(channel_id, thread, reply_to)
         if delivery_id:
@@ -367,9 +376,14 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     assigned = assign_channel_mention(
         root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
         initiator=actor.id if actor.is_member else None, requester=actor.id, channel=source, replayed=replayed,
+        **({"resume_claim": recovery["claim"]} if recovery else {}),
         audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}),
         **({"channel_expectation": expected} if expected else {}),
         **({"codex_override": {key: codex_override[key] for key in ("model", "effort")}} if codex_override else {}))
+    if recovery:
+        from src.workflow.members import inbox_events
+        inbox_events.notify_member(root, actor.id)
+        return
     # An open-ended reply to a specific delivery may produce an edit or
     # only an answer. Reserve the Work without changing execution permissions.
     track = expected == "result" or (expected == "open" and source.get("deliveryId"))
@@ -538,8 +552,12 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
     from src.workflow.members.registry import Damaged, Missing, Refused
     if handles is None:
         handles = mentioned(root, service, actor, channel_id, message.get("body") or "")
+    from src.workflow.members.channel_request import resume_request
+    command = resume_request(message.get("body") or "")
     thread = message["threadId"] or message["id"]
     for staff in handles:
+        if command and staff != command[1]:
+            continue
         if staff == MAIN_CHANNEL_AGENT:
             from src.web import app_main_channel_agent
             if staff in mentioned(root, service, actor, channel_id, message.get("body") or ""):
@@ -556,6 +574,21 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
                 if any(service.history.has_client_message(channel_id, author, f"{kind}:{message['id']}:{staff}")
                        for kind in ("refused", "work-status")):
                     continue
+            if command:
+                from src.web import app_channel_resume
+                from src.workflow.staff.service import channel_mention_task_id
+
+                if TaskLedger(root).has_record(channel_mention_task_id(channel_id, message["id"], staff)):
+                    continue
+                if replayed or is_handoff(message) or mention_handles(message["body"]) != [staff]:
+                    raise ValueError("请从原工作提醒中只向原智能体发送补充")
+                try:
+                    recovery = app_channel_resume.resolve(root, service, actor, channel_id, message, staff, command)
+                    _start(root, service, actor, channel_id, message, thread, staff,
+                           recovery=recovery, codex_override=codex_override)
+                except (LookupError, sqlite3.Error) as error:
+                    raise ValueError(app_channel_resume.STALE) from error
+                continue
             if _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
                 continue
             _start(root, service, actor, channel_id, message, thread, staff, replayed=replayed,

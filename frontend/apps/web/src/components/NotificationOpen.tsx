@@ -1,5 +1,5 @@
 import type { AiStatus, AppNotification, Dashboard, Me } from "@vortoone/client";
-import { ApiError, cacheNotification, dropNotification, keys, useApi } from "@vortoone/client";
+import { ApiError, cacheNotification, dropNotification, keys, newClientId, useApi } from "@vortoone/client";
 import {
   homeTarget,
   isWorkWaitingKind,
@@ -8,6 +8,8 @@ import {
   opensOnComputer,
   openTarget,
 } from "@vortoone/client/lib/notifications";
+import { blockedReplyTarget } from "@vortoone/client/lib/blocked-reply";
+import { prepareWorkReply } from "@/lib/codex-continuation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useRef } from "react";
@@ -80,10 +82,22 @@ export function useNotificationOpener() {
   const { t } = useTranslation();
   return useCallback(
     (n: AppNotification, orgId: string, options: { ai?: AiStatus; replace?: boolean; checked?: boolean } = {}): Opened => {
+      const openBlocked = (current: AppNotification) => {
+        const userId = qc.getQueryData<Me | null>(keys.me)?.user.id;
+        const target = blockedReplyTarget(orgId, current);
+        if (!target || !userId) return false;
+        const key = newClientId();
+        prepareWorkReply(key, { userId, target });
+        void navigate({ to: "/org/$orgId/threads/$threadId", params: { orgId, threadId: target.threadId },
+          search: { m: target.messageId, reply: true }, state: { codexWorkReply: key }, replace: options.replace });
+        return true;
+      };
+      if (options.checked && openBlocked(n)) return "page";
       if (isWorkWaitingKind(n.kind) && !options.checked) {
         const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
         void api.notifications.read(orgId, n.id, true).then((current) => {
           if (viewer !== qc.getQueryData<Me | null>(keys.me)?.user.id) return;
+          if (openBlocked(current)) return;
           const target = openTarget(current);
           if (target) goToTarget(navigate, orgId, target, options.replace ?? false);
         }).catch((error: unknown) => {

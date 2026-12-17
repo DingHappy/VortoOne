@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { CodexOverviewWork, Issue } from "../packages/client/src/api/types";
-import { channelWork, checkedWorkReply, currentChannelWork, followUpChoices, instructionText, prepareWorkReply, sameChannelWork, sameExecution, takeWorkReply } from "../apps/web/src/lib/codex-continuation";
+import type { AppNotification, CodexOverviewWork, Issue } from "../packages/client/src/api/types";
+import { channelWork, checkedBlockedReply, checkedWorkReply, currentChannelWork, followUpChoices, instructionText, prepareWorkReply, sameChannelWork, sameExecution, takeWorkReply } from "../apps/web/src/lib/codex-continuation";
 import { readDraftBook, withDraft } from "../packages/client/src/lib/composer-drafts";
 import { reviewReplyText } from "../apps/web/src/components/specs/delivery-review";
 
@@ -102,4 +102,26 @@ test("a changed review, stale version or blocked execution cannot start a contin
   assert.equal(sameChannelWork({ ...work, review: { revision: 1, reviewHint: "yours" } }, issue, agent), false);
   assert.equal(sameChannelWork({ ...work, review: { revision: 2, reviewHint: "yours" } }, issue, agent), true);
   assert.equal(channelWork({ ...work, phase: "quota", status: "in_progress" }, agent), false);
+});
+
+test("only the current stop in the selected thread can receive a restored supplement", () => {
+  const ref = { orgId: "workspace", issueId: "w", number: 4, channelId: "c", threadId: "m",
+    messageId: "stopped", status: "blocked", agentId: "alex", noticeId: "notice" };
+  const notice: AppNotification = {
+    kind: "work_blocked", id: "notice", count: 1, waiting: true, actors: [{ type: "agent", id: "alex" }],
+    source: { channelId: "c", threadId: "m", messageId: "stopped", issueId: "w", issueNumber: 4, allowResume: true },
+    latest: {}, readAt: null, doneAt: null, createdAt: "", updatedAt: "", snoozedUntil: null,
+  };
+  const book = withDraft({}, "thread:m", "@alex 恢复 #4，按原范围修复", 1, undefined, undefined, undefined, ref);
+  assert.deepEqual(readDraftBook(JSON.stringify(book), 2)["thread:m"]?.workTarget, ref);
+  assert.deepEqual(checkedBlockedReply(ref, notice), { replyTo: "stopped" });
+  for (const key of ["noticeId", "issueId", "messageId", "threadId", "channelId", "agentId"]) {
+    assert.equal(checkedBlockedReply({ ...ref, [key]: "replaced" }, notice), undefined);
+  }
+  assert.equal(checkedBlockedReply({ ...ref, number: 5 }, notice), undefined);
+  assert.equal(checkedBlockedReply(ref, { ...notice, doneAt: "now" }), undefined);
+  for (const noticeId of [undefined, ""]) {
+    const draft = { ...book["thread:m"], workTarget: { ...ref, noticeId } };
+    assert.deepEqual(readDraftBook(JSON.stringify({ "thread:m": draft }), 2), {});
+  }
 });

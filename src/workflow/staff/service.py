@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import uuid
 from datetime import datetime, time, timedelta
-from contextlib import asynccontextmanager, AsyncExitStack
+from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from weakref import WeakValueDictionary
@@ -25,7 +25,7 @@ def channel_mention_task_id(channel_id, message_id, staff):
 
 
 def assign_channel_mention(root, owner, args, *, initiator, requester, channel, replayed, audit, caller_agent=None,
-                           codex_override=None, channel_expectation=None):
+                           codex_override=None, channel_expectation=None, resume_claim=None):
     """Deduplicate a channel mention and keep each specialist's channel work serial.
 
     requester：这件事最初的发起人（所有者或成员的 id）。记在任务上，重启后据此重新核对频道权限再恢复排队。
@@ -62,12 +62,17 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
             if (caller_agent or running.get('channel_mention_agent') or not running.get('channel_mention_by')
                     or not other_thread or other_thread == channel['thread']):
                 raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
-        if not audit():
-            raise OSError('审计未能保存，没有派出')
-        return get_staff_service(root).assign(
-            owner, args, initiator=initiator, channel=channel, task_id=task_id,
-            channel_mention_by=requester, channel_mention_agent=caller_agent, codex_override=codex_override,
-            channel_expectation=channel_expectation)
+        from src.workflow.board.store import Board
+        # Only reserve a blocked Work after duplicate and active-run checks. A rejected
+        # dispatch leaves the original stop (and any prior pending review) untouched.
+        claim = Board(root).resume_intake(task_id, **resume_claim) if resume_claim else nullcontext()
+        with claim:
+            if not audit():
+                raise OSError('审计未能保存，没有派出')
+            return get_staff_service(root).assign(
+                owner, args, initiator=initiator, channel=channel, task_id=task_id,
+                channel_mention_by=requester, channel_mention_agent=caller_agent, codex_override=codex_override,
+                channel_expectation=channel_expectation)
 
 
 class _ActiveBudget:

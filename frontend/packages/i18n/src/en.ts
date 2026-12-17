@@ -8,6 +8,9 @@ import type { Widen } from "./widen";
  */
 export const en = {
   codexFocus: {
+    resumePrefix: "Resume #{{number}}:",
+    resumeReady: "Send details to resume #{{number}}",
+    resumeMissing: "Keep the opening line and add details, or detach to send a regular message.",
     sameTopic: "Same thread as #{{number}}",
     history: "Progress history",
     direct: "Keep only the original agent and add your instructions. Remove the work link to send a regular reply.",
@@ -2092,7 +2095,7 @@ export const en = {
     returnToThread: "Open original thread",
     showRun: "View session and changes",
     hideRun: "Hide details",
-    nativeRun: "Local Codex thread",
+    nativeRun: "Codex thread managed by VortoOne",
     defaultModel: "Codex default model",
     defaultEffort: "model default",
     runEffort: "Reasoning effort {{effort}}",
@@ -2246,7 +2249,7 @@ export const en = {
       timeout: "Check what finished before deciding whether to continue.",
       busy: "Let the current operation finish before sending another request.",
       verification: "Review the checks and resolve any problems before accepting.",
-      no_changes: "Check the reply in the thread and confirm whether edits are still needed.",
+      no_changes: "Read the reply. To continue, open the blocker notification and add details here.",
       context: "Review the latest requirements and team context before continuing.",
       failed: "Review the request and any partial results before retrying.",
       interrupted: "Check completed work before deciding where to resume."
