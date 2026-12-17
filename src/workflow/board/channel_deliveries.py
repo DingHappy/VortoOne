@@ -62,12 +62,32 @@ def _owner_project(root, saved, actor, *, starting=False, project=None):
     return where, member["id"], role["project_binding"]["name"]
 
 
+def _delivery_execution(root, ledger, owner, card, project):
+    """Check the same project, staff and branch lineage for the UI and native session reuse."""
+    import os
+    from src.utils.ids import app_id
+
+    if card["agent"] != app_id("agent", "member", os.path.realpath(root), card["staff"]):
+        return None
+    prior = ledger.load(card["task"], strict_io=True)
+    if (not prior or prior.kind != "delegation" or prior.status != "done"
+            or prior.collaboration["round"] != card["round"]):
+        return None
+    binding = _owner_project(root, prior, owner, starting=True, project=project)
+    delivery = prior.collaboration.get("delivery") or {}
+    if (not binding or binding[1:] != (card["staff"], card["project"])
+            or binding[0].get("id") != card["channel"] or binding[0].get("thread") != card["thread"]
+            or not delivery.get("files") or delivery.get("error")
+            or any(delivery.get(key) != card[key] for key in ("branch", "head", "continues"))):
+        return None
+    return prior
+
+
 def previous_work_delivery(root, task, project, branch, head) -> dict | None:
     """Only the exact prior owner delivery of an admitted, still-running project Work."""
-    import os
     import sqlite3
     from src.agents.principal import OWNER, Principal
-    from src.utils.ids import app_id, workspace_owner_id
+    from src.utils.ids import workspace_owner_id
     from src.workflow.board.channel_tasks import require_review_basis
     from src.workflow.members.channels import TeamChannels
     from src.workflow.members.delivery_cards import DeliveryCards
@@ -92,7 +112,6 @@ def previous_work_delivery(root, task, project, branch, head) -> dict | None:
             card = DeliveryCards(service.registry.directory).latest(
                 where["id"], where["thread"], project=name, card_id=where.get("deliveryId"))
             if (not card or card["staff"] != staff or card["branch"] != branch or card["head"] != head
-                    or card["agent"] != app_id("agent", "member", os.path.realpath(root), staff)
                     or where.get("deliveryRevision") not in {None, card["round"]}
                     or where.get("continuationOf") not in {None, card["task"]}):
                 return None
@@ -109,17 +128,7 @@ def previous_work_delivery(root, task, project, branch, head) -> dict | None:
                     or _current_receipt(review).get("deliveryMessageId") != card["message"]):
                 return None
             require_review_basis(root, owner, review, for_continuation=True)
-            prior = ledger.load(card["task"], strict_io=True)
-            if (not prior or prior.kind != "delegation" or prior.status != "done"
-                    or prior.collaboration["round"] != card["round"]):
-                return None
-            previous = _owner_project(root, prior, owner, starting=True, project=project)
-            delivery = prior.collaboration.get("delivery") or {}
-            if (not previous or previous[1:] != (staff, name) or previous[0].get("id") != card["channel"]
-                    or previous[0].get("thread") != card["thread"] or not delivery.get("files") or delivery.get("error")
-                    or any(delivery.get(key) != card[key] for key in ("branch", "head", "continues"))):
-                return None
-            return card
+            return card if _delivery_execution(root, ledger, owner, card, project) else None
     except (OSError, sqlite3.Error, ValueError, LookupError, TypeError, AttributeError, RuntimeError):
         # Failure to prove lineage only disables reuse. Normal dispatch still checks its own authority.
         return None
@@ -214,6 +223,36 @@ def delivery_work(root: str, card_id: str) -> dict | None:
             "revision": link["revision"],
             "current": current, "state": link["state"], "accepted": accepted,
             **({"pendingAdditions": True} if pending else {})}
+
+
+def can_continue_delivery(root, actor, issue, review, service) -> bool:
+    """A plain thread reply must resolve to this exact pending owner delivery without a quote."""
+    import sqlite3
+    from src.workflow.members.delivery_cards import DeliveryCards
+    from src.workflow.staff.projects import target
+
+    try:
+        where = task_origin(review)
+        if (not actor.is_owner or issue["status"] != "in_review" or where.get("actorId") != actor.id
+                or review.collaboration["review"] != "pending" or where.get("issueId") != issue["id"]):
+            return False
+        # Do not pass the selected card ID: an unquoted thread reply cannot disambiguate two heads.
+        card = DeliveryCards(service.registry.directory).latest(where["id"], where["thread"])
+        if (not card or card["state"] != "open" or card["id"] != channel_delivery_id(review)
+                or card["message"] != _current_receipt(review).get("deliveryMessageId")
+                or card["staff"] != review.collaboration["dispatch"]["member"]
+                or issue.get("assignee") != {"type": "agent", "id": card["agent"]}):
+            return False
+        prior = _delivery_execution(root, TaskLedger(root), actor, card, target(card["project"]))
+        if not prior:
+            return False
+        service.check_task_mention(prior)
+        work = delivery_work(root, card["id"])
+        return bool(work and work["current"] and work["state"] == "in_review"
+                    and work["issueId"] == issue["id"] and work["revision"] == review_revision(review))
+    except (OSError, sqlite3.Error, ValueError, LookupError, TypeError, AttributeError, RuntimeError):
+        # A failed continuity check must never change the original review permissions.
+        return False
 
 
 def verified_receipt_delivery(root, actor, card, row, *, channel_id, thread) -> dict | None:

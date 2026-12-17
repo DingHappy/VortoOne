@@ -21,6 +21,7 @@
 }
 
 .codex-focus__toolbar h2 {
+  margin-inline-end: auto;
   font-size: 1.25rem;
   letter-spacing: -.015em;
 }
@@ -112,7 +113,7 @@
   border-radius: var(--radius-sm);
 }
 
-.codex-focus__link + .codex-focus__link,
+.codex-focus__link ~ .codex-focus__link,
 .codex-focus__related {
   flex: 1 0 100%;
   min-width: 0;
@@ -218,10 +219,36 @@
   grid-column: 1 / -1;
 }
 
-.codex-focus-page .codex-control__compose > button {
+.codex-focus__commands {
   grid-area: 2 / 2;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.codex-focus__draft {
+  padding: var(--space-3);
+  background: var(--plate-soft);
+  border-radius: var(--radius-sm);
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .codex-focus-page .codex-control__compose > textarea {
   grid-area: 2 / 1;
+  align-self: stretch;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .codex-focus-page .codex-control__compose > textarea {
+    grid-column-end: -1;
+  }
+  .codex-focus__commands {
+    grid-area: 3 / 1 / 4 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }

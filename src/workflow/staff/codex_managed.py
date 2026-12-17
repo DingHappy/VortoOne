@@ -200,7 +200,8 @@ def work_overview(root, actor, agent_id, member, sessions, question="", client_i
             except (ValueError, Refused):
                 pass
         private_sessions.append(projected)
-    for issue in Board(root).issues():
+    board = Board(root)
+    for issue in board.issues():
         source = issue.get("source") or {}
         if issue["id"] in works or not issue.get("channelId") or not source.get("messageId"):
             continue
@@ -214,29 +215,67 @@ def work_overview(root, actor, agent_id, member, sessions, question="", client_i
               "works": list(works.values()), "project": role.get("project"),
               "managedAvailable": controls.enabled(), "projectManagedAvailable": controls.enabled() and project_enabled()}
     if question.strip():
-        result["answer"] = _answer_work_question(question, works, working)
+        result["answer"] = _answer_work_question(question, works, working, agent_id, board)
     result["conversation"] = _overview_log(sessions.default, question, result.get("answer"), client_id)
     return result
 
 
-def _answer_work_question(question, works, working):
-    numbers = set(re.findall(r"#(\d+)(?!\d)", question))
-    matches = [work for work in works.values() if str(work["number"]) in numbers or work["title"] in question]
-    if not matches:
-        linked = [works[issue_id] for issue_id in working]
-        if len(linked) == 1 or (linked and any(token in question.lower() for token in ("这两件", "分别", "all work", "both"))):
-            matches = linked
-    if not matches:
-        return "请选择要查看的工作" if works else "目前没有可查看的关联工作"
-    session_labels = (("waiting", "等待本人回答"), ("running", "Codex 执行中"), ("stopping", "停止中"),
-                      ("reconciling", "本机执行待核对"))
-    work_labels = {"todo": "待处理", "in_progress": "进行中", "in_review": "等待复核", "done": "已验收",
-                   "failed": "未完成", "canceled": "已取消"}
+def _overview_state(work, sessions, board):
+    state = work["status"]
+    if state in {"done", "canceled"}:
+        return state
+    for runtime in ("waiting", "running", "stopping", "reconciling"):
+        if runtime in sessions:
+            return runtime
+    # Board columns fold failed into todo and paused into in_progress.
+    if state in {"todo", "in_progress"}:
+        job = board.read_message_task(work["id"])
+        if job and job["follow_dispatch"] and job["state"] in {"failed", "paused"}:
+            return job["state"]
+    return state
+
+
+def _answer_work_question(question, works, working, agent_id, board):
+    numbers = set(re.findall(r"[#＃]\s*(\d+)", question))
+    summary = not numbers and work_status_question(question)[0]
+    if numbers:
+        matches = [work for work in works.values() if str(work["number"]) in numbers]
+        if not matches:
+            return "没有可查看的对应工作，请核对编号。"
+    elif summary:
+        # Only a live managed binding or an exact assignment ties visible work to this agent.
+        assignee = {"type": "agent", "id": agent_id}
+        matches = [work for work in works.values() if work["status"] not in {"done", "canceled"}
+                   and (work.get("assignee") == assignee or work["id"] in working)]
+        if not matches:
+            return "目前没有需要我跟进的工作。"
+    else:
+        matches = [work for work in works.values() if work["title"] in question]
+        multiple = any(token in question.lower() for token in ("这两件", "分别", "all work", "both"))
+        if not matches and (len(working) == 1 or multiple):
+            matches = [works[issue_id] for issue_id in working]
+        if not matches:
+            return "请选择要查看的工作" if works else "目前没有可查看的关联工作"
+
+    labels = {"waiting": "等待本人回答", "running": "Codex 执行中", "stopping": "停止中",
+              "reconciling": "本机执行待核对", "todo": "待处理", "in_progress": "进行中",
+              "in_review": "等待复核", "paused": "已暂停", "failed": "未完成",
+              "done": "已验收", "canceled": "已取消"}
+    items = [(work, _overview_state(work, working.get(work["id"], ()), board)) for work in matches]
     lines = []
-    for row in matches:
-        sessions = working.get(row["id"], [])
-        status = next((label for key, label in session_labels if key in sessions), work_labels.get(row["status"], row["status"]))
-        lines.append(f'#{row["number"]} {row["title"]} · {status}')
+    if summary:
+        attention = {"waiting", "in_review", "failed", "paused", "reconciling"}
+        items.sort(key=lambda item: (item[1] in attention, item[1] != "todo", item[0].get("updatedAt") or ""),
+                   reverse=True)
+        lines.append(f"我在跟进 {len(items)} 项工作。" + ("先列出其中 5 项。" if len(items) > 5 else ""))
+        items = items[:5]
+    for row, state in items:
+        title = row["title"]
+        if summary and len(title) > 60:
+            title = title[:59] + "…"
+        lines.append(f'#{row["number"]} {title} · {labels.get(state, state)}')
+    if summary and len(matches) > 1:
+        lines.append("发送 #编号 可查看单项进度。")
     return "\n".join(lines)
 
 

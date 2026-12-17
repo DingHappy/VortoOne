@@ -8,6 +8,20 @@ import type { LocaleStrings } from "./plurals";
  */
 export const ptBR = {
   codexFocus: {
+    direct: "Mencione só o agente original e descreva a alteração. Remova o vínculo para enviar uma resposta comum.",
+    detach: "Remover vínculo",
+    compose: "Trabalhar com {{agent}}",
+    choose: "Continuar tarefa",
+    copy: "Escolha uma tarefa para mover o rascunho para a conversa original. Revise antes de enviar ao canal.",
+    noMatch: "Nenhuma tarefa correspondente disponível. Confira o número ou abra uma sessão vinculada.",
+    tooLong: "O rascunho é longo demais para o canal. Ele foi mantido na visão geral.",
+    chat: "Conversar com {{agent}}",
+    continue: "Continuar editando",
+    add: "Adicionar instruções",
+    return: "Responder na conversa original de #{{number}}",
+    ready: "Descreva a alteração em #{{number}} e envie quando quiser.",
+    unavailable: "A tarefa pode ter mudado. Abra para ver o estado atual.",
+    example: "Como está o trabalho? Use # e o número para perguntar sobre uma tarefa.",
     title: "Visão geral do trabalho",
     attention: "Aguardando você",
     active: "Em andamento",
@@ -7179,7 +7193,7 @@ export const ptBR = {
       available: "Trabalhos visíveis",
       develop: "Programar",
       open: "Abrir sessão",
-      progress: "Consulte o progresso aqui. Para editar o código, abra uma sessão acima.",
+      progress: "Enter pergunta em privado. Continuar tarefa abre a conversa original para revisar e enviar.",
       register: "Gerenciar projetos locais"
     },
     setup: {

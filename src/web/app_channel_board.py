@@ -70,6 +70,39 @@ def _review_hint(board, actor, issue, run):
     return None
 
 
+def status_items(root, service, actor, channel_id, agent_id, message, number):
+    """Only Board work shareable with the entire channel, never the viewer's personal receipts."""
+    from src.workflow.members.team_context import work_source
+
+    board = Board(root)
+    with service.history.database() as conn:
+        thread = message.get("threadId") if not number else None
+        if not number and not thread and (reply := (message.get("meta") or {}).get("replyTo")):
+            source = service.history.find(conn, channel_id, reply)
+            thread = source["thread"] or source["id"]
+
+        def eligible(issue):
+            if number and str(issue["number"]) != number:
+                return False
+            if not number and not thread and (issue.get("assignee") != {"type": "agent", "id": agent_id}
+                                              or issue["status"] not in _OPEN_STATES):
+                return False
+            return work_source(service.history, conn, issue, channel_id, thread) is not None
+
+        issues, _ = board.channel_work(channel_id, actor_id=actor.id, actor_kind=actor.kind,
+                                       can_see=eligible, limit=3)
+
+    items = []
+    for issue in issues:
+        job = issue.get("_channel_task")
+        run = dispatch_view(board, issue, submission=job) if job and job["follow_dispatch"] else None
+        items.append({"issueNumber": issue["number"], "title": issue["title"],
+                      "state": run["state"] if run else issue["status"],
+                      "taskId": run and run["taskId"], "pending": run and run.get("pendingAdditions"),
+                      "revision": run and run.get("revision")})
+    return items
+
+
 def read(root, service, actor, channel_id, *, limit):
     people = {(person["type"], person["id"]): person["name"] for person in service.roster(actor, channel_id)}
     staff = {person["id"]: person["name"] for person in StaffRegistry(root).members()}

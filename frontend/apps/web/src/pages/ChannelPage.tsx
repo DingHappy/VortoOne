@@ -235,7 +235,8 @@ import {
   type VoiceNotice,
 } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { instructionText, sameExecution, takeWorkReply } from "@/lib/codex-continuation";
 import {
   Children,
   type ComponentProps,
@@ -2287,13 +2288,43 @@ function ChannelView({
     draft: ComposerDraftValue;
     interrupt?: boolean;
   } | null>(null);
-  const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
+  const followUp = editor.value.workTarget;
+  const followUpGeneration = useRef(0);
+  useEffect(() => {
+    // Never send a stale snapshot after the composer changed or the user left the topic.
+    return () => { followUpGeneration.current++; };
+  }, [draft, followUp, files, quote, thread?.id, channel.id, org.id, me.user.id, scoped]);
+  const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean; workChecked?: boolean }) => {
     if (reservingSend.current || sendingMission.current || filesBlockSend || countDraft(text) > draftLimit) return;
     if (!text && (missionReply || attached.length === 0)) return;
     if (personRequest && (!canCreatePersonRequest || !hasIntentMention(text))) return;
     const key = opts?.keyChecked ? null : looksLikeApiKey(text);
     if (key) {
       setKeyAsk({ text, key, draft: editor.value, interrupt: opts?.interrupt });
+      return;
+    }
+    if (followUp && !opts?.workChecked) {
+      const recipient = codexMention(text, channelAgents, channelPeople);
+      if (!thread || thread.id !== followUp.threadId || !isLocalCodexOwner(org.role) || org.id !== followUp.orgId ||
+        channel.id !== followUp.channelId || recipient?.id !== followUp.agentId ||
+        quote || missionReply || personRequest || files.length || !text.replace(/@[\w-]+/g, "").trim()) {
+        toast.show(t("codexFocus.direct"), "warning");
+        return;
+      }
+      const generation = followUpGeneration.current;
+      reservingSend.current = true;
+      void api.issues.get(org.id, followUp.number).then(issue => {
+        reservingSend.current = false;
+        if (followUpGeneration.current !== generation) return;
+        if (!sameExecution(followUp, issue)) {
+          toast.show(t("codexFocus.unavailable"), "warning");
+          return;
+        }
+        onSend(text, { ...opts, keyChecked: true, workChecked: true });
+      }, () => {
+        reservingSend.current = false;
+        if (followUpGeneration.current === generation) toast.show(t("codexFocus.unavailable"), "warning");
+      });
       return;
     }
     if (!localOnly && !missionReply && !personRequest && attached.length === 0 && parseMissionCommand(text)) {
@@ -2665,6 +2696,37 @@ function ChannelView({
   // A thread with no composer (archived, read only here) has nothing for "Responder" to do.
   const replies =
     !thread || !(chrome?.composerReplacement || chrome?.locked || channel.can?.post === false || org.deletion);
+  const replyKey = useRouterState({ select: state => state.location.state.codexWorkReply });
+  useEffect(() => {
+    if (!replyKey || !thread || !members.isSuccess || dir.loading || !replies ||
+        !isMember || !readable || !isLocalCodexOwner(org.role)) return;
+    const intent = takeWorkReply(replyKey, { orgId: org.id, userId: me.user.id, channelId: channel.id, threadId: thread.id });
+    if (!intent) return;
+    const agent = channelAgents.find(a => a.id === intent.target.agentId);
+    if (!agent?.personalCodex || !canTalk(agent)) {
+      toast.show(t("codexFocus.unavailable"), "warning");
+      return;
+    }
+    // Keep new instructions separate from quoted messages. Never truncate a selected draft.
+    const instruction = instructionText(intent.instruction ?? "", agent.handle, intent.target.number);
+    if (instruction.length + agent.handle.length + 2 > draftLimit) {
+      toast.show(t("codexFocus.tooLong"), "warning");
+      return;
+    }
+    let prepared = false;
+    editor.update(current => {
+      const text = reviewReplyText({ draft: current, attachments: files.length, quoting: !!quote },
+        agent.handle, draftLimit, instruction);
+      if (text === null) return current;
+      prepared = true;
+      return { text, workTarget: intent.target };
+    });
+    if (prepared) {
+      if (intent.instruction && editor.persist()) intent.onPrepared?.();
+    } else toast.show(t("channelMessageTask.draftBusy"), "warning");
+    composer.current?.focus();
+  }, [replyKey, thread, members.isSuccess, dir.loading, replies, isMember, readable, org.role, org.id,
+    me.user.id, channel.id, channelAgents, editor, files.length, quote, draftLimit, t, toast]);
   const actions = useMemo<ChannelActions>(() => {
     const now = () => latestActions.current;
     return {
@@ -3097,8 +3159,16 @@ function ChannelView({
                         ) : (
                           <>
                             <Composer
-                              header={quote || finishing || showsAssignmentRecommendation || showPersonIntent || target ? (
+                              header={followUp || quote || finishing || showsAssignmentRecommendation || showPersonIntent || target ? (
                                 <>
+                                  {followUp && <div className="composer-quote" role="note">
+                                    <Icon name="edit" size={16} />
+                                    <span className="composer-quote__who">{t("codexFocus.ready", { number: followUp.number })}</span>
+                                    <Button type="button" variant="ghost" size="sm"
+                                      onClick={() => editor.update(current => ({ ...current, workTarget: undefined }))}>
+                                      {t("codexFocus.detach")}
+                                    </Button>
+                                  </div>}
                                   {quote ? (
                                     <QuoteBar
                                       name={dir.authorName(quote.author)}

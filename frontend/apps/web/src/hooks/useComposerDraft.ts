@@ -14,6 +14,7 @@ function sameRecord(current: ComposerDraft | undefined, expected: ComposerDraft)
   return current !== undefined &&
     current.at === expected.at &&
     current.text === expected.text &&
+    JSON.stringify(current.workTarget) === JSON.stringify(expected.workTarget) &&
     current.missionReply?.missionId === expected.missionReply?.missionId &&
     current.missionReply?.label === expected.missionReply?.label &&
     current.missionSendId === expected.missionSendId &&
@@ -35,7 +36,7 @@ export function writeComposerDraft(userId: string, key: string, value: string | 
   const now = Date.now();
   const draft = typeof value === "string" ? { text: value } : value;
   const next = withDraft(readDraftBook(storage.get(name), now), key, draft.text, now, draft.missionReply,
-    draft.missionSendId, draft.personRequest);
+    draft.missionSendId, draft.personRequest, draft.workTarget);
   if (Object.keys(next).length === 0) storage.remove(name);
   else storage.set(name, JSON.stringify(next));
   return next[key];
@@ -74,7 +75,8 @@ export function useComposerDraft(userId: string, key: string, handed?: string) {
     const value: ComposerDraftValue = saved?.missionReply
       ? { text: saved.text, missionReply: saved.missionReply,
           ...(saved.missionSendId && { missionSendId: saved.missionSendId }) }
-      : { text: handed ?? saved?.text ?? "", ...(saved?.personRequest && { personRequest: saved.personRequest }) };
+      : { text: handed ?? saved?.text ?? "", ...(saved?.personRequest && { personRequest: saved.personRequest }),
+          ...(saved?.workTarget && { workTarget: saved.workTarget }) };
     return { saved, value };
   });
   const [value, setValue] = useState(initial.value);
@@ -118,6 +120,7 @@ export function useComposerDraft(userId: string, key: string, handed?: string) {
           text,
           ...(previous.missionReply && { missionReply: previous.missionReply }),
           ...(previous.personRequest && { personRequest: previous.personRequest }),
+          ...(text.trim() && previous.workTarget && { workTarget: previous.workTarget }),
         };
       });
     },

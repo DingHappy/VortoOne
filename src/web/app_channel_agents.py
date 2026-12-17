@@ -550,7 +550,8 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
                 if already_routed(root, actor, channel_id, message["id"], staff):
                     continue
                 author = AGENT_AUTHOR + views.member_agent_id(root, staff)
-                if service.history.has_client_message(channel_id, author, f"refused:{message['id']}:{staff}"):
+                if any(service.history.has_client_message(channel_id, author, f"{kind}:{message['id']}:{staff}")
+                       for kind in ("refused", "work-status")):
                     continue
             if _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
                 continue
@@ -560,13 +561,44 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
             _say(root, channel_id, staff, thread, _refusal(error), f"refused:{message['id']}:{staff}")
 
 
+def _work_status_text(root, channel_id, candidates):
+    def title(row):
+        return f"#{row['issueNumber']} {_clean(row['title'], 120).replace('@', '＠')}"
+
+    if not candidates:
+        return "请指定本频道可查看的工作编号。"
+    labels = {"todo": "待处理", "in_progress": "进行中", "in_review": "等待复核", "done": "已完成",
+              "paused": "已暂停", "failed": "未完成", "canceled": "已取消"}
+    if len(candidates) > 1:
+        options = "\n".join(f"{title(row)} · {labels.get(row['state'], '请查看工作卡')}" for row in candidates)
+        return f"{options}\n想看哪一项？请带上编号再问，例如 #{candidates[0]['issueNumber']} 进度如何？"
+    row = candidates[0]
+    state = row["state"]
+    status = labels.get(state, "请查看工作卡")
+    if state == "in_review":
+        if row["pending"]:
+            status = "还有补充要求待处理，暂不能验收"
+        elif row["revision"]:
+            status = f"第 {row['revision']} 版等待复核，请在工作卡查看交付内容"
+    elif state in ("in_progress", "paused") and row["taskId"]:
+        progress = next((run["runProgress"] for run in runs(root, channel_id)
+                         if run["runId"] == row["taskId"]), {})
+        blockers = {"approval": "等待批准", "input": "等待补充信息", "quota": "可用额度不足"}
+        stages = {"planning": "正在规划", "investigating": "正在排查", "implementing": "正在实现",
+                  "checking": "正在验证", "fixing": "正在修复", "reviewing": "正在复核"}
+        phase = {"queued": "正在排队", "preparing": "正在准备", "finishing": "正在收尾", "blocked": "等待处理"}
+        status = (blockers.get(progress.get("blocker")) or stages.get(progress.get("reportedStage"))
+                  or phase.get(progress.get("phase"), status))
+    return f"{title(row)} · {status}"
+
+
 def _answer_codex_work_status(root, service, actor, channel_id, message, thread, staff):
     """Answer a status question using the visible channel Board, without consulting any Codex session."""
-    from src.workflow.staff.codex_session_control import enabled
-    if not enabled():
-        return False
     from src.workflow.members.team_context import work_status_question
 
+    meta = message.get("meta") or {}
+    if any(meta.get(key) for key in ("media", "voice", "missionCard", "specCard")):
+        return False
     is_question, number = work_status_question(str(message.get("body") or ""))
     if not is_question:
         return False
@@ -578,15 +610,10 @@ def _answer_codex_work_status(root, service, actor, channel_id, message, thread,
         return False
     if not service.can_call_agents(actor, channel_id):
         raise Refused("你在这个频道里没有叫 agent 办事的权限")
-    rows = app_channel_board.read(root, service, actor, channel_id, limit=100)["items"]
-    candidates = [row for row in rows if row.get("issueId") and (
-        str(row.get("issueNumber")) == number if number else thread in {row.get("threadId"), row.get("messageId")})]
-    labels = {"todo": "待处理", "in_progress": "进行中", "in_review": "等待复核", "done": "已完成",
-              "paused": "已暂停", "failed": "未完成", "canceled": "已取消"}
-    text = "请指定本频道可查看的工作编号。"
-    if len(candidates) == 1:
-        row = candidates[0]
-        text = f"#{row['issueNumber']} {_clean(row['title'], 120)} · {labels.get(row['state'], '请查看工作卡')}"
+    candidates = app_channel_board.status_items(
+        root, service, actor, channel_id, views.member_agent_id(root, staff), message, number,
+    )
+    text = _work_status_text(root, channel_id, candidates)
 
     def authorize(state):
         service._find(state, actor, channel_id, archived=False, joined=True, permission="talk_to_agents")

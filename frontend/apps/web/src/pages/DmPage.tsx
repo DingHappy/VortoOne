@@ -157,6 +157,8 @@ export function DmPage({ target, focusMessageId, workId }: { target: DmTarget; f
               card gets the sidebar's head alone, so the way in stays for one who may still watch the computer. */}
           {agent?.personalCodex ? (
             <>
+              {localCodex && <Link className="ac-link small" to="/org/$orgId/dm/agent/$agentId"
+                params={{ orgId: org.id, agentId: agent.id }} search={{ agentInbox: true }}>{t("codexFocus.title")}</Link>}
               {codexSession && <PersonalCodexSessionPicker agentId={agent.id} current={codexSession}
                 sessions={codexSessions.data?.sessions ?? []} />}
               {linkedMessage ? <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }}
