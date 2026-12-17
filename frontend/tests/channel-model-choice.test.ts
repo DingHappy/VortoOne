@@ -30,11 +30,13 @@ test("an unsent one-off choice survives reconnect and cannot affect the next mes
   const input = { body: "@alex fix", clientId: "once-choice", threadId: "t",
     codexOverride: { agentId: "a", model: "gpt-6.3-astra", effort: "high" } };
   try {
-    await assert.rejects(mutation.mutate(input), offline);
+    await assert.rejects(mutation.mutate({ ...input, meta: { replyTo: "delivery-2" } }), offline);
     await flushOutbox(api, qc, org);
-    assert.deepEqual(sent, [input, input]);
+    const expected = { ...input, replyTo: "delivery-2" };
+    assert.deepEqual(sent, [expected, expected]);
     await mutation.mutate({ body: "@alex next", clientId: "default-choice" });
     assert.equal("codexOverride" in sent[2]!, false);
+    assert.equal("replyTo" in sent[2]!, false);
   } finally {
     outbox.remove(input.clientId);
     outbox.remove("default-choice");

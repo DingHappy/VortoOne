@@ -3725,6 +3725,8 @@ export interface ChannelMessageTaskDispatch {
   channelDeliveryId?: string;
   /** Owner-only check that this delivery is still the unique head for the original project. */
   canContinue?: boolean;
+  /** The exact visible receipt the owner may reply to, even with several heads in the topic. */
+  continuationMessageId?: string;
   taskId?: string;
   state: ChannelBoardItem["state"];
   revision?: number;

@@ -160,7 +160,12 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
                     return {}
                 options["requirementReview"] = review
             if not reviewer_only and not basis:
+                # Keep the unquoted capability conservative for older clients.
                 options["canContinue"] = can_continue_delivery(board.root, who, issue, task, channels)
+                message_id = (review or {}).get("deliveryMessageId")
+                if message_id and (options["canContinue"] or can_continue_delivery(
+                        board.root, who, issue, task, channels, message_id=message_id)):
+                    options["continuationMessageId"] = message_id
         if options["canAccept"] and (blocker := review_verification_blocker(board.root, task, basis, issue)):
             options.update(canAccept=False, verificationBlocker=blocker)
         if dispatch.get("managedCodex"):

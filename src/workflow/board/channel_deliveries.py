@@ -83,6 +83,12 @@ def _delivery_execution(root, ledger, owner, card, project):
     return prior
 
 
+def _review_followup(dispatch):
+    # The server resolves the reply from a real delivery message. Textual
+    # mentions of a work number alone cannot nominate a predecessor.
+    return dispatch.get("channel_expectation") == "open" and bool(dispatch["channel"].get("deliveryId"))
+
+
 def previous_work_delivery(root, task, project, branch, head) -> dict | None:
     """Only the exact prior owner delivery of an admitted, still-running project Work."""
     import sqlite3
@@ -99,7 +105,8 @@ def previous_work_delivery(root, task, project, branch, head) -> dict | None:
             ledger = TaskLedger(root)
             current = ledger.load(task.id, strict_io=True)
             if (not current or current.kind != "delegation" or current.status != "running"
-                    or current.collaboration["dispatch"].get("channel_expectation") != "result"
+                    or (current.collaboration["dispatch"].get("channel_expectation") != "result"
+                        and not _review_followup(current.collaboration["dispatch"]))
                     or any(current.collaboration[key] != task.collaboration[key] for key in ("round", "dispatch"))):
                 return None
             owner = Principal(OWNER, workspace_owner_id(root), root)
@@ -161,7 +168,8 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
                 history.execute("BEGIN")
                 source = service.history.find(history, channel, where["message"])
                 if (staff not in mentions(source["body"])
-                        or (not where.get("continuationOf") and not _asks_for_change(source["body"]))
+                        or (not where.get("continuationOf") and not _asks_for_change(source["body"])
+                            and not _review_followup(saved.collaboration["dispatch"]))
                         or (source["mission_card"] or "").startswith("spec:handoff:")
                         or channel_threads.read(history, thread).archived_at):
                     return None
@@ -169,6 +177,13 @@ def register_intake(root, task, *, actor, service, agent_id, mentions) -> dict |
                     channel, thread, card_id=where.get("deliveryId"), project=project)
                 if where.get("deliveryId") and not predecessor:
                     return None
+                if _review_followup(saved.collaboration["dispatch"]):
+                    if (predecessor["message"] != source["reply_to"] or predecessor["staff"] != staff
+                            or predecessor["agent"] != agent["id"] or predecessor["state"] != "open"):
+                        return None
+                    prior = delivery_work(root, predecessor["id"])
+                    if not prior or not prior["current"] or prior["state"] != "in_review":
+                        return None
                 board = Board(root)
                 number = saved.collaboration["round"]
                 retry = number > 1 and any(item.get("kind") == "retried" and item.get("round") == number
@@ -225,8 +240,8 @@ def delivery_work(root: str, card_id: str) -> dict | None:
             **({"pendingAdditions": True} if pending else {})}
 
 
-def can_continue_delivery(root, actor, issue, review, service) -> bool:
-    """A plain thread reply must resolve to this exact pending owner delivery without a quote."""
+def can_continue_delivery(root, actor, issue, review, service, *, message_id=None) -> bool:
+    """An unquoted reply must be unambiguous. A targeted one must match the exact receipt."""
     import sqlite3
     from src.workflow.members.delivery_cards import DeliveryCards
     from src.workflow.staff.projects import target
@@ -236,8 +251,10 @@ def can_continue_delivery(root, actor, issue, review, service) -> bool:
         if (not actor.is_owner or issue["status"] != "in_review" or where.get("actorId") != actor.id
                 or review.collaboration["review"] != "pending" or where.get("issueId") != issue["id"]):
             return False
-        # Do not pass the selected card ID: an unquoted thread reply cannot disambiguate two heads.
-        card = DeliveryCards(service.registry.directory).latest(where["id"], where["thread"])
+        if message_id is not None and (not message_id or message_id != _current_receipt(review).get("deliveryMessageId")):
+            return False
+        card = DeliveryCards(service.registry.directory).latest(
+            where["id"], where["thread"], card_id=channel_delivery_id(review) if message_id else None)
         if (not card or card["state"] != "open" or card["id"] != channel_delivery_id(review)
                 or card["message"] != _current_receipt(review).get("deliveryMessageId")
                 or card["staff"] != review.collaboration["dispatch"]["member"]

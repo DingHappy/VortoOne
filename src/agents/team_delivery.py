@@ -83,6 +83,11 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
                 parents = git(repo_root, "rev-list", "-1", "--parents", topic_head).stdout.split()
                 if len(parents) != 2 or parents[0] != topic_head:
                     raise ValueError("无法核对上一轮交付的起点")
+                from src.agents.codex_project_sync import included
+                # The branch can identify a pending Work even after its code
+                # reached main. Never apply it a second time or undo later edits.
+                if included(repo_root, topic_head, topic_base):
+                    return path
                 revisions = (parents[1], topic_head)
             diff = git(repo_root, "diff", "--binary", *diff_flags, *revisions).stdout
             if diff.strip():

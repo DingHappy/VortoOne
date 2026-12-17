@@ -1580,7 +1580,7 @@ export const newClientId = () =>
  * names it (ADR 0091), from which the server builds the real meta (it checks them).
  */
 function postBody({ body, clientId, threadId, meta, steer, personRequests, codexOverride }: PostInput) {
-  const replyTo = replyOf(meta)?.messageId;
+  const replyTo = quotedMessageId(meta);
   const attachments = artifactRefs(meta).map((r) => r.id);
   const media = messageMediaOf(meta);
   return {

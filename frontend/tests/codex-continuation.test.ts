@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CodexOverviewWork, Issue } from "../packages/client/src/api/types";
-import { channelWork, currentChannelWork, followUpChoices, instructionText, prepareWorkReply, sameChannelWork, sameExecution, takeWorkReply } from "../apps/web/src/lib/codex-continuation";
+import { channelWork, checkedWorkReply, currentChannelWork, followUpChoices, instructionText, prepareWorkReply, sameChannelWork, sameExecution, takeWorkReply } from "../apps/web/src/lib/codex-continuation";
 import { readDraftBook, withDraft } from "../packages/client/src/lib/composer-drafts";
 import { reviewReplyText } from "../apps/web/src/components/specs/delivery-review";
 
@@ -11,7 +11,7 @@ const work: CodexOverviewWork = {
   channelId: "c", messageId: "m", threadId: "m",
 };
 const source = { type: "message", messageId: "m", channelId: "c" } as const;
-const run = { state: "in_review", channelDeliveryId: "v2", authorAgentId: agent, taskId: "task", revision: 2, reviewState: "pending", canAccept: true, canContinue: true } as const;
+const run = { state: "in_review", channelDeliveryId: "v2", authorAgentId: agent, taskId: "task", revision: 2, requirementReview: { revision: 2, deliveryMessageId: "receipt-2", items: [] }, reviewState: "pending", canAccept: true, canContinue: true } as const;
 const issue = { ...work, source, channelDispatch: run } as Issue;
 
 test("continue a local delivery at the original topic, even when the first message is its root", () => {
@@ -60,9 +60,24 @@ test("the navigation key can prepare one mention only, scoped to the owner and t
   const target = { orgId: "o", channelId: "c", threadId: "m", issueId: "w", messageId: "m", status: "in_review",
     number: 4, agentId: agent, taskId: "task", revision: 2, deliveryId: "v2" };
   assert.ok(sameExecution(target, issue));
+  assert.deepEqual(checkedWorkReply(target, issue), { replyTo: "receipt-2" });
+  const ambiguous = { ...run, canContinue: false, continuationMessageId: "receipt-2" };
+  assert.deepEqual(checkedWorkReply(target, { ...issue, channelDispatch: ambiguous }), { replyTo: "receipt-2" });
+  assert.equal(checkedWorkReply(target, { ...issue, channelDispatch: {
+    ...ambiguous, continuationMessageId: "receipt-other",
+  } }), undefined);
+  for (const requirementReview of [undefined, { revision: 2, items: [] },
+    { revision: 1, items: [], deliveryMessageId: "stale-receipt" }]) {
+    assert.equal(checkedWorkReply(target, { ...issue, channelDispatch: { ...run, requirementReview } }), undefined);
+  }
   for (const change of [{ taskId: "replacement" }, { revision: 3 }, { channelDeliveryId: "v3" }, { canContinue: false }]) {
     assert.equal(sameExecution(target, { ...issue, channelDispatch: { ...run, ...change } }), false);
   }
+  const active = { ...issue, status: "in_progress", channelDispatch: {
+    state: "in_progress", taskId: "running", projectWork: { issueNumber: 4 },
+  } } as Issue;
+  assert.deepEqual(checkedWorkReply({ ...target, status: "in_progress", taskId: "running",
+    revision: undefined, deliveryId: undefined }, active), {});
   const book = withDraft({}, "thread:m", "@alex 请修改", 1, undefined, undefined, undefined, target);
   assert.deepEqual(readDraftBook(JSON.stringify(book), 2)["thread:m"]?.workTarget, target);
   assert.deepEqual(readDraftBook(JSON.stringify({ "thread:elsewhere": book["thread:m"] }), 2), {});

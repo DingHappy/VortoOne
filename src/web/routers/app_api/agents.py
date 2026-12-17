@@ -786,6 +786,7 @@ async def codex_share_progress(org_id: str, agent_id: str, session_id: str, body
 
 
 async def _codex_overview(org_id, agent_id, request, question="", client_id=None):
+    from src.web.app_channel_board import private_work_review
     from src.workflow.staff.codex_managed import work_overview
 
     root = _pkg()._root(org_id)
@@ -794,7 +795,8 @@ async def _codex_overview(org_id, agent_id, request, question="", client_id=None
 
     def run():
         member, sessions = _personal_codex_sessions(root, agent_id)
-        return _no_store(work_overview(root, _who(request, root), agent_id, member, sessions, question, client_id))
+        return _no_store(work_overview(root, _who(request, root), agent_id, member, sessions, question, client_id,
+                                       review_hint=private_work_review))
 
     return await _lifecycle(request, run)
 

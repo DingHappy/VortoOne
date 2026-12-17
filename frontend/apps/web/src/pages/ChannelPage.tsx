@@ -236,7 +236,7 @@ import {
 } from "@vortoone/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { instructionText, sameExecution, takeWorkReply } from "@/lib/codex-continuation";
+import { checkedWorkReply, instructionText, takeWorkReply } from "@/lib/codex-continuation";
 import {
   Children,
   type ComponentProps,
@@ -2294,7 +2294,7 @@ function ChannelView({
     // Never send a stale snapshot after the composer changed or the user left the topic.
     return () => { followUpGeneration.current++; };
   }, [draft, followUp, files, quote, thread?.id, channel.id, org.id, me.user.id, scoped]);
-  const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean; workChecked?: boolean }) => {
+  const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean; workChecked?: { replyTo?: string } }) => {
     if (reservingSend.current || sendingMission.current || filesBlockSend || countDraft(text) > draftLimit) return;
     if (!text && (missionReply || attached.length === 0)) return;
     if (personRequest && (!canCreatePersonRequest || !hasIntentMention(text))) return;
@@ -2316,11 +2316,12 @@ function ChannelView({
       void api.issues.get(org.id, followUp.number).then(issue => {
         reservingSend.current = false;
         if (followUpGeneration.current !== generation) return;
-        if (!sameExecution(followUp, issue)) {
+        const workChecked = checkedWorkReply(followUp, issue);
+        if (!workChecked) {
           toast.show(t("codexFocus.unavailable"), "warning");
           return;
         }
-        onSend(text, { ...opts, keyChecked: true, workChecked: true });
+        onSend(text, { ...opts, keyChecked: true, workChecked });
       }, () => {
         reservingSend.current = false;
         if (followUpGeneration.current === generation) toast.show(t("codexFocus.unavailable"), "warning");
@@ -2359,6 +2360,7 @@ function ChannelView({
     const body = links ? (text ? `${text}\n\n${links}` : links) : text;
     const meta = localMeta(submittedQuote, submittedQuote ? dir.authorName(submittedQuote.author) : "",
       sharesFiles ? [] : attached);
+    if (opts?.workChecked?.replyTo) meta.replyTo = opts.workChecked.replyTo;
     // From the thread panel or page: the reply makes it a "Responder" thread (out of the channel's timeline).
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
     // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.

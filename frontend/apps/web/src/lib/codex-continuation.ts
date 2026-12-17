@@ -51,8 +51,12 @@ export function currentChannelWork(issue: Issue, agentId: string): CodexOverview
     run.approvedSpec || run.reviewState === "accepted" || (run.authorAgentId && run.authorAgentId !== agentId) ||
     (run.peer && !["done", "failed", "canceled"].includes(run.peer.state))) return;
   if (!run.taskId) return;
-  if (run.state === "in_review" ? !run.canContinue || !canRequestInThread(run)
-    : run.projectWork?.issueNumber !== issue.number) return;
+  if (run.state === "in_review") {
+    const review = run.requirementReview;
+    if (!canRequestInThread(run) || !review?.deliveryMessageId || review.revision !== run.revision) return;
+    if (run.continuationMessageId !== undefined
+      ? run.continuationMessageId !== review.deliveryMessageId : !run.canContinue) return;
+  } else if (run.projectWork?.issueNumber !== issue.number) return;
   const { id, number, title, status, assignee } = issue;
   const work = { id, number, title, status, assignee, ...issue.source };
   return channelWork(work, agentId) ? work : undefined;
@@ -66,6 +70,15 @@ export function sameExecution(target: WorkTarget, issue: Issue) {
     fresh.channelId === target.channelId && fresh.messageId === target.messageId &&
     (fresh.threadId || fresh.messageId) === target.threadId && run?.taskId === target.taskId &&
     run.revision === target.revision && run.channelDeliveryId === target.deliveryId;
+}
+
+/** Carry only the public receipt from the freshly validated revision. An in-flight
+ * addition stays a plain thread message so the active run can collect it. */
+export function checkedWorkReply(target: WorkTarget, issue: Issue): { replyTo?: string } | undefined {
+  if (!sameExecution(target, issue)) return;
+  if (target.status === "in_progress") return {};
+  const receipt = issue.channelDispatch?.requirementReview?.deliveryMessageId;
+  if (receipt) return { replyTo: receipt };
 }
 
 export function sameChannelWork(work: CodexOverviewWork, issue: Issue, agentId: string) {

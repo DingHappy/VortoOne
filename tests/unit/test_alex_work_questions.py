@@ -13,6 +13,11 @@ from src.workflow.members.team_context import work_status_question
         ("@alex 现在卡在哪？", (True, None)),
         ("@alex #12 做到哪了？", (True, "12")),
         ("@alex 请修复进度显示", (False, None)),
+        ("#4 还差什么？", (True, "4")),
+        ("#4 现在到哪一步了？", (True, "4")),
+        ("还有什么需要我确认？", (True, None)),
+        ("#4 还差什么？顺便改掉标题", (False, None)),
+        ("#4 帮我验收", (False, None)),
     ],
 )
 def test_work_status_question(body, expected):

@@ -10,7 +10,7 @@ import pytest
 from src.agents import codex_work_runtime, external_workers
 from src.agents.principal import OWNER, Principal
 from src.web import app_views
-from src.workflow.board.channel_deliveries import delivery_work
+from src.workflow.board.channel_deliveries import delivery_work, intake_work
 from src.workflow.staff.agent_lifecycle import create_personal_codex
 from src.workflow.staff.codex_channel_sessions import session_for_task
 from src.workflow.staff.service import channel_mention_task_id
@@ -62,7 +62,9 @@ def native(team, project, isolated_personal_codex_git, monkeypatch, tmp_path, re
             with (runtime / "turns").open("a") as out:
                 out.write(result.session_id + "\n")
         source = Path(cwd, "app.txt")
+        working = intake_work(team.root, execution_ref.task_id, team.channel_id)
         state.calls.append(SimpleNamespace(thread=result.session_id, resumed=resume_session_id, runtime=runtime,
+                                           working=working,
                                            cwd=cwd, initial=source.read_text(), task=execution_ref.task_id,
                                            prompt=prompt, effort=reasoning_effort))
         if state.fail:
@@ -79,7 +81,7 @@ def native(team, project, isolated_personal_codex_git, monkeypatch, tmp_path, re
 
 
 async def _turn(client, team, instruction, thread=None, *, failed=False, **kwargs):
-    action = "请按照这条消息修改" if kwargs.get("replyTo") else "请修改"
+    action = kwargs.pop("action", "请按照这条消息修改" if kwargs.get("replyTo") else "请修改")
     posted = await _say(client, team, f"@alex {action} app.txt，{instruction}", **kwargs,
                         **({"threadId": thread} if thread else {}))
     task_id = channel_mention_task_id(team.channel_id, posted["id"], "alex")
@@ -216,3 +218,56 @@ async def test_failed_resumption_cannot_replay_the_consumed_success(team, native
     a, b, c = native.calls
     assert c.resumed is None and c.thread != a.thread and c.runtime != a.runtime
     assert c.initial == "original\nchange 1\n"
+
+
+async def test_two_explicit_receipt_replies_keep_one_pending_work(team, native):
+    async with _local_owner(team) as owner:
+        topic, first = await _turn(owner, team, "第一行")
+        route = f'{team.base}/issues/by-number/{first["issueNumber"]}'
+        for revision in (2, 3):
+            dispatch = (await owner.get(route)).json()["channelDispatch"]
+            receipt = dispatch["requirementReview"]["deliveryMessageId"]
+            _, updated = await _turn(owner, team, f"增加第{revision}行", topic, action="请修改", replyTo=receipt)
+            assert updated["issueId"] == first["issueId"] and updated["revision"] == revision
+    a, b, c = native.calls
+    assert b.resumed == a.thread and c.resumed == a.thread
+    # Rechecking an executed turn must not make an obsolete receipt selectable again.
+    from src.workflow.staff.channel_context import ChannelEvidenceChanged, require_current_context
+    with pytest.raises(ChannelEvidenceChanged):
+        require_current_context(team.root, TaskLedger(team.root).load(b.task))
+
+
+@pytest.mark.parametrize("absorbed", ["squash", "merge"])
+async def test_followup_after_mainline_includes_delivery_keeps_work_without_replaying_patch(
+        team, native, project, absorbed):
+    from tests.unit.test_delivery_cards import git
+    from src.workflow.board.store import Board
+
+    async with _local_owner(team) as owner:
+        topic, first = await _turn(owner, team, "新增第一行")
+        route = f'{team.base}/issues/by-number/{first["issueNumber"]}'
+        dispatch = (await owner.get(route)).json()["channelDispatch"]
+        receipt = dispatch["requirementReview"]["deliveryMessageId"]
+        initial = TaskLedger(team.root).load(native.calls[0].task).collaboration["delivery"]
+        text = "original\nchange 1\n"
+        if absorbed == "merge":
+            git(project, "merge", "--ff-only", initial["head"])
+            text += "later mainline edit\n"
+        (project / "app.txt").write_text(text)
+        (project / "new.txt").write_text("unrelated main update")
+        git(project, "add", "app.txt", "new.txt")
+        git(project, "-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-qm", "main update")
+        base = git(project, "rev-parse", "HEAD")
+        _, second = await _turn(owner, team, "请再补一行", topic, replyTo=receipt,
+                                action="继续这件工作。只修改" if absorbed == "squash" else "请修改")
+        assert second["issueId"] == first["issueId"]
+        assert second["revision"] == 2 and len(Board(team.root).issues()) == 1
+        assert len(native.calls) == 2
+        last = native.calls[-1]
+        assert last.working["issueId"] == first["issueId"] and last.working["state"] == "in_progress"
+        assert last.initial == text and not last.resumed
+        delivery = TaskLedger(team.root).load(last.task).collaboration["delivery"]
+        assert delivery["base"] == base and delivery["continues"] == initial["branch"]
+        assert git(project, "show", delivery["head"] + ":app.txt") == text + "change 2"
+        assert git(project, "diff", "--name-only", base, delivery["head"]) == "app.txt"
+        assert (await owner.get(route)).json()["channelDispatch"]["revision"] == 2

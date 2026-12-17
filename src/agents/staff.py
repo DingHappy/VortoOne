@@ -329,7 +329,7 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                                                  **scope)
             elif (where := task.collaboration['dispatch'].get('channel') or {}).get('id'):
                 continue_from, topic_base, topic_head = await asyncio.to_thread(
-                    _topic_branch, root, project, where, personal_codex=personal_codex)
+                    _topic_branch, root, project, where, personal_codex=personal_codex, task=task)
             topic = task.collaboration['dispatch'].get('channel') or {}
             request = topic.get('issueId') or task.collaboration['dispatch'].get('mission') or topic.get('message')
             spot = (checkpoints.work_key(topic['id'], project['name'], request or task.id, continue_from,
@@ -560,7 +560,7 @@ def _note_quota(root, work, task, engine, label, *, record=False):
         quota={'engine': engine, 'name': label, 'resumeAt': resume}))
 
 
-def _topic_branch(root, project, where, *, personal_codex=False):
+def _topic_branch(root, project, where, *, personal_codex=False, task=None):
     """Return the continuation branch and, for personal Codex, immutable mainline and delivery commits."""
     from src.agents import codex_project_sync
     from src.agents.worktree import personal_git
@@ -588,7 +588,11 @@ def _topic_branch(root, project, where, *, personal_codex=False):
             if actual.stdout.strip() != head:
                 raise ValueError('交付分支已变化，请重新核对话题里的交付')
             if codex_project_sync.included(repo_root, head, baseline):
-                return fresh
+                # A merged patch can still have an outstanding review. Keep the
+                # lineage only for an execution reserved against that exact Work.
+                from src.workflow.board.channel_deliveries import previous_work_delivery
+                if not task or not previous_work_delivery(root, task, project, branch, head):
+                    return fresh
             return branch, baseline, head
         if actual.returncode != 1 or actual.stderr:
             raise ValueError('无法核对话题交付分支')
