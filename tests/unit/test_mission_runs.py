@@ -154,9 +154,12 @@ async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
         await asyncio.sleep(0.2)
         assert len(_steps(mission)) == 1                        # 暂停后不派下一步
         mission.seen.release.clear()
+        prompts = len(mission.seen.prompts)
         resumed = await owner.post(mission.route + "/resume", json={})
         assert resumed.status_code == 200 and resumed.json()["status"] == "active"
-        await _until(lambda: _get(mission)["runningTasks"] == 1)
+        # 台账登记了这一步就算 runningTasks == 1，执行池接手稍晚；停止只能取消执行池里的那一步。
+        # 等模型真的开始做这一步（执行池已接手）再停，慢机器上才不会停了个空。
+        await _until(lambda: len(mission.seen.prompts) > prompts and _get(mission)["runningTasks"] == 1)
         stopped = await owner.post(mission.route + "/stop", json={})
         assert stopped.status_code == 200, stopped.text
         assert stopped.json()["status"] == "paused" and stopped.json()["canceledTasks"] == 1
