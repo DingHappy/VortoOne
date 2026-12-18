@@ -36,7 +36,6 @@ export interface RunnerStateChange {
 
 export interface HostCapabilities {
   autostart?: boolean;
-  tray?: boolean;
   siteNotify?: boolean;
   localUsage?: boolean;
   nightlyBackups?: boolean;
@@ -145,8 +144,6 @@ export interface Host {
   /** Shows a local folder in Finder. */
   revealFolder(path: string): Promise<void>;
   pickFolder(): Promise<string | null>;
-  /** The menu bar icon on a Mac (Windows and Linux always keep theirs, `tray.rs`). */
-  setTrayVisible(show: boolean): Promise<void>;
   showWindow(name: WindowName): Promise<void>;
   hideWindow(name: WindowName): Promise<void>;
   quit(): Promise<void>;

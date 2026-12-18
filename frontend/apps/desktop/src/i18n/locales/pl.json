@@ -457,11 +457,7 @@
       "launchHere": "VortoOne na tym urządzeniu ({{device}}) działa tylko wtedy, gdy aplikacja jest otwarta.",
       "launchWork": "Agenci pracują tylko wtedy, gdy aplikacja jest otwarta.",
       "notifySiteTitle": "Powiadamiaj mnie o wiadomościach i prośbach",
-      "notifySiteDesc": "Wzmianki, wiadomości bezpośrednie i to, co na ciebie czeka, gdy aplikacja działa w tle.",
-      "notifyTitle": "Powiadamiaj mnie, gdy agent prosi o folder",
-      "notifyBrowserTitle": "Powiadamiaj mnie, gdy agent potrzebuje mnie w swojej przeglądarce",
-      "notifyBrowserDesc": "Prośba i tak trafia na twój telefon i stronę. Dzięki temu zobaczysz ją też tutaj.",
-      "menuBarTitle": "Pokazuj na pasku menu"
+      "notifySiteDesc": "Wzmianki, wiadomości bezpośrednie i to, co na ciebie czeka, gdy aplikacja działa w tle."
     },
     "thisMac": {
       "agents": "Agenci",
@@ -576,8 +572,6 @@
       "downloading": "Pobieranie…",
       "installing": "Instalowanie…",
       "installFailed": "Nie udało się zaktualizować automatycznie. Pobierz i zainstaluj ręcznie.",
-      "autoInstall": "Instaluj aktualizacje samodzielnie, w nocy",
-      "autoInstallDesc": "Serwer i agenci uruchamiają się ponownie na minutę. Jeśli nowa wersja się nie uruchomi, aplikacja sama wróci do poprzedniej.",
       "download": "Pobierz wersję {{version}}",
       "howTitle": "Aktualizacja ręczna",
       "step1": "Zamknij VortoOne (⌘Q).",

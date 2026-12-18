@@ -451,11 +451,7 @@
       "launchHere": "VortoOne läuft auf diesem {{device}} nur, solange die App offen ist.",
       "launchWork": "Agenten arbeiten nur, solange die App offen ist.",
       "notifySiteTitle": "Über Nachrichten und Anfragen informieren",
-      "notifySiteDesc": "Erwähnungen, Direktnachrichten und was auf dich wartet, während die App im Hintergrund ist.",
-      "notifyTitle": "Informieren, wenn ein Agent um einen Ordner bittet",
-      "notifyBrowserTitle": "Informieren, wenn ein Agent mich in seinem Browser braucht",
-      "notifyBrowserDesc": "Die Anfrage kommt schon auf deinem Handy und auf der Website an. So erfährst du es auch hier.",
-      "menuBarTitle": "In der Menüleiste zeigen"
+      "notifySiteDesc": "Erwähnungen, Direktnachrichten und was auf dich wartet, während die App im Hintergrund ist."
     },
     "thisMac": {
       "agents": "Agenten",
@@ -570,8 +566,6 @@
       "downloading": "Wird heruntergeladen…",
       "installing": "Wird installiert…",
       "installFailed": "Das automatische Update hat nicht geklappt. Lade es herunter und installiere es von Hand.",
-      "autoInstall": "Updates nachts von selbst installieren",
-      "autoInstallDesc": "Server und Agenten starten für eine Minute neu. Startet die neue Version nicht, geht es von selbst zurück.",
       "download": "Version {{version}} herunterladen",
       "howTitle": "Von Hand aktualisieren",
       "step1": "Beende VortoOne (⌘Q).",
