@@ -52,6 +52,9 @@ export const SIDEBAR_TOOLS = {
   taskManager: { to: "/org/$orgId/task-manager", icon: "stageProgress" },
 } as const satisfies Record<SidebarItem, { to: string; icon: IconName }>;
 
+/** A tool's name: Calendar's row is Schedule, which holds Routines as its other tab (UI 2.0 decision 2). */
+export const toolNameKey = (id: SidebarItem) => (id === "calendar" ? "shell.schedule" : (`shell.${id}` as const));
+
 /**
  * The person's order of the tools in this workspace (`…/me/sidebar/tools`), saved as `null` when it is the default of
  * the workspace's mode (`personal`, ADR 0159). `put(next, from)` keeps the focus on `from` (or, once it is disabled at
@@ -109,7 +112,7 @@ export function ToolList({ items, row }: { items: SidebarItem[]; row: (id: Sideb
           <span
             className="sidebar__tool-grip"
             aria-hidden="true"
-            title={t("shell.sidebarSetup.moveTool", { name: t(`shell.${id}`) })}
+            title={t("shell.sidebarSetup.moveTool", { name: t(toolNameKey(id)) })}
             onClick={(e) => e.preventDefault()}
           >
             <Icon name="grip" size={14} />
@@ -192,11 +195,11 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
               <span className="settings-row__icon" aria-hidden="true">
                 <Icon name={SIDEBAR_TOOLS[id].icon} size={16} />
               </span>
-              <span className="sidebar-setup__name">{t(`shell.${id}`)}</span>
+              <span className="sidebar-setup__name">{t(toolNameKey(id))}</span>
               <Segmented
                 block
                 size="sm"
-                label={t(`shell.${id}`)}
+                label={t(toolNameKey(id))}
                 value={sidebarPlace(items, id, personal)}
                 onValueChange={(place) => save.mutate({ item: id, place })}
                 options={options(id)}
@@ -207,7 +210,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                   variant="ghost"
                   iconOnly
                   icon="chevronUp"
-                  aria-label={`${t("contextMenu.moveUp")}: ${t(`shell.${id}`)}`}
+                  aria-label={`${t("contextMenu.moveUp")}: ${t(toolNameKey(id))}`}
                   data-move
                   disabled={i === 0}
                   onClick={(e) => tools.put(moveSection(tools.order, id, -1), e.currentTarget)}
@@ -217,7 +220,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                   variant="ghost"
                   iconOnly
                   icon="chevronDown"
-                  aria-label={`${t("contextMenu.moveDown")}: ${t(`shell.${id}`)}`}
+                  aria-label={`${t("contextMenu.moveDown")}: ${t(toolNameKey(id))}`}
                   data-move
                   disabled={i === tools.order.length - 1}
                   onClick={(e) => tools.put(moveSection(tools.order, id, 1), e.currentTarget)}

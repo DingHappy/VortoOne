@@ -128,6 +128,7 @@ import { useTranslation } from "react-i18next";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
+import { ScheduleTabs } from "@/components/ScheduleTabs";
 import { useActors } from "@/components/actors";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { DetailsLink } from "@/components/details-link";
@@ -370,7 +371,8 @@ function WorkspaceRoutinesPage({ onMine }: { onMine?: () => void } = {}) {
     <div className="page routines">
       <div className="routines__main">
         <PageHeader
-          title={t(onMine ? "routines.team.title" : "routines.title")}
+          // Schedule's title (UI 2.0); the team's routines, opened from a button, keep their own.
+          title={t(onMine ? "routines.team.title" : "shell.schedule")}
           meta={t(onMine ? "routines.team.subtitle" : "routines.subtitle")}
           actions={
             onMine ? (
@@ -386,6 +388,7 @@ function WorkspaceRoutinesPage({ onMine }: { onMine?: () => void } = {}) {
             )
           }
         />
+        <ScheduleTabs value="routines" />
         {org.role === "owner" && org.routineProposalReview && (
           <RoutineProposalReviews key={`${org.id}/${me.user.id}`} />
         )}

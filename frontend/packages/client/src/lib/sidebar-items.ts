@@ -1,8 +1,12 @@
 import type { SidebarItem, SidebarItems, SidebarPlace, SidebarSection } from "../api/types";
 import { DASHBOARDS_SHOWN } from "../dashboards/shown";
 
-/** Dashboards stay out of the tools while they have no way in (`DASHBOARDS_SHOWN`); the server still knows them. */
-const shown = (items: readonly SidebarItem[]) => items.filter((id) => id !== "dashboards" || DASHBOARDS_SHOWN);
+/**
+ * Tools without a row of their own; the server still knows both. Routines is the other tab of Schedule, Calendar's row
+ * (UI 2.0 decision 2), and Dashboards stay out while they have no way in (`DASHBOARDS_SHOWN`).
+ */
+const shown = (items: readonly SidebarItem[]) =>
+  items.filter((id) => id !== "routines" && (id !== "dashboards" || DASHBOARDS_SHOWN));
 
 /** The tools at the top of the sidebar, in their order (mirrors `SIDEBAR_ITEMS`, packages/engine/src/sidebar-items.ts). */
 export const SIDEBAR_ITEMS: readonly SidebarItem[] = shown([
@@ -142,7 +146,8 @@ export function moveShownTool(
 
 /** Where a tool shows: the person's choice, else the default of the workspace's mode. */
 export const sidebarPlace = (items: SidebarItems | undefined, item: SidebarItem, personal = false): SidebarPlace =>
-  items?.[item] ?? sidebarDefaults(personal)[item];
+  // Schedule (Calendar's row) holds Routines too: where the person put Routines counts until they place Schedule.
+  items?.[item] ?? (item === "calendar" ? items?.routines : undefined) ?? sidebarDefaults(personal)[item];
 
 /** In the list, else in More: `always`, or `auto` while its count is above zero. */
 export const inSidebarList = (place: SidebarPlace, count: number) =>

@@ -119,9 +119,21 @@ export function CommandMenu() {
       { key: "approvals", to: "/org/$orgId/approvals", icon: "waiting", label: t("shell.approvals") },
       { key: "proposals", to: "/org/$orgId/proposals", icon: "bulb", label: t("shell.proposals") },
       { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("shell.issues") },
-      { key: "routines", to: "/org/$orgId/routines", icon: "routines", label: t("shell.routines") },
+      {
+        key: "routines",
+        to: "/org/$orgId/routines",
+        icon: "routines",
+        label: t("shell.routines"),
+        keywords: t("shell.schedule"),
+      },
       { key: "task-manager", to: "/org/$orgId/task-manager", icon: "stageProgress", label: t("taskManager.title") },
-      { key: "calendar", to: "/org/$orgId/calendar", icon: "calendar", label: t("shell.calendar") },
+      {
+        key: "calendar",
+        to: "/org/$orgId/calendar",
+        icon: "calendar",
+        label: t("shell.calendar"),
+        keywords: t("shell.schedule"),
+      },
       { key: "drive", to: "/org/$orgId/drive", icon: "drive", label: t("shell.drive") },
       { key: "team", to: "/org/$orgId/team", icon: "agent", label: t("shell.team") },
       { key: "members", to: "/org/$orgId/members", icon: "members", label: t("shell.members") },
@@ -133,6 +145,8 @@ export function CommandMenu() {
         group: goTo,
         label: p.label,
         sub: t("palette.page"),
+        // Calendar and Routines are the tabs of Schedule (UI 2.0): either answers to its name.
+        keywords: "keywords" in p ? p.keywords : undefined,
         mark: <Icon name={p.icon} size={16} />,
         // Every page here takes only the org id.
         onSelect: () => void navigate({ to: p.to as "/org/$orgId/issues", params: { orgId } }),
