@@ -218,7 +218,7 @@ def test_internal_bridge_requires_admin_and_live_account_identity(api):
     assert response.json()["device"]["scopes"] == ["assistant:read"]
     device = {"Authorization": "Bearer " + proof}
     assert client.get("/api/mobile/v1/snapshot", headers=device).status_code == 200
-    assert client.get("/api/assistant/profile", headers=device).status_code == 401
+    assert client.get("/api/assistant/access", headers=device).status_code == 401
     assert (
         client.post(
             "/api/mobile/account/connect", headers=ROOT, json={**request, "access_token": "b" * 43}

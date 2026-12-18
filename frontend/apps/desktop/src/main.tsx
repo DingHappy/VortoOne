@@ -5,17 +5,14 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import "./styles.css";
 import { AppProvider } from "./app";
-import { toolWords } from "./control/activity";
 import type { LocalPhase, ServeProblem, SetupStep, Tailnet } from "./control/local-server";
-import { DesktopStore, orgName } from "./control/store";
+import { DesktopStore } from "./control/store";
 import { DevFrame } from "./dev/DevFrame";
-import { readPref } from "./hooks";
 import { createFakeHost, SCENARIOS, type Scenario } from "./host/fake";
 import { createTauriHost, inTauri } from "./host/tauri";
 import { type Host, WINDOW_NAMES, type WindowName } from "./host/types";
 import { LOCALE_PREF, loadDesktopI18n, pickLocale, switchDesktopLocale, systemLocale } from "./i18n";
 import { ToastProvider } from "./ui/Toast";
-import { baseName } from "./ui/time";
 import { WindowError, WindowView } from "./WindowView";
 
 const params = new URLSearchParams(window.location.search);
@@ -24,7 +21,7 @@ const scenario = params.get("scenario");
 const fakeHost = inTauri() && !__VORTO_ISOLATED_PREVIEW__
   ? null
   : createFakeHost(
-      (WINDOW_NAMES as readonly string[]).includes(asked ?? "") ? (asked as WindowName) : "popover",
+      (WINDOW_NAMES as readonly string[]).includes(asked ?? "") ? (asked as WindowName) : "prefs",
       (SCENARIOS as readonly string[]).includes(scenario ?? "") ? (scenario as Scenario) : "selfhost",
       {
         link: params.get("link"),
@@ -70,21 +67,7 @@ const applyTheme = () => {
 applyTheme();
 dark.addEventListener("change", applyTheme);
 
-const store = new DesktopStore(host, {
-  // Only the popover window raises notifications (every window has its own store).
-  onAccessRequested: (home, request) => {
-    if (host.window !== "popover" || !readPref("notify", true)) return;
-    const title = i18n.t("desktop.tray.notifTitle", { agent: request.agent.name, folder: baseName(request.path) });
-    const org = home.status?.org?.name;
-    void host.notify(title, org ? `${org} · ${request.reason}` : request.reason).catch(() => {});
-  },
-  // Always told, whatever the notification preference: a tool turned on from elsewhere must never go unseen.
-  onToolAllowed: (home, allowed) => {
-    if (host.window !== "popover") return;
-    const values = { name: allowed.byName || orgName(home), tool: toolWords(i18n.t, allowed.tool) };
-    void host.notify(i18n.t("desktop.tray.allowedTitle", values), i18n.t("desktop.tray.allowedBody")).catch(() => {});
-  },
-});
+const store = new DesktopStore(host);
 store.start();
 
 installTitleTips();

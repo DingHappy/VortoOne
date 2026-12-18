@@ -1,7 +1,7 @@
 /**
  * The server here ("Run VortoOne on this computer") as the windows see it: `local_server.rs` keeps it and
- * says how it is; this decides what each window shows (the first run's steps and screens, the popover's
- * banners, the cover's line, Preferences' words). Pure, so it is tested without the app.
+ * says how it is; this decides what each window shows (the first run's steps and screens, the cover's line,
+ * Preferences' words). Pure, so it is tested without the app.
  */
 
 import { CLOUD_SERVER } from "@vortoone/client/lib/server";
@@ -282,39 +282,6 @@ export const REASON_TEXT: Record<ServeProblem["reason"], string> = {
   start: "desktop.here.reason.start",
   back: "desktop.here.reason.back",
 };
-
-/** The server here in a few words: "Running · only on this Mac", "Starting", … */
-export function hereLine(status: LocalServerStatus): string {
-  switch (status.phase) {
-    case "running":
-      if (!status.reach) return "desktop.server.onlyHere";
-      return status.tailnetDown ? "desktop.server.tailnetDown" : "desktop.server.onTailnet";
-    case "starting":
-      return "desktop.server.starting";
-    case "restarting":
-      return "desktop.server.restarting";
-    case "updating":
-      return "desktop.server.updating";
-    case "failing":
-      return "desktop.server.failing";
-    default:
-      return "desktop.server.stopped";
-  }
-}
-
-/** The popover's banner about the server here: stopped (Start it), not starting (Copy details), or an update that went back. */
-export function hereBanner(status: LocalServerStatus): "stopped" | "failing" | "back" | null {
-  if (!status.run) return null;
-  if (status.phase === "failing") return "failing";
-  if (status.phase === "stopped") return "stopped";
-  return status.backTo ? "back" : null;
-}
-
-/**
- * Where the server here keeps uploaded files: `files` in its folder (`FILES_DIR`, apps/server native.ts), written
- * with the folder's own separator (`C:\Users\ana\.vortoone` on Windows).
- */
-export const filesFolder = (dir: string) => `${dir}${dir.includes("\\") ? "\\" : "/"}files`;
 
 /** Whether `server` is the server here, at either of its addresses. */
 export const isHereServer = (status: LocalServerStatus, server: string | null) =>

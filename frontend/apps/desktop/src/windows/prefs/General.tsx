@@ -3,9 +3,6 @@ import { Button, Dialog, DialogFooter, Input, Select, Switch } from "@vortoone/u
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
-import { BROWSER_NOTIFY_PREF } from "../../control/browser";
-import { MENU_BAR_PREF, menuBarShown } from "../../control/dock";
-import { NOTCH_PREF } from "../../control/notch";
 import { SITE_NOTIFY_PREF } from "../../control/notify";
 import { unpairedWorkspaces } from "../../control/pair";
 import { type Home, orgName, pairedHomes } from "../../control/store";
@@ -29,10 +26,8 @@ export function General() {
   // Every workspace the person is signed in to where agents may work here: those this computer works for, and these.
   const offers = unpairedWorkspaces(useWorkspaces(), snap);
   const agentsCard = works || offers.length > 0;
-  const mac = host.platform === "mac";
   const info = useAppInfo();
   const canAutostart = hostSupports(info, "autostart");
-  const canTray = hostSupports(info, "tray");
   const canSiteNotify = hostSupports(info, "siteNotify");
   const canModelSettings = info?.capabilities?.modelSettingsWindow === true && typeof host.openModelSettings === "function";
   const canComputers = info?.capabilities?.computersWindow === true && typeof host.openComputers === "function";
@@ -42,20 +37,9 @@ export function General() {
   const [saving, setSaving] = useState(false);
   const [launch, setLaunch] = useState<boolean | null>(null);
   const [notifySite, setNotifySite] = usePref(SITE_NOTIFY_PREF, true);
-  const [notify, setNotify] = usePref("notify", true);
-  // Off by default: the request already comes by push and in the site's "Waiting for you".
-  const [notifyBrowser, setNotifyBrowser] = usePref(BROWSER_NOTIFY_PREF, false);
-  // Off by default: the window only exists while it's on.
-  const [notch, setNotch] = usePref(NOTCH_PREF, false);
-  const [menuBar, setMenuBar] = usePref<boolean | null>(MENU_BAR_PREF, null);
   const [language, setLanguage] = usePref<AppLocale | "auto">(LOCALE_PREF, "auto");
   const [leaving, setLeaving] = useState<Home | null>(null);
   const [busy, setBusy] = useState(false);
-  const iconShown = menuBarShown(menuBar, works || local.run);
-  useEffect(() => {
-    if (!canTray) return;
-    void host.setTrayVisible(iconShown).catch(() => {});
-  }, [host, iconShown, canTray]);
 
   // The name arrives with the first status.
   useEffect(() => {
@@ -210,60 +194,6 @@ export function General() {
                 onCheckedChange={(on) => {
                   setNotifySite(on);
                   void host.setSiteNotify(on).catch(() => {});
-                }}
-              />
-            }
-          />
-        )}
-        {works && (
-          <>
-            <PrefRow
-              title={t("desktop.prefs.general.notifyTitle")}
-              htmlFor="notify"
-              end={<Switch id="notify" checked={notify} onCheckedChange={setNotify} />}
-            />
-            <PrefRow
-              title={t("desktop.prefs.general.notifyBrowserTitle")}
-              hint={hintFor(
-                t,
-                t("desktop.prefs.general.notifyBrowserTitle"),
-                t("desktop.prefs.general.notifyBrowserDesc"),
-              )}
-              htmlFor="notify-browser"
-              end={
-                <Switch
-                  id="notify-browser"
-                  aria-describedby="notify-browser-hint"
-                  checked={notifyBrowser}
-                  onCheckedChange={setNotifyBrowser}
-                />
-              }
-            />
-          </>
-        )}
-        {mac && canTray && (
-          <PrefRow
-            title={t("desktop.prefs.general.menuBarTitle")}
-            htmlFor="menu-bar"
-            end={<Switch id="menu-bar" checked={iconShown} onCheckedChange={setMenuBar} />}
-          />
-        )}
-        {mac && works && (
-          <PrefRow
-            title={t("desktop.prefs.general.notchTitle")}
-            hint={hintFor(t, t("desktop.prefs.general.notchTitle"), t("desktop.prefs.general.notchDesc"))}
-            htmlFor="notch"
-            end={
-              <Switch
-                id="notch"
-                aria-describedby="notch-hint"
-                checked={notch}
-                onCheckedChange={(on) => {
-                  setNotch(on);
-                  host.setNotch(on).catch(() => {
-                    setNotch(!on);
-                    toast(t("desktop.common.error"), "alert");
-                  });
                 }}
               />
             }

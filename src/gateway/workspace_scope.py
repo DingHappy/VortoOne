@@ -52,7 +52,7 @@ _GENERAL_HTTP_PREFIXES = (
     "/api/agent/sessions",
     "/api/agent/activity",      # 助理模式动态：只读各会话的回合摘要，与会话列表同级，不碰项目/Shell/Git
     "/api/resident/projects",   # 常驻电脑上的项目登记表：只读名称/目录/端口，不读项目内容
-    "/api/assistant/",          # 常驻助理的名字/关于你/长期记忆（查看与删除）
+    "/api/assistant/",          # 常驻助理的手机权限与审批记录、手机网关转来的 app-relay
     "/api/im/",                 # IM 桥状态与同机转发通知：常驻助理持有 Telegram 时 8080 经这里转发（真机曾被挡）
     "/api/ops/heartbeat",       # 运维心跳报到：只写报到状态、推一条通知，专用令牌（routers/ops_heartbeat.py）
     "/api/ops/notice",          # 运维消息：推一条通知（限每天条数），同一专用令牌

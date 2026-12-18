@@ -74,7 +74,7 @@ def test_route_uses_its_own_token_and_pushes_failures(client, monkeypatch):
     body = {"source": "nas-backup", "ok": False, "text": "NAS 未挂载"}
     assert _post(client, body, token=None).status_code == 404
     assert _post(client, body, token="main-secret").status_code == 404        # 主 API 令牌进不来
-    assert client.get("/api/assistant/profile", headers={"Authorization": "Bearer ops-secret"}).status_code == 401
+    assert client.get("/api/assistant/access", headers={"Authorization": "Bearer ops-secret"}).status_code == 401
     assert _post(client, body).json() == {"ok": True, "notified": True}
     assert client.sent == ["🔴 nas-backup 失败：NAS 未挂载"]
     assert _post(client, {"source": "nas-backup", "ok": "yes"}).status_code == 400
