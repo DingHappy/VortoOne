@@ -52,8 +52,12 @@ export const SIDEBAR_TOOLS = {
   taskManager: { to: "/org/$orgId/task-manager", icon: "stageProgress" },
 } as const satisfies Record<SidebarItem, { to: string; icon: IconName }>;
 
-/** A tool's name: Calendar's row is Schedule, which holds Routines as its other tab (UI 2.0 decision 2). */
-export const toolNameKey = (id: SidebarItem) => (id === "calendar" ? "shell.schedule" : (`shell.${id}` as const));
+/**
+ * A tool's name. A row that holds another tool goes by the whole (UI 2.0): Calendar's row is Schedule, with Routines
+ * as its other tab (decision 2); Wiki's row is the Knowledge base, with Drive in its tree (decision 7).
+ */
+export const toolNameKey = (id: SidebarItem) =>
+  id === "calendar" ? "shell.schedule" : id === "wiki" ? "shell.knowledge" : (`shell.${id}` as const);
 
 /**
  * The person's order of the tools in this workspace (`…/me/sidebar/tools`), saved as `null` when it is the default of

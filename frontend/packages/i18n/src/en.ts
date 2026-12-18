@@ -1628,6 +1628,8 @@ export const en = {
       calendar: "Meetings and deadlines",
       /** Calendar's row in the sidebar, which holds Routines as its other tab (UI 2.0). */
       schedule: "Meetings, deadlines and what agents do on time",
+      /** Wiki's row in the sidebar, which holds Drive in its tree (UI 2.0). */
+      knowledge: "What the team writes down, and its files, reports and tables",
       team: "Who's who: people, agents and their groups",
       dashboards: "Numbers and charts the agents keep up to date",
       taskManager: "What each agent does now, and stop what you need",
@@ -1639,6 +1641,7 @@ export const en = {
       wikiPersonal: "Notes your agents can read",
       calendarPersonal: "Your appointments and deadlines",
       schedulePersonal: "Your appointments, deadlines and what your agents do on time",
+      knowledgePersonal: "Your notes, files and reports",
       teamPersonal: "Your agents, and who else is here",
       dashboardsPersonal: "Numbers and charts your agents keep up to date",
       taskManagerPersonal: "What your agents do now, and stop what you need",
@@ -1762,6 +1765,8 @@ export const en = {
     calendar: "Calendar",
     /** Calendar and Routines as one way in, a tab each (UI 2.0). */
     schedule: "Schedule",
+    /** Wiki and Drive as one way in, one tree (UI 2.0). */
+    knowledge: "Knowledge",
     drive: "Drive",
     members: "Members",
     channels: "Channels",

@@ -284,8 +284,9 @@ export function Sidebar() {
   const [customizing, setCustomizing] = useState(false);
   const navigate = useNavigate();
   const onProposals = useRouterState({ select: (r) => r.location.pathname.endsWith("/proposals") });
-  // Routines is the other tab of Schedule (Calendar's row, UI 2.0): the row stays lit on it.
+  // A tool inside another's row (UI 2.0) lights that row: Routines, Schedule's other tab; Drive, in the Knowledge base.
   const onRoutines = useRouterState({ select: (r) => r.location.pathname.endsWith("/routines") });
+  const onDrive = useRouterState({ select: (r) => r.location.pathname.endsWith("/drive") });
   useEffect(() => {
     const open = () => setCreatingChannel(true);
     window.addEventListener(NEW_CHANNEL_EVENT, open);
@@ -359,7 +360,9 @@ export function Sidebar() {
       title={id === "threads" && unreadThreads > 0 ? t("shell.unreadThreads", { count: unreadThreads }) : railTip(id)}
       data-unread={(id === "threads" && unreadThreads > 0) || (id === "issues" && unreadTasks > 0)}
       inactiveProps={
-        (id === "approvals" && onProposals && !proposalsRow) || (id === "calendar" && onRoutines)
+        (id === "approvals" && onProposals && !proposalsRow) ||
+        (id === "calendar" && onRoutines) ||
+        (id === "wiki" && onDrive)
           ? { "data-status": "active" }
           : undefined
       }
@@ -1621,15 +1624,15 @@ type PersonalWhat = Exclude<SidebarItem, "routines" | "drive" | "waiting">;
 const hasPersonalWhat = (id: SidebarItem): id is PersonalWhat =>
   id !== "routines" && id !== "drive" && id !== "waiting";
 
-/** A tool's line in More; Calendar's row is Schedule (UI 2.0), as its name is. */
-const moreWhatKey = (id: SidebarItem, personal: boolean) =>
-  id === "calendar"
-    ? personal
-      ? "shell.moreWhat.schedulePersonal"
-      : "shell.moreWhat.schedule"
-    : personal && hasPersonalWhat(id)
-      ? (`shell.moreWhat.${id}Personal` as const)
-      : (`shell.moreWhat.${id}` as const);
+/** What a row that holds another tool (UI 2.0) goes by in More: the whole, as its name does. */
+const WHOLE_WHAT: Partial<Record<SidebarItem, "schedule" | "knowledge">> = { calendar: "schedule", wiki: "knowledge" };
+
+/** A tool's line in More. */
+const moreWhatKey = (id: SidebarItem, personal: boolean) => {
+  const whole = WHOLE_WHAT[id];
+  if (whole) return personal ? (`shell.moreWhat.${whole}Personal` as const) : (`shell.moreWhat.${whole}` as const);
+  return personal && hasPersonalWhat(id) ? (`shell.moreWhat.${id}Personal` as const) : (`shell.moreWhat.${id}` as const);
+};
 
 /**
  * More: the tools the person keeps out of the list, in a panel beside the sidebar (so nothing below moves), each with a

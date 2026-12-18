@@ -2,11 +2,14 @@ import type { SidebarItem, SidebarItems, SidebarPlace, SidebarSection } from "..
 import { DASHBOARDS_SHOWN } from "../dashboards/shown";
 
 /**
- * Tools without a row of their own; the server still knows both. Routines is the other tab of Schedule, Calendar's row
- * (UI 2.0 decision 2), and Dashboards stay out while they have no way in (`DASHBOARDS_SHOWN`).
+ * Tools that live inside another tool's row (UI 2.0): Routines is the other tab of Schedule, Calendar's row (decision 2),
+ * and Drive sits in the Knowledge base's tree, Wiki's row (decision 7). The server still knows them.
  */
+export const SIDEBAR_INSIDE: Readonly<Partial<Record<SidebarItem, SidebarItem>>> = { routines: "calendar", drive: "wiki" };
+
+/** Tools without a row of their own: those inside another's, and Dashboards while they have no way in. */
 const shown = (items: readonly SidebarItem[]) =>
-  items.filter((id) => id !== "routines" && (id !== "dashboards" || DASHBOARDS_SHOWN));
+  items.filter((id) => !SIDEBAR_INSIDE[id] && (id !== "dashboards" || DASHBOARDS_SHOWN));
 
 /** The tools at the top of the sidebar, in their order (mirrors `SIDEBAR_ITEMS`, packages/engine/src/sidebar-items.ts). */
 export const SIDEBAR_ITEMS: readonly SidebarItem[] = shown([
@@ -31,7 +34,8 @@ export const SIDEBAR_DEFAULTS: Record<SidebarItem, SidebarPlace> = {
   proposals: "more",
   threads: "always",
   issues: "always",
-  wiki: "more",
+  // The Knowledge base (Wiki's row) holds Drive, which a team had in sight (UI 2.0 decision 7).
+  wiki: "always",
   drive: "always",
   routines: "more",
   calendar: "more",
@@ -146,8 +150,12 @@ export function moveShownTool(
 
 /** Where a tool shows: the person's choice, else the default of the workspace's mode. */
 export const sidebarPlace = (items: SidebarItems | undefined, item: SidebarItem, personal = false): SidebarPlace =>
-  // Schedule (Calendar's row) holds Routines too: where the person put Routines counts until they place Schedule.
-  items?.[item] ?? (item === "calendar" ? items?.routines : undefined) ?? sidebarDefaults(personal)[item];
+  // A row that holds another tool (`SIDEBAR_INSIDE`) takes the place the person gave that tool, until they place the row.
+  items?.[item] ?? items?.[insideOf(item) ?? item] ?? sidebarDefaults(personal)[item];
+
+/** The tool that lives inside this row, if any. */
+const insideOf = (row: SidebarItem): SidebarItem | undefined =>
+  (Object.keys(SIDEBAR_INSIDE) as SidebarItem[]).find((id) => SIDEBAR_INSIDE[id] === row);
 
 /** In the list, else in More: `always`, or `auto` while its count is above zero. */
 export const inSidebarList = (place: SidebarPlace, count: number) =>

@@ -26,6 +26,10 @@
 .wiki__scrim {
   display: none;
 }
+/* Drive in the Knowledge base (UI 2.0): it is a whole page, with its own top and side room. */
+.wiki__center[data-drive] {
+  padding: 0;
+}
 .wiki-label {
   display: flex;
   align-items: center;
@@ -1687,6 +1691,9 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   }
   .wiki__center > .wiki__navbtn {
     margin-bottom: 10px;
+  }
+  .wiki__center[data-drive] > .wiki__navbtn {
+    margin: var(--page-top) var(--page-x) 0;
   }
 }
 @media (max-width: 720px) {
