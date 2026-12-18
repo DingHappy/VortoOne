@@ -1079,7 +1079,6 @@ pub fn app_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<V
         "graphics": Value::Null,
         "capabilities": {
             "autostart": false,
-            "tray": false,
             "siteNotify": false,
             "localUsage": false,
             "nightlyBackups": false,
@@ -1371,7 +1370,7 @@ pub fn quit_app(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(
     Ok(())
 }
 
-/// 第 1 步没有的能力：连接的电脑（运行器）、刘海、菜单栏、自动更新、系统权限、配对。窗口里对应的地方据此不显示；
+/// 第 1 步没有的能力：连接的电脑（运行器）、自动更新、系统权限、配对。窗口里对应的地方据此不显示；
 /// 要新东西的（加运行器、配对、替页面发请求）如实回答没有。参数一律不读。
 macro_rules! absent {
     ($($name:ident => $answer:expr),* $(,)?) => {
@@ -1388,8 +1387,6 @@ macro_rules! absent {
 absent! {
     runners_list => Ok(json!([])),
     setup_state_get => Ok(Value::Null),
-    notch_info => Ok(Value::Null),
-    notch_place => Ok(Value::Null),
     autostart_get => Ok(json!(false)),
     update_install => Ok(json!(false)),
     screen_access => Ok(json!(false)),
@@ -1398,14 +1395,8 @@ absent! {
     pair_ask => Ok(json!(false)),
     runner_send => Ok(Value::Null),
     runner_remove => Ok(Value::Null),
-    set_tray_state => Ok(Value::Null),
-    tray_visible => Ok(Value::Null),
     notify => Ok(Value::Null),
     update_cancel => Ok(Value::Null),
-    notch_set => Ok(Value::Null),
-    this_mac_reply => Ok(Value::Null),
-    app_menu_set => Ok(Value::Null),
-    this_mac_listening => Ok(Value::Null),
     notify_site_set => Ok(Value::Null),
     local_server_usage => Ok(Value::Null),
     local_server_sync => Ok(Value::Null),

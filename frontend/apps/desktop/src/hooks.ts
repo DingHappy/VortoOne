@@ -8,7 +8,6 @@ import { type LocalServerStatus, NO_SERVER, type Tailnet } from "./control/local
 import type { ServerWorkspaces } from "./control/server";
 import type { Home } from "./control/store";
 import {
-  CHECK_EVERY_MS,
   type LatestRelease,
   latestUrl,
   parseLatest,
@@ -87,11 +86,8 @@ export interface UpdateCheck {
   version: string | null;
 }
 
-/**
- * The "Versão nova" check against our server (ADR 0036 §9). `auto`: at start and every 6 hours
- * (the popover window, which owns the tray icon); otherwise only when asked (Preferences).
- */
-export function useUpdateCheck(auto: boolean): UpdateCheck {
+/** The "Versão nova" check against our server (ADR 0036 §9), when asked (Preferences). */
+export function useUpdateCheck(): UpdateCheck {
   const info = useAppInfo();
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
@@ -124,13 +120,6 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
       setChecking(false);
     }
   }, [version, arch, os]);
-
-  useEffect(() => {
-    if (!SITE_URL || !auto || !version) return;
-    void check();
-    const timer = setInterval(() => void check(), CHECK_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [auto, version, check]);
 
   return { state: updateStateOf(version ?? "0.0.0", latest), checkedAt, checking, failed, check, version };
 }

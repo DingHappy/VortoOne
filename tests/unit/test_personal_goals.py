@@ -177,17 +177,13 @@ def test_corrupt_or_symlink_state_is_not_overwritten(tmp_path):
     assert json.loads(outside.read_text())["revision"] == 1
 
 
-def test_routes_available_in_general_without_development_authority(tmp_path, monkeypatch):
+def test_development_goals_stay_outside_general(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from src.web.server import app
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
     client = TestClient(app)
-    created = client.post("/api/assistant/goals", json=contract())
-    assert created.status_code == 200
-    goal = created.json()
-    assert client.get("/api/assistant/goals").json()["goals"][0]["id"] == goal["id"]
     assert client.get("/api/goals").status_code == 409            # 开发目标仍不在 General 范围（旧接口已删）
 
 

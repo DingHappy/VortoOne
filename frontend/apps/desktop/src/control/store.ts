@@ -6,7 +6,6 @@
  */
 import type { RunnerAccess, RunnerTools } from "@vortoone/adapters/machine-protocol";
 import {
-  CONTROL_PROTOCOL_VERSION,
   type ControlAccessRequest,
   type ControlEvent,
   type ControlJob,
@@ -37,8 +36,6 @@ export interface Snapshot {
   homes: Home[];
 }
 
-/** The runner speaks a control protocol this app doesn't know (development builds only). */
-export const isIncompatible = (h: Home) => !!h.hello && h.hello.control !== CONTROL_PROTOCOL_VERSION;
 export const isPairedHome = (h: Home) => h.status?.paired === true;
 /** A home whose runner said it is paired with nothing: one still starting is neither (it may be paired). */
 export const isUnpairedHome = (h: Home) => h.status?.paired === false;
@@ -59,10 +56,6 @@ export function pairedHomes(snap: Snapshot): Home[] {
 export type StoreEventListener = (homeId: string, event: ControlEvent) => void;
 
 export interface StoreOptions {
-  /** A new folder request arrived (the popover window raises the macOS notification). */
-  onAccessRequested?: (home: Home, request: ControlAccessRequest) => void;
-  /** Its owner turned a tool on from the apps (the popover window raises the macOS notification). */
-  onToolAllowed?: (home: Home, allowed: { tool: keyof RunnerTools; byName: string }) => void;
   idPrefix?: string;
 }
 
@@ -95,7 +88,7 @@ export class DesktopStore {
 
   constructor(
     private readonly host: Host,
-    private readonly options: StoreOptions = {},
+    options: StoreOptions = {},
   ) {
     this.client = new ControlClient(
       { send: (homeId, line) => host.send(homeId, line) },
@@ -272,8 +265,6 @@ export class DesktopStore {
       case "access.requested":
         if (home && !home.requests.some((r) => r.requestId === event.request.requestId)) {
           this.patch(homeId, { requests: [...home.requests, event.request] });
-          const fresh = this.home(homeId);
-          if (fresh) this.options.onAccessRequested?.(fresh, event.request);
         }
         break;
       case "access.resolved":
@@ -282,13 +273,9 @@ export class DesktopStore {
       case "access.changed":
         this.patch(homeId, { access: event.access });
         break;
-      case "access.allowed": {
-        const allowed = { tool: event.tool, byName: event.byName };
-        this.patch(homeId, { allowed });
-        const fresh = this.home(homeId);
-        if (fresh) this.options.onToolAllowed?.(fresh, allowed);
+      case "access.allowed":
+        this.patch(homeId, { allowed: { tool: event.tool, byName: event.byName } });
         break;
-      }
       case "pair.done":
         void this.refresh(homeId);
         break;

@@ -51,7 +51,6 @@ for (const id of APP_ICON_IDS) {
     write("favicon.ico", fav);
     write("icon-512.png", png(tile));
     write("apple-touch-icon.png", png(resize(art, 180)));
-    write("vortoone/app-icon.png", png(tile));
     write("og.png", png(art));
     write(
       "app-icons/night-sky.png",

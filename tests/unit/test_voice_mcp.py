@@ -37,7 +37,7 @@ def test_only_the_voice_token_on_the_resident_assistant_gets_in(client, monkeypa
     assert _rpc(client, "tools/list", token=None).status_code == 404
     assert _rpc(client, "tools/list", token="wrong").status_code == 404
     assert _rpc(client, "tools/list", token=MAIN).status_code == 404            # 主 API 令牌进不来
-    other = client.get("/api/assistant/profile", headers={"Authorization": f"Bearer {VOICE}"})
+    other = client.get("/api/assistant/access", headers={"Authorization": f"Bearer {VOICE}"})
     assert other.status_code == 401                                             # 语音令牌也进不了别的 API
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
     assert _rpc(client, "tools/list").status_code == 404                        # 项目服务上不开
