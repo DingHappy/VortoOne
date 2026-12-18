@@ -49,7 +49,6 @@ npm run desktop:dev
 ```
 
 - 偏好设置：<http://127.0.0.1:1421/?window=prefs&scenario=selfhost&lang=zh-Hans>
-- 托盘面板：`?window=popover&scenario=selfhost&lang=zh-Hans`
 - 首次连接：`?window=welcome&scenario=first&lang=zh-Hans`
 - `bare=1` 隐藏开发切换栏，保留实际窗口尺寸。
 

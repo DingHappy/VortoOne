@@ -14,12 +14,10 @@ import type { LinkInfo } from "../control/pair";
 import type { MacPermission, SetupState } from "../control/permissions";
 import type { Platform } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
-import type { ThisMacRequest } from "../control/this-mac";
-import type { TrayState } from "../control/tray";
 
 /** The app's windows (Tauri labels). */
-export type WindowName = "popover" | "welcome" | "prefs" | "notch";
-export const WINDOW_NAMES: readonly WindowName[] = ["popover", "welcome", "prefs", "notch"];
+export type WindowName = "welcome" | "prefs";
+export const WINDOW_NAMES: readonly WindowName[] = ["welcome", "prefs"];
 
 /** One organization home and its runner child, as the Rust side knows it. */
 export interface RunnerInfo {
@@ -34,12 +32,6 @@ export interface RunnerStateChange {
   running: boolean;
   /** The home was deleted (left the organization). */
   removed: boolean;
-}
-
-/** The MacBook's notch, in points. */
-export interface NotchInfo {
-  width: number;
-  height: number;
 }
 
 export interface HostCapabilities {
@@ -79,12 +71,6 @@ export function hostSupports(info: AppInfo | null, capability: keyof HostCapabil
 export interface SiteAnswer {
   status: number;
   body: string;
-}
-
-/** What the site last put on the Dock's badge (`this_mac` `badge`). */
-export interface BadgeCounts {
-  waiting: number;
-  unread: number;
 }
 
 /**
@@ -159,7 +145,6 @@ export interface Host {
   /** Shows a local folder in Finder. */
   revealFolder(path: string): Promise<void>;
   pickFolder(): Promise<string | null>;
-  setTrayState(state: TrayState): Promise<void>;
   /** The menu bar icon on a Mac (Windows and Linux always keep theirs, `tray.rs`). */
   setTrayVisible(show: boolean): Promise<void>;
   showWindow(name: WindowName): Promise<void>;
@@ -186,30 +171,8 @@ export interface Host {
   checkNativeUpdate?(): Promise<boolean>;
   /** The download's bytes so far, and its size when the server says it. */
   onUpdateProgress(cb: (got: number, total: number | null) => void): () => void;
-  /** Creates (on) or destroys (off) the notch window. */
-  setNotch(on: boolean): Promise<void>;
-  /** The notch of this Mac's screen; null without one (an external display alone). */
-  notchInfo(): Promise<NotchInfo | null>;
-  /** Sizes and shows the notch window over the notch (0 × 0 hides it); null when there's no notch. */
-  notchPlace(width: number, height: number): Promise<NotchInfo | null>;
-  /** The current window's size in points (the popover follows its content). */
-  resize(width: number, height: number): Promise<void>;
-  /** The site in the main window asking this computer (the popover answers, `this_mac` in main_window.rs). */
-  onThisMac(cb: (id: number, request: ThisMacRequest) => void): () => void;
-  thisMacReply(id: number, ok: boolean, data: unknown): Promise<void>;
-  /**
-   * The menu bar's labels, the tray menu's on Windows and Linux and the pairing dialog's, in the app's
-   * language (only the popover sets them; `app_menu_set` in menus.rs).
-   */
-  setAppMenu(labels: Record<string, string>): Promise<void>;
-  /** A menu choice the popover owns (`menu://action`). */
-  onMenuAction(cb: (action: MenuAction) => void): () => void;
-  /** The popover listens for the site's requests now (requests sent before that wait, main_window.rs). */
-  thisMacListening(): Promise<void>;
   /** Preferences › "Let me know about messages and requests": whether the site's notifications show. */
   setSiteNotify(on: boolean): Promise<void>;
-  /** The Dock's counts whenever the site changes them. */
-  onBadge(cb: (counts: BadgeCounts) => void): () => void;
   /** The server here (`local_server.rs`): whether this build carries it, what `~/.vortoone` holds, its state. */
   localServer(): Promise<LocalServerStatus>;
   onLocalServer(cb: (status: LocalServerStatus) => void): () => void;
@@ -262,8 +225,6 @@ export interface Host {
   tailscale(): Promise<Tailnet>;
   /** Tailscale's app (a Mac), its download page, or the admin page where HTTPS is turned on. */
   openTailscale(page: "app" | "download" | "https"): Promise<void>;
-  /** A home the server here's sync just made (its first tools go on, `firstTools`). */
-  onNewHostHome(cb: (homeId: string) => void): () => void;
   /** macOS: whether the app may record the screen (asks nothing). True elsewhere. */
   screenAccess(): Promise<boolean>;
   /** macOS: the system's Screen Recording prompt, the first time; it takes effect once the app opens again. */
@@ -279,16 +240,3 @@ export interface Host {
   /** Keeps it (with the main window's page, to open there again) or, null, forgets it. */
   setSetupState(state: SetupState | null): Promise<void>;
 }
-
-export type MenuAction =
-  | "updates"
-  | "quit"
-  | "requests"
-  | "thisMac"
-  | "servers"
-  | "pause1h"
-  | "pauseTomorrow"
-  | "pauseManual"
-  | "resume"
-  // The Mac's Servers › this computer's server › Restart (menus.rs `here_menu`).
-  | "hereRestart";

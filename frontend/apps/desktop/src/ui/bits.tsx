@@ -8,10 +8,8 @@ import {
   Chip,
   ComputerPortrait,
   type ComputerState,
-  CountChip,
   type Expression,
   Icon,
-  type IconName,
   LogoMark,
   normalizeAppearance,
 } from "@vortoone/ui";
@@ -185,78 +183,6 @@ export function Stepper({
     </span>
   );
 }
-
-/** A raised note at the top of the popover (paused, offline, update, a request). */
-export function Banner({
-  icon,
-  lead,
-  title,
-  children,
-  actions,
-  shimmer,
-}: {
-  icon?: IconName;
-  /** In place of the icon (a pixel orbit, an agent). */
-  lead?: ReactNode;
-  title: ReactNode;
-  children?: ReactNode;
-  actions?: ReactNode;
-  shimmer?: boolean;
-}) {
-  return (
-    <div className="dk-banner">
-      <div className="dk-banner__head">
-        <span className="dk-logo dk-logo--soft">{lead ?? (icon ? <Icon name={icon} size={16} /> : null)}</span>
-        <span className="dk-banner__text">
-          <b className={shimmer ? "dk-shimmer" : undefined}>{title}</b>
-          {children && <small>{children}</small>}
-        </span>
-      </div>
-      {actions && <div className="dk-banner__acts">{actions}</div>}
-    </div>
-  );
-}
-
-/** A row of the popover's menu. */
-export function MenuRow({
-  icon,
-  lead,
-  children,
-  onClick,
-  trailing,
-  danger,
-  expanded,
-  disabled,
-}: {
-  icon?: IconName;
-  /** In place of the icon, as an organization's tile. */
-  lead?: ReactNode;
-  children: ReactNode;
-  onClick: () => void;
-  trailing?: ReactNode;
-  danger?: boolean;
-  expanded?: boolean;
-  /** While what it does is running. */
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className="dk-mi"
-      data-danger={danger || undefined}
-      aria-expanded={expanded}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {lead ?? (icon && <Icon name={icon} size={16} />)}
-      <span className="dk-mi__label">{children}</span>
-      {trailing && <span className="dk-mi__end">{trailing}</span>}
-    </button>
-  );
-}
-
-/** A quiet count in Doto ("Agora 3"). */
-export const Count = ({ n }: { n: number }) => (n > 0 ? <CountChip size="sm">{n}</CountChip> : null);
 
 /** How an organization's connection reads, as a chip with an icon (never a colored dot). */
 export function ConnectionChip({ status, running }: { status: ControlStatus | null; running: boolean }) {
