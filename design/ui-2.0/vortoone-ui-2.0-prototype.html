@@ -956,7 +956,7 @@
             <tr>
               <td class="py-3 pr-4 font-medium">首页</td>
               <td class="py-3 pr-4">总览</td>
-              <td class="py-3 text-[var(--muted-foreground)]">加「仪表盘」「改进建议」两个组件</td>
+              <td class="py-3 text-[var(--muted-foreground)]">加「改进建议」组件；「仪表盘」组件等后端做实再加</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">等你处理（/waiting）</td>
@@ -995,8 +995,8 @@
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">仪表盘</td>
-              <td class="py-3 pr-4">总览的「仪表盘」组件</td>
-              <td class="py-3 text-[var(--muted-foreground)]">点开是现有的共享仪表盘页面</td>
+              <td class="py-3 pr-4">暂时收起（后端还是空壳）</td>
+              <td class="py-3 text-[var(--muted-foreground)]">后端做实后从总览的「仪表盘」组件进，点开是现有页面</td>
             </tr>
             <tr>
               <td class="py-3 pr-4 font-medium">改进建议</td>
@@ -1041,7 +1041,7 @@
         <h3 class="text-sm font-semibold">原型按 main 画的部分</h3>
         <ul class="list-disc pl-5 text-xs space-y-1 text-[var(--muted-foreground)]">
           <li>侧栏：标题栏放「前往… ⌘K」和「现在」，顶部主助理，下面「频道 | 智能体 | 成员」三个标签（没选中的有动静时亮小点），「你的得力助手」在智能体段第一行，底部头像与通知铃</li>
-          <li>总览：等你处理（审核中的任务、安全确认、待审的改进建议），加「仪表盘」「改进建议」两个组件</li>
+          <li>总览：等你处理（审核中的任务、安全确认、待审的改进建议），加「改进建议」组件；「仪表盘」组件等后端做实再加</li>
           <li>工作面板：项目筛选，阶段「待办 / 进行中 / 审核中 / 已完成 / 已取消」，可按阶段、负责人、优先级分组，页头有「话题」入口</li>
           <li>频道：正中只放消息流；右侧「频道工作」面板分任务、进度、评审与交付、约定、成员</li>
           <li>设置：Web 设置「你的账号 / 常规 / 成员 / 角色 / AI 和用量 / 连接器和 MCP」+ 高级，审批历史在你的账号 › 审批；偏好设置是独立窗口</li>
@@ -5922,7 +5922,7 @@
                 </div>
               </div>
 
-              <!-- 仪表盘组件（决定 9）：列出共享仪表盘，点开是现有页面 -->
+              <!-- 仪表盘组件（决定 9）：列出共享仪表盘，点开是现有页面。2026-12-17 起暂时收起，后端做实后才在软件里加 -->
               <div class="v-mural-tile p-4 flex flex-col space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-semibold">仪表盘</span>
@@ -9003,7 +9003,7 @@
           firstRun: 'sign in to an existing workspace (found on LAN / Tailscale or typed), join with an invite link, set up on this Mac'
         },
         waitingRule: '总览「等你处理」是唯一完整清单（Desktop 与 iPhone 同名）；收录审核中的任务、安全确认、待审的改进建议；其它位置只放数量、就地处理和回到总览的链接',
-        decisions: ['工作事项叫任务', '侧栏 5 个工作区（日程 = 日历 + 例行工作）', '等你处理的完整清单只在总览', '工作区固定，协作区改成「频道 | 智能体 | 成员」三个标签', '任务讨论复用话题', '任务管理器从「现在」开，改进建议进总览，审批历史在设置 › 你的账号 › 审批', '知识库只合并 Wiki 与 Drive', '频道群聊为主，工作收进右侧「频道工作」面板', '共享仪表盘从总览组件进入', '清单统一叫「等你处理」'],
+        decisions: ['工作事项叫任务', '侧栏 5 个工作区（日程 = 日历 + 例行工作）', '等你处理的完整清单只在总览', '工作区固定，协作区改成「频道 | 智能体 | 成员」三个标签', '任务讨论复用话题', '任务管理器从「现在」开，改进建议进总览，审批历史在设置 › 你的账号 › 审批', '知识库只合并 Wiki 与 Drive', '频道群聊为主，工作收进右侧「频道工作」面板', '共享仪表盘从总览组件进入（后端做实前先收起入口）', '清单统一叫「等你处理」'],
         priorityLevels: ['high (高)', 'normal (普通)', 'low (低)'],
         mobileTabs: ['消息', '工作台', '团队'],
         dataSnapshots: {
