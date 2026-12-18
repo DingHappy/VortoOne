@@ -6651,7 +6651,7 @@
     }
   },
   "personalSessions": {
-    "title": "工作会话",
+    "title": "本机 Codex",
     "runtimePicker": "会话服务"
   },
   "externalCodex": {

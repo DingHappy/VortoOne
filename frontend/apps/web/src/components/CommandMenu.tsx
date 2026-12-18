@@ -15,6 +15,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -164,6 +165,17 @@ export function CommandMenu() {
         onSelect: () => void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId, slug: p.slug } }),
       });
     }
+    // Local Codex (UI 2.0), where it works: the sessions on this Mac, found also as "Codex".
+    if (isLocalCodexOwner(org.role))
+      list.push({
+        key: "g:local-codex",
+        group: goTo,
+        label: t("personalSessions.title"),
+        sub: t("palette.page"),
+        keywords: "Codex",
+        mark: <Icon name="code" size={16} />,
+        onSelect: () => void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId }, search: { source: "local" } }),
+      });
     if (can(org, "edit_wiki"))
       list.push({
         key: "w:new",

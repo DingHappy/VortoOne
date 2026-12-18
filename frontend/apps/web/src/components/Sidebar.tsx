@@ -152,6 +152,7 @@ import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./Ch
 import { openPalette } from "./CommandMenu";
 import { localRelay, OfficialRelay } from "./devices/OfficialRelay";
 import { OFFICIAL_ACCOUNT, relayTitle } from "./devices/official-relay";
+import { LocalCodexRow } from "./LocalCodexRow";
 import { isLocalCodexOwner, PersonalCodexSidebarSessions } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
@@ -610,9 +611,10 @@ export function Sidebar() {
     // A personal workspace's list is its conversations (ADR 0159): a tool comes into sight only while something
     // waits in it, or once the person put it there; Início, Go to… and the other tools are in More at the end.
     tools: personal ? (
-      listed.length > 0 && (
+      (listed.length > 0 || codexSessions) && (
         <div className="sidebar__group sidebar__tools">
           <ToolList items={listed} row={toolRow} />
+          {codexSessions && <LocalCodexRow />}
         </div>
       )
     ) : (
@@ -623,8 +625,8 @@ export function Sidebar() {
           <span className="sidebar__item-label">{t("shell.home")}</span>
         </Link>
         <ToolList items={listed} row={toolRow} />
-        <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
-          codexSessions={codexSessions} />
+        {codexSessions && <LocalCodexRow />}
+        <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} />
       </div>
     ),
     channels: channelsShown && (
@@ -941,8 +943,7 @@ export function Sidebar() {
       {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to… and every tool not in sight. */}
       {personal && (
         <div className="sidebar__end">
-          <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
-            codexSessions={codexSessions} home />
+          <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} home />
         </div>
       )}
 
@@ -1645,7 +1646,6 @@ function MoreTools({
   countOf,
   onCustomize,
   home = false,
-  codexSessions,
 }: {
   items: SidebarItem[];
   row: (id: SidebarItem) => ReactNode;
@@ -1653,7 +1653,6 @@ function MoreTools({
   onCustomize: () => void;
   /** At a personal workspace's end (ADR 0159): Início and Go to… open its list, and it opens upward. */
   home?: boolean;
-  codexSessions: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -1725,14 +1724,6 @@ function MoreTools({
             {countOf(id)}
           </Link>
         ))}
-        {codexSessions && (
-          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }}
-            search={{ source: "local" }}
-            className="ac-menu__item sidebar__more-item" onClick={() => setOpen(false)}>
-            <Icon name="message" />
-            <span className="ac-menu__label">{t("personalSessions.title")}</span>
-          </Link>
-        )}
         <div className="ac-menu__separator" aria-hidden="true" />
         <button
           type="button"
@@ -1751,12 +1742,6 @@ function MoreTools({
       {/* Proposals in More are a tab of Aprovações: its row lights up for them. */}
       <div className="sidebar__more-active">
         {items.filter((id) => id !== "proposals").map(row)}
-        {codexSessions && (
-          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ source: "local" }} className="sidebar__item">
-            <Icon name="message" />
-            <span className="sidebar__item-label">{t("personalSessions.title")}</span>
-          </Link>
-        )}
       </div>
     </>
   );

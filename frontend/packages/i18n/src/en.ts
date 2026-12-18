@@ -7148,7 +7148,8 @@ export const en = {
     },
   },
   personalSessions: {
-    title: "Work sessions",
+    /** Local Codex, one of the five workspaces (UI 2.0): the sidebar row and the header of every tab of its page. */
+    title: "Local Codex",
     runtimePicker: "Session provider",
   },
   externalCodex: {

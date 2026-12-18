@@ -7096,7 +7096,7 @@ export const ptBR = {
     },
   },
   personalSessions: {
-    title: "Sessões de trabalho",
+    title: "Codex local",
     runtimePicker: "Provedor da sessão",
   },
   externalCodex: {
