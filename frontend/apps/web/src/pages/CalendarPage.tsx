@@ -46,6 +46,7 @@ import { zonedInstant } from "@vortoone/ui/recurrence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
+import { ScheduleTabs } from "@/components/ScheduleTabs";
 import { actorKey, useActors } from "@/components/actors";
 import { AgendaView } from "@/components/calendar/AgendaView";
 import { dayLabel, ItemDetails } from "@/components/calendar/EventChip";
@@ -342,7 +343,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     <div className="cal-page" data-panel={panel || undefined}>
       <PageHeader
         className="cal-page__header"
-        title={t("calendar.title")}
+        title={t("shell.schedule")}
         meta={rangeLabel(i18n.language, view, days, focus)}
         metaLive
         actions={
@@ -365,6 +366,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
           </>
         }
       >
+        <ScheduleTabs value="calendar" />
         <div className="cal-page__tools">
           {/* biome-ignore lint/a11y/useSemanticElements: prev / today / next as one compact group */}
           <div className="cal-nav" role="group" aria-label={t("calendar.nav")}>

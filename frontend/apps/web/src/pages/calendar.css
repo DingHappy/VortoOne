@@ -1062,3 +1062,7 @@ html:not([data-pointer]) .cal-mini__day:focus-visible {
     padding-inline: 0;
   }
 }
+/* Schedule's tabs (UI 2.0) take the header bar's first row; the tools wrap to the next. */
+.cal-page__header .tabs-bar {
+  flex: 1 1 100%;
+}

@@ -166,7 +166,7 @@ import { useOrg } from "./org-context";
 import { StatusLine } from "./Presence";
 import { MyFace, OrgMark } from "./ProfilePhoto";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
-import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
+import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList, toolNameKey } from "./SidebarSetup";
 import { AgentGlow, AgentTrail, colorOf, MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
 
@@ -284,6 +284,8 @@ export function Sidebar() {
   const [customizing, setCustomizing] = useState(false);
   const navigate = useNavigate();
   const onProposals = useRouterState({ select: (r) => r.location.pathname.endsWith("/proposals") });
+  // Routines is the other tab of Schedule (Calendar's row, UI 2.0): the row stays lit on it.
+  const onRoutines = useRouterState({ select: (r) => r.location.pathname.endsWith("/routines") });
   useEffect(() => {
     const open = () => setCreatingChannel(true);
     window.addEventListener(NEW_CHANNEL_EVENT, open);
@@ -347,7 +349,7 @@ export function Sidebar() {
       <UnreadCount count={taskMentions} mentions />
     ) : null;
   // The name is on the row: only the rail, which hides it, says it on hover.
-  const railTip = (id: SidebarItem | "home") => (rail ? t(`shell.${id}`) : undefined);
+  const railTip = (id: SidebarItem | "home") => (rail ? t(id === "home" ? "shell.home" : toolNameKey(id)) : undefined);
   const toolRow = (id: SidebarItem) => (
     <Link
       key={id}
@@ -356,10 +358,14 @@ export function Sidebar() {
       className="sidebar__item"
       title={id === "threads" && unreadThreads > 0 ? t("shell.unreadThreads", { count: unreadThreads }) : railTip(id)}
       data-unread={(id === "threads" && unreadThreads > 0) || (id === "issues" && unreadTasks > 0)}
-      inactiveProps={id === "approvals" && onProposals && !proposalsRow ? { "data-status": "active" } : undefined}
+      inactiveProps={
+        (id === "approvals" && onProposals && !proposalsRow) || (id === "calendar" && onRoutines)
+          ? { "data-status": "active" }
+          : undefined
+      }
     >
       <Icon name={SIDEBAR_TOOLS[id].icon} />
-      <span className="sidebar__item-label">{t(`shell.${id}`)}</span>
+      <span className="sidebar__item-label">{t(toolNameKey(id))}</span>
       {countOf(id)}
     </Link>
   );
@@ -1615,6 +1621,16 @@ type PersonalWhat = Exclude<SidebarItem, "routines" | "drive" | "waiting">;
 const hasPersonalWhat = (id: SidebarItem): id is PersonalWhat =>
   id !== "routines" && id !== "drive" && id !== "waiting";
 
+/** A tool's line in More; Calendar's row is Schedule (UI 2.0), as its name is. */
+const moreWhatKey = (id: SidebarItem, personal: boolean) =>
+  id === "calendar"
+    ? personal
+      ? "shell.moreWhat.schedulePersonal"
+      : "shell.moreWhat.schedule"
+    : personal && hasPersonalWhat(id)
+      ? (`shell.moreWhat.${id}Personal` as const)
+      : (`shell.moreWhat.${id}` as const);
+
 /**
  * More: the tools the person keeps out of the list, in a panel beside the sidebar (so nothing below moves), each with a
  * line on what it is for, then "Personalizar a barra lateral". The one opened from it stays in sight under it (CSS
@@ -1700,10 +1716,8 @@ function MoreTools({
           >
             <Icon name={SIDEBAR_TOOLS[id].icon} />
             <span className="ac-menu__label">
-              {t(`shell.${id}`)}
-              <span className="ac-menu__desc">
-                {t(personal && hasPersonalWhat(id) ? `shell.moreWhat.${id}Personal` : `shell.moreWhat.${id}`)}
-              </span>
+              {t(toolNameKey(id))}
+              <span className="ac-menu__desc">{t(moreWhatKey(id, personal))}</span>
             </span>
             {countOf(id)}
           </Link>

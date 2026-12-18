@@ -1509,6 +1509,7 @@
       "drive": "文件、报告和表格",
       "routines": "智能体按时自己完成的工作",
       "calendar": "会议和截止日期",
+      "schedule": "会议、截止日期和智能体按时自己完成的工作",
       "team": "谁是谁：成员、智能体及其分组",
       "dashboards": "智能体保持更新的数字和图表",
       "taskManager": "每个智能体现在在做什么，并停止需要停止的任务",
@@ -1518,6 +1519,7 @@
       "issuesPersonal": "你和你的智能体的任务",
       "wikiPersonal": "你的智能体能读的笔记",
       "calendarPersonal": "你的约会和截止日期",
+      "schedulePersonal": "你的约会、截止日期和智能体按时完成的工作",
       "teamPersonal": "你的智能体，以及这里的其他人",
       "dashboardsPersonal": "你的智能体保持更新的数字和图表",
       "taskManagerPersonal": "你的智能体现在在做什么，并停止需要停止的任务",
@@ -1627,6 +1629,7 @@
     "dashboards": "仪表盘",
     "taskManager": "任务管理器",
     "calendar": "日历",
+    "schedule": "日程",
     "drive": "Drive",
     "members": "成员",
     "channels": "频道",
@@ -9668,7 +9671,7 @@
       "day": "日",
       "week": "周",
       "month": "月",
-      "agenda": "日程"
+      "agenda": "议程"
     },
     "businessDays": "工作日",
     "showPanel": "显示面板",

@@ -30,6 +30,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingCards } from "@/components/Loading";
+import { ScheduleTabs } from "@/components/ScheduleTabs";
 import { useOrg } from "@/components/org-context";
 import { ZonePicker } from "@/components/ZoneSelect";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -81,7 +82,8 @@ export function MemberRoutinesPage({ onTeam }: { onTeam?: () => void } = {}) {
     <div className="page routines">
       <div className="routines__main">
         <PageHeader
-          title={t("routines.memberProposals.title")}
+          title={t("shell.schedule")}
+          meta={t("routines.memberProposals.title")}
           actions={
             <>
               {onTeam && <Button onClick={onTeam}>{t("routines.team.show")}</Button>}
@@ -105,6 +107,7 @@ export function MemberRoutinesPage({ onTeam }: { onTeam?: () => void } = {}) {
             </>
           }
         />
+        <ScheduleTabs value="routines" />
         {proposals.isPending && <LoadingCards count={2} />}
         {proposals.isError && (
           <ErrorState
