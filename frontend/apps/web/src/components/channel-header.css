@@ -100,7 +100,7 @@
   width: 20px;
   height: 20px;
 }
-.channel__board-toggle > span {
+.channel__board-toggle > .channel__board-label {
   display: none;
 }
 @media (min-width: 760px) {
@@ -110,9 +110,13 @@
     gap: var(--space-1);
     padding-inline: var(--space-2);
   }
-  .channel__board-toggle > span {
+  .channel__board-toggle > .channel__board-label {
     display: inline;
     white-space: nowrap;
+  }
+  /* With its name showing, the work under way follows the name instead of sitting on its corner. */
+  .channel__board-toggle > .channel__icon-count.ac-count {
+    position: static;
   }
 }
 .channel__icon.ac-btn:hover,

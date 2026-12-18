@@ -1628,6 +1628,8 @@ export const en = {
       calendar: "Meetings and deadlines",
       /** Calendar's row in the sidebar, which holds Routines as its other tab (UI 2.0). */
       schedule: "Meetings, deadlines and what agents do on time",
+      /** Wiki's row in the sidebar, which holds Drive in its tree (UI 2.0). */
+      knowledge: "What the team writes down, and its files, reports and tables",
       team: "Who's who: people, agents and their groups",
       dashboards: "Numbers and charts the agents keep up to date",
       taskManager: "What each agent does now, and stop what you need",
@@ -1639,6 +1641,7 @@ export const en = {
       wikiPersonal: "Notes your agents can read",
       calendarPersonal: "Your appointments and deadlines",
       schedulePersonal: "Your appointments, deadlines and what your agents do on time",
+      knowledgePersonal: "Your notes, files and reports",
       teamPersonal: "Your agents, and who else is here",
       dashboardsPersonal: "Numbers and charts your agents keep up to date",
       taskManagerPersonal: "What your agents do now, and stop what you need",
@@ -1762,6 +1765,8 @@ export const en = {
     calendar: "Calendar",
     /** Calendar and Routines as one way in, a tab each (UI 2.0). */
     schedule: "Schedule",
+    /** Wiki and Drive as one way in, one tree (UI 2.0). */
+    knowledge: "Knowledge",
     drive: "Drive",
     members: "Members",
     channels: "Channels",
@@ -1793,7 +1798,8 @@ export const en = {
     pendingApprovals_other: "{{count}} pending approvals",
     pendingProposals_one: "{{count}} proposal waiting for you",
     pendingProposals_other: "{{count}} proposals waiting for you",
-    home: "Home",
+    /** The first of the five workspaces (UI 2.0): the overview, where what waits on you is listed. */
+    home: "Overview",
     notifications: "Notifications",
     /** Read by screen readers on an unread channel with no number (the pill at its edge). */
     unreadMark: "Unread",
@@ -1811,6 +1817,23 @@ export const en = {
     undo: "Undo",
   },
   /** The sidebar's VORTOONE part: the agents that talk to me, by group (ADR 0083). */
+  /** The sidebar's collaboration area (UI 2.0 decision 4): one tab at a time. */
+  sidebarTabs: {
+    label: "Channels, agents and members",
+    /** A dot on a tab not chosen, said to screen readers. */
+    activity: { wait: "Something waits on you", work: "An agent is working", new: "Something new" },
+    team: "Team view",
+    invite: "Invite members",
+    /** On Invite members: requests to join waiting for an answer. */
+    joinPending_one: "{{count}} pending",
+    joinPending_other: "{{count}} pending",
+  },
+  /** Settings › Your account › Approvals (UI 2.0 decision 6): the way to the history. */
+  approvalHistory: {
+    title: "Approval history",
+    subtitle: "Every request you and your agents decided, and how it ended.",
+    open: "See the history",
+  },
   sidebarAgents: {
     options: "Agents options",
     order: "Order",
@@ -2312,6 +2335,25 @@ export const en = {
     stopped: "Stopped",
     quota: "Codex usage limit reached",
     failed: "Could not finish. See the topic for details."
+  },
+  /** A channel's work panel (UI 2.0 decision 8): what it has under way, beside its conversation. */
+  channelWork: {
+    title: "Channel work",
+    refresh: "Refresh channel work",
+    /** The header's button while work is under way (its count is drawn on it). */
+    buttonWorking_one: "Channel work, {{count}} under way",
+    buttonWorking_other: "Channel work, {{count}} under way",
+    tabs: {
+      label: "Channel work",
+      tasks: "Tasks",
+      progress: "Progress",
+      review: "Review and delivery",
+      rules: "Agreements",
+    },
+    topics: "This channel's topics",
+    progressEmpty: "Nothing is under way right now",
+    reviewEmpty: "Nothing is waiting for a review",
+    rulesEmpty: "No agreements in this channel yet",
   },
   channelBoard: {
     queued: "Queued",
@@ -7143,7 +7185,8 @@ export const en = {
     },
   },
   personalSessions: {
-    title: "Work sessions",
+    /** Local Codex, one of the five workspaces (UI 2.0): the sidebar row and the header of every tab of its page. */
+    title: "Local Codex",
     runtimePicker: "Session provider",
   },
   externalCodex: {
@@ -8169,7 +8212,8 @@ export const en = {
     },
     assigneeFilter: "Assignee",
     priorityFilter: "Priority",
-    title: "Tasks",
+    /** The work board, a workspace of UI 2.0: its row and its page are named so; the items on it are tasks. */
+    title: "Work board",
     summary: "{{open}} open · {{agents}} with agents",
     search: "Search tasks",
     view: "View",
@@ -16392,7 +16436,7 @@ export const en = {
     },
     contextHelp: "Describe who {{name}} serves, current priorities and agreed constraints.",
     shareChannelContext: "Share this background with the team",
-    shareChannelContextHelp: "Members can read it on channel boards. Agents called in channels, including connected external agents, receive the latest version. Personal mode turns sharing off.",
+    shareChannelContextHelp: "Members can read it in a channel's work panel, under Agreements. Agents called in channels, including connected external agents, receive the latest version. Personal mode turns sharing off.",
     contextHelpPersonal: "Write it as if introducing yourself to someone who will help you every day.",
     timezone: "Time zone",
     timezoneHelp: "Routines and summaries use this time zone.",
@@ -16564,7 +16608,7 @@ export const en = {
     toPersonal: {
       title: "Switch to a personal workspace",
       lead: "The same workspace, simpler to use on your own.",
-      sidebar: "The sidebar shows what you use most, the rest is under More",
+      agentsFirst: "The sidebar lists your agents straight away",
       channels: "Channels show as group conversations",
       settings: "Settings get shorter, with the rest under Advanced",
       bubbles: "Conversations open as bubbles",

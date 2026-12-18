@@ -1,0 +1,28 @@
+/*
+ * The sidebar's collaboration area (UI 2.0 decision 4): the tabs and the chosen tab's buttons on one line, its list
+ * under them. `Tabs` lays its root out as `display: contents`, so the bar, the buttons and the panels, the root's
+ * children, are this grid's.
+ */
+.sidebar__tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-1);
+  row-gap: var(--space-2);
+}
+.sidebar__tabs > * > .ac-tabs--seg {
+  min-width: 0;
+}
+.sidebar__tabs-acts {
+  display: flex;
+  align-items: center;
+}
+/* Shown at all times here, not only over a header as in the parts they came from. */
+.sidebar__tabs-acts .sidebar__section-add {
+  opacity: 1;
+}
+/* A part's rows, its groups' headers and its last rows (See all, Team view, New agent) as close as they were in it. */
+.sidebar__tabs > * > .ac-tabpanel {
+  grid-column: 1 / -1;
+  gap: 2px;
+}

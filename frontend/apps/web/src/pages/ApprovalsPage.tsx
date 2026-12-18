@@ -208,13 +208,13 @@ function prLink(a: Approval) {
  * The requests are a list; the open one (`?open=<id>`, else the first) reads beside it (`ReviewHead`, `ReviewBody`,
  * `DecisionBar`), the same review the details dialog shows on other pages.
  */
-export function ApprovalsPage() {
+export function ApprovalsPage({ history = false }: { history?: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const approvals = useApprovals(org.id);
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
-  const [filter, setFilter] = useState<Filter>("pending");
+  const [filter, setFilter] = useState<Filter>(history ? "all" : "pending");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useOpenParam();
   const [refusing, setRefusing] = useState<string | null>(null);

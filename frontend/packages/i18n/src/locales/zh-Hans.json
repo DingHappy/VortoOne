@@ -1510,6 +1510,7 @@
       "routines": "智能体按时自己完成的工作",
       "calendar": "会议和截止日期",
       "schedule": "会议、截止日期和智能体按时自己完成的工作",
+      "knowledge": "团队记下来的事，以及文件、报告和表格",
       "team": "谁是谁：成员、智能体及其分组",
       "dashboards": "智能体保持更新的数字和图表",
       "taskManager": "每个智能体现在在做什么，并停止需要停止的任务",
@@ -1520,6 +1521,7 @@
       "wikiPersonal": "你的智能体能读的笔记",
       "calendarPersonal": "你的约会和截止日期",
       "schedulePersonal": "你的约会、截止日期和智能体按时完成的工作",
+      "knowledgePersonal": "你的笔记、文件和报告",
       "teamPersonal": "你的智能体，以及这里的其他人",
       "dashboardsPersonal": "你的智能体保持更新的数字和图表",
       "taskManagerPersonal": "你的智能体现在在做什么，并停止需要停止的任务",
@@ -1630,6 +1632,7 @@
     "taskManager": "任务管理器",
     "calendar": "日历",
     "schedule": "日程",
+    "knowledge": "知识库",
     "drive": "Drive",
     "members": "成员",
     "channels": "频道",
@@ -1657,7 +1660,7 @@
     "unread_other": "{{count}} 条未读消息",
     "pendingApprovals_other": "{{count}} 个待审批",
     "pendingProposals_other": "{{count}} 条提议等你处理",
-    "home": "首页",
+    "home": "总览",
     "notifications": "通知",
     "unreadMark": "未读",
     "unreadMentions_other": "{{count}} 条提及你的消息",
@@ -1669,6 +1672,22 @@
     "none": "无部门",
     "options": "{{name}} 选项",
     "undo": "撤销"
+  },
+  "sidebarTabs": {
+    "label": "频道、智能体和成员",
+    "activity": {
+      "wait": "有事等你",
+      "work": "有智能体在工作",
+      "new": "有新动静"
+    },
+    "team": "团队视角",
+    "invite": "邀请成员加入",
+    "joinPending_other": "{{count}} 待审"
+  },
+  "approvalHistory": {
+    "title": "审批记录",
+    "subtitle": "你和智能体处理过的每个审批请求，以及结果。",
+    "open": "查看审批记录"
   },
   "sidebarAgents": {
     "options": "智能体选项",
@@ -2152,6 +2171,22 @@
     "stopped": "已停止",
     "quota": "Codex 用量已达上限",
     "failed": "未能交付，请回原话题查看原因"
+  },
+  "channelWork": {
+    "title": "频道工作",
+    "refresh": "刷新频道工作",
+    "buttonWorking_other": "频道工作，{{count}} 项在进行",
+    "tabs": {
+      "label": "频道工作",
+      "tasks": "任务",
+      "progress": "进度",
+      "review": "评审与交付",
+      "rules": "约定"
+    },
+    "topics": "这个频道的话题",
+    "progressEmpty": "现在没有在进行的工作",
+    "reviewEmpty": "没有等待评审的交付",
+    "rulesEmpty": "这个频道还没有约定"
   },
   "channelBoard": {
     "queued": "已排队",
@@ -6648,7 +6683,7 @@
     }
   },
   "personalSessions": {
-    "title": "工作会话",
+    "title": "本机 Codex",
     "runtimePicker": "会话服务"
   },
   "externalCodex": {
@@ -7656,7 +7691,7 @@
     },
     "assigneeFilter": "负责人",
     "priorityFilter": "优先级",
-    "title": "任务",
+    "title": "工作面板",
     "summary": "{{open}} 个未完成 · {{agents}} 个由智能体负责",
     "search": "搜索任务",
     "view": "视图",
@@ -15814,7 +15849,7 @@
     },
     "contextHelp": "写下 {{name}} 服务谁、当前重点和已确认的约束。",
     "shareChannelContext": "与团队共享这份背景",
-    "shareChannelContextHelp": "成员可在频道看板查看。频道调用的智能体会收到最新内容，包括已接入的外部智能体。切回个人模式会关闭共享。",
+    "shareChannelContextHelp": "成员可在频道工作面板的「约定」里查看。频道调用的智能体会收到最新内容，包括已接入的外部智能体。切回个人模式会关闭共享。",
     "contextHelpPersonal": "就像向每天都会帮助你的人介绍自己一样来写。",
     "timezone": "时区",
     "timezoneHelp": "例行工作和摘要使用此时区。",
@@ -15977,7 +16012,7 @@
     "toPersonal": {
       "title": "切换为个人工作区",
       "lead": "同一个工作区，一个人用起来更简单。",
-      "sidebar": "侧边栏只显示你最常用的内容，其余的在“更多”里",
+      "agentsFirst": "侧边栏直接列出你的智能体",
       "channels": "频道显示为群组对话",
       "settings": "设置变短，其余的在“高级”里",
       "bubbles": "对话以气泡形式打开",

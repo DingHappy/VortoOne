@@ -5,13 +5,10 @@ import type {
   Channel,
   ChannelCategory,
   Member,
-  SidebarSection as SectionKey,
-  SidebarItem,
 } from "@vortoone/client";
 import {
   agentStateIn,
   agentWorkingIn,
-  MISSIONS_WAITING_COUNT,
   runningAgents,
   useAgentGroups,
   useAgentStatuses,
@@ -23,18 +20,16 @@ import {
   useCreateChannelCategory,
   useDeleteChannelCategory,
   useDms,
+  useJoinRequests,
   useMachineOutages,
-  useMissionList,
   useNotificationCount,
   useOverview,
   usePlaceChannel,
   usePlaceChannelCategory,
   usePrefetchMessages,
   usePrefetchRecent,
-  useSidebarItems,
   useSkills,
   useTasksUnread,
-  useUnreadThreads,
 } from "@vortoone/client";
 import { agentSections } from "@vortoone/client/lib/agent-groups";
 import { WORK_TICK_MS, workLine } from "@vortoone/client/lib/agent-work";
@@ -63,7 +58,6 @@ import {
 import { recentDms } from "@vortoone/client/lib/recent";
 import { isRightHand, rightHandSeenKey } from "@vortoone/client/lib/right-hand";
 import { SERVER_PLACE_ICON } from "@vortoone/client/lib/server";
-import { inSidebarList, sidebarItemOrder, sidebarPlace } from "@vortoone/client/lib/sidebar-items";
 import { AGENT_SORTS, isSidebarAssistant, isSidebarSpecialist, sortAgents, splitPinned } from "@vortoone/client/lib/sidebar-view";
 import { badgeCount, looksUnread } from "@vortoone/client/lib/unread";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
@@ -93,7 +87,6 @@ import {
   modKey,
   OPEN_LAYER,
   PixelSpinner,
-  Popover,
   PresenceBadge,
   ProviderLogo,
   RoleMark,
@@ -134,6 +127,7 @@ import { useOpenParam } from "@/lib/open-param";
 import { markOpen } from "@/lib/perf";
 import { ownPlanLines, planNearLimit, planWord } from "@/lib/plan-usage";
 import { useScrollEdges } from "@/lib/scroll-edges";
+import { tabOfPage } from "@/lib/sidebar-tab";
 import { rightHandSeen, STORAGE_KEYS, sessionStore, storage, storedStrings } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import type { WorkspaceGroup } from "@/lib/workspaces";
@@ -165,8 +159,10 @@ import { OpenOnPhoneDialog } from "./OpenOnPhone";
 import { useOrg } from "./org-context";
 import { StatusLine } from "./Presence";
 import { MyFace, OrgMark } from "./ProfilePhoto";
-import { sectionName, useSectionOrder } from "./SidebarOrder";
-import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList, toolNameKey } from "./SidebarSetup";
+import type { Activity } from "./ActivityDot";
+import { SidebarInviteRow } from "./SidebarInviteRow";
+import { type SidebarTab, SidebarTabs, useSidebarTab } from "./SidebarTabs";
+import { SidebarWorkspaces } from "./SidebarWorkspaces";
 import { AgentGlow, AgentTrail, colorOf, MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
 
@@ -281,17 +277,12 @@ export function Sidebar() {
   // Keep the archives reachable when a failed request can be retried there.
   const archivedChannels = useArchivedChannels(orgId);
   const [showArchived, setShowArchived] = useState(false);
-  const [customizing, setCustomizing] = useState(false);
   const navigate = useNavigate();
-  const onProposals = useRouterState({ select: (r) => r.location.pathname.endsWith("/proposals") });
-  // Routines is the other tab of Schedule (Calendar's row, UI 2.0): the row stays lit on it.
-  const onRoutines = useRouterState({ select: (r) => r.location.pathname.endsWith("/routines") });
   useEffect(() => {
     const open = () => setCreatingChannel(true);
     window.addEventListener(NEW_CHANNEL_EVENT, open);
     return () => window.removeEventListener(NEW_CHANNEL_EVENT, open);
   }, []);
-  const proposalsWaiting = overview.data?.proposalsWaitingForMe ?? 0;
   // The bell: unread notifications (live through `notification.counts`); the badge bumps when one arrives.
   const notificationCount = useNotificationCount(orgId).data;
   const unreadNotifications = notificationCount?.unread ?? 0;
@@ -303,72 +294,10 @@ export function Sidebar() {
     if (unreadNotifications > lastUnread.current) setBumps((b) => b + 1);
     lastUnread.current = unreadNotifications;
   }, [unreadNotifications]);
-  // Threads: how many open missions wait for me (the server counts: a decision, a review, a suggestion…).
-  const missionList = useMissionList(orgId, MISSIONS_WAITING_COUNT);
-  const missionsWaiting = missionList.data?.counts.waitingYou ?? 0;
   // Tarefas: bold for a reply I haven't read in a task's conversation, red for a mention of me there, as a channel.
   const { unread: unreadTasks, mentions: taskMentions } = useTasksUnread(orgId);
-  // …and whether a thread I follow has a reply I haven't read: the entry lights like an unread channel.
-  const unreadThreads = useUnreadThreads(orgId).data ?? 0;
-  // The tools on top, each where I put it (the rest in More); one there "when there's something" while its count is.
-  const sidebarItems = useSidebarItems(orgId).data;
-  // An unread reply counts as "something" for a Threads set to show "when there's something": it comes into the list
-  // lit, and leaves once read, as Approvals does once nothing waits.
-  // Proposals are a tab of Aprovações and count there, unless the person gave them a row of their own.
-  const proposalsRow = inSidebarList(sidebarPlace(sidebarItems, "proposals", personal), proposalsWaiting);
-  const pending = (overview.data?.approvalsWaitingForMe ?? 0) + (proposalsRow ? 0 : proposalsWaiting);
-  const counts: Partial<Record<SidebarItem, number>> = {
-    waiting: waitingOnMe,
-    approvals: pending,
-    proposals: proposalsWaiting,
-    threads: missionsWaiting + unreadThreads,
-  };
-  // The mode's defaults and order (ADR 0159): in a personal workspace, Routines and Drive in sight, the rest in More.
-  const toolOrder = sidebarItemOrder(personal);
-  const listed = toolOrder.filter((id) => inSidebarList(sidebarPlace(sidebarItems, id, personal), counts[id] ?? 0));
-  const inMore = toolOrder.filter((id) => !listed.includes(id));
-  const countOf = (id: SidebarItem) =>
-    id === "waiting" && waitingOnMe > 0 ? (
-      <CountBadge aria-label={t("notifications.summaryWaiting", { count: waitingOnMe })}>
-        {badgeCount(waitingOnMe)}
-      </CountBadge>
-    ) : id === "approvals" && pending > 0 ? (
-      <CountBadge aria-label={t("shell.pendingApprovals", { count: pending })}>{pending}</CountBadge>
-    ) : id === "proposals" && proposalsWaiting > 0 ? (
-      <CountBadge aria-label={t("shell.pendingProposals", { count: proposalsWaiting })}>{proposalsWaiting}</CountBadge>
-    ) : id === "threads" && missionsWaiting > 0 ? (
-      // Missões is a tab of Threads: the missions waiting for me as a neutral count.
-      <CountChip
-        className="sidebar__count"
-        role="img"
-        aria-label={t("shell.missionsWaiting", { count: missionsWaiting })}
-      >
-        {missionsWaiting}
-      </CountChip>
-    ) : id === "issues" && taskMentions > 0 ? (
-      <UnreadCount count={taskMentions} mentions />
-    ) : null;
-  // The name is on the row: only the rail, which hides it, says it on hover.
-  const railTip = (id: SidebarItem | "home") => (rail ? t(id === "home" ? "shell.home" : toolNameKey(id)) : undefined);
-  const toolRow = (id: SidebarItem) => (
-    <Link
-      key={id}
-      to={SIDEBAR_TOOLS[id].to}
-      params={{ orgId }}
-      className="sidebar__item"
-      title={id === "threads" && unreadThreads > 0 ? t("shell.unreadThreads", { count: unreadThreads }) : railTip(id)}
-      data-unread={(id === "threads" && unreadThreads > 0) || (id === "issues" && unreadTasks > 0)}
-      inactiveProps={
-        (id === "approvals" && onProposals && !proposalsRow) || (id === "calendar" && onRoutines)
-          ? { "data-status": "active" }
-          : undefined
-      }
-    >
-      <Icon name={SIDEBAR_TOOLS[id].icon} />
-      <span className="sidebar__item-label">{t(toolNameKey(id))}</span>
-      {countOf(id)}
-    </Link>
-  );
+  // Requests to join: Members' tab lights while some wait for whoever may answer them.
+  const joinRequests = useJoinRequests(orgId, can(org, "invite_people")).data?.length ?? 0;
   // Agents waiting for an offline computer: "esperando" instead of anything "working".
   const outages = useMachineOutages(orgId);
   const waitingFor = useMemo(() => waitingAgents(outages.data), [outages.data]);
@@ -487,6 +416,11 @@ export function Sidebar() {
   // paints its own background (no sliding pill).
   const navRef = useRef<HTMLDivElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The collaboration area's tab (UI 2.0 decision 4): the open page's, else the one last chosen. Not on the rail, which
+  // lists every part, nor in a personal workspace of one, whose list is its agents.
+  const tabbed = !rail && !(personal && alone);
+  const dmWith = (channelId: string) => dms.data?.find((d) => d.channelId === channelId)?.with.type;
+  const [tab, setTab] = useSidebarTab(me.user.id, orgId, pathname, tabOfPage(pathname, dmWith));
   // The list fades out at an edge only while there is more to scroll past it (no hard cut); re-checked as lists load.
   useScrollEdges(navRef, [channels.data, directs.length, shownAgents.length, groups.length, rail]);
 
@@ -535,12 +469,8 @@ export function Sidebar() {
     const n = nav.getBoundingClientRect();
     const a = active.getBoundingClientRect();
     if (a.top < n.top || a.bottom > n.bottom) nav.scrollTop += a.top - n.top - (nav.clientHeight - a.height) / 2;
-  }, [pathname, channels.data, directs.length, shownAgents.length, rail]);
+  }, [pathname, channels.data, directs.length, shownAgents.length, rail, tab]);
 
-  // The person's order of the sections (SidebarOrder.tsx); a section with nothing to show leaves no line.
-  const sectionOrder = useSectionOrder(orgId, personal);
-  const sectionMenu = (id: SectionKey) =>
-    entityMenu(() => [{ kind: "header", label: sectionName(t, id, personal) }, ...sectionOrder.entries(id)]);
   // What the headers' + and the sidebar's own menu (right click on its empty space) create, each as far as the role allows.
   const item = (id: string, label: string, icon: IconName, run: () => void): MenuEntry => ({
     kind: "item",
@@ -574,15 +504,11 @@ export function Sidebar() {
   const spaceEvent = (e: { target: EventTarget }) => !(e.target instanceof Element && e.target.closest("a[href]"));
   const sidebarMenu = entityMenu(() => [
     { kind: "header", label: t("shell.sidebarMenu.title") },
-    item("customize", t("shell.customizeSidebar"), "settings", () => setCustomizing(true)),
-    { kind: "separator" },
     ...newChannelItem,
     ...newCategoryItem,
     { kind: "separator" },
     ...createAgentItem,
     item("team", t("shell.team"), "agent", () => void navigate({ to: "/org/$orgId/team", params: { orgId } })),
-    { kind: "separator" },
-    sectionOrder.restore,
   ]);
   // The agents' rows, under the Agentes header in a team's workspace and with none in a personal one (ADR 0159).
   const agentRows = (
@@ -603,26 +529,126 @@ export function Sidebar() {
       {loose.rest.map(agentRow)}
     </>
   );
-  const blocks: Record<SectionKey, ReactNode> = {
-    // A personal workspace's list is its conversations (ADR 0159): a tool comes into sight only while something
-    // waits in it, or once the person put it there; Início, Go to… and the other tools are in More at the end.
-    tools: personal ? (
-      listed.length > 0 && (
-        <div className="sidebar__group sidebar__tools">
-          <ToolList items={listed} row={toolRow} />
-        </div>
-      )
-    ) : (
-      // The tools each person keeps in sight; the rest open beside the sidebar from More.
-      <div className="sidebar__group sidebar__tools">
-        <Link to="/org/$orgId/home" params={{ orgId }} className="sidebar__item" title={railTip("home")}>
-          <Icon name="home" />
-          <span className="sidebar__item-label">{t("shell.home")}</span>
-        </Link>
-        <ToolList items={listed} row={toolRow} />
-        <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
-          codexSessions={codexSessions} />
-      </div>
+  // The agents' options: their header's ⋯, or the tab bar's on their tab.
+  const agentOptions = (
+    <Menu
+      align="end"
+      label={t("sidebarAgents.options")}
+      trigger={
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          icon="more"
+          className="sidebar__section-add"
+          aria-label={t("sidebarAgents.options")}
+          title={t("sidebarAgents.options")}
+        />
+      }
+    >
+      <MenuRadioGroup
+        label={t("sidebarAgents.order")}
+        value={view.agentSort}
+        onValueChange={(v) => setView((now) => ({ ...now, agentSort: v as AgentSort }))}
+        options={AGENT_SORTS.map((value) => ({ value, label: t(`sidebarAgents.sort.${value}`) }))}
+      />
+      {manages && (
+        <>
+          <MenuSeparator />
+          <MenuCheckboxItem
+            checked={view.showAllAgents}
+            onCheckedChange={(on) => setView((now) => ({ ...now, showAllAgents: on }))}
+          >
+            {t("sidebarAgents.showAll")}
+          </MenuCheckboxItem>
+        </>
+      )}
+      <MenuSeparator />
+      <MenuItem icon="agent" onSelect={() => void navigate({ to: "/org/$orgId/team", params: { orgId } })}>
+        {t("sidebarTabs.team")}
+      </MenuItem>
+      {agentGroups.length > 0 && (
+        <MenuItem
+          icon={groupsClosed ? "chevronDown" : "chevronUp"}
+          onSelect={() => sections.setAll(groupIds, groupsClosed)}
+        >
+          {groupsClosed ? t("sidebarAgents.expandAll") : t("sidebarAgents.collapseAll")}
+        </MenuItem>
+      )}
+      {manages && (
+        <MenuItem
+          icon="layers"
+          onSelect={() => {
+            // Equipe opens on the view it remembers: here, its setores.
+            storage.set(STORAGE_KEYS.teamView, "sectors");
+            void navigate({ to: "/org/$orgId/team", params: { orgId } });
+          }}
+        >
+          {t("sidebarAgents.organize")}
+        </MenuItem>
+      )}
+    </Menu>
+  );
+  // A tab's own buttons, what its header had (UI 2.0): the channels' + and the people's New message here; the agents'
+  // New agent is their last row.
+  const newMessage = (
+    <Button
+      variant="ghost"
+      size="sm"
+      iconOnly
+      icon="plus"
+      className="sidebar__section-add"
+      aria-label={t("shell.sidebarMenu.newMessage")}
+      title={t("shell.sidebarMenu.newMessage")}
+      onClick={openPalette}
+    />
+  );
+  const tabActions: Record<SidebarTab, ReactNode> = {
+    channels: (
+      <SectionAdd
+        label={t(modeKey(org, "shell.sidebarMenu.addToChannels"))}
+        entries={[...newChannelItem, ...newCategoryItem, ...archivedItem]}
+      />
+    ),
+    agents: agentOptions,
+    people: newMessage,
+  };
+  // A tab not chosen lights while something there is new: a mention of me in a channel (it waits on me), an agent at
+  // work, a request to join; else an unread message.
+  const channelMentions = listedChannels.reduce((n, c) => n + (c.mentionCount ?? 0), 0);
+  const activity: Partial<Record<SidebarTab, Activity>> = {
+    channels: channelMentions > 0 ? "wait" : listedChannels.some(looksUnread) ? "new" : undefined,
+    agents: workingAgents > 0 ? "work" : agentsUnread > 0 ? "new" : undefined,
+    people: joinRequests > 0 ? "wait" : directsUnread > 0 ? "new" : undefined,
+  };
+  // Go to…, in a personal workspace above its workspaces (its top has no room); a team's is on top.
+  const jumpRow = (
+    <button type="button" className="sidebar__item" onClick={openPalette} title={rail ? t("palette.jump") : undefined}>
+      <Icon name="search" />
+      <span className="sidebar__item-label">{t("palette.jump")}</span>
+      <span className="sidebar__goto-keys" aria-hidden="true">
+        <Kbd>{modKey()}</Kbd>
+        <Kbd>K</Kbd>
+      </span>
+    </button>
+  );
+  const blocks = {
+    // The five workspaces (UI 2.0 decision 4), fixed, in every workspace.
+    workspaces: (
+      <SidebarWorkspaces
+        rail={rail}
+        localCodex={codexSessions}
+        unreadTasks={unreadTasks > 0}
+        lead={personal && jumpRow}
+        badges={{
+          home: waitingOnMe > 0 && (
+            <CountBadge aria-label={t("notifications.summaryWaiting", { count: waitingOnMe })}>
+              {badgeCount(waitingOnMe)}
+            </CountBadge>
+          ),
+          issues: taskMentions > 0 && <UnreadCount count={taskMentions} mentions />,
+        }}
+      />
     ),
     channels: channelsShown && (
       <SidebarChannels
@@ -632,7 +658,7 @@ export function Sidebar() {
         onNewChannel={(categoryId) => setCreatingChannel(categoryId ?? true)}
         onNewCategory={(withChannel) => setNewCategory(withChannel ? { withChannel } : {})}
         onPrefetch={prefetch}
-        headProps={sectionMenu("channels")}
+        flat={tabbed}
         addEntries={[...newChannelItem, ...newCategoryItem, ...archivedItem]}
         pinned={pins.channels}
       />
@@ -650,7 +676,7 @@ export function Sidebar() {
             label={t("shell.agents")}
             sections={sections}
             className="sidebar__section--part"
-            headProps={sectionMenu("agents")}
+            flat={tabbed}
             // Who works, workspace-wide, at a glance (ADR 0084 addendum); closed, the part hides its groups too: their
             // unread count with its own.
             status={
@@ -661,60 +687,7 @@ export function Sidebar() {
             summary={agentsUnread > 0 && <UnreadCount count={agentsUnread} />}
             action={
               <>
-                <Menu
-                  align="end"
-                  label={t("sidebarAgents.options")}
-                  trigger={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      icon="more"
-                      className="sidebar__section-add"
-                      aria-label={t("sidebarAgents.options")}
-                      title={t("sidebarAgents.options")}
-                    />
-                  }
-                >
-                  <MenuRadioGroup
-                    label={t("sidebarAgents.order")}
-                    value={view.agentSort}
-                    onValueChange={(v) => setView((now) => ({ ...now, agentSort: v as AgentSort }))}
-                    options={AGENT_SORTS.map((value) => ({ value, label: t(`sidebarAgents.sort.${value}`) }))}
-                  />
-                  {manages && (
-                    <>
-                      <MenuSeparator />
-                      <MenuCheckboxItem
-                        checked={view.showAllAgents}
-                        onCheckedChange={(on) => setView((now) => ({ ...now, showAllAgents: on }))}
-                      >
-                        {t("sidebarAgents.showAll")}
-                      </MenuCheckboxItem>
-                    </>
-                  )}
-                  {(agentGroups.length > 0 || manages) && <MenuSeparator />}
-                  {agentGroups.length > 0 && (
-                    <MenuItem
-                      icon={groupsClosed ? "chevronDown" : "chevronUp"}
-                      onSelect={() => sections.setAll(groupIds, groupsClosed)}
-                    >
-                      {groupsClosed ? t("sidebarAgents.expandAll") : t("sidebarAgents.collapseAll")}
-                    </MenuItem>
-                  )}
-                  {manages && (
-                    <MenuItem
-                      icon="layers"
-                      onSelect={() => {
-                        // Equipe opens on the view it remembers: here, its setores.
-                        storage.set(STORAGE_KEYS.teamView, "sectors");
-                        void navigate({ to: "/org/$orgId/team", params: { orgId } });
-                      }}
-                    >
-                      {t("sidebarAgents.organize")}
-                    </MenuItem>
-                  )}
-                </Menu>
+                {agentOptions}
                 <SectionAdd label={t("shell.createAgent")} entries={createAgentItem} />
               </>
             }
@@ -763,6 +736,13 @@ export function Sidebar() {
             </span>
           </Link>
         )}
+        {/* Team view (UI 2.0): its row went with the tools; the agents' tab leads there. */}
+        {tabbed && (
+          <Link to="/org/$orgId/team" params={{ orgId }} className="sidebar__item sidebar__see-all">
+            <Icon name="agent" />
+            <span className="sidebar__item-label">{t("sidebarTabs.team")}</span>
+          </Link>
+        )}
         {/* New agent right under the agents, in a personal workspace (ADR 0159) and a team's (ADR 0164); the rail's
             tile, with no headers there (a team's rail has its own in the foot). */}
         {createAgentItem.length > 0 &&
@@ -776,21 +756,10 @@ export function Sidebar() {
         label={t("shell.directMessages")}
         sections={sections}
         className="sidebar__section--part"
-        headProps={sectionMenu("people")}
+        flat={tabbed}
         summary={directsUnread > 0 && <UnreadCount count={directsUnread} />}
         // "Nova mensagem" is Ir para…, which finds anyone (people and agents).
-        action={
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            icon="plus"
-            className="sidebar__section-add"
-            aria-label={t("shell.sidebarMenu.newMessage")}
-            title={t("shell.sidebarMenu.newMessage")}
-            onClick={openPalette}
-          />
-        }
+        action={newMessage}
       >
         {pinnedPeople.map((m) => {
           const dm = dmOf.get(m.userId);
@@ -825,6 +794,7 @@ export function Sidebar() {
             </button>
           </p>
         )}
+        {tabbed && <SidebarInviteRow />}
       </SidebarSection>
     ),
   };
@@ -932,16 +902,27 @@ export function Sidebar() {
         onKeyDown={(e) => spaceEvent(e) && sidebarMenu.onKeyDown(e)}
         onContextMenu={(e) => spaceEvent(e) && sidebarMenu.onContextMenu(e)}
       >
-        {sectionOrder.order.filter((id) => blocks[id]).map((id) => sectionOrder.block(id, blocks[id], !rail))}
+        {blocks.workspaces}
+        {tabbed ? (
+          <SidebarTabs
+            value={tab}
+            onValueChange={setTab}
+            labels={{
+              channels: t(modeKey(org, "shell.channels")),
+              agents: t("shell.agents"),
+              people: t("shell.members"),
+            }}
+            activity={activity}
+            actions={tabActions[tab]}
+            panels={{ channels: blocks.channels, agents: blocks.agents, people: blocks.people }}
+          />
+        ) : (
+          // The rail lists every part, as before; a personal workspace of one, its agents and then its group chats.
+          (personal ? (["agents", "channels", "people"] as const) : (["channels", "agents", "people"] as const)).map(
+            (id) => <Fragment key={id}>{blocks[id]}</Fragment>,
+          )
+        )}
       </div>
-
-      {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to… and every tool not in sight. */}
-      {personal && (
-        <div className="sidebar__end">
-          <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
-            codexSessions={codexSessions} home />
-        </div>
-      )}
 
       <ArchivedChannelsDialog open={showArchived} onClose={() => setShowArchived(false)} />
       <NewChannelDialog
@@ -954,7 +935,6 @@ export function Sidebar() {
         onOpenChange={(open) => !open && setNewCategory(null)}
         withChannel={newCategory?.withChannel}
       />
-      <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
 
       {!rail && <HarnessQuotaIndicator />}
       {/* Beta: the way to the feedback form, a row of its own at the bottom, where this server takes it. Not beside
@@ -1062,10 +1042,13 @@ function SidebarSection({
   className,
   headProps,
   mark,
+  flat = false,
   children,
 }: {
   id: SectionId;
   label: string;
+  /** In a tab (UI 2.0): no header, always open; the tab names it and the tab bar has its buttons. */
+  flat?: boolean;
   /** Before the label: a setor's color and icon. */
   mark?: ReactNode;
   sections: ReturnType<typeof useSidebarSections>;
@@ -1082,26 +1065,28 @@ function SidebarSection({
   headProps?: HTMLAttributes<HTMLDivElement>;
   children: ReactNode;
 }) {
-  const open = sections.isOpen(id, defaultOpen);
+  const open = flat || sections.isOpen(id, defaultOpen);
   const bodyId = `sidebar-section-${id.replace(":", "-")}`;
   return (
     <div className={cx("sidebar__group sidebar__section", className)} data-open={open} {...drop}>
-      <div className="sidebar__section-head" {...headProps}>
-        <button
-          type="button"
-          className="sidebar__section-toggle"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => sections.toggle(id, defaultOpen)}
-        >
-          <Icon name="chevronDown" size={14} className="sidebar__section-chevron" />
-          {mark}
-          <span className="sidebar__label">{label}</span>
-        </button>
-        {status}
-        {!open && summary}
-        {action}
-      </div>
+      {!flat && (
+        <div className="sidebar__section-head" {...headProps}>
+          <button
+            type="button"
+            className="sidebar__section-toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => sections.toggle(id, defaultOpen)}
+          >
+            <Icon name="chevronDown" size={14} className="sidebar__section-chevron" />
+            {mark}
+            <span className="sidebar__label">{label}</span>
+          </button>
+          {status}
+          {!open && summary}
+          {action}
+        </div>
+      )}
       <div id={bodyId} className="sidebar__section-body">
         {children}
       </div>
@@ -1179,6 +1164,7 @@ function SidebarChannels({
   headProps,
   addEntries,
   pinned,
+  flat = false,
 }: {
   channels: Channel[];
   loading: boolean;
@@ -1194,6 +1180,8 @@ function SidebarChannels({
   addEntries: MenuEntry[];
   /** The channels pinned on top of "Canais" ("Fixar no topo"), in order. */
   pinned: readonly string[];
+  /** In their tab (UI 2.0): no "Canais" header, and New channel as the last row. */
+  flat?: boolean;
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -1505,6 +1493,7 @@ function SidebarChannels({
         sections={sections}
         className="sidebar__section--part"
         headProps={headProps}
+        flat={flat}
         summary={mentions > 0 && <UnreadCount count={mentions} mentions />}
         action={<SectionAdd label={t(modeKey(org, "shell.sidebarMenu.addToChannels"))} entries={addEntries} />}
         // The channels with no category take a channel dragged out of one.
@@ -1543,6 +1532,14 @@ function SidebarChannels({
               </MenuItem>
             ))}
           </Menu>
+        )}
+        {/* In their tab (UI 2.0), New channel ends the channels with no category, where it puts one (a personal
+            workspace's first has its own row, above). */}
+        {flat && mayCreate && !loading && !(isPersonal(org) && all.length === 0) && (
+          <button type="button" className="sidebar__item sidebar__new-channel" onClick={() => onNewChannel(null)}>
+            <Icon name="plus" className="sidebar__channel-icon" />
+            <span className="sidebar__item-label">{t(modeKey(org, "shell.sidebarMenu.newChannel"))}</span>
+          </button>
         )}
       </SidebarSection>
       {shown.map((category) => {
@@ -1612,149 +1609,6 @@ function SidebarChannels({
         );
       })}
       {dialogs}
-    </>
-  );
-}
-
-/** The tools whose line in More has a personal workspace's words (ADR 0159); the others' fit both. */
-type PersonalWhat = Exclude<SidebarItem, "routines" | "drive" | "waiting">;
-const hasPersonalWhat = (id: SidebarItem): id is PersonalWhat =>
-  id !== "routines" && id !== "drive" && id !== "waiting";
-
-/** A tool's line in More; Calendar's row is Schedule (UI 2.0), as its name is. */
-const moreWhatKey = (id: SidebarItem, personal: boolean) =>
-  id === "calendar"
-    ? personal
-      ? "shell.moreWhat.schedulePersonal"
-      : "shell.moreWhat.schedule"
-    : personal && hasPersonalWhat(id)
-      ? (`shell.moreWhat.${id}Personal` as const)
-      : (`shell.moreWhat.${id}` as const);
-
-/**
- * More: the tools the person keeps out of the list, in a panel beside the sidebar (so nothing below moves), each with a
- * line on what it is for, then "Personalizar a barra lateral". The one opened from it stays in sight under it (CSS
- * shows only the active row).
- */
-function MoreTools({
-  items,
-  row,
-  countOf,
-  onCustomize,
-  home = false,
-  codexSessions,
-}: {
-  items: SidebarItem[];
-  row: (id: SidebarItem) => ReactNode;
-  countOf: (id: SidebarItem) => ReactNode;
-  onCustomize: () => void;
-  /** At a personal workspace's end (ADR 0159): Início and Go to… open its list, and it opens upward. */
-  home?: boolean;
-  codexSessions: boolean;
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const personal = isPersonal(org);
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <Popover
-        open={open}
-        onOpenChange={setOpen}
-        label={t("shell.more")}
-        side="right"
-        align={home ? "end" : "start"}
-        className="sidebar__more-menu"
-        trigger={
-          <button ref={trigger} type="button" className="sidebar__item sidebar__more" title={t("shell.more")}>
-            <Icon name="more" />
-            <span className="sidebar__item-label">{t("shell.more")}</span>
-            <Icon name="chevronRight" size={16} className="sidebar__more-chevron" />
-          </button>
-        }
-      >
-        {home && (
-          <>
-            <Link
-              to="/org/$orgId/home"
-              params={{ orgId: org.id }}
-              className="ac-menu__item sidebar__more-item"
-              onClick={() => setOpen(false)}
-            >
-              <Icon name="home" />
-              <span className="ac-menu__label">
-                {t("shell.home")}
-                <span className="ac-menu__desc">{t("shell.moreWhat.homePersonal")}</span>
-              </span>
-            </Link>
-            <button
-              type="button"
-              className="ac-menu__item sidebar__more-item"
-              onClick={() => {
-                setOpen(false);
-                openPalette();
-              }}
-            >
-              <Icon name="search" />
-              <span className="ac-menu__label">{t("palette.jump")}</span>
-              <span className="sidebar__goto-keys" aria-hidden="true">
-                <Kbd>{modKey()}</Kbd>
-                <Kbd>K</Kbd>
-              </span>
-            </button>
-            <div className="ac-menu__separator" aria-hidden="true" />
-          </>
-        )}
-        {items.map((id) => (
-          <Link
-            key={id}
-            to={SIDEBAR_TOOLS[id].to}
-            params={{ orgId: org.id }}
-            className="ac-menu__item sidebar__more-item"
-            onClick={() => setOpen(false)}
-          >
-            <Icon name={SIDEBAR_TOOLS[id].icon} />
-            <span className="ac-menu__label">
-              {t(toolNameKey(id))}
-              <span className="ac-menu__desc">{t(moreWhatKey(id, personal))}</span>
-            </span>
-            {countOf(id)}
-          </Link>
-        ))}
-        {codexSessions && (
-          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }}
-            search={{ source: "local" }}
-            className="ac-menu__item sidebar__more-item" onClick={() => setOpen(false)}>
-            <Icon name="message" />
-            <span className="ac-menu__label">{t("personalSessions.title")}</span>
-          </Link>
-        )}
-        <div className="ac-menu__separator" aria-hidden="true" />
-        <button
-          type="button"
-          className="ac-menu__item sidebar__more-item"
-          onClick={() => {
-            setOpen(false);
-            // Closing the dialog brings focus back to More, not to this line, gone with the panel.
-            trigger.current?.focus();
-            onCustomize();
-          }}
-        >
-          <Icon name="settings" />
-          <span className="ac-menu__label">{t("shell.customizeSidebar")}</span>
-        </button>
-      </Popover>
-      {/* Proposals in More are a tab of Aprovações: its row lights up for them. */}
-      <div className="sidebar__more-active">
-        {items.filter((id) => id !== "proposals").map(row)}
-        {codexSessions && (
-          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ source: "local" }} className="sidebar__item">
-            <Icon name="message" />
-            <span className="sidebar__item-label">{t("personalSessions.title")}</span>
-          </Link>
-        )}
-      </div>
     </>
   );
 }

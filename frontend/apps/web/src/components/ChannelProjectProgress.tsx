@@ -16,20 +16,16 @@ import "./channel-project-progress.css";
 
 const sameRuns = (a: LiveRun[], b: LiveRun[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
-export function ChannelProjectProgress({ channel, thread, messages }: {
-  channel: string; thread?: string; messages?: Message[];
-}) {
+/**
+ * The channel's work under way (or a thread's): its runs, and its assignments' phases from the board. Read only; what
+ * keeps it fresh is `ChannelProjectSync`'s.
+ */
+export function useChannelWork(channel: string, thread?: string) {
   const { org, me } = useOrg();
-  const dir = useDirectory(org.id);
-  const { t } = useTranslation();
   const api = useApi();
-  const live = useLiveStore();
-  const qc = useQueryClient();
   const runs = useStreams(s => runsInChannel(s, channel).filter(r => !!r.projectWork || !!r.runProgress), sameRuns);
   const rows = channelProjectRows(runs, channel, thread);
   const observed = progressRows(runs, channel, thread);
-  const active = rows.length > 0 || observed.length > 0;
-  const [expanded, setExpanded] = useState(false);
   const board = useQuery({
     queryKey: keys.channelBoard(org.id, channel, me.user.id),
     queryFn: ({ signal }) => api.chat.board(org.id, channel, signal),
@@ -45,6 +41,20 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
     ...observed,
     ...channelWorkRows(rows, board.isError ? [] : board.data?.items ?? [], thread).filter(r => !shown.has(r.issueNumber)),
   ];
+  return { rows, active: rows.length > 0 || observed.length > 0, board, work };
+}
+
+/**
+ * What keeps the channel's work and its conversation fresh while it is open (a run's progress, a delivery's state, the
+ * messages a local channel gets with no socket event). Draws nothing: where the rows are shown is the caller's (the
+ * conversation's strip in a thread, the work panel in a channel, UI 2.0 decision 8).
+ */
+export function ChannelProjectSync({ channel, thread }: { channel: string; thread?: string }) {
+  const { org, me } = useOrg();
+  const api = useApi();
+  const live = useLiveStore();
+  const qc = useQueryClient();
+  const { rows, active, board } = useChannelWork(channel, thread);
   // The initial snapshot and mention acknowledgements seed the store. Refresh only
   // while a visible assignment is running. A channel and its side panel share reads.
   useQuery({
@@ -92,48 +102,75 @@ export function ChannelProjectProgress({ channel, thread, messages }: {
     void qc.invalidateQueries({ queryKey: keys.issues(org.id) });
     for (const n of changed) void qc.invalidateQueries({ queryKey: keys.issue(org.id, n) });
   }, [numbers, qc, org.id, channel, me.user.id]);
-  if (!work.length) return null;
+  return null;
+}
+
+/** The work under way on top of a conversation with no work panel (a thread's): its first rows, the rest on demand. */
+export function ChannelProjectProgress({ channel, thread, messages }: {
+  channel: string; thread?: string; messages?: Message[];
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const { work } = useChannelWork(channel, thread);
   const limit = thread ? 1 : 2;
   return (
-    <div className="channel-project-progress small">
-      <div aria-live="polite" aria-relevant="additions text">
-        {(expanded ? work : work.slice(0, limit)).map(row => {
-          if ("runId" in row) {
-            const source = messages?.find(m => m.id === row.triggerMessageId && m.channelId === channel);
-            const agent = dir.anyAgent(row.agentId);
-            return <ChannelRunRow key={row.runId} run={row} request={requestTitle(source?.body, agent?.handle)}
-              name={agent?.name ?? t("channel.unknownAgent")} />;
-          }
-          const review = row.phase === "review";
-          const count = review ? reviewCount(row) : 0;
-          const agent = "agentId" in row ? dir.anyAgent(row.agentId)?.name : row.assigneeName;
-          const status = !review ? t(`projectProgress.${row.phase}`)
-            : count
-              ? t("projectProgress.checkRequirements", { count, version: row.revision })
-              : t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision });
-          return (
-            <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
-              to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(row.issueNumber) }}>
-              <span className="channel-project-progress__icon">
-                <Icon name={review ? "document" : row.phase === "queued" ? "clock" : "waiting"} size={16} />
-              </span>
-              <span className="channel-project-progress__title" title={row.title}>
-                <span>#{row.issueNumber}</span> {row.title}
-              </span>
-              <span className="channel-project-progress__phase">
-                {agent && <span>{agent}</span>}
-                <strong>{status}</strong>
-              </span>
-              <Icon name="chevronRight" size={14} />
-            </Link>
-          );
-        })}
-      </div>
-      {work.length > limit && <button type="button" className="channel-project-progress__more"
-        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-        {expanded ? t("projectProgress.less") : t("projectProgress.more", { total: work.length })}
-        <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />
-      </button>}
+    <>
+      <ChannelProjectSync channel={channel} thread={thread} />
+      {work.length > 0 && (
+        <div className="channel-project-progress small">
+          <ChannelProjectRows channel={channel} thread={thread} messages={messages} limit={expanded ? undefined : limit} />
+          {work.length > limit && <button type="button" className="channel-project-progress__more"
+            aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+            {expanded ? t("projectProgress.less") : t("projectProgress.more", { total: work.length })}
+            <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />
+          </button>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The work under way, a row each: a run with its steps, or an assignment at its phase (opens its task). */
+export function ChannelProjectRows({ channel, thread, messages, limit }: {
+  channel: string; thread?: string; messages?: Message[]; limit?: number;
+}) {
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const { t } = useTranslation();
+  const { work } = useChannelWork(channel, thread);
+  return (
+    <div aria-live="polite" aria-relevant="additions text">
+      {(limit === undefined ? work : work.slice(0, limit)).map(row => {
+        if ("runId" in row) {
+          const source = messages?.find(m => m.id === row.triggerMessageId && m.channelId === channel);
+          const agent = dir.anyAgent(row.agentId);
+          return <ChannelRunRow key={row.runId} run={row} request={requestTitle(source?.body, agent?.handle)}
+            name={agent?.name ?? t("channel.unknownAgent")} />;
+        }
+        const review = row.phase === "review";
+        const count = review ? reviewCount(row) : 0;
+        const agent = "agentId" in row ? dir.anyAgent(row.agentId)?.name : row.assigneeName;
+        const status = !review ? t(`projectProgress.${row.phase}`)
+          : count
+            ? t("projectProgress.checkRequirements", { count, version: row.revision })
+            : t(`projectProgress.${row.reviewHint ?? "review"}`, { version: row.revision });
+        return (
+          <Link key={row.issueNumber} className="channel-project-progress__row" data-phase={row.phase}
+            to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(row.issueNumber) }}>
+            <span className="channel-project-progress__icon">
+              <Icon name={review ? "document" : row.phase === "queued" ? "clock" : "waiting"} size={16} />
+            </span>
+            <span className="channel-project-progress__title" title={row.title}>
+              <span>#{row.issueNumber}</span> {row.title}
+            </span>
+            <span className="channel-project-progress__phase">
+              {agent && <span>{agent}</span>}
+              <strong>{status}</strong>
+            </span>
+            <Icon name="chevronRight" size={14} />
+          </Link>
+        );
+      })}
     </div>
   );
 }

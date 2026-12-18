@@ -8,7 +8,6 @@
   --muted: var(--v-muted);
   --line: var(--v-line);
   --accent: var(--v-accent);
-  --on-accent: var(--v-on-accent);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -18,14 +17,14 @@ h2 { font-size: 17px; margin: 0; }
 p { line-height: 1.65; margin: 8px 0; }
 .eyebrow { font-size: 12px; color: var(--muted); }
 header > p:last-child, .muted { color: var(--muted); }
-section, .notice { border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin: 20px 0; background: var(--panel); }
+section, .notice { border: 1px solid var(--line); border-radius: var(--v-card-shape); padding: 20px; margin: 20px 0; background: var(--panel); }
 .notice { border-inline-start: 4px solid var(--accent); }
 .notice p { margin-bottom: 0; }
 .section-head, .actions { display: flex; align-items: center; gap: 12px; }
 .section-head { justify-content: space-between; margin-bottom: 12px; }
 label { display: block; font-weight: 600; margin: 16px 0 6px; }
-input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 11px; font: inherit; background: var(--bg); color: var(--ink); }
-button { border: 1px solid transparent; border-radius: 8px; padding: 10px 14px; font: inherit; font-weight: 600; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+input { width: 100%; border: 1px solid var(--line); border-radius: var(--v-radius-control); padding: 11px; font: inherit; background: var(--bg); color: var(--ink); }
+button { border: 1px solid transparent; border-radius: var(--v-radius-control); padding: 10px 14px; font: inherit; font-weight: 600; background: var(--v-primary); color: var(--v-on-primary); cursor: pointer; }
 button.secondary { background: var(--panel); border-color: var(--line); color: var(--ink); }
 button:disabled { opacity: .5; cursor: wait; }
 input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

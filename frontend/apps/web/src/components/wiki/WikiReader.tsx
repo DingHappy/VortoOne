@@ -1020,7 +1020,7 @@ export function WikiReader({
         <div className="wiki-top">
           <div className="wiki-crumbs">
             <Link to="/org/$orgId/wiki" params={{ orgId: org.id }}>
-              {t("wiki.title")}
+              {t("shell.knowledge")}
             </Link>
             {crumbs.map((c, i) => (
               <span key={crumbs.slice(0, i + 1).join("/")}>

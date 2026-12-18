@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Main } from "@/components/Main";
 import { openSearch } from "@/lib/open-param";
-import { DrivePage } from "@/pages/DrivePage";
+import { WikiPage } from "@/pages/WikiPage";
 
-/** Drive: every artifact the viewer can see. `?artifact=…&v=…` opens one (shared links); `?open=…` its details. */
+/**
+ * Drive, in the Knowledge base's tree (UI 2.0 decision 7): every artifact the viewer can see. `?artifact=…&v=…` opens
+ * one (shared links); `?open=…` its details.
+ */
 export const Route = createFileRoute("/org/$orgId/drive")({
   validateSearch: (search: Record<string, unknown>): { artifact?: string; v?: number; open?: string | number } => ({
     ...openSearch(search),
@@ -13,9 +15,9 @@ export const Route = createFileRoute("/org/$orgId/drive")({
   component: function Page() {
     const { artifact, v } = Route.useSearch();
     return (
-      <Main>
-        <DrivePage open={artifact ? { id: artifact, version: v } : undefined} />
-      </Main>
+      <main className="shell__main shell__main--wiki">
+        <WikiPage drive={{ open: artifact ? { id: artifact, version: v } : undefined }} />
+      </main>
     );
   },
 });

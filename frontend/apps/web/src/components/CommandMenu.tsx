@@ -15,6 +15,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -118,7 +119,7 @@ export function CommandMenu() {
       { key: "waiting", to: "/org/$orgId/waiting", icon: "question", label: t("shell.waiting") },
       { key: "approvals", to: "/org/$orgId/approvals", icon: "waiting", label: t("shell.approvals") },
       { key: "proposals", to: "/org/$orgId/proposals", icon: "bulb", label: t("shell.proposals") },
-      { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("shell.issues") },
+      { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("issues.title"), keywords: t("shell.issues") },
       {
         key: "routines",
         to: "/org/$orgId/routines",
@@ -134,7 +135,8 @@ export function CommandMenu() {
         label: t("shell.calendar"),
         keywords: t("shell.schedule"),
       },
-      { key: "drive", to: "/org/$orgId/drive", icon: "drive", label: t("shell.drive") },
+      { key: "wiki", to: "/org/$orgId/wiki", icon: "book", label: t("shell.knowledge"), keywords: t("shell.wiki") },
+      { key: "drive", to: "/org/$orgId/drive", icon: "drive", label: t("shell.drive"), keywords: t("shell.knowledge") },
       { key: "team", to: "/org/$orgId/team", icon: "agent", label: t("shell.team") },
       { key: "members", to: "/org/$orgId/members", icon: "members", label: t("shell.members") },
       { key: "search", to: "/org/$orgId/search", icon: "search", label: t("shell.searchWorkspace") },
@@ -163,6 +165,17 @@ export function CommandMenu() {
         onSelect: () => void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId, slug: p.slug } }),
       });
     }
+    // Local Codex (UI 2.0), where it works: the sessions on this Mac, found also as "Codex".
+    if (isLocalCodexOwner(org.role))
+      list.push({
+        key: "g:local-codex",
+        group: goTo,
+        label: t("personalSessions.title"),
+        sub: t("palette.page"),
+        keywords: "Codex",
+        mark: <Icon name="code" size={16} />,
+        onSelect: () => void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId }, search: { source: "local" } }),
+      });
     if (can(org, "edit_wiki"))
       list.push({
         key: "w:new",

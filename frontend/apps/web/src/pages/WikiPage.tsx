@@ -48,6 +48,7 @@ import type { VaultFile } from "@/lib/obsidian";
 import { useToast } from "@/lib/toast";
 import "./wiki.css";
 import { typingInField } from "@/lib/keys";
+import { DrivePage } from "@/pages/DrivePage";
 
 /** The suggested start (Visão geral, Processos/Como trabalhamos, Glossário), in the UI language. */
 export function starterPages(t: TFunction) {
@@ -74,19 +75,38 @@ const isFresh = (p: WikiPageSummary) =>
   isImportedPage(p.sourceType) && (p.version ?? 1) === 1 && Date.now() - Date.parse(p.updatedAt) < 86_400_000;
 
 type View = "home" | "graph" | "trash";
+/** What the tree marks as open: a view, or Drive, which the Knowledge base holds (UI 2.0 decision 7). */
+type NavView = View | "drive";
 
 /**
- * The org wiki: pages on the left
- * (pinned, folders, tags, Obsidian import); the home, a page or the graph in
- * the middle. A vault dropped anywhere opens the import.
+ * The Knowledge base (UI 2.0 decision 7), the org wiki with Drive in it: pages on the left (pinned, folders, tags,
+ * Obsidian import) and Drive as one of the tree's rows; the home, a page, the graph or Drive in the middle. A vault
+ * dropped anywhere but on Drive opens the import. `drive` shows Drive, on its own route and links (`?artifact`,
+ * `?open`); `view` opens the graph or the trash, as Drive's tree asks.
  */
-export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string }) {
+export function WikiPage({
+  slug,
+  newTitle,
+  view: openView,
+  drive,
+}: {
+  slug?: string;
+  newTitle?: string;
+  view?: Exclude<View, "home">;
+  drive?: { open?: { id: string; version?: number } };
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
   const tree = useWikiTree(org.id);
   const pages = tree.data ?? [];
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>(openView ?? "home");
+  // `?view` only says what to open on arrival (from Drive's tree); from then on the tree changes it, so it leaves the URL.
+  useEffect(() => {
+    if (!openView) return;
+    setView(openView);
+    void navigate({ to: "/org/$orgId/wiki", params: { orgId: org.id }, search: (s) => ({ ...s, view: undefined }), replace: true });
+  }, [openView, navigate, org.id]);
   const [writing, setWriting] = useState<{ title: string; folder: string } | null>(null);
   const [importing, setImporting] = useState<{ files?: Promise<VaultFile[]> } | null>(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -132,7 +152,14 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const drop = useVaultDrop((files) => setImporting({ files }), writes && importing === null && writing === null);
+  // Files dropped on Drive are uploads (its own drop), not a vault to import.
+  const drop = useVaultDrop(
+    (files) => setImporting({ files }),
+    writes && importing === null && writing === null && !drive,
+  );
+  // From Drive, the tree's views are the wiki's route.
+  const toWiki = (open?: Exclude<View, "home">) =>
+    void navigate({ to: "/org/$orgId/wiki", params: { orgId: org.id }, search: open ? { view: open } : {} });
 
   let center: ReactNode;
   if (tree.isError && !tree.data) center = <ErrorState error={tree.error} onRetry={() => void tree.refetch()} />;
@@ -147,6 +174,7 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
         onTag={setTag}
       />
     );
+  else if (drive) center = <DrivePage open={drive.open} />;
   else if (view === "graph") center = <WikiGraphView onOpen={() => setView("home")} />;
   else if (view === "trash") center = <WikiTrash />;
   else if (slug) center = <WikiReader key={slug} slug={slug} pages={pages} onCreate={startNew} onTag={setTag} />;
@@ -171,24 +199,31 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
         loading={tree.isLoading}
         current={writing ? undefined : slug}
         outline={writing || view === "graph" ? [] : outline}
-        view={writing ? null : view}
+        view={writing ? null : drive ? "drive" : view}
         open={navOpen}
         tag={tag}
         onTag={setTag}
         onHome={() => {
           setView("home");
           setWriting(null);
+          if (drive) toWiki();
+        }}
+        onDrive={() => {
+          setWriting(null);
+          setNavOpen(false);
+          void navigate({ to: "/org/$orgId/drive", params: { orgId: org.id } });
         }}
         onGraph={() => {
           setView("graph");
           setWriting(null);
           setNavOpen(false);
+          if (drive) toWiki("graph");
         }}
         onTrash={() => {
           setView("trash");
           setWriting(null);
           setNavOpen(false);
-          if (slug) void navigate({ to: "/org/$orgId/wiki", params: { orgId: org.id } });
+          if (slug || drive) toWiki("trash");
         }}
         onNew={() => startNew()}
         onImport={() => setImporting({})}
@@ -203,8 +238,8 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
           onClick={() => setNavOpen(false)}
         />
       )}
-      <div className="wiki__center">
-        {(slug || writing || view !== "home") && (
+      <div className="wiki__center" data-drive={(drive && !writing) || undefined}>
+        {(slug || writing || drive || view !== "home") && (
           <Button size="sm" variant="ghost" icon="menu" className="wiki__navbtn" onClick={() => setNavOpen(true)}>
             {t("wiki.tree")}
           </Button>
@@ -228,6 +263,7 @@ function WikiNav({
   tag,
   onTag,
   onHome,
+  onDrive,
   onGraph,
   onTrash,
   onNew,
@@ -238,11 +274,12 @@ function WikiNav({
   loading: boolean;
   current?: string;
   outline: { level: number; text: string; id: string }[];
-  view: View | null;
+  view: NavView | null;
   open: boolean;
   tag: string | null;
   onTag: (tag: string | null) => void;
   onHome: () => void;
+  onDrive: () => void;
   onGraph: () => void;
   onTrash: () => void;
   onNew: () => void;
@@ -263,7 +300,7 @@ function WikiNav({
   const [bulk, setBulk] = useState<"delete" | "agents" | null>(null);
   const uid = useId();
   // The side column's own "…", named apart from the open page's: "Mais ações: Wiki".
-  const moreLabel = t("artifacts.more", { title: t("wiki.title") });
+  const moreLabel = t("artifacts.more", { title: t("shell.knowledge") });
   const trashed = useWikiTrash(org.id, writes).data?.length ?? 0;
   const stopSelecting = () => {
     setSelecting(false);
@@ -427,7 +464,7 @@ function WikiNav({
         <WikiBulkAgentsDialog ids={[...selected]} onClose={() => setBulk(null)} onDone={stopSelecting} />
       )}
       <div className="wiki-nav__head">
-        <b>{t("wiki.title")}</b>
+        <b>{t("shell.knowledge")}</b>
         {can(org, "edit_wiki") && (
           <Button
             size="sm"
@@ -469,6 +506,15 @@ function WikiNav({
         >
           <Icon name="book" size={14} />
           <span className="wiki-row__t">{t("wiki.home")}</span>
+        </button>
+        <button
+          type="button"
+          className="wiki-row"
+          aria-current={view === "drive" ? "page" : undefined}
+          onClick={onDrive}
+        >
+          <Icon name="drive" size={14} />
+          <span className="wiki-row__t">{t("shell.drive")}</span>
         </button>
         <button
           type="button"

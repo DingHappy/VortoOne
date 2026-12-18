@@ -8,7 +8,6 @@
   --muted: var(--v-muted);
   --line: var(--v-line);
   --accent: var(--v-accent);
-  --on-accent: var(--v-on-accent);
   --red: var(--v-danger);
 }
 * { box-sizing: border-box; }
@@ -18,8 +17,8 @@ main { max-width: 720px; margin: 32px auto; padding: 0 28px; }
 h1 { font-size: 28px; }
 h2 { font-size: 17px; margin: 0 0 8px; }
 p { margin: 8px 0; line-height: 1.65; color: var(--muted); }
-section { border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; margin: 18px 0; background: var(--panel); }
-dialog { max-width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 20px; background: var(--panel); color: var(--text); }
+section { border: 1px solid var(--line); border-radius: var(--v-card-shape); padding: 18px 22px; margin: 18px 0; background: var(--panel); }
+dialog { max-width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: var(--v-radius-card); padding: 20px; background: var(--panel); color: var(--text); }
 dialog::backdrop { background: #0007; }
 dialog .row { justify-content: flex-end; margin-top: 16px; }
 strong { font-size: 20px; }
@@ -34,13 +33,13 @@ input, button {
   min-height: 38px;
   padding: 8px 11px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
   font: inherit;
   color: var(--text);
   background: var(--panel);
 }
 input { width: 100%; min-width: 0; }
-button { background: var(--accent); color: var(--on-accent); font-weight: 650; border-color: var(--accent); cursor: pointer; }
+button { background: var(--v-primary); color: var(--v-on-primary); font-weight: 650; border-color: var(--v-primary); cursor: pointer; }
 button.secondary { background: var(--panel); color: var(--text); border-color: var(--line); }
 button:disabled, input:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

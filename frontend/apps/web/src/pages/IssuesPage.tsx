@@ -85,6 +85,7 @@ import { IssueDialog } from "./IssuePage";
 import { DeleteProjectDialog, ProjectChip, ProjectDialog } from "./IssueProjects";
 import { DisplayButton, IssueFilters, PRIORITY_ICON } from "./IssuesToolbar";
 import { type CardMove, type DropResult, type IssueDrag, useIssueDrag } from "./issue-drag";
+import { TopicsLink } from "@/components/TopicsLink";
 import { NewIssueDialog } from "./NewIssueDialog";
 import "./issues.css";
 
@@ -230,13 +231,16 @@ export function IssuesPage() {
               </>
             }
             actions={
-              // The empty state takes over this button: one way in, in the middle of the page.
-              !noIssues &&
-              adds && (
-                <Button variant="primary" icon="plus" kbd={["N"]} onClick={() => setCreating({ columnId: null })}>
-                  {t("issues.new")}
-                </Button>
-              )
+              <>
+                {/* Topics have no row of their own (UI 2.0 decision 5): a task's discussion is one. */}
+                <TopicsLink />
+                {/* The empty state takes over this button: one way in, in the middle of the page. */}
+                {!noIssues && adds && (
+                  <Button variant="primary" icon="plus" kbd={["N"]} onClick={() => setCreating({ columnId: null })}>
+                    {t("issues.new")}
+                  </Button>
+                )}
+              </>
             }
           />
           <StalledNow issues={all} onOpen={toggle} />

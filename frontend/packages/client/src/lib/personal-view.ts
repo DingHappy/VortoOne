@@ -106,7 +106,7 @@ export interface ModeSwitchLine {
     | "personalMode.toTeam.channels"
     | "personalMode.toTeam.roles"
     | "personalMode.toTeam.admin"
-    | "personalMode.toPersonal.sidebar"
+    | "personalMode.toPersonal.agentsFirst"
     | "personalMode.toPersonal.channels"
     | "personalMode.toPersonal.settings"
     | "personalMode.toPersonal.bubbles"
@@ -128,7 +128,8 @@ export function modeSwitchLines(to: WorkspaceMode, others: number): ModeSwitchLi
       { icon: "shield", key: "personalMode.toTeam.admin" },
     ];
   const lines: ModeSwitchLine[] = [
-    { icon: "sidebar", key: "personalMode.toPersonal.sidebar" },
+    // Alone, the sidebar lists the agents with no tabs (UI 2.0); with others it has them, as a team's.
+    ...(others === 0 ? [{ icon: "sidebar", key: "personalMode.toPersonal.agentsFirst" } satisfies ModeSwitchLine] : []),
     { icon: "channel", key: "personalMode.toPersonal.channels" },
     { icon: "settings", key: "personalMode.toPersonal.settings" },
     { icon: "message", key: "personalMode.toPersonal.bubbles" },

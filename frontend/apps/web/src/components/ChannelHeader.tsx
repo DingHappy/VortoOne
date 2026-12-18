@@ -1,7 +1,8 @@
 import type { Channel } from "@vortoone/client";
-import { Icon } from "@vortoone/ui";
+import { CountBadge, Icon } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
 import { ChannelPinsButton } from "@/components/ChannelPins";
+import { useChannelWork } from "@/components/ChannelProjectProgress";
 import { QueueButton } from "@/components/ComputerQueue";
 import { useChannelMenu } from "@/components/entity-menus";
 import { NavToggle } from "@/components/NavDrawer";
@@ -64,19 +65,7 @@ export function ChannelHeader({
         </div>
         <div className="channel__acts">
           <QueueButton machineId={queueMachine} />
-          {onBoard && (
-            <button
-              type="button"
-              className="ac-btn ac-btn--ghost ac-btn--icon channel__icon channel__board-toggle"
-              aria-label={t("channelBoard.title")}
-              aria-pressed={boardOpen}
-              title={t("channelBoard.title")}
-              onClick={onBoard}
-            >
-              <Icon name="list" />
-              <span>{t("channelBoard.title")}</span>
-            </button>
-          )}
+          {onBoard && <ChannelWorkButton channelId={channel.id} open={boardOpen} onToggle={onBoard} />}
           {isMember && <ChannelThreadsButton channelId={channel.id} channelName={channel.name} />}
           {isMember && <ChannelPinsButton channelId={channel.id} channelName={channel.name} />}
           <button
@@ -105,5 +94,32 @@ export function ChannelHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+/**
+ * Channel work (UI 2.0 decision 8): opens its panel, and says how much work is under way there, as the strip over the
+ * conversation did before it moved into the panel. Only where the channel has one (a team's).
+ */
+function ChannelWorkButton({ channelId, open, onToggle }: { channelId: string; open: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const working = useChannelWork(channelId).work.length;
+  return (
+    <button
+      type="button"
+      className="ac-btn ac-btn--ghost ac-btn--icon channel__icon channel__board-toggle"
+      aria-label={working > 0 ? t("channelWork.buttonWorking", { count: working }) : t("channelWork.title")}
+      aria-pressed={open}
+      title={t("channelWork.title")}
+      onClick={onToggle}
+    >
+      <Icon name="list" />
+      <span className="channel__board-label">{t("channelWork.title")}</span>
+      {working > 0 && (
+        <CountBadge className="channel__icon-count" aria-hidden="true">
+          {working}
+        </CountBadge>
+      )}
+    </button>
   );
 }

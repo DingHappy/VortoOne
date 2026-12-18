@@ -66,6 +66,7 @@ import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { type ThemePreference, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import { LanguageSelect } from "./LanguageSelect";
+import "./settings-bits.css";
 
 /**
  * Configurações › Sua conta: your profile in this workspace, your time zone, whether agents' work shows under their replies,
@@ -397,7 +398,7 @@ export function EmailDialog({ open, onClose }: { open: boolean; onClose: () => v
         </>
       ) : (
         <form
-          style={{ display: "contents" }}
+          className="settings-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (reauth) signIn();
@@ -565,7 +566,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
       width={440}
     >
       <form
-        style={{ display: "contents" }}
+        className="settings-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (zoneOk && nameOk && !save.isPending) save.mutate();
@@ -573,9 +574,9 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
       >
         <Locked when={save.isPending}>
           <DialogBody>
-            <div className="row" style={{ gap: 12, alignItems: "center" }}>
+            <div className="row row--wide">
               <Avatar name={me.user.name} size="lg" imageUrl={mine?.image ?? me.user.image} />
-              <span style={{ fontWeight: 600, flex: 1 }}>{t("photo.label")}</span>
+              <span className="row__grow">{t("photo.label")}</span>
               <Button size="sm" type="button" onClick={() => setAsk(true)}>
                 {t("photo.change")}
               </Button>
@@ -599,7 +600,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
             >
               <ZoneSelect value={zone || "UTC"} disabled={useOrgZone} onChange={setZone} />
             </Field>
-            <span className="row" style={{ gap: 8, alignItems: "center" }}>
+            <span className="row">
               <Checkbox id="me-zone-org" checked={useOrgZone} onCheckedChange={setUseOrgZone} />
               <label htmlFor="me-zone-org">{t("shell.useOrgZone")}</label>
             </span>
