@@ -39,8 +39,6 @@ import type { LinkInfo } from "../control/pair";
 import type { MacPermission, SetupState } from "../control/permissions";
 import type { Platform } from "../control/platform";
 import type { ServerList, ServerWorkspace, ServerWorkspaces } from "../control/server";
-import type { ThisMacRequest } from "../control/this-mac";
-import type { TrayState } from "../control/tray";
 import { acmeSeed, FAKE_LINKS, FAKE_SERVER, FakeRunner, horizonteSeed } from "../dev/fake-runner";
 import { createFakeSite, type FakeSite } from "../dev/fake-site";
 import type { AppInfo, Host, RunnerInfo, RunnerStateChange, WindowName } from "./types";
@@ -75,7 +73,6 @@ const TAILNET_URL = "https://ana-mac.tail1234.ts.net";
 export interface FakeHost extends Host {
   window: WindowName;
   readonly runners: Map<string, FakeRunner>;
-  readonly tray: TrayState;
   readonly list: ServerList;
   /** The server's devices API behind `siteFetch`. */
   readonly site: FakeSite;
@@ -92,8 +89,6 @@ export interface FakeHost extends Host {
     setup: SetupState | null;
     panes: (MacPermission | "microphone")[];
   };
-  /** The site in the main window asks this computer (ADR 0036): resolves with the popover's reply. */
-  askThisMac(request: ThisMacRequest): Promise<{ ok: boolean; data: unknown }>;
 }
 
 /**
@@ -106,8 +101,6 @@ const FIRST_ORGS: ServerWorkspace[] = [
   { id: "o-norte", name: "Estúdio Norte", logo: null, unread: 3, waiting: 0, pair: true },
 ];
 
-/** A 14" MacBook Pro's notch. */
-const FAKE_NOTCH = { width: 186, height: 32 };
 /** A claim link as the setup prints it, for the `link` scenario. */
 const CLAIM_LINK = `vortoone://connect?server=${encodeURIComponent(FAKE_SERVER)}&claim=b3duZXItY2xhaW0tYWJjZGVmZ2hpamtsbW5vcHFy`;
 
@@ -151,13 +144,9 @@ export function createFakeHost(
   const stateListeners = new Set<(c: RunnerStateChange) => void>();
   const shownListeners = new Set<(n: WindowName) => void>();
   const devListeners = new Set<() => void>();
-  const thisMacListeners = new Set<(id: number, request: ThisMacRequest) => void>();
-  const thisMacReplies = new Map<number, (reply: { ok: boolean; data: unknown }) => void>();
-  let thisMacAsked = 0;
   let signIns = 0;
   /** Servers the app signed out of (`signOutServer`): listed with no workspaces. */
   const signedOut = new Set<string>();
-  let tray: TrayState = "idle";
   let autostart = true;
   let version = "0.6.0";
   const platform: Platform = scenario === "windows" ? "windows" : scenario === "linux" ? "linux" : "mac";
@@ -289,9 +278,6 @@ export function createFakeHost(
     runners,
     list,
     site,
-    get tray() {
-      return tray;
-    },
     listRunners: async (): Promise<RunnerInfo[]> =>
       [...runners.keys()].map((homeId) => ({
         homeId,
@@ -411,12 +397,6 @@ export function createFakeHost(
       const picks = ["/Users/voce/Documents/Notas", "/Users/voce/Projects/Personal/site", "/Users/voce/Desktop/Fotos"];
       return picks[Math.floor(Math.random() * picks.length)] ?? null;
     },
-    setTrayState: async (state) => {
-      if (tray !== state) {
-        tray = state;
-        devChanged();
-      }
-    },
     setTrayVisible: async () => {},
     showWindow: async (name) => {
       host.window = name;
@@ -443,30 +423,7 @@ export function createFakeHost(
     setAutostart: async (on) => {
       autostart = on;
     },
-    // No main window in the browser: only tests ask (`askThisMac`).
-    onThisMac: (cb) => {
-      thisMacListeners.add(cb);
-      return () => thisMacListeners.delete(cb);
-    },
-    thisMacReply: async (id, ok, data) => {
-      thisMacReplies.get(id)?.({ ok, data });
-      thisMacReplies.delete(id);
-    },
-    askThisMac: (request) =>
-      new Promise((resolve) => {
-        const id = ++thisMacAsked;
-        thisMacReplies.set(id, resolve);
-        for (const l of thisMacListeners) l(id, request);
-      }),
-    // No menu bar in the browser.
-    setAppMenu: async () => {},
-    onMenuAction: () => () => {},
-    thisMacListening: async () => {},
     setSiteNotify: async () => {},
-    onBadge: (cb) => {
-      const timer = setTimeout(() => cb({ waiting: 3, unread: 5 }), 50);
-      return () => clearTimeout(timer);
-    },
     notify: async (title, body) => {
       console.info("[fake] notification:", title, "—", body);
     },
@@ -494,12 +451,6 @@ export function createFakeHost(
       progressListeners.add(cb);
       return () => progressListeners.delete(cb);
     },
-    setNotch: async (on) => {
-      console.info("[fake] notch:", on ? "on" : "off");
-    },
-    notchInfo: async () => FAKE_NOTCH,
-    notchPlace: async () => FAKE_NOTCH,
-    resize: async () => {},
     localServer: async () => local,
     onLocalServer: (cb) => {
       localListeners.add(cb);
@@ -645,7 +596,6 @@ export function createFakeHost(
     openTailscale: async (page) => {
       console.info("[fake] open Tailscale:", page);
     },
-    onNewHostHome: () => () => {},
     // Screen Recording and Full Disk Access take effect once the app opens again, as on a Mac.
     mac: {
       screen: options.macReady === true,

@@ -340,7 +340,7 @@ def test_relay_routes_need_the_relay_token_and_a_loopback_peer(relay_app, shared
     assert local.post("/api/assistant/app-relay/turn", json={"request_id": "req-00000010", "text": "x"},
                       headers={"Authorization": "Bearer relay-token"}).status_code == 401
     # 专用令牌也进不了别的接口
-    assert local.get("/api/assistant/goals", headers={"Authorization": "Bearer relay-token"}).status_code == 401
+    assert local.get("/api/assistant/access", headers={"Authorization": "Bearer relay-token"}).status_code == 401
 
 
 def test_relay_target_must_be_loopback(monkeypatch):

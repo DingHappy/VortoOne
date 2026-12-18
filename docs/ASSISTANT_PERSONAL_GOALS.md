@@ -77,15 +77,9 @@
 
 ## HTTP 合同
 
-| 入口 | 行为 |
-| --- | --- |
-| `GET /api/assistant/goals` | 个人目标列表与期限提示 |
-| `POST /api/assistant/goals` | 创建；必填 request_id、objective、acceptance_criteria、next_action |
-| `GET /api/assistant/goals/{id}` | 精确读取单个目标 |
-| `PATCH /api/assistant/goals/{id}` | revision 与可选 next_action、blocker、due_at、follow_up_at |
-| `POST /api/assistant/goals/{id}/criteria/{criterion_id}/evidence` | revision、summary、布尔 passed，以及 confirmed=true |
-| `PUT /api/assistant/goals/{id}/follow-up` | revision、布尔 enabled；启用必须 confirmed=true，结果不明时另需 acknowledge_uncertain=true |
-| `POST /api/assistant/goals/{id}/follow-up/acknowledge` | revision、confirmed=true，明确记录用户看到提醒 |
+个人目标不再有 HTTP 接口：`GET` / `POST /api/assistant/goals` 只有旧 runtime 调试页（`runtime.html`）读写，
+2026-12-17 随该页一起删除；现行 Desktop 与 iPhone 都不调用。目标只经助理的 `personal_goals`、
+`personal_goal_create`、`personal_goal_update` 工具和晚报读写。
 
 日期为带时区的 ISO 时间，空字符串清空日期。创建不接受 start、status 或 verifier。
 通用范围没有开发目标的 run/resume/verify 权限；即使在项目范围，也不能从开发目标入口执行个人目标。

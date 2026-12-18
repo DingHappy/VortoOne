@@ -212,21 +212,6 @@ async def test_web_host_appends_persists_and_broadcasts(tmp_path, monkeypatch):
         realtime._TABLE.pop(key)
 
 
-def test_main_chat_routes(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    from src.web.server import app
-
-    client = TestClient(app)
-    assert client.get("/api/assistant/main-chat").json() == {"sid": None}
-    assert client.put("/api/assistant/main-chat", json={"sid": "abc"}).json() == {"sid": "abc"}
-    assert client.put("/api/assistant/main-chat", json={"sid": "xyz"}).json() == {"sid": "abc"}
-    assert client.put("/api/assistant/main-chat", json={"sid": "a/b"}).status_code == 400
-    assert client.get("/api/assistant/main-chat").json() == {"sid": "abc"}
-
-
 @pytest.mark.parametrize("publication_failure", [False, True])
 async def test_external_observer_loss_stops_reserved_turn_and_preserves_queue(publication_failure):
     actors, store = SessionActors(clean_item=lambda raw: raw), {}
@@ -349,19 +334,12 @@ def test_concurrent_claims_publish_one_complete_registration(tmp_path, monkeypat
     assert list((tmp_path / ".vortoone").glob(".main_chat.*.tmp")) == []
 
 
-def test_corrupt_registration_is_preserved_and_claim_route_reports_conflict(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from src.web.server import app
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
+def test_corrupt_registration_is_preserved(tmp_path):
     path = tmp_path / ".vortoone" / "main_chat.json"
     path.parent.mkdir()
     path.write_text("{broken", encoding="utf-8")
     with pytest.raises(mc.MainChatUnavailable):
         mc.claim_main_chat(str(tmp_path), "sid-new")
-    response = TestClient(app).put("/api/assistant/main-chat", json={"sid": "new"})
-    assert response.status_code == 409
     assert path.read_text(encoding="utf-8") == "{broken"
     assert list(path.parent.glob(".main_chat.*.tmp")) == []
 
