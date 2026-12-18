@@ -157,7 +157,7 @@ def test_http_pairing_proof_never_becomes_administrator_or_a_second_device(api):
     assert poll.json()["status"] == "approved"
     device = {"Authorization": f"Bearer {token}"}
     assert api.get("/api/mobile/v1/snapshot", headers=device).status_code == 200
-    assert api.get("/api/assistant/profile", headers=device).status_code == 401
+    assert api.get("/api/assistant/access", headers=device).status_code == 401
     assert (
         api.post(
             "/api/mobile/pairing/cancel", json={"request_id": rid, "device_token": token}

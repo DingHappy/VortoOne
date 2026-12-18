@@ -1,32 +1,21 @@
 /**
- * Pairing this computer from the welcome window, after the person said yes here. `PairOffer`: shown once after
- * sign-in for a workspace this computer doesn't work for yet (the card is the ask, so no system dialog follows).
- * `PairLinkSheet`: a pair link from the web, with who made it and where from, read from its server; Connect starts
- * the runner with the link and waits for its maker to let it in on the web. Both show what agents can do here as
- * switches, and on a Mac go on to `Prepare` (its permissions) once paired.
+ * Pairing this computer from the welcome window, after the person said yes here. `PairLinkSheet`: a pair link from
+ * the web, with who made it and where from, read from its server; Connect starts the runner with the link and waits
+ * for its maker to let it in on the web. It shows what agents can do here as switches, and on a Mac goes on to
+ * `Prepare` (its permissions) once paired.
  */
-import type { DeviceAudience } from "@vortoone/client";
-import { errorText } from "@vortoone/client/lib/errors";
-import { Button, Checkbox, Icon, type IconName, PixelSpinner, ProviderLogo, Select, Switch } from "@vortoone/ui";
+import { Button, Icon, PixelSpinner, ProviderLogo, Switch } from "@vortoone/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../app";
-import { isHereServer } from "../control/local-server";
-import { type LinkFailure, type LinkInfo, type PairTarget, pairWithLink, pairWithSession } from "../control/pair";
+import { type LinkFailure, type LinkInfo, pairWithLink } from "../control/pair";
 import { allDone } from "../control/permissions";
-import { serverKind, serverName } from "../control/server";
+import { serverName } from "../control/server";
 import { type PairTools, pairTools, toolsFound } from "../control/this-mac";
-import { useLocalServer, useOpenPrefs } from "../hooks";
-import { MacPortrait, OrgTile } from "../ui/bits";
+import { useOpenPrefs } from "../hooks";
+import { MacPortrait } from "../ui/bits";
 import { MacPermissionCard, needsPrepare, useMacGrants } from "../ui/permissions";
 import { CardTitle, hintFor, PrefCard, PrefRow } from "../ui/settings";
-import { PeoplePicker } from "./prefs/ThisMac";
-
-const AUDIENCE_ICON: Record<DeviceAudience["mode"], IconName> = {
-  owner: "audienceOwner",
-  everyone: "audienceEveryone",
-  people: "audiencePeople",
-};
 
 /** A sheet of the welcome window's body: a title, what it says, the buttons at the bottom. */
 function Sheet({
@@ -203,135 +192,6 @@ export function Prepare({
         <MacPermissionCard mac={mac} resumed={resumed} />
       </div>
     </Sheet>
-  );
-}
-
-/** "Let Acme's agents use this Mac?": who may use it, open at login, what agents can do, Not now or Allow. */
-export function PairOffer({ target, onClose }: { target: PairTarget; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
-  const host = useHost();
-  const store = useStore();
-  const [audience, setAudience] = useState<DeviceAudience>({ mode: "owner", userIds: [], roleIds: [] });
-  const [picking, setPicking] = useState(false);
-  const [atLogin, setAtLogin] = useState(true);
-  const [tools, setTools] = useState<Partial<PairTools>>({});
-  const [state, setState] = useState<"ask" | "busy" | "prepare" | "done">("ask");
-  const [failed, setFailed] = useState<string | null>(null);
-  const local = useLocalServer();
-  const org = target.name;
-  const lead = <OrgTile logo={target.logo} size="lg" />;
-  // A server elsewhere that this computer already opens: pairing is about lending it, not about getting in.
-  const kind = serverKind(target.server);
-  const onlyOpens = (kind === "tailnet" || kind === "own") && !isHereServer(local, target.server);
-
-  const allow = async () => {
-    setState("busy");
-    setFailed(null);
-    try {
-      await pairWithSession(host, store, target, audience, tools);
-      if (atLogin) await host.setAutostart(true).catch(() => {});
-      setState((await needsPrepare(host).catch(() => false)) ? "prepare" : "done");
-    } catch (err) {
-      setFailed(errorText(t, err, i18n.language));
-      setState("ask");
-    }
-  };
-
-  if (state === "prepare")
-    return (
-      <Framed>
-        <Prepare org={org} server={target.server} onClose={onClose} />
-      </Framed>
-    );
-  if (state === "done") {
-    return (
-      <Framed>
-        <Sheet
-          lead={lead}
-          title={t("desktop.pair.done", { org })}
-          acts={
-            <Button variant="primary" autoFocus onClick={onClose}>
-              {t("desktop.common.close")}
-            </Button>
-          }
-        />
-      </Framed>
-    );
-  }
-  const busy = state === "busy";
-  return (
-    <Framed>
-      <Sheet
-        lead={lead}
-        title={t("desktop.pair.offerTitle", { org })}
-        acts={
-          <>
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {t("desktop.pair.notNow")}
-            </Button>
-            {/* Never focused first: it opens by itself after sign-in, while the person may be typing. */}
-            <Button variant="primary" loading={busy} onClick={() => void allow()}>
-              {t("desktop.pair.allow")}
-            </Button>
-          </>
-        }
-      >
-        {onlyOpens && <p className="dk-lead">{t("desktop.pair.offerOnlyIf", { org })}</p>}
-        <PrefCard>
-          <PrefRow
-            lead={
-              <span className="dk-logo">
-                <Icon name={AUDIENCE_ICON[audience.mode]} size={16} />
-              </span>
-            }
-            htmlFor="pair-who"
-            title={t("desktop.prefs.thisMac.who")}
-            end={
-              <Select
-                id="pair-who"
-                size="sm"
-                align="end"
-                value={audience.mode}
-                disabled={busy}
-                onValueChange={(mode) => {
-                  if (mode === "people") setPicking(true);
-                  else setAudience({ mode, userIds: [], roleIds: [] });
-                }}
-                options={(["owner", "everyone", "people"] as const).map((mode) => ({
-                  value: mode,
-                  label:
-                    mode === "everyone"
-                      ? t("desktop.prefs.thisMac.everyone", { org })
-                      : t(`desktop.prefs.thisMac.${mode}`),
-                  leading: <Icon name={AUDIENCE_ICON[mode]} size={16} />,
-                }))}
-              />
-            }
-          />
-          <PrefRow
-            lead={<Checkbox id="pair-login" checked={atLogin} disabled={busy} onCheckedChange={setAtLogin} />}
-            htmlFor="pair-login"
-            title={t("desktop.pair.keepReady")}
-          />
-        </PrefCard>
-        <ToolSwitches chosen={tools} onChange={setTools} disabled={busy} />
-        {failed && <Problem text={failed} />}
-        {picking && (
-          <PeoplePicker
-            server={target.server}
-            orgId={target.orgId}
-            ownerUserId={null}
-            value={audience.mode === "people" ? audience : { mode: "people", userIds: [], roleIds: [] }}
-            saving={false}
-            onCancel={() => setPicking(false)}
-            onSave={(next) => {
-              setAudience(next);
-              setPicking(false);
-            }}
-          />
-        )}
-      </Sheet>
-    </Framed>
   );
 }
 

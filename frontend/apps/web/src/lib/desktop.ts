@@ -270,7 +270,7 @@ export function routeNewWindowLinks(): () => void {
   return () => document.removeEventListener("click", onClick, true);
 }
 
-/** The app's Preferences tabs a page may open (`answerThisMac` in apps/desktop control/this-mac.ts). */
+/** The app's Preferences tabs a page may open. */
 export type PrefsTab = "folders" | "tools" | "updates" | "servers";
 
 export const thisMac = {

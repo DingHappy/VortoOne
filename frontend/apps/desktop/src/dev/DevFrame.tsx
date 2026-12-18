@@ -9,11 +9,9 @@ import type { FakeHost } from "../host/fake";
 import type { WindowName } from "../host/types";
 import { WindowView } from "../WindowView";
 
-const SIZES: Record<WindowName, { width: number; height: number | "auto" }> = {
-  popover: { width: 380, height: "auto" },
+const SIZES: Record<WindowName, { width: number; height: number }> = {
   welcome: { width: 720, height: 600 },
   prefs: { width: 860, height: 600 },
-  notch: { width: 480, height: 420 },
 };
 
 export function DevFrame({ host }: { host: FakeHost }) {
@@ -28,7 +26,7 @@ export function DevFrame({ host }: { host: FakeHost }) {
     <div className="dk-dev" data-bare={bare || undefined}>
       {!bare && (
         <div className="dk-dev__bar">
-          {(["popover", "welcome", "prefs", "notch"] as const).map((w) => (
+          {(["welcome", "prefs"] as const).map((w) => (
             <button key={w} type="button" aria-pressed={w === name} onClick={() => void host.showWindow(w)}>
               {w}
             </button>
@@ -47,14 +45,14 @@ export function DevFrame({ host }: { host: FakeHost }) {
             theme
           </button>
           <span className="dk-dev__tray">
-            tray: {host.tray} · server: {host.list.current ?? "none"}
+            server: {host.list.current ?? "none"}
           </span>
         </div>
       )}
       <div
         className="dk-dev__window"
         data-window={name}
-        style={{ width: size.width, height: size.height === "auto" ? undefined : size.height }}
+        style={{ width: size.width, height: size.height }}
       >
         <WindowView key={name} name={name} />
       </div>

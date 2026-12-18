@@ -1,11 +1,11 @@
 import { PUBLIC_SOURCE_URL } from "@vortoone/client/lib/about";
-import { Button, Chip, InfoHint, Switch } from "@vortoone/ui";
+import { Button, Chip, InfoHint } from "@vortoone/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
-import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines, SITE_URL } from "../../control/version";
-import { type UpdateCheck, useAppInfo, useLocalServer, usePref } from "../../hooks";
-import { CardTitle, hintFor, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
+import { noteLines, SITE_URL } from "../../control/version";
+import { type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
+import { CardTitle, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { clock } from "../../ui/time";
 
@@ -25,7 +25,6 @@ export function Updates({ update }: { update: UpdateCheck }) {
   const [progress, setProgress] = useState<{ got: number; total: number | null } | null>(null);
   const [manual, setManual] = useState(false);
   const local = useLocalServer();
-  const [autoPref, setAutoPref] = usePref<boolean | null>(AUTO_UPDATE_PREF, null);
   const graphics = info?.graphics;
   const usesFeed = Boolean(SITE_URL);
   const nativeUpdater = info?.capabilities?.nativeUpdater === true;
@@ -134,34 +133,17 @@ export function Updates({ update }: { update: UpdateCheck }) {
           )}
         </div>
       </PrefCard>
-      {(usesFeed || graphics) && (
+      {graphics && (
         <PrefCard>
-          {usesFeed && (
-            <PrefRow
-              htmlFor="auto-update"
-              title={t("desktop.prefs.updates.autoInstall")}
-              hint={hintFor(t, t("desktop.prefs.updates.autoInstall"), t("desktop.prefs.updates.autoInstallDesc"))}
-              end={
-                <Switch
-                  id="auto-update"
-                  aria-describedby="auto-update-hint"
-                  checked={autoUpdateOn(autoPref, local.run)}
-                  onCheckedChange={setAutoPref}
-                />
-              }
-            />
-          )}
-          {graphics && (
-            <PrefRow
-              title={t("desktop.prefs.updates.systemDetails")}
-              desc={graphics}
-              end={
-                <Button size="sm" icon="copy" onClick={() => void copyGraphics(graphics)}>
-                  {t("desktop.common.copy")}
-                </Button>
-              }
-            />
-          )}
+          <PrefRow
+            title={t("desktop.prefs.updates.systemDetails")}
+            desc={graphics}
+            end={
+              <Button size="sm" icon="copy" onClick={() => void copyGraphics(graphics)}>
+                {t("desktop.common.copy")}
+              </Button>
+            }
+          />
         </PrefCard>
       )}
 
