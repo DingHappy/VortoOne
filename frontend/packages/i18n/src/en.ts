@@ -1798,7 +1798,8 @@ export const en = {
     pendingApprovals_other: "{{count}} pending approvals",
     pendingProposals_one: "{{count}} proposal waiting for you",
     pendingProposals_other: "{{count}} proposals waiting for you",
-    home: "Home",
+    /** The first of the five workspaces (UI 2.0): the overview, where what waits on you is listed. */
+    home: "Overview",
     notifications: "Notifications",
     /** Read by screen readers on an unread channel with no number (the pill at its edge). */
     unreadMark: "Unread",
@@ -1816,6 +1817,23 @@ export const en = {
     undo: "Undo",
   },
   /** The sidebar's VORTOONE part: the agents that talk to me, by group (ADR 0083). */
+  /** The sidebar's collaboration area (UI 2.0 decision 4): one tab at a time. */
+  sidebarTabs: {
+    label: "Channels, agents and members",
+    /** A dot on a tab not chosen, said to screen readers. */
+    activity: { wait: "Something waits on you", work: "An agent is working", new: "Something new" },
+    team: "Team view",
+    invite: "Invite members",
+    /** On Invite members: requests to join waiting for an answer. */
+    joinPending_one: "{{count}} pending",
+    joinPending_other: "{{count}} pending",
+  },
+  /** Settings › Your account › Approvals (UI 2.0 decision 6): the way to the history. */
+  approvalHistory: {
+    title: "Approval history",
+    subtitle: "Every request you and your agents decided, and how it ended.",
+    open: "See the history",
+  },
   sidebarAgents: {
     options: "Agents options",
     order: "Order",
@@ -8175,7 +8193,8 @@ export const en = {
     },
     assigneeFilter: "Assignee",
     priorityFilter: "Priority",
-    title: "Tasks",
+    /** The work board, a workspace of UI 2.0: its row and its page are named so; the items on it are tasks. */
+    title: "Work board",
     summary: "{{open}} open · {{agents}} with agents",
     search: "Search tasks",
     view: "View",
@@ -16570,7 +16589,7 @@ export const en = {
     toPersonal: {
       title: "Switch to a personal workspace",
       lead: "The same workspace, simpler to use on your own.",
-      sidebar: "The sidebar shows what you use most, the rest is under More",
+      agentsFirst: "The sidebar lists your agents straight away",
       channels: "Channels show as group conversations",
       settings: "Settings get shorter, with the rest under Advanced",
       bubbles: "Conversations open as bubbles",

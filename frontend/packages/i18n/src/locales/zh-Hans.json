@@ -1660,7 +1660,7 @@
     "unread_other": "{{count}} 条未读消息",
     "pendingApprovals_other": "{{count}} 个待审批",
     "pendingProposals_other": "{{count}} 条提议等你处理",
-    "home": "首页",
+    "home": "总览",
     "notifications": "通知",
     "unreadMark": "未读",
     "unreadMentions_other": "{{count}} 条提及你的消息",
@@ -1672,6 +1672,22 @@
     "none": "无部门",
     "options": "{{name}} 选项",
     "undo": "撤销"
+  },
+  "sidebarTabs": {
+    "label": "频道、智能体和成员",
+    "activity": {
+      "wait": "有事等你",
+      "work": "有智能体在工作",
+      "new": "有新动静"
+    },
+    "team": "团队视角",
+    "invite": "邀请成员加入",
+    "joinPending_other": "{{count}} 待审"
+  },
+  "approvalHistory": {
+    "title": "审批记录",
+    "subtitle": "你和智能体处理过的每个审批请求，以及结果。",
+    "open": "查看审批记录"
   },
   "sidebarAgents": {
     "options": "智能体选项",
@@ -7659,7 +7675,7 @@
     },
     "assigneeFilter": "负责人",
     "priorityFilter": "优先级",
-    "title": "任务",
+    "title": "工作面板",
     "summary": "{{open}} 个未完成 · {{agents}} 个由智能体负责",
     "search": "搜索任务",
     "view": "视图",
@@ -15980,7 +15996,7 @@
     "toPersonal": {
       "title": "切换为个人工作区",
       "lead": "同一个工作区，一个人用起来更简单。",
-      "sidebar": "侧边栏只显示你最常用的内容，其余的在“更多”里",
+      "agentsFirst": "侧边栏直接列出你的智能体",
       "channels": "频道显示为群组对话",
       "settings": "设置变短，其余的在“高级”里",
       "bubbles": "对话以气泡形式打开",

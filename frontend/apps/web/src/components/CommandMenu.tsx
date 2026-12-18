@@ -119,7 +119,7 @@ export function CommandMenu() {
       { key: "waiting", to: "/org/$orgId/waiting", icon: "question", label: t("shell.waiting") },
       { key: "approvals", to: "/org/$orgId/approvals", icon: "waiting", label: t("shell.approvals") },
       { key: "proposals", to: "/org/$orgId/proposals", icon: "bulb", label: t("shell.proposals") },
-      { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("shell.issues") },
+      { key: "issues", to: "/org/$orgId/issues", icon: "issues", label: t("issues.title"), keywords: t("shell.issues") },
       {
         key: "routines",
         to: "/org/$orgId/routines",

@@ -15570,7 +15570,6 @@
     "toPersonal": {
       "title": "Passer à un espace de travail personnel",
       "lead": "Le même espace de travail, plus simple à utiliser seul.",
-      "sidebar": "La barre latérale montre ce que vous utilisez le plus, le reste est dans Plus",
       "channels": "Les canaux apparaissent comme des conversations de groupe",
       "settings": "Les Paramètres sont plus courts, le reste est dans Avancé",
       "bubbles": "Les conversations s'ouvrent en bulles",

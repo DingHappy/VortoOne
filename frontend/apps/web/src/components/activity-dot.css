@@ -1,0 +1,20 @@
+/*
+ * A small dot for something new where a count would be too much (UI 2.0): on a sidebar tab not chosen, on the work
+ * board's Topics. Its color says what: waiting on you, an agent working, or only new.
+ */
+.activity-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--ink);
+}
+.activity-dot[data-activity="wait"] {
+  background: var(--attention);
+}
+.activity-dot[data-activity="work"] {
+  background: var(--agent);
+}

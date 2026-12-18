@@ -12550,11 +12550,6 @@ html[data-menu-overlay] .shell {
 /* A face beside a name over one line (its role, or what it is on): the line never wraps, so the row is two lines at
    most and the face, the words and what ends the row (the count, the pin, the lock, the hover buttons) share its
    middle, never the row's top edge. */
-.sidebar:not([data-rail="true"]) .sidebar__item > .sidebar__more-chevron {
-  width: 16px;
-  height: 16px;
-  color: var(--faint);
-}
 .sidebar__section-head {
   display: flex;
   align-items: center;
@@ -13152,173 +13147,6 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
 .sidebar[data-rail="true"] :is(.sidebar__see-all, .sidebar__pins-end, .sidebar__section-count) {
   display: none;
 }
-/* More: the other tools in a panel beside the sidebar, each with a line on what it is for. */
-.sidebar__more {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-html:not([data-pointer]) .sidebar__more:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.sidebar__more-chevron {
-  margin-left: auto;
-  color: var(--faint);
-}
-.sidebar[data-rail="true"] .sidebar__more-chevron {
-  display: none;
-}
-.sidebar__more[data-state="open"] {
-  background: var(--plate);
-}
-/* Wide enough that each tool's one-line description ends on a line of its own, not a word left alone
-   ("…na hora / marcada"). */
-/* As wide as its longest line, so every description keeps one line. */
-.sidebar__more-menu {
-  width: max-content;
-  max-width: min(400px, calc(100vw - 32px));
-}
-.sidebar__more-item {
-  text-decoration: none;
-}
-.sidebar__more-item[data-status="active"] {
-  background: var(--surface-sunken);
-}
-/* Its count on the name's 20px line, not the middle of the name and the line under it. */
-.sidebar__more-item > :is(.ac-count, .ac-countchip) {
-  margin-left: auto;
-  align-self: flex-start;
-  margin-top: calc((20px - var(--count-h, 20px)) / 2);
-}
-/* The tool opened from More stays in sight under it. */
-.sidebar__more-active {
-  display: contents;
-}
-.sidebar__more-active > :not([data-status="active"]) {
-  display: none;
-}
-/* A section of the sidebar in the person's order (SidebarOrder.tsx): its parts keep the list's spacing; a grip in the
-   gutter on hover drags it, and a line in the gap shows where it would land. The rail lays the parts out alone.
-   A grip sits on the row it moves and is that row's height, so its dots share the row's middle: a section's on its
-   header; the tools have none, so theirs is on their first row, which can't move alone, and every other tool shows
-   its own (`.sidebar__tool-grip`, ToolList). Pointing at a section's grip lights all that moves with it. */
-.sidebar__block {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* 16px over each part's title with the list's own gap. */
-.sidebar:not([data-rail="true"]) .sidebar__block + .sidebar__block {
-  margin-top: 10px;
-}
-.sidebar[data-rail="true"] .sidebar__block {
-  display: contents;
-}
-.sidebar__grip,
-.sidebar__tool-grip {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  left: -13px;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--faint);
-  cursor: grab;
-  opacity: 0;
-  transition:
-    opacity 0.15s,
-    color 0.15s;
-}
-.sidebar__grip {
-  height: 28px;
-}
-.sidebar__block[data-section="tools"] > .sidebar__grip {
-  height: 32px;
-}
-.sidebar__tools > .sidebar__item {
-  position: relative;
-}
-.sidebar__tool-grip {
-  bottom: 0;
-}
-.sidebar__block:not([data-section="tools"]):hover > .sidebar__grip,
-.sidebar__block[data-section="tools"]:has(> .sidebar__tools > :first-child:hover) > .sidebar__grip,
-.sidebar__grip:is(:hover, :focus-visible),
-.sidebar__item:hover > .sidebar__tool-grip {
-  opacity: 1;
-}
-.sidebar__grip:hover,
-.sidebar__tool-grip:hover {
-  color: var(--ink);
-}
-.sidebar__grip:active,
-.sidebar__tool-grip:active {
-  cursor: grabbing;
-}
-.sidebar__block:has(> .sidebar__grip:is(:hover, :focus-visible))::before {
-  content: "";
-  position: absolute;
-  z-index: var(--z-under);
-  inset: -2px -4px;
-  border-radius: var(--control-r-sm);
-  background: var(--side-hover);
-}
-.sidebar[data-rail="true"] .sidebar__tool-grip {
-  display: none;
-}
-html:not([data-pointer]) .sidebar__grip:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-/* A section's line sits in the middle of the 10px between the parts, from the headers' titles. */
-.sidebar__block[data-drop]::after {
-  left: 9px;
-}
-.sidebar__block[data-drop="before"]::after {
-  top: -6px;
-}
-.sidebar__block[data-drop="after"]::after {
-  bottom: -6px;
-}
-@media (pointer: coarse) {
-  .sidebar__grip,
-  .sidebar__tool-grip {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sidebar__grip,
-  .sidebar__tool-grip {
-    transition: none;
-  }
-}
-/* "Personalizar a barra lateral": the sections' order under the tools, a number and the arrows on each line. */
-.sidebar-setup__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 650;
-}
-/* Its heading's line, and the list it speaks of, closer to it than the form's gap. */
-.sidebar-setup__hint {
-  margin: calc(var(--field-gap) - var(--form-gap)) 0 calc(var(--space-1) - var(--form-gap));
-}
-.sidebar-setup.sidebar-setup--order {
-  grid-template-columns: auto 1fr auto;
-}
-.sidebar-setup--order .settings-row__icon {
-  font-size: 12px;
-  font-weight: 650;
-}
 /*
  * The bell at the end of the account card: the inbox, 40 wide and as tall as the card's inside on every pointer, its
  * glyph the kit's 20, as the rail's tools have it.
@@ -13395,11 +13223,6 @@ html:not([data-pointer]) .sidebar__bell:focus-visible {
   height: var(--control-h-md);
   border-radius: var(--control-r-md);
 }
-/* A personal workspace's end (ADR 0159): one More pinned under the list, where a team's foot is, with no line. */
-.sidebar__end {
-  flex: none;
-  padding-top: var(--space-2);
-}
 /*
  * A personal workspace's agents are its list (ADR 0159), with no header between them, so each row breathes as a
  * conversation's does: a face as tall as the name and its role (40, the name's capitals on its top), 4px between rows.
@@ -13471,7 +13294,7 @@ html:not([data-pointer]) .sidebar__bell:focus-visible {
 .sidebar__new-channel:focus-visible {
   color: var(--ink);
 }
-/* Go to… in a personal workspace's More (ADR 0159): its ⌘K quiet at the line's end. */
+/* Go to… over a personal workspace's workspaces (ADR 0159, UI 2.0): its ⌘K quiet at the line's end. */
 .sidebar__goto-keys {
   display: inline-flex;
   flex: none;
@@ -13479,48 +13302,8 @@ html:not([data-pointer]) .sidebar__bell:focus-visible {
   gap: 2px;
   max-width: none;
 }
-.sidebar__more-item .sidebar__goto-keys .ac-kbd {
+.sidebar__goto-keys .ac-kbd {
   color: var(--faint);
-}
-/* "Personalizar a barra lateral": a line per tool, the choices of every line starting in one column. */
-.sidebar-setup {
-  display: grid;
-  /* Icon, name, choices, the two arrows (one group, 8 apart). A long name wraps before the row does. */
-  grid-template-columns: auto minmax(0, max-content) 1fr auto;
-  column-gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.sidebar-setup__row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  padding: var(--row-py) 0;
-  border-top: 1px solid var(--line);
-}
-.sidebar-setup__row:first-child {
-  border-top: 0;
-}
-.sidebar-setup__name {
-  font-size: 14px;
-  font-weight: 600;
-}
-.sidebar-setup__moves {
-  display: flex;
-  gap: var(--space-2);
-}
-/* No room beside the name on a phone: the arrows stay on its line, the choices go under it. */
-@media (max-width: 680px) {
-  .sidebar-setup {
-    grid-template-columns: auto 1fr auto;
-    row-gap: 8px;
-  }
-  .sidebar-setup__row > .ac-seg {
-    grid-row: 2;
-    grid-column: 2 / -1;
-  }
 }
 /* Phones and touch screens keep the taller rows a finger hits, and the Go to… field and its toggle at 40px. */
 @media (max-width: 760px), (pointer: coarse) {
@@ -13531,12 +13314,6 @@ html:not([data-pointer]) .sidebar__bell:focus-visible {
   .sidebar__section-head,
   .sidebar__section-toggle {
     min-height: var(--control-h-sm);
-  }
-  .sidebar__grip {
-    height: var(--control-h-sm);
-  }
-  .sidebar__block[data-section="tools"] > .sidebar__grip {
-    height: 36px;
   }
   .sidebar:not([data-rail="true"]) :is(.sidebar__jump, .sidebar__collapse.ac-btn, .sidebar__agora.ac-btn) {
     height: var(--control-h-md);

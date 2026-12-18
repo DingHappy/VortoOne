@@ -20,6 +20,7 @@ import {
   Switch,
 } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
+import { ApprovalHistoryCard } from "@/components/ApprovalHistoryCard";
 import { LoadingLine } from "@/components/Loading";
 import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
@@ -121,6 +122,7 @@ export function ApprovalsSection() {
 
   return (
     <>
+      <ApprovalHistoryCard />
       <AssistantTrustCard />
       {(!solo || cover) && (
         <Card aria-labelledby="cover-title">
