@@ -415,7 +415,7 @@ import { addMention, codexMention, withCodexHandle } from "@/chat/codex-mention"
 import { PersonalCodexModelButton } from "@/components/new-agent/PersonalCodexDialog";
 import { useSecond } from "@/hooks/useSecond";
 import { ChannelReplyProgress } from "@/components/ChannelRunProgress";
-import { ChannelProjectProgress } from "@/components/ChannelProjectProgress";
+import { ChannelProjectProgress, ChannelProjectSync } from "@/components/ChannelProjectProgress";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -2871,7 +2871,10 @@ function ChannelView({
                       <span>{t("newChannel.localModelNote")}</span>
                     </div>
                   )}
-                  {!localOnly && teamChannel && readable && <ChannelProjectProgress channel={channel.id} thread={thread?.id} messages={messages.data} />}
+                  {/* A team channel's work under way is in its work panel (UI 2.0 decision 8); here it only keeps fresh. */}
+                  {!localOnly && teamChannel && readable && (canOpenBoard
+                    ? <ChannelProjectSync channel={channel.id} />
+                    : <ChannelProjectProgress channel={channel.id} thread={thread?.id} messages={messages.data} />)}
                   {isMember && (
                     <ChannelPinnedBar
                       channelId={channel.id}
@@ -3482,6 +3485,7 @@ function ChannelView({
                     channelId={channel.id}
                     channelName={channel.name}
                     viewerId={me.user.id}
+                    messages={messages.data}
                     onClose={() => setBoardOpen(false)}
                     onOpenThread={(id) => {
                       setBoardOpen(false);

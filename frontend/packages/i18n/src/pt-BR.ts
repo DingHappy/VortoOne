@@ -2219,6 +2219,23 @@ export const ptBR = {
     quota: "Limite de uso do Codex atingido",
     failed: "Não foi possível concluir. Confira o tópico."
   },
+  channelWork: {
+    title: "Trabalho do canal",
+    refresh: "Atualizar o trabalho do canal",
+    buttonWorking_one: "Trabalho do canal, {{count}} em andamento",
+    buttonWorking_other: "Trabalho do canal, {{count}} em andamento",
+    tabs: {
+      label: "Trabalho do canal",
+      tasks: "Tarefas",
+      progress: "Progresso",
+      review: "Revisão e entrega",
+      rules: "Acordos",
+    },
+    topics: "Tópicos deste canal",
+    progressEmpty: "Nada em andamento agora",
+    reviewEmpty: "Nada aguardando revisão",
+    rulesEmpty: "Ainda não há acordos neste canal",
+  },
   channelBoard: {
     title: "Quadro do canal",
     refresh: "Atualizar quadro",

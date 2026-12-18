@@ -2172,6 +2172,22 @@
     "quota": "Codex 用量已达上限",
     "failed": "未能交付，请回原话题查看原因"
   },
+  "channelWork": {
+    "title": "频道工作",
+    "refresh": "刷新频道工作",
+    "buttonWorking_other": "频道工作，{{count}} 项在进行",
+    "tabs": {
+      "label": "频道工作",
+      "tasks": "任务",
+      "progress": "进度",
+      "review": "评审与交付",
+      "rules": "约定"
+    },
+    "topics": "这个频道的话题",
+    "progressEmpty": "现在没有在进行的工作",
+    "reviewEmpty": "没有等待评审的交付",
+    "rulesEmpty": "这个频道还没有约定"
+  },
   "channelBoard": {
     "queued": "已排队",
     "sharedContext": "团队共享背景",
@@ -15833,7 +15849,7 @@
     },
     "contextHelp": "写下 {{name}} 服务谁、当前重点和已确认的约束。",
     "shareChannelContext": "与团队共享这份背景",
-    "shareChannelContextHelp": "成员可在频道看板查看。频道调用的智能体会收到最新内容，包括已接入的外部智能体。切回个人模式会关闭共享。",
+    "shareChannelContextHelp": "成员可在频道工作面板的「约定」里查看。频道调用的智能体会收到最新内容，包括已接入的外部智能体。切回个人模式会关闭共享。",
     "contextHelpPersonal": "就像向每天都会帮助你的人介绍自己一样来写。",
     "timezone": "时区",
     "timezoneHelp": "例行工作和摘要使用此时区。",

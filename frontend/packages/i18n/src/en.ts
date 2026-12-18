@@ -2336,6 +2336,25 @@ export const en = {
     quota: "Codex usage limit reached",
     failed: "Could not finish. See the topic for details."
   },
+  /** A channel's work panel (UI 2.0 decision 8): what it has under way, beside its conversation. */
+  channelWork: {
+    title: "Channel work",
+    refresh: "Refresh channel work",
+    /** The header's button while work is under way (its count is drawn on it). */
+    buttonWorking_one: "Channel work, {{count}} under way",
+    buttonWorking_other: "Channel work, {{count}} under way",
+    tabs: {
+      label: "Channel work",
+      tasks: "Tasks",
+      progress: "Progress",
+      review: "Review and delivery",
+      rules: "Agreements",
+    },
+    topics: "This channel's topics",
+    progressEmpty: "Nothing is under way right now",
+    reviewEmpty: "Nothing is waiting for a review",
+    rulesEmpty: "No agreements in this channel yet",
+  },
   channelBoard: {
     queued: "Queued",
     sharedContext: "Shared team context",
@@ -16417,7 +16436,7 @@ export const en = {
     },
     contextHelp: "Describe who {{name}} serves, current priorities and agreed constraints.",
     shareChannelContext: "Share this background with the team",
-    shareChannelContextHelp: "Members can read it on channel boards. Agents called in channels, including connected external agents, receive the latest version. Personal mode turns sharing off.",
+    shareChannelContextHelp: "Members can read it in a channel's work panel, under Agreements. Agents called in channels, including connected external agents, receive the latest version. Personal mode turns sharing off.",
     contextHelpPersonal: "Write it as if introducing yourself to someone who will help you every day.",
     timezone: "Time zone",
     timezoneHelp: "Routines and summaries use this time zone.",
