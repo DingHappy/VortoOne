@@ -4156,54 +4156,6 @@
     ]
   },
   {
-    "path": "/api/assistant/goals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/main-chat",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/main-chat",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/memories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/profile",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/profile",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/schedule",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/assistant/timeline",
     "methods": [
       "GET"

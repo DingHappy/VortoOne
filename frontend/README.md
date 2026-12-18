@@ -4,7 +4,7 @@
 
 截至 2026-11-17，已交付并验证覆盖安装的开发包为 `0.3.0-dev.7`；公开稳定版仍为 `0.2.64`。Dev 通过独立 DMG 手动更新，发布记录保留为草稿。通道、模型配置、数据目录、构建及安装命令见 [桌面版本管理](DESKTOP_CHANNELS.md)。
 
-界面源码还包含频道、线程、任务、Drive、团队、详情栏，以及首次连接、托盘面板、偏好设置和 notch 等辅助窗口。页面存在不表示其中每项上游服务或 native 能力已经接入，具体边界见下文。
+界面源码还包含频道、线程、任务、Drive、团队、详情栏，以及首次连接、偏好设置等辅助窗口。页面存在不表示其中每项上游服务或 native 能力已经接入，具体边界见下文。
 
 ## 源码连接本项目后端
 
@@ -60,13 +60,12 @@ npm run desktop:dev
 | 位置 | 作用 |
 | --- | --- |
 | `apps/desktop-dev` | 已交付的独立 Dev 原生宿主、模型连接与版本管理窗口 |
-| `apps/desktop/src` | 原始托盘、首次连接、偏好设置、notch、host 与 control 前端 |
+| `apps/desktop/src` | 首次连接、偏好设置、host 与 control 前端 |
 | `apps/desktop/src-tauri` | 迁入的原始辅助窗口及 host 桥接源码，不是独立 Dev 主宿主 |
 | `apps/web/src/main.tsx` | 原始完整应用启动、服务装配和路由 |
 | `apps/web/src/desktop-main.tsx` | 默认入口；开发时声明桌面外观元数据，不提供 native 执行权限 |
 | `apps/web/src/desktop-preview-app.tsx` | 原始页面的隔离数据预览入口 |
 | `packages/ui` / `client` / `tokens` / `i18n` | 原始组件、主题、查询、实时协议和国际化 |
-| `apps/web/src/vortoone` | 旧 runtime 协议调试页，独立保留 |
 
 前端来源版本、版权及第三方声明见 [仓库 NOTICE](../NOTICE)。
 
@@ -79,14 +78,6 @@ npm run desktop:dev
 main 已实现 [AI 应用接入第一阶段](../docs/AI_APPS.md)：服务作为远程 MCP 服务器，以连接者身份给 agent 派活、读取回复，并增加本机授权确认窗口。该改动晚于 Dev7 的构建提交；现有 Dev7 安装包不包含它，下一版需重新打包与单独验收。
 
 其他上游设置和 runner control 等功能仍需逐项接入和验收；不能把静态预览中的成功状态作为真实后端能力。独立 Dev 宿主不启动上游 runner，也不创建第二套 Agent 执行器。
-
-旧 runtime 协议调试页仍单独保留：
-
-```sh
-npm run runtime:dev
-```
-
-打开 <http://127.0.0.1:5177/runtime.html>；它独立代理到原有 `http://127.0.0.1:8080`。可用 `.env.local` 中的 `VORTO_CHAT_SERVER_URL`、`VORTO_RUNTIME_URL` 分别配置两个开发目标。
 
 ## 角色
 

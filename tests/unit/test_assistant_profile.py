@@ -42,7 +42,7 @@ def test_general_system_keeps_profile_but_does_not_freeze_memory_contents(tmp_pa
     assert "用户当下的要求优先" in system
 
 
-def test_profile_and_memory_routes(tmp_path, monkeypatch):
+def test_memory_delete_route(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.chdir(tmp_path)
@@ -50,14 +50,9 @@ def test_profile_and_memory_routes(tmp_path, monkeypatch):
     from tests.unit.assistant_harness import app
 
     client = TestClient(app)
-    assert client.get("/api/assistant/profile").json()["name"] == "VortoOne"
-    assert client.put("/api/assistant/profile", json={"name": " "}).status_code == 400
-    assert client.put("/api/assistant/profile", json={"name": "小V", "about_you": "在宁波", "soul": "说话简短"}).json() == {
-        "name": "小V", "soul": "说话简短", "about_you": "在宁波"}
-    assert client.put("/api/assistant/profile", json={"soul": "温和"}).json()["about_you"] == "在宁波"   # 只改给出的字段
     (tmp_path / ".vortoone").mkdir(exist_ok=True)
     [memory_id] = _remember(tmp_path, "喜欢先给结论")
-    assert [item["content"] for item in client.get("/api/assistant/memories").json()["memories"]] == ["喜欢先给结论"]
+    assert [item["content"] for item in profile.list_memories(str(tmp_path))] == ["喜欢先给结论"]
     assert client.delete(f"/api/assistant/memories/{memory_id}").json() == {"ok": True}
     assert client.delete(f"/api/assistant/memories/{memory_id}").status_code == 404
 
