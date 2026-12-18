@@ -20,22 +20,36 @@ export interface MuralTile {
   body: ReactNode;
   /** False when the body draws its own sky (the calm state): no horizon under it. */
   horizon?: boolean;
+  /** Arrive with the tile's whole content open, as a link to the full list asks. */
+  whole?: boolean;
 }
 
 /** Where Home's fixed tiles start, until the person's home board has come (ADR 0135 §9). */
 const DEFAULT_TILES: HomeTile[] = [
   { key: "waiting", position: 0, w: 2, h: 1 },
   { key: "working", position: 3, w: 2, h: 1 },
+  { key: "proposals", position: 6, w: 2, h: 1 },
 ];
 
 /**
- * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you" and "Working now" are fixed tiles of the person's home
- * board, among their widgets, in its 4 columns. "Organize" drags and resizes; the header's "+" asks an agent for a
- * widget or pins a chart from the chat; a widget opens in its side panel (`?widget=<id>`). "See all" opens Dashboards.
+ * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you", "Working now" and, while there are any, "Improvement
+ * suggestions" are fixed tiles of the person's home board, among their widgets, in its 4 columns. "Organize" drags
+ * and resizes; the header's "+" asks an agent for a widget or pins a chart from the chat; a widget opens in its side panel (`?widget=<id>`). "See all" opens Dashboards.
  * With a board chosen for Início ("Use on Home", ADR 0135 §18) the head takes its title and its widgets follow the
  * fixed tiles; "+" and Organize change that board, when the person edits it.
  */
-export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting: MuralTile; working: MuralTile }) {
+export function HomeMural({
+  orgId,
+  waiting,
+  working,
+  proposals,
+}: {
+  orgId: string;
+  waiting: MuralTile;
+  working: MuralTile;
+  /** "Improvement suggestions" (UI 2.0 decision 6), only while there are any. */
+  proposals?: MuralTile | null;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const home = useHomeBoard(orgId);
@@ -51,13 +65,20 @@ export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting:
   const title = home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home");
   const count = home.chosenId ? (chosen?.widgets.length ?? 0) : own.widgets.length;
   const tile = (it: MuralTile) => (organize: TileOrganize | null) => (
-    <BoardTile title={it.title} count={it.count} action={it.action} horizon={it.horizon} organize={organize}>
+    <BoardTile
+      title={it.title}
+      count={it.count}
+      action={it.action}
+      horizon={it.horizon}
+      whole={it.whole}
+      organize={organize}
+    >
       {it.body}
     </BoardTile>
   );
   const fixed = {
-    tiles: { waiting: tile(waiting), working: tile(working) },
-    tileNames: { waiting: waiting.title, working: working.title },
+    tiles: { waiting: tile(waiting), working: tile(working), ...(proposals ? { proposals: tile(proposals) } : {}) },
+    tileNames: { waiting: waiting.title, working: working.title, proposals: proposals?.title ?? "" },
   };
   return (
     <section className="home-sec home-mural" aria-label={title}>

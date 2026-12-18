@@ -296,7 +296,12 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
                   {s === "you" && allWaiting > 0 && (
                     <li className="agora-row agora-row--all">
                       <WaitMark still />
-                      <Link to="/org/$orgId/waiting" params={{ orgId: org.id }} onClick={onLeave}>
+                      <Link
+                        to="/org/$orgId/home"
+                        params={{ orgId: org.id }}
+                        search={{ waiting: "all" }}
+                        onClick={onLeave}
+                      >
                         {t("agora.allWaiting", { count: allWaiting })}
                       </Link>
                       <Icon name="chevronRight" size={16} />

@@ -60,6 +60,29 @@ def listing(root: str, actor: Principal, ids: Optional[List[str]] = None) -> Lis
     return [_row(root, item, current, names, actor) for item in [*pending, *others][:200]]
 
 
+def waiting_items(root: str, actor: Principal) -> List[Dict[str, Any]]:
+    """此刻等这个人决定的改进建议，做成收件箱「等你处理」里的一行（``proposal_waiting``）。
+
+    只有所有者能决定，成员没有；团队背景已经变了的（stale）不再等谁。和审批一样每次现算、
+    不进收件箱台账：决定之后自然消失；记成已读，免得「未读」和「等你处理」把同一件事算两遍。"""
+    if not actor.is_owner:
+        return []
+    from src.memory.assistant_profile import load_home_context
+    current, owner = load_home_context(root), views.owner_id(root)
+    rows = []
+    for item in ContextProposals(root).list():
+        if item["status"] != "pending" or ContextProposals.stale(item, current):
+            continue
+        agent = views.member_agent_id(root, item["by"]) if item["by"] else ""
+        actor_row = {"type": "agent", "id": agent} if agent else {"type": "user", "id": item["initiator"] or owner}
+        stamp = item["createdAt"]
+        rows.append({"id": views._id("waiting-proposal", item["id"]), "kind": "proposal_waiting", "waiting": True,
+                     "actors": [actor_row], "count": 1, "source": {"proposalId": item["id"]},
+                     "latest": {"title": item["title"]}, "readAt": stamp, "doneAt": None, "snoozedUntil": None,
+                     "createdAt": stamp, "updatedAt": stamp})
+    return sorted(rows, key=lambda row: row["createdAt"], reverse=True)
+
+
 def one(root: str, actor: Principal, item: Dict[str, Any]) -> Dict[str, Any]:
     from src.memory.assistant_profile import load_home_context
     return _row(root, item, load_home_context(root), _people(root), actor)

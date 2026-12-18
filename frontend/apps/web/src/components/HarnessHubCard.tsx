@@ -204,7 +204,11 @@ export function HarnessQuotaIndicator() {
       <button
         type="button"
         onClick={() =>
-          void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "executors" } })
+          void navigate({
+            to: "/org/$orgId/settings/$section",
+            params: { orgId: org.id, section: "usage" },
+            search: { executors: 1 },
+          })
         }
         title={alerts.map((a) => (zh ? a.messageZh : a.messageEn)).join("\n")}
         style={{
