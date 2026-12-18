@@ -1,0 +1,73 @@
+{
+  "$schema_note": "VortoOne UI 2.0 Design Tokens — aligned with design/tokens.json (Sky Blue-White Paper + Coral Pixel Slimes + Concentric Radii). Editable by any UI/Coding Agent.",
+  "version": "2.0.0",
+  "updatedAt": "2026-12-17",
+  "identity": {
+    "visualSoul": "Sky Blue-White Paper + Pixel Slimes + Pixel Human Portraits",
+    "lightSidebar": "#F6F9FD",
+    "skyGradient": {
+      "light": ["#EBF3FE", "#FBFBFA"],
+      "dark": ["#121B28", "#0F0F0E"]
+    }
+  },
+  "colors": {
+    "bg": { "light": "#FBFBFA", "dark": "#0F0F0E", "role": "纸面主底色" },
+    "sidebar": { "light": "#F6F9FD", "dark": "#0B0D11", "role": "晴空侧栏底色" },
+    "sky-top": { "light": "#EBF3FE", "dark": "#121B28", "role": "晴空渐变顶色" },
+    "sky-bottom": { "light": "#FBFBFA", "dark": "#0F0F0E", "role": "晴空渐变底色" },
+    "surface": { "light": "#FFFFFF", "dark": "#1C1C1B", "role": "卡片与面板表面" },
+    "surface-subtle": { "light": "#F1F2F4", "dark": "#242423", "role": "轻填充底色" },
+    "surface-hover": { "light": "#EAECEF", "dark": "#2A2A28", "role": "悬停底色" },
+    "selected": { "light": "#E7EBF1", "dark": "#282827", "role": "晴空选中态" },
+    "border": { "light": "rgba(23, 23, 22, 0.08)", "dark": "rgba(255, 255, 255, 0.10)", "role": "1px 细描边" },
+    "border-strong": { "light": "rgba(23, 23, 22, 0.14)", "dark": "rgba(255, 255, 255, 0.16)", "role": "强调描边" },
+    "ink": { "light": "#151514", "dark": "#EFEFEC", "role": "主文字 / 主按钮底" },
+    "ink-2": { "light": "#2A2A28", "dark": "#D6D6D2", "role": "次级正文" },
+    "muted": { "light": "#5C5C58", "dark": "#A3A39E", "role": "辅助说明" },
+    "faint": { "light": "#6F6F6A", "dark": "#8F8F89", "role": "弱提示与时间戳" },
+    "island-bg": { "light": "#151514", "dark": "#242423", "role": "灵动刘海岛 / 游标底色" },
+    "island-ink": { "light": "#FFFFFF", "dark": "#EFEFEC", "role": "灵动刘海岛文字" },
+    "brand": { "light": "#FF6E54", "dark": "#FF7A61", "role": "珊瑚史莱姆品牌色" },
+    "brand-soft": { "light": "#FEF0EC", "dark": "#311C18", "role": "珊瑚浅底" },
+    "accent": { "light": "#0063D1", "dark": "#5AA8FF", "role": "Vorto 晴空品牌蓝 / 进行中" },
+    "accent-soft": { "light": "#E3EEFD", "dark": "#11253F", "role": "品牌蓝浅底" },
+    "wait": { "light": "#9A5B00", "dark": "#E0A84A", "role": "等你拍板文字" },
+    "wait-bg": { "light": "#FBEED5", "dark": "#33260E", "role": "等你拍板浅底" },
+    "wait-dot": { "light": "#D97706", "dark": "#F59E0B", "role": "等你拍板状态点" },
+    "ok": { "light": "#1F7A45", "dark": "#5FC48A", "role": "已验收 / 在线" },
+    "ok-bg": { "light": "#E6F6EC", "dark": "#132E1E", "role": "已验收浅底" },
+    "danger": { "light": "#B42A20", "dark": "#F08A80", "role": "危险 / 阻塞 / P0" },
+    "danger-bg": { "light": "#FDECEC", "dark": "#381917", "role": "危险浅底" }
+  },
+  "radii": {
+    "xs": "4px",
+    "inner": "6px",
+    "nav": "8px",
+    "control": "12px",
+    "card": "16px",
+    "section": "20px",
+    "input": "24px",
+    "full": "999px"
+  },
+  "typography": {
+    "fontSans": "-apple-system, BlinkMacSystemFont, \"Inter\", \"PingFang SC\", \"Noto Sans SC\", system-ui, sans-serif",
+    "fontMono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace",
+    "scalePx": {
+      "caption": 12,
+      "small": 13,
+      "base": 14,
+      "body": 15,
+      "heading": 17,
+      "title": 20,
+      "pageTitle": 28,
+      "display": 32
+    },
+    "weights": [400, 500, 600]
+  },
+  "appIconPresets": [
+    { "id": "sky", "label": "晴空珊瑚（默认）", "bg": "#FAF5F1", "back": "#D9ACA3", "front": "#FD765C", "eye": "#29232A" },
+    { "id": "sky_blue", "label": "晴空蓝 Sky", "bg": "#EBF3FE", "back": "#93C5FD", "front": "#0063D1", "eye": "#0F172A" },
+    { "id": "night", "label": "午夜星云 Night", "bg": "#131824", "back": "#3B4A6B", "front": "#FF7A61", "eye": "#F8FAFC" },
+    { "id": "moon", "label": "月光静谧 Moon", "bg": "#F1F2F4", "back": "#C7CCD6", "front": "#2A2A28", "eye": "#FBFBFA" }
+  ]
+}
