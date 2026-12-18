@@ -1,6 +1,5 @@
 import { checkServer } from "@vortoone/client/lib/server";
 import { invoke } from "@tauri-apps/api/core";
-import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Candidate } from "../control/first-run";
@@ -16,14 +15,9 @@ import type { LinkInfo } from "../control/pair";
 import type { SetupState } from "../control/permissions";
 import { platformOf } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
-import type { ThisMacRequest } from "../control/this-mac";
-import type { TrayState } from "../control/tray";
 import {
   type AppInfo,
-  type BadgeCounts,
   type Host,
-  type MenuAction,
-  type NotchInfo,
   type RunnerInfo,
   type RunnerStateChange,
   type SiteAnswer,
@@ -50,7 +44,7 @@ export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS
 
 export function createTauriHost(): Host {
   const label = getCurrentWindow().label;
-  const name: WindowName = (WINDOW_NAMES as readonly string[]).includes(label) ? (label as WindowName) : "popover";
+  const name: WindowName = (WINDOW_NAMES as readonly string[]).includes(label) ? (label as WindowName) : "prefs";
   return {
     window: name,
     fake: false,
@@ -83,8 +77,6 @@ export function createTauriHost(): Host {
     onLink: (cb) => subscribe<null>("link://pending", () => cb()),
     revealFolder: (path) => invoke<void>("reveal_folder", { path }),
     pickFolder: () => invoke<string | null>("pick_folder"),
-    setTrayState: (state: TrayState) => invoke<void>("set_tray_state", { state }),
-    setTrayVisible: (show) => invoke<void>("tray_visible", { show }),
     showWindow: (w) => invoke<void>("show_window", { name: w }),
     hideWindow: (w) => invoke<void>("hide_window", { name: w }),
     quit: () => invoke<void>("quit_app"),
@@ -99,18 +91,7 @@ export function createTauriHost(): Host {
     openComputers: () => invoke<void>("open_computers"),
     checkNativeUpdate: () => invoke<boolean>("check_native_update"),
     onUpdateProgress: (cb) => subscribe<[number, number | null]>("update://progress", ([got, total]) => cb(got, total)),
-    setNotch: (on) => invoke<void>("notch_set", { on }),
-    notchInfo: () => invoke<NotchInfo | null>("notch_info"),
-    notchPlace: (width, height) => invoke<NotchInfo | null>("notch_place", { width, height }),
-    resize: (width, height) => getCurrentWindow().setSize(new LogicalSize(width, height)),
-    onThisMac: (cb) =>
-      subscribe<{ id: number; request: ThisMacRequest }>("this-mac://request", (p) => cb(p.id, p.request)),
-    thisMacReply: (id, ok, data) => invoke<void>("this_mac_reply", { id, ok, data }),
-    setAppMenu: (labels) => invoke<void>("app_menu_set", { labels }),
-    onMenuAction: (cb) => subscribe<MenuAction>("menu://action", cb),
-    thisMacListening: () => invoke<void>("this_mac_listening"),
     setSiteNotify: (on) => invoke<void>("notify_site_set", { on }),
-    onBadge: (cb) => subscribe<BadgeCounts>("badge://counts", cb),
     localServer: () => invoke<LocalServerStatus>("local_server_status"),
     onLocalServer: (cb) => subscribe<LocalServerStatus>("local-server://status", cb),
     installLocalServer: (choice) => invoke<void>("local_server_install", { choice }),
@@ -133,7 +114,6 @@ export function createTauriHost(): Host {
     syncLocalHomes: (rotate) => invoke<void>("local_server_sync", { rotate }),
     tailscale: () => invoke<Tailnet>("tailscale_status"),
     openTailscale: (page) => invoke<void>("tailscale_open", { page }),
-    onNewHostHome: (cb) => subscribe<string>("host://new", cb),
     screenAccess: () => invoke<boolean>("screen_access"),
     requestScreenAccess: () => invoke<boolean>("screen_request"),
     diskAccess: () => invoke<boolean>("disk_access"),

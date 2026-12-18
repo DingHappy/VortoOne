@@ -1,5 +1,5 @@
 /**
- * The server here's own controls, shared by the first run, Preferences and the popover: reach through
+ * The server here's own controls, shared by the first run and Preferences: reach through
  * Tailscale by what Tailscale is doing on this computer, why reach didn't turn on, and "Copy details";
  * and a server's tile by where it runs.
  */

@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["vite/client"], "noUnusedLocals": true },
-  "include": ["src/vortoone", "src/vite-env.d.ts"]
-}

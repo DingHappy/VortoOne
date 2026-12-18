@@ -123,9 +123,9 @@ def test_device_routes_require_device_grant_and_admin_routes_do_not_accept_it(ap
         client.post("/api/mobile/devices", headers=device, json={"name": "escalate"}).status_code
         == 401
     )
-    assert client.get("/api/assistant/profile", headers=device).status_code == 401
+    assert client.get("/api/assistant/access", headers=device).status_code == 401
     assert (
-        client.put("/api/assistant/profile", headers=device, json={"name": "changed"}).status_code
+        client.post("/api/agent/sessions", headers=device, json={"title": "changed"}).status_code
         == 401
     )
     assert client.get("/api/mobile/v1/bootstrap", headers=ADMIN).status_code == 401

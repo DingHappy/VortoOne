@@ -41,7 +41,7 @@ export function Prefs() {
   const { t } = useTranslation();
   const host = useHost();
   const snap = useSnapshot();
-  const update = useUpdateCheck(false);
+  const update = useUpdateCheck();
   const [tab, setTab] = useState<PrefTab>(() => {
     const asked = readPref<string | null>("prefsTab", null);
     return isTab(asked) ? asked : "general";
@@ -55,7 +55,7 @@ export function Prefs() {
       .catch(() => {});
   };
 
-  // The popover can ask for a tab ("See what's new", "Manage servers…").
+  // A window can ask for a tab (the first run's "See what's new", `useOpenPrefs`).
   useOnShown("prefs", () => {
     const asked = readPref<string | null>("prefsTab", null);
     if (isTab(asked)) setTab(asked);

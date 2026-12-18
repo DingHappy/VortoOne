@@ -12,7 +12,7 @@ import { appServer, homeServer, type ServerWorkspaces } from "./server";
 import { type DesktopStore, isPairedHome, isUnpairedHome, type Snapshot } from "./store";
 import { connect, type PairTools, whenPaired } from "./this-mac";
 
-/** A workspace this computer could work for: offered once after sign-in, and listed in Preferences. */
+/** A workspace this computer could work for, listed in Preferences. */
 export interface PairTarget {
   server: string;
   orgId: string;
@@ -28,10 +28,6 @@ export interface LinkInfo {
   expiresAt: string;
   computer: string | null;
 }
-
-/** The workspace the welcome window offers this computer to (taken once), and those already offered (never again). */
-export const PAIR_OFFER_PREF = "pairOffer";
-export const PAIR_OFFERED_PREF = "pairOffered";
 
 export const targetKey = (t: Pick<PairTarget, "server" | "orgId">) => `${t.server} ${t.orgId}`;
 
@@ -64,26 +60,6 @@ export function unpairedWorkspaces(list: readonly ServerWorkspaces[], snap: Snap
           .map((o) => ({ server: s.server, orgId: o.id, name: o.name, logo: o.logo }))
       : [],
   );
-}
-
-const signedIn = (list: readonly ServerWorkspaces[]) =>
-  new Set(list.flatMap((s) => (s.signedIn ? s.orgs.map((o) => targetKey({ server: s.server, orgId: o.id })) : [])));
-
-/**
- * The next workspace to offer this computer to once, if any: one the person signed in to (or made) since the list
- * read `before`. The first read (`before` null) offers nothing, so a session that was already there never opens a
- * window by itself, and neither does an unread count changing. None until every running home said whether it is
- * paired: a home still starting would read as a workspace this computer doesn't work for.
- */
-export function nextOffer(
-  list: readonly ServerWorkspaces[],
-  before: readonly ServerWorkspaces[] | null,
-  snap: Snapshot,
-  offered: readonly string[],
-) {
-  if (!before || !snap.loaded || snap.homes.some((h) => h.running && !h.status)) return null;
-  const had = signedIn(before);
-  return unpairedWorkspaces(list, snap).find((t) => !had.has(targetKey(t)) && !offered.includes(targetKey(t))) ?? null;
 }
 
 /**
