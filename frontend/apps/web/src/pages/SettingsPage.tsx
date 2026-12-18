@@ -120,6 +120,7 @@ import {
   settingsNavEntry,
   settingsShort,
 } from "./settings-sections";
+import "@/components/settings-bits.css";
 
 /**
  * Settings: a left sub-nav and one section per URL (`/settings/connectors`, …).
@@ -770,13 +771,13 @@ function KeysSection() {
                     {c.endpoint
                       ? `${c.endpoint.baseURL} · `
                       : `${keyNamedAfterProvider(c) ? "" : `${providerLabel(c.provider)} · `}${t("settings.keyEndsIn", { hint: c.keyHint })} · `}
-                    <span style={{ whiteSpace: "nowrap" }}>
+                    <span className="settings-nowrap">
                       {t("settings.keyAdded", { when: relativeTime(t, i18n.language, c.createdAt) })}
                     </span>
                     {c.copies ? (
                       <>
                         {" · "}
-                        <span style={{ whiteSpace: "nowrap" }}>{keyCopiesLine(t, c)}</span>
+                        <span className="settings-nowrap">{keyCopiesLine(t, c)}</span>
                       </>
                     ) : null}
                   </span>
@@ -1211,8 +1212,7 @@ function DefaultBudgetCard() {
     <Card aria-labelledby="sec-default-budget">
       <CardHeader id="sec-default-budget" icon="wallet" title={t("settings.defaultBudgetTitle")} />
       <form
-        className="row"
-        style={{ gap: 12, alignItems: "flex-end" }}
+        className="row row--wide row--end"
         onSubmit={(e) => {
           e.preventDefault();
           if (!dirty) return;

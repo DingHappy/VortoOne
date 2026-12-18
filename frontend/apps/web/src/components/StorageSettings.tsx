@@ -13,6 +13,7 @@ import { useRevealsFiles } from "@/components/ThisMac";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { thisMac } from "@/lib/desktop";
 import { softBreaks } from "@/lib/soft-breaks";
+import "./settings-bits.css";
 
 /** Where this server keeps files, as its admins read it: the folder by its path when the server says it. */
 function PlatformLine({ platform }: { platform: StoragePlatform }) {
@@ -23,7 +24,7 @@ function PlatformLine({ platform }: { platform: StoragePlatform }) {
 
 /** A path in code style that wraps after its separators, never inside a folder's name unless it must. */
 function PathCode({ path }: { path: string }) {
-  return <code style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{softBreaks(path)}</code>;
+  return <code className="settings-path">{softBreaks(path)}</code>;
 }
 
 /**
@@ -56,7 +57,7 @@ export function StorageSection() {
           (storage.isLoading || (storage.data && !config)) && <LoadingCards count={1} />
         )}
         {config && (
-          <div className="stack-4" style={{ gap: 4 }}>
+          <div className="stack-4">
             <strong>{t(cloud ? "storage.vortoone" : "storage.server")}</strong>
             <p className="small muted">
               {cloud ? t("storage.vortooneText") : <PlatformLine platform={config.platform} />}

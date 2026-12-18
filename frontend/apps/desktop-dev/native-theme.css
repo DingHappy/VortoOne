@@ -14,6 +14,15 @@
   --v-on-accent: #ffffff;
   --v-danger: #b42a20;
   --v-track: #e6e7e3;
+  /* The primary button is ink, one a window (tokens.css: `.ac-btn--primary`); blue stays for links and selection. */
+  --v-primary: var(--v-ink);
+  --v-on-primary: var(--v-bg);
+  /* Shapes (tokens.css): a control's corner (--control-r-sm), a card's (--radius-section) and its cut corner
+     (--radius-xs). */
+  --v-radius-control: 10px;
+  --v-radius-card: 20px;
+  --v-radius-cut: 4px;
+  --v-card-shape: var(--v-radius-card) var(--v-radius-card) var(--v-radius-card) var(--v-radius-cut);
 }
 
 @media (prefers-color-scheme: dark) {

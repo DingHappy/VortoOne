@@ -1,0 +1,24 @@
+/* Small pieces the settings pages share, instead of inline styles (UI 2.0 batch 7). */
+
+/* A form that only groups a dialog's body and foot for submit: it lays out as if they were the dialog's own. */
+.settings-form {
+  display: contents;
+}
+/* A row with the wider gap: the profile's photo line, the default budget's field and its button. */
+.row.row--wide {
+  gap: var(--space-3);
+}
+/* The words of a row that take the room left (the photo line's name). */
+.row__grow {
+  flex: 1;
+  font-weight: 600;
+}
+/* A piece of a line that never breaks inside ("added 3 days ago" after a key's name). */
+.settings-nowrap {
+  white-space: nowrap;
+}
+/* A path in a sentence: wraps after its separators, never inside a folder's name unless it must. */
+.settings-path {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}

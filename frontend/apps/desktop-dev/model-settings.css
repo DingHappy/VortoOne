@@ -9,7 +9,6 @@
   --line: var(--v-line);
   --selected: var(--v-accent-soft);
   --accent: var(--v-accent);
-  --on-accent: var(--v-on-accent);
   --danger: var(--v-danger);
   background: var(--bg);
   color: var(--fg);
@@ -169,7 +168,7 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
   min-height: 38px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--v-radius-control);
   background: var(--surface);
   color: var(--fg);
   font: inherit;
@@ -213,7 +212,7 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
   min-block-size: 36px;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--v-radius-control);
   background: var(--surface);
   cursor: pointer;
 }
@@ -240,9 +239,9 @@ button {
   min-height: 36px;
   padding: 8px 13px;
   border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: var(--v-radius-control);
+  background: var(--v-primary);
+  color: var(--v-on-primary);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
