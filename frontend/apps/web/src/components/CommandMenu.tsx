@@ -1,4 +1,4 @@
-import { useAuthConfig, useChannels, useWikiTree } from "@vortoone/client";
+import { DASHBOARDS_SHOWN, useAuthConfig, useChannels, useWikiTree } from "@vortoone/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@vortoone/client/lib/agent-edit";
 import { canTalk, listsAgent } from "@vortoone/client/lib/audience";
 import { isCoordinationAssistant, joinable } from "@vortoone/client/lib/channel-access";
@@ -112,7 +112,9 @@ export function CommandMenu() {
     }
     const pages = [
       { key: "home", to: "/org/$orgId/home", icon: "home", label: t("shell.home") },
-      { key: "dashboards", to: "/org/$orgId/dashboards", icon: "chart", label: t("dashboards.title") },
+      ...(DASHBOARDS_SHOWN
+        ? [{ key: "dashboards", to: "/org/$orgId/dashboards", icon: "chart" as const, label: t("dashboards.title") }]
+        : []),
       { key: "waiting", to: "/org/$orgId/waiting", icon: "question", label: t("shell.waiting") },
       { key: "approvals", to: "/org/$orgId/approvals", icon: "waiting", label: t("shell.approvals") },
       { key: "proposals", to: "/org/$orgId/proposals", icon: "bulb", label: t("shell.proposals") },

@@ -1,3 +1,4 @@
+import { DASHBOARDS_SHOWN } from "@vortoone/client";
 import { type ChartSpec, chartShares, chartTable, formatChartValue, parseChart } from "@vortoone/client/lib/chart";
 import {
   type AgentColor,
@@ -74,7 +75,10 @@ export function ChartBlock({
   const { t } = useTranslation();
   const [table, setTable] = useState(false);
   const message = useContext(ChartMessage);
-  const pinnable = useMemo(() => Boolean(message && source && chartBlockToWidgetSpec(source)), [message, source]);
+  const pinnable = useMemo(
+    () => DASHBOARDS_SHOWN && Boolean(message && source && chartBlockToWidgetSpec(source)),
+    [message, source],
+  );
   const [pinning, setPinning] = useState(false);
   const [still] = useState(() => {
     const key = JSON.stringify([spec.type, spec.title, spec.labels, spec.series, spec.value]);

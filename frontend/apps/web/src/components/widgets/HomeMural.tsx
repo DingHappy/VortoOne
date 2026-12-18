@@ -1,5 +1,5 @@
 import type { Dashboard, HomeTile } from "@vortoone/client";
-import { frozenBoard, useHomeBoard } from "@vortoone/client";
+import { DASHBOARDS_SHOWN, frozenBoard, useHomeBoard } from "@vortoone/client";
 import { GroupHeading } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
@@ -34,7 +34,8 @@ const DEFAULT_TILES: HomeTile[] = [
 /**
  * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you", "Working now" and, while there are any, "Improvement
  * suggestions" are fixed tiles of the person's home board, among their widgets, in its 4 columns. "Organize" drags
- * and resizes; the header's "+" asks an agent for a widget or pins a chart from the chat; a widget opens in its side panel (`?widget=<id>`). "See all" opens Dashboards.
+ * and resizes; the header's "+" asks an agent for a widget or pins a chart from the chat; a widget opens in its side
+ * panel (`?widget=<id>`). "See all" opens Dashboards. While `DASHBOARDS_SHOWN` is off, none of the three shows.
  * With a board chosen for Início ("Use on Home", ADR 0135 §18) the head takes its title and its widgets follow the
  * fixed tiles; "+" and Organize change that board, when the person edits it.
  */
@@ -87,10 +88,12 @@ export function HomeMural({
         count={count > 0 ? count : undefined}
         aside={
           <span className="home-sec__acts">
-            <Link className="home-sec__more" to="/org/$orgId/dashboards" params={{ orgId }}>
-              {t("dashboards.seeAll")}
-            </Link>
-            {editable && (
+            {DASHBOARDS_SHOWN && (
+              <Link className="home-sec__more" to="/org/$orgId/dashboards" params={{ orgId }}>
+                {t("dashboards.seeAll")}
+              </Link>
+            )}
+            {DASHBOARDS_SHOWN && editable && (
               <BoardActionsPill
                 label={title}
                 arranging={arranging}
