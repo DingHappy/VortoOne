@@ -178,6 +178,9 @@
  "src/web/app_proposals.py::listing": {
   "is_owner": 1
  },
+ "src/web/app_proposals.py::waiting_items": {
+  "is_owner": 1
+ },
  "src/web/app_review_queue.py::_memory_root": {
   "is_owner": 1
  },

@@ -55,6 +55,7 @@ import { useNotificationOpener } from "@/components/NotificationOpen";
 import { Face, Headline, SystemFace } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
 import { HomeMural } from "@/components/widgets/HomeMural";
+import { useProposalsTile } from "@/components/widgets/ProposalsTile";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
@@ -77,7 +78,7 @@ import "./notifications.css";
 type Dir = ReturnType<typeof useDirectory>;
 const request = createRequester();
 
-export function HomePage() {
+export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -90,6 +91,7 @@ export function HomePage() {
   const routines = useRoutines(org.id);
   const dms = useDms(org.id);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const proposalsTile = useProposalsTile();
 
   const listed = (id: string) => listsAgent(org, dir.agentById.get(id));
   const waiting = homeWaiting(allItems(waitingList.data), now);
@@ -184,12 +186,9 @@ export function HomePage() {
         waiting={{
           title: t("home.waiting.title"),
           count: waitingCount,
-          action:
-            waitingCount > HOME_ROWS ? (
-              <Link className="home-sec__more" to="/org/$orgId/notifications" params={{ orgId: org.id }}>
-                {t("home.seeAll")}
-              </Link>
-            ) : null,
+          // The whole list lives here (UI 2.0): the tile holds every row and its "See more" opens them all, so
+          // nothing sends the person to another page for the rest. "Agora" links here with it open.
+          whole: allWaiting,
           body:
             waitingCount > 0 ? (
               <ul className="home-list">
@@ -204,7 +203,7 @@ export function HomePage() {
                   ...failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />),
                   ...missions.map((m) => <MissionRow key={m.id} m={m} dir={dir} />),
                   ...mentions.map((n) => <InboxRow key={n.id} n={n} dir={dir} now={now} />),
-                ].slice(0, HOME_ROWS)}
+                ]}
               </ul>
             ) : calm ? (
               <EmptyState
@@ -239,6 +238,7 @@ export function HomePage() {
               <p className="wg__empty">{t("home.working.none")}</p>
             ),
         }}
+        proposals={proposalsTile}
       />
 
       {done.length > 0 && (

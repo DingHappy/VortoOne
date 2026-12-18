@@ -1275,7 +1275,7 @@ async def purge_artifact(org_id: str, artifact_id: str, request: Request):
 
 @router.get(_ORG + "/dashboards/home", member=member_auth.ALLOW)
 async def home_dashboard(org_id: str):
-    """首页的默认版面：只有「等我处理」和「正在进行」两块，没有自定义组件。"""
+    """首页的默认版面：「等我处理」「正在进行」和「改进建议」三块（最后一块有建议时才出现），没有自定义组件。"""
     root = _pkg()._root(org_id)
     created = views.person(root)["joinedAt"]
     return {"id": views.home_id(root), "kind": "home", "title": "", "about": "", "audience": "private",
@@ -1284,7 +1284,8 @@ async def home_dashboard(org_id: str):
             "viewerCount": 1, "canEdit": False, "canManage": False, "proposal": None, "createdAt": created,
             "updatedAt": created, "widgets": [],
             "tiles": [{"key": "waiting", "position": 0, "w": 2, "h": 1},
-                      {"key": "working", "position": 3, "w": 2, "h": 1}]}
+                      {"key": "working", "position": 3, "w": 2, "h": 1},
+                      {"key": "proposals", "position": 6, "w": 2, "h": 1}]}
 
 
 @router.get(_ORG + "/computer-setup", member=member_auth.ALLOW)

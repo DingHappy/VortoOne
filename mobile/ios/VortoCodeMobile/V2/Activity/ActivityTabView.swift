@@ -1,7 +1,7 @@
 import MobileCore
 import SwiftUI
 
-/// Tab 2：团队工作台（对齐桌面端 HomePage：等你拍板、正在进行的 AI 与 Mission、交付物与团队知识阅读、例行工作与通知动态）。
+/// Tab 2：团队工作台（对齐桌面端 HomePage：等你处理、正在进行的 AI 与 Mission、交付物与团队知识阅读、例行工作与通知动态）。
 struct ActivityTabView: View {
     @ObservedObject var store: WorkspaceStore
 
@@ -338,11 +338,11 @@ struct ActivityTabView: View {
             }
         }
 
-        // 1. 等你拍板（审批 + 提议）
+        // 1. 等你处理（审批 + 提议）
         if !pendingApprovals.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 VortoSectionHeader(
-                    title: "等你拍板",
+                    title: "等你处理",
                     subtitle: "硬件钥匙签名确认",
                     count: pendingApprovals.count,
                     tint: Palette.warnText
@@ -784,7 +784,7 @@ struct ActivityTabView: View {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 36))
                 .foregroundStyle(Palette.okText.opacity(0.85))
-            Text(store.activityFilter == .waiting ? "一切就绪，没有等你拍板的事" : "暂时没有新的工作动态")
+            Text(store.activityFilter == .waiting ? "一切就绪，没有等你处理的事" : "暂时没有新的工作动态")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.ink)
             Text("团队任务、AI 交付物、知识文档与审批请求都会在这里与电脑端实时保持一致。")

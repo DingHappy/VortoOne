@@ -46,7 +46,7 @@ export interface TileOrganize {
 /** A fixed tile of a home board: what it shows, or a function of Organize (null outside it) that draws it. */
 export type BoardTileSlot = ReactNode | ((organize: TileOrganize | null) => ReactNode);
 
-type TileKey = "waiting" | "working";
+type TileKey = "waiting" | "working" | "proposals";
 
 export interface WidgetBoardProps {
   orgId: string;
@@ -386,6 +386,7 @@ export function BoardTile({
   count,
   action,
   horizon = true,
+  whole = false,
   organize,
   children,
 }: {
@@ -394,13 +395,19 @@ export function BoardTile({
   action?: ReactNode;
   /** False when the body draws its own sky. */
   horizon?: boolean;
+  /** Open with the whole content showing, as "See more" opens it. */
+  whole?: boolean;
   organize: TileOrganize | null;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const labels = useBoardLabels();
   const body = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(whole);
+  // A link to the whole list followed while Home is already showing opens it too.
+  useEffect(() => {
+    if (whole) setOpen(true);
+  }, [whole]);
   const capped = !organize;
   const cut = useCardCut(body, capped);
   const badge = count !== undefined && count > 0 && <span className="wg__badge">{count}</span>;

@@ -1,7 +1,11 @@
 import type { SidebarItem, SidebarItems, SidebarPlace, SidebarSection } from "../api/types";
+import { DASHBOARDS_SHOWN } from "../dashboards/shown";
+
+/** Dashboards stay out of the tools while they have no way in (`DASHBOARDS_SHOWN`); the server still knows them. */
+const shown = (items: readonly SidebarItem[]) => items.filter((id) => id !== "dashboards" || DASHBOARDS_SHOWN);
 
 /** The tools at the top of the sidebar, in their order (mirrors `SIDEBAR_ITEMS`, packages/engine/src/sidebar-items.ts). */
-export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
+export const SIDEBAR_ITEMS: readonly SidebarItem[] = shown([
   "waiting",
   "approvals",
   "proposals",
@@ -14,7 +18,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   "team",
   "dashboards",
   "taskManager",
-];
+]);
 
 /** Where each tool goes for someone who never moved it. */
 export const SIDEBAR_DEFAULTS: Record<SidebarItem, SidebarPlace> = {
@@ -59,7 +63,7 @@ export const sidebarDefaults = (personal = false) => (personal ? PERSONAL_SIDEBA
  * The tools' default order in a personal workspace (mirrors `PERSONAL_SIDEBAR_ITEMS`, packages/engine/src/
  * sidebar-items.ts): what waits for the person first, as in a team's, then Routines and Drive, the ones they use most.
  */
-export const PERSONAL_SIDEBAR_ITEMS: readonly SidebarItem[] = [
+export const PERSONAL_SIDEBAR_ITEMS: readonly SidebarItem[] = shown([
   "waiting",
   "approvals",
   "proposals",
@@ -72,7 +76,7 @@ export const PERSONAL_SIDEBAR_ITEMS: readonly SidebarItem[] = [
   "wiki",
   "dashboards",
   "taskManager",
-];
+]);
 
 /** The tools' default order in a workspace of this mode: the list's and More's. */
 export const sidebarItemOrder = (personal = false) => (personal ? PERSONAL_SIDEBAR_ITEMS : SIDEBAR_ITEMS);

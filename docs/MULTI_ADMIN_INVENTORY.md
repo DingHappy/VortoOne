@@ -28,7 +28,7 @@
 | E 身份分流 | 82 | 94 | 15 | 所有者和成员走各自的存储或流程，事情本身人人能做；不用改 |
 | **合计** | **297** | **311** | **143** | |
 
-盘点之后新增（不计入上表）：2026-12-14 [离职交接](DEPARTURE_HANDOVER.md)判断的是**接手人**是不是所有者，用来选存储的写法，不是权限判断。`web/app_members.py` 的 `_heir`，`workflow/members/handover.py` 的 `_key`、`_person`、`hand_over`、`_drive_of`（接手人是所有者时用所有者自己上传的私有库）归 E；`handover._card_visible` 照看板卡 `can_see` 的规则判断接手人看不看得到，和它一样归 D。
+盘点之后新增（不计入上表）：2026-12-14 [离职交接](DEPARTURE_HANDOVER.md)判断的是**接手人**是不是所有者，用来选存储的写法，不是权限判断。`web/app_members.py` 的 `_heir`，`workflow/members/handover.py` 的 `_key`、`_person`、`hand_over`、`_drive_of`（接手人是所有者时用所有者自己上传的私有库）归 E；`handover._card_visible` 照看板卡 `can_see` 的规则判断接手人看不看得到，和它一样归 D。2026-12-17 UI 2.0 第 1 批：`web/app_proposals.py` 的 `waiting_items` 把待审的团队背景提议列进「等你处理」和概览的数量，只列给所有者——团队背景按第 1c 批归所有者、第 6c 批定为不开放，和 `_row` 的「决定」同一条规则，归 D。
 
 ## 结论
 

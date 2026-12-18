@@ -555,10 +555,19 @@ async def overview(org_id: str, request: Request):
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
+    # 侧栏「审批」角标和顶部数量按此刻真的在等这个人的算：审批与「等你处理」读同一份，
+    # 改进建议只有所有者能决定。读不出来时照旧报 0，不挡概览。
+    approvals = await _waiting_for(root, who)
     if who.is_owner:
-        return views.overview(root)
+        from src.web import app_proposals
+        try:
+            proposals = len(await asyncio.to_thread(app_proposals.waiting_items, root, who))
+        except (ValueError, OSError):
+            proposals = 0
+        return {**views.overview(root), "approvalsWaitingForMe": len(approvals), "proposalsWaitingForMe": proposals}
     sees_all = _member_may(request, root, who, "roles.view_all")
-    return await _members_call(lambda: app_members.member_overview(root, who, sees_all=sees_all))
+    result = await _members_call(lambda: app_members.member_overview(root, who, sees_all=sees_all))
+    return {**result, "approvalsWaitingForMe": len(approvals)} if isinstance(result, dict) else result
 
 
 @router.get(_ORG + "/settings", member=member_auth.ALLOW)

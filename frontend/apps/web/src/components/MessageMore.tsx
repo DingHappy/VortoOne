@@ -1,4 +1,4 @@
-import { type Agent, type Message, usePinMessage } from "@vortoone/client";
+import { type Agent, DASHBOARDS_SHOWN, type Message, usePinMessage } from "@vortoone/client";
 import { messagePath } from "@vortoone/client/lib/message-links";
 import { approves, can } from "@vortoone/client/lib/permissions";
 import { voiceOf } from "@vortoone/client/lib/voice";
@@ -249,7 +249,7 @@ export function useMessageMenu(
           ] satisfies MenuEntry[])
         : []),
       ...(pinEntry ? [pinEntry] : []),
-      ...(chart
+      ...(chart && DASHBOARDS_SHOWN
         ? ([
             {
               kind: "item",

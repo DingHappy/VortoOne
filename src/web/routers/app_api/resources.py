@@ -146,9 +146,10 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
     waiting = await _waiting_for(root, who)
 
     def run():
-        from src.web import app_mentions, app_work_inbox
+        from src.web import app_mentions, app_proposals, app_work_inbox
         mentions = app_mentions.items(root, who)
-        work = app_work_inbox.items(root, who)
+        # 待审的改进建议也是「等你处理」（UI 2.0 决定 6）；和工作待办一样现算，只能在原处决定
+        work = app_work_inbox.items(root, who) + app_proposals.waiting_items(root, who)
 
         def call(member, state=None):
             return action(root, member, {"waiting": waiting, "mentions": mentions, "work": work,
