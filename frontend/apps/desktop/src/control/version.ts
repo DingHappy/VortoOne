@@ -114,8 +114,3 @@ export function noteLines(notes: string | undefined): string[] {
     .map((l) => l.replace(/^\s*[-*•]\s*/, "").trim())
     .filter((l) => l.length > 0 && !l.startsWith("#"));
 }
-
-/** Preferences › Updates › "Install updates by itself, at night": unset, on while the server runs here. */
-export const AUTO_UPDATE_PREF = "autoUpdate";
-
-export const autoUpdateOn = (pref: boolean | null, serverHere: boolean) => pref ?? serverHere;

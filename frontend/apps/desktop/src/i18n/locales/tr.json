@@ -451,11 +451,7 @@
       "launchHere": "Bu {{device}} üzerindeki VortoOne yalnızca uygulama açıkken çalışır.",
       "launchWork": "Ajanlar yalnızca uygulama açıkken çalışır.",
       "notifySiteTitle": "Mesajlar ve istekler için haber ver",
-      "notifySiteDesc": "Uygulama arka plandayken bahsetmeler, doğrudan mesajlar ve sizi bekleyenler.",
-      "notifyTitle": "Bir ajan klasör istediğinde haber ver",
-      "notifyBrowserTitle": "Bir ajan tarayıcısında bana ihtiyaç duyduğunda haber ver",
-      "notifyBrowserDesc": "İstek zaten telefonunuza ve siteye ulaşıyor. Bu ayar burada da haber verir.",
-      "menuBarTitle": "Menü çubuğunda göster"
+      "notifySiteDesc": "Uygulama arka plandayken bahsetmeler, doğrudan mesajlar ve sizi bekleyenler."
     },
     "thisMac": {
       "agents": "Ajanlar",
@@ -570,8 +566,6 @@
       "downloading": "İndiriliyor…",
       "installing": "Yükleniyor…",
       "installFailed": "Kendiliğinden güncellenemedi. İndirip elle yükleyin.",
-      "autoInstall": "Güncellemeleri gece kendiliğinden yükle",
-      "autoInstallDesc": "Sunucu ve ajanlar bir dakikalığına yeniden başlar. Yeni sürüm açılmazsa kendiliğinden eskisine döner.",
       "download": "{{version}} sürümünü indir",
       "howTitle": "Elle güncelleyin",
       "step1": "VortoOne'ten çıkın (⌘Q).",

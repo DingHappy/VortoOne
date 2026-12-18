@@ -77,7 +77,6 @@ export function createTauriHost(): Host {
     onLink: (cb) => subscribe<null>("link://pending", () => cb()),
     revealFolder: (path) => invoke<void>("reveal_folder", { path }),
     pickFolder: () => invoke<string | null>("pick_folder"),
-    setTrayVisible: (show) => invoke<void>("tray_visible", { show }),
     showWindow: (w) => invoke<void>("show_window", { name: w }),
     hideWindow: (w) => invoke<void>("hide_window", { name: w }),
     quit: () => invoke<void>("quit_app"),

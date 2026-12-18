@@ -448,11 +448,7 @@
       "launchHere": "이 {{device}}의 VortoOne은 앱이 열려 있을 때만 실행돼요.",
       "launchWork": "에이전트는 앱이 열려 있을 때만 일해요.",
       "notifySiteTitle": "메시지와 요청 알림 받기",
-      "notifySiteDesc": "앱이 백그라운드에 있을 때 멘션, 다이렉트 메시지, 나를 기다리는 일을 알려 드려요.",
-      "notifyTitle": "에이전트가 폴더를 요청하면 알림 받기",
-      "notifyBrowserTitle": "에이전트가 브라우저에서 나를 찾으면 알림 받기",
-      "notifyBrowserDesc": "요청은 이미 휴대폰과 사이트로 가요. 이 설정을 켜면 여기서도 알려 드려요.",
-      "menuBarTitle": "메뉴 막대에 표시"
+      "notifySiteDesc": "앱이 백그라운드에 있을 때 멘션, 다이렉트 메시지, 나를 기다리는 일을 알려 드려요."
     },
     "thisMac": {
       "agents": "에이전트",
@@ -567,8 +563,6 @@
       "downloading": "다운로드하는 중…",
       "installing": "설치하는 중…",
       "installFailed": "자동으로 업데이트하지 못했어요. 직접 다운로드해서 설치하세요.",
-      "autoInstall": "밤에 업데이트를 알아서 설치",
-      "autoInstallDesc": "서버와 에이전트가 1분 동안 다시 시작돼요. 새 버전이 시작되지 않으면 알아서 이전 버전으로 돌아가요.",
       "download": "버전 {{version}} 다운로드",
       "howTitle": "직접 업데이트하기",
       "step1": "VortoOne을 종료하세요(⌘Q).",

@@ -397,7 +397,6 @@ export function createFakeHost(
       const picks = ["/Users/voce/Documents/Notas", "/Users/voce/Projects/Personal/site", "/Users/voce/Desktop/Fotos"];
       return picks[Math.floor(Math.random() * picks.length)] ?? null;
     },
-    setTrayVisible: async () => {},
     showWindow: async (name) => {
       host.window = name;
       devChanged();
