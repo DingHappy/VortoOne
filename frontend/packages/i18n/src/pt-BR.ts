@@ -4907,6 +4907,7 @@ export const ptBR = {
     },
     ask: {
       title: "Peça a um agente",
+      choose: "Escolha quem vai receber",
       placeholder: "Peça algo para o {{name}}",
       placeholder_female: "Peça algo para a {{name}}",
       label: "Mensagem para o {{name}}",
@@ -4914,6 +4915,7 @@ export const ptBR = {
       agent: "Agente",
       send: "Enviar",
     },
+    updates: "Outras atualizações",
     waiting: { title: "Esperando você" },
     working: {
       title: "Trabalhando agora",
@@ -7910,6 +7912,22 @@ export const ptBR = {
   // One screen to invite (ADR 0184): E-mail or Link, then Para, Cargo, Canais and Agentes; the Convites tab of Pessoas,
   // with the requests waiting, the links and the e-mail invitations; Editar link and Editar convite.
   invites: {
+    direct: {
+      workspace: "Entrar no workspace por conexão direta",
+      workspaceHint: "Para tarefas e assistente pessoal. Cada pessoa precisa de um endereço HTTPS acessível e de uma conta do workspace. O cargo determina o acesso.",
+      relay: "Conversar em canais selecionados via relay",
+      relayHint: "Cada pessoa precisa de uma conta VortoOne. O computador deve ficar online. A aprovação concede o acesso de membro comum. O relay permite apenas texto, sem assistente pessoal, arquivos ou tarefas.",
+      relayReset: "O convite via relay descarta o e-mail, os cargos, os canais e os agentes selecionados.",
+      switchRelay: "Usar o relay e escolher os canais de novo",
+      openRelay: "Escolher canais para o relay",
+      access: "Este convite dá acesso ao workspace. Escolha os cargos agora e configure os canais e agentes depois que a pessoa entrar.",
+      byAddress: "E-mails específicos",
+      manual: "Cada endereço terá um link individual para você compartilhar. Nenhum e-mail será enviado.",
+      results: "Convites para o workspace",
+      handoff: "Links criados. Nenhum e-mail foi enviado. Compartilhe cada link em particular com o destinatário indicado.",
+      unavailable: "O link para {{email}} está indisponível. Gere um novo em Convites.",
+      copy: "Copiar link de convite para {{email}}",
+    },
     localLink: {
       title: "Este link só funciona neste computador.",
       desktop: "Nos ajustes do servidor, ative o acesso de outros dispositivos pelo Tailscale. As pessoas convidadas precisam ter acesso a essa rede Tailscale. Depois, reabra o convite para obter o novo link.",
@@ -7924,7 +7942,7 @@ export const ptBR = {
     role: "Cargo",
     roleHint: "O que a pessoa pode fazer. Cargos somam ao que Todos podem. Vale só para pessoas.",
     rolePersonal: "Pode",
-    rolesFoot: "Cargos somam ao que Todos podem. Os canais e os agentes do cargo vêm marcados.",
+    rolesFoot: "Cargos somam ao que Todos podem fazer.",
     channels: "Canais",
     channelsPersonal: "Conversas",
     channelsHint: "Onde a pessoa já entra. Os canais do cargo vêm marcados.",
@@ -18826,6 +18844,7 @@ export const ptBR = {
   /** Agora (ADR 0128 addendum): the whole workspace's work in one place, a button beside "Ir para…" and its list. */
   agora: {
     label: "Agora",
+    inbox: "Pendências",
     /** Its tip, one line each. */
     working_one: "{{count}} agente trabalhando",
     working_other: "{{count}} agentes trabalhando",

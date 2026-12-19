@@ -66,8 +66,8 @@ export function CommandMenu() {
   }, []);
 
   const agents = useMemo(
-    () => dir.agents.filter((a) => !isCoordinationAssistant(a) || isSidebarAssistant(a, org.role)),
-    [dir.agents, org.role],
+    () => dir.agents.filter((a) => !isCoordinationAssistant(a) || isSidebarAssistant(a, org.role, me.user.id)),
+    [dir.agents, me.user.id, org.role],
   );
   const goTo = t("palette.goTo");
   const items = useMemo<PaletteItem[]>(() => {

@@ -73,6 +73,35 @@ html[data-desktop="linux"] {
 .titlebar__agora.ac-btn {
   flex: none;
 }
+.titlebar__waiting {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: var(--control-h-sm);
+  padding-inline: 10px;
+  border-radius: var(--control-r-sm);
+  color: var(--warn);
+  background: var(--warn-soft);
+  font-size: var(--control-fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.titlebar__waiting:hover,
+.titlebar__waiting[data-status="active"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+html:not([data-pointer]) .titlebar__waiting:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* Leave space for the static inbox shortcut when centering the search field. */
+.titlebar:has(.titlebar__waiting) .titlebar__search {
+  --titlebar-end: calc(var(--control-h-sm) + 24px + 86px);
+}
 /* Over the icon rail (68px, its hairline left free). */
 .workspace-sky--bar.workspace-sky--rail {
   width: 67px;

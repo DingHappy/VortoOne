@@ -498,24 +498,66 @@ def main_saved_message(root: str, target: str) -> Optional[Dict[str, Any]]:
     return app_voice.attach_main_voices(root, [row])[0]
 
 
+def assistant_receipts(agent: str, items: List[Dict[str, Any]],
+                       current: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+    """Rebuild private receipts from this conversation only, never by adjacency or timestamp."""
+    answered = {item.get("rid") for item in items if item.get("role") == "assistant"
+                and str(item.get("text") or "").strip() and isinstance(item.get("rid"), str)}
+    states = dict(current)
+    for item in items:
+        rid = item.get("rid")
+        if item.get("role") != "user" or not isinstance(rid, str) or not rid:
+            continue
+        outcome = item.get("outcome")
+        status = outcome.get("status") if isinstance(outcome, dict) else None
+        if status in ("failed", "canceled"):
+            states[rid] = status
+        elif rid in answered and (status == "done" or (status is None and rid not in current)):
+            states[rid] = "done"
+        elif status == "done":
+            # An empty turn is not evidence of a reply.
+            states[rid] = "failed"
+    return {message_id(rid, "user"): {
+        "seenBy": [agent], "pickedBy": [agent],
+        "handled": [{"agentId": agent, "runId": rid, "status": status}],
+    } for rid, status in states.items() if rid}
+
+
+def assistant_view(item: dict) -> dict:
+    """A trusted workspace destination is separate from the generated Markdown."""
+    view = item.get("personal_view")
+    if item.get("role") == "assistant" and view in ("waiting", "team", "board"):
+        return {"meta": {"personalView": view}}
+    return {}
+
+
 def _main_message_rows(root: str, view: Dict[str, Any]) -> List[Dict[str, Any]]:
     items = view["transcript"]
     from src.gateway.transcript_order import transcript_sequences
     sequences = transcript_sequences(items)
     rows = [_message(root, mid, from_owner=item.get("role") == "user", body=str(item.get("text") or ""),
-                     created=_iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence)
+                     created=_iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence,
+                     **assistant_view(item))
             for item, mid, sequence in zip(items, _message_ids(items), sequences)]
     known = {row["id"] for row in rows}
     active = view.get("active")
     pending = ([active] if isinstance(active, dict) else []) + (view.get("queued") or [])
+    current = {}
     for queued in pending:
         rid = str(queued.get("rid") or queued.get("id") or "")
+        current[rid] = "running" if queued is active else "queued"
         mid = message_id(rid, "user")
         if rid and mid not in known:
             known.add(mid)
             rows.append(_message(root, mid, from_owner=True,
                                  body=str(queued.get("text") or ""), created=_iso(queued.get("created_at")),
                                  sequence=(rows[-1]["sequence"] + 1 if rows else 1)))
+    if view.get("runningRid"):
+        current[str(view["runningRid"])] = "running"
+    receipts = assistant_receipts(main_agent_id(root), items, current)
+    for row in rows:
+        if row["id"] in receipts:
+            row["receipts"] = receipts[row["id"]]
     return rows
 
 

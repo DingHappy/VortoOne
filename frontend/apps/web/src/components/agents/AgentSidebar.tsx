@@ -114,8 +114,7 @@ export function AgentSidebar({ agent, onClose }: { agent: Agent; onClose?: () =>
 function CoordinationSection() {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const badge = useNotificationCount(org.id);
-  const waiting = badge.isSuccess ? badge.data.waiting : undefined;
+  const waiting = useNotificationCount(org.id).data?.waiting;
   const links = [
     { to: "/org/$orgId/waiting", icon: "question", label: t("shell.waiting"),
       detail: waiting ? t("notifications.summaryWaiting", { count: waiting }) : undefined },

@@ -599,6 +599,13 @@ def _new_agent():
     from src.web.auth import get_api_token
     from src.gateway.workspace_scope import GENERAL, current_workspace_scope
     workspace_scope = current_workspace_scope()
+    workspace_status = None
+    if workspace_scope == GENERAL:
+        from src.agents.principal import OWNER, Principal
+        from src.web.app_personal_overview import status_tool
+        from src.web.app_views import owner_id
+        workspace_status = status_tool(repo_root, Principal(OWNER, owner_id(repo_root), repo_root),
+                                       session=lambda: bindings.session)
     # 只有 Desktop 托管且明确进入 Scratch/Project 的进程才拿本机能力。普通 Web 入口保持
     # external profile；General 即使由 Desktop 启动也绝不获得 host_process/credentials。
     desktop_trusted = os.getenv("VORTOONE_DESKTOP_SIDECAR") == "1" and workspace_scope != GENERAL
@@ -621,6 +628,7 @@ def _new_agent():
                           # 就按新档生效，不必重建 agent（重建会把对话历史丢掉）。
                           trust_level=lambda: get_trust_level(repo_root),
                           workspace_scope=workspace_scope,
+                          workspace_status=workspace_status,
                           allow_local_files=os.getenv("VORTOONE_DESKTOP_SIDECAR") == "1",
                           enable_turn_scope=os.getenv("VORTOONE_DESKTOP_SIDECAR") == "1",
                           on_workspace_required=bindings.emit_workspace_required)
@@ -823,7 +831,9 @@ def _finish_main_input(websocket, item: dict, turn_record: Optional[dict], statu
     previous_outcome = turn_record.get("outcome") if turn_record is not None else None
     _finish_transcript_turn(turn_record, status)
     for reply, tainted in replies:
-        _record(websocket, "assistant", reply, rid=item["rid"], source_tainted=tainted)
+        row = _record(websocket, "assistant", reply, rid=item["rid"], source_tainted=tainted)
+        if row is not None and status == "done" and turn_record and turn_record.get("personal_view"):
+            row["personal_view"] = turn_record["personal_view"]
     # Commit the reply and remove the recovery input in the same file replacement.
     session["active_main_prompt"] = None
     if _persist_session(websocket, durable=True):
@@ -1882,6 +1892,18 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                     agent.history.append({"role": "user", "content": text})
                     agent.history.append({"role": "assistant", "content": reply_text})
                 return
+            if main_item and turn_record and not marks and not model:
+                from src.gateway.workspace_scope import GENERAL, current_workspace_scope
+                from src.web import app_views
+                if current_workspace_scope() == GENERAL and _session_key(websocket) == app_views.main_chat_key(active_root):
+                    from src.agents.principal import OWNER, Principal
+                    from src.web.personal_answers import workspace_answer
+                    actor = Principal(OWNER, app_views.owner_id(active_root), active_root)
+                    answer = await workspace_answer(agent, actor, text)
+                    if answer:
+                        turn_record["personal_view"] = answer.view
+                        agent_emit(answer.text)
+                        return
             if sess and sess.get("usage") is not None:
                 from src.llm.client import bind_usage
                 bind_usage(sess["usage"])
@@ -2014,7 +2036,8 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         bindings.unbind()
         if main_item is None:
             _persist_session(websocket)
-        if personal_handoff is None and (main_item is None or committed):
+        # A local workspace answer is already a summary. Don't make an extra model request for it.
+        if personal_handoff is None and (main_item is None or committed) and not (turn_record or {}).get("personal_view"):
             _schedule_turn_digest(key, rid)   # 交接给外部框架的内容留在原对话。
         await _advance_prompt_queue(websocket, reason=stop_reason)
 

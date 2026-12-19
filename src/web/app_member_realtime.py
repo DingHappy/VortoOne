@@ -29,9 +29,9 @@ from src.workflow.members.registry import Damaged, MemberRegistry, Missing, Refu
 INBOX_POLL_SECONDS = 60.0       # 低频兜底对账间隔（正常变更由 inbox_events 按人即时唤醒）
 
 
-async def _inbox_page(root: str, actor) -> Optional[dict]:
+async def _inbox_page(root: str, actor, *, filter_name="all") -> Optional[dict]:
     """他此刻的收件箱（与 GET …/notifications 同一份）。读不出来返回 None，这一轮不推。"""
-    from src.web import app_mentions, app_notice_inbox, app_waiting, app_work_inbox
+    from src.web import app_mentions, app_notice_inbox, app_waiting
     try:
         waiting = app_waiting.live_approvals(root, actor)      # 读会话侧的内存记录：留在事件循环线程
         if actor.is_owner:
@@ -40,11 +40,10 @@ async def _inbox_page(root: str, actor) -> Optional[dict]:
         return None                                            # 例如界面偏好损坏：这一轮不推，连接照常
 
     def read():
-        mentions = app_mentions.items(root, actor)
+        mentions, work = app_notice_inbox.current_sources(root, actor)
         # The realtime diff needs every visible request so pagination cannot look like removal.
-        work = app_work_inbox.items(root, actor)
         with MemberRegistry(root).while_actor_current(actor):
-            return app_notice_inbox.page(root, "all", 0, None, member_id=actor.id if actor.is_member else None,
+            return app_notice_inbox.page(root, filter_name, 0, None, member_id=actor.id if actor.is_member else None,
                                          waiting=waiting, mentions=mentions, work=work)
     try:
         return await asyncio.to_thread(read)

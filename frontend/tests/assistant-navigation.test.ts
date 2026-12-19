@@ -1,14 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { agentSections } from "../packages/client/src/lib/agent-groups";
+import { agoraGlyph } from "../packages/client/src/lib/agora";
 import { isCoordinationAssistant, isMainChannelAgent } from "../packages/client/src/lib/channel-access";
 import {
-  dayOnePins, isSidebarAssistant, isSidebarSpecialist, pinsOf, SIDEBAR_VIEW_DEFAULT, togglePin,
+  dayOnePins, homeRecipient, isSidebarAssistant, isSidebarSpecialist, pinsOf, SIDEBAR_VIEW_DEFAULT, togglePin,
 } from "../packages/client/src/lib/sidebar-view";
 
 const main = { id: "main", handle: "assistant", channelJoinable: true, name: "Renamed", ownerUserId: "owner" };
 const personal = { id: "mine", assistantKind: "personal" as const, channelJoinable: false };
 const alex = { id: "alex", handle: "assistant", name: "Alex", ownerUserId: "owner", personalCodex: true, canTalk: true };
+
+test("Home defaults to this viewer's assistant regardless of agent order, preserving explicit picks", () => {
+  const mine = { ...personal, ownerUserId: "me" };
+  const other = { ...personal, id: "theirs", ownerUserId: "other" };
+  const visible = [alex, other, mine, main];
+  assert.equal(homeRecipient(visible, "owner", "owner", null), main);
+  assert.equal(homeRecipient(visible, "member", "me", null), mine);
+  assert.equal(homeRecipient(visible, "member", "me", main.id), undefined);
+  assert.equal(homeRecipient(visible, "member", "me", other.id), undefined);
+  assert.equal(homeRecipient(visible, "member", "me", alex.id), alex);
+  assert.equal(homeRecipient([mine], "member", "me", alex.id), undefined);
+  assert.equal(homeRecipient([alex], "owner", "owner", null), undefined);
+  assert.equal(homeRecipient([{ ...main, canTalk: false }, alex], "owner", "owner", null), undefined);
+});
+
+test("a pending decision never pulses or changes the signed-in viewer's count, even during work", () => {
+  const pending = { agentId: "alex", work: {
+    state: "you" as const, ask: "approval" as const, since: "2026-12-17", runId: "r", channelId: null,
+    channelKind: null, channelName: null, threadId: null, messageId: null, forAgentId: null, routine: false, count: 1,
+  } };
+  assert.deepEqual(agoraGlyph([pending], 0), { mark: "idle", waiting: 0, working: 0, agentId: null });
+  assert.deepEqual(agoraGlyph([pending], 7), { mark: "idle", waiting: 7, working: 0, agentId: null });
+  assert.deepEqual(agoraGlyph([pending], 73, new Set(["working"])),
+    { mark: "working", waiting: 73, working: 1, agentId: "working" });
+});
 
 test("the fixed row is viewer-specific and never inferred from a name, handle or subscription", () => {
   const directory = [alex, personal, main];

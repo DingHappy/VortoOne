@@ -133,7 +133,11 @@ function SteerMark({ steer, size }: { steer: SteerState; size?: 14 }) {
  * failure, no AI connected) or what nobody can (the AI provider is down, it retries by itself; the plan or budget has to renew): then the whole
  * receipt is a line under the message (`part="line"`), so the text still follows the name.
  */
-export function MessageReceipts({ message, part }: { message: Message; part: "check" | "line" }) {
+export function MessageReceipts({ message, part, assistantDm = false }: {
+  message: Message;
+  part: "check" | "line";
+  assistantDm?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -155,6 +159,8 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
       : null;
   const view = receiptView(receipt);
   const status = view.status;
+  const privateQueue = assistantDm && receipt?.confirmed && status?.kind === "picked";
+  const privateStopped = assistantDm && (status?.kind === "canceled" || status?.kind === "passed");
   const aiStatus = useAiStatus(org.id, status?.kind === "no_ai").data;
   // One agent failed: while its failed row is in the conversation the row says why; once it's closed (its ×, a
   // reload), this line does.
@@ -260,7 +266,7 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
             // the plain check (smaller in a bubble), so the two never differ.
             <SteerMark key={steered.steer.state} steer={steered.steer} />
           ) : (
-            <Icon name={held && status?.kind === "no_ai" ? "waiting" : receiptIcon(view, receipt)} />
+            <Icon name={privateStopped ? "alert" : held && status?.kind === "no_ai" ? "waiting" : receiptIcon(view, receipt)} />
           )}
         </button>
       }
@@ -321,6 +327,8 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
   if (part === "check") {
     return (
       <div className="ac-receipt">
+        {privateQueue && <span role="status">{t("channelBoard.queued")}</span>}
+        {privateStopped && <span>{status?.kind === "canceled" ? t("receipts.status.canceled") : statusText}</span>}
         {check}
         {steered && (
           <span id={steerId} className="ac-visually-hidden" aria-live="polite">

@@ -5043,11 +5043,13 @@ export const en = {
     },
     ask: {
       title: "Ask an agent",
+      choose: "Choose a recipient",
       placeholder: "Ask {{name}} something",
       label: "Message to {{name}}",
       agent: "Agent",
       send: "Send",
     },
+    updates: "Other updates",
     waiting: { title: "Waiting on you" },
     working: {
       title: "Working now",
@@ -7969,6 +7971,22 @@ export const en = {
   // One screen to invite (ADR 0184): Email or Link, then To, Role, Channels and Agents; the Invitations tab of People,
   // with the requests waiting, the links and the email invitations; Edit link and Edit invitation.
   invites: {
+    direct: {
+      workspace: "Join the workspace directly",
+      workspaceHint: "For tasks and a personal assistant. Members need a reachable HTTPS address and a workspace account. Their role determines access.",
+      relay: "Chat in selected channels via relay",
+      relayHint: "Both people need a VortoOne account. The host must stay online. Approval grants regular membership. The relay supports text only, without personal assistants, files or tasks.",
+      relayReset: "The relay invitation drops the selected email, roles, channels and agents.",
+      switchRelay: "Switch to relay and choose channels again",
+      openRelay: "Choose channels for relay",
+      access: "This invitation grants workspace membership. Choose roles now and set channels and agents after the person joins.",
+      byAddress: "Specific email addresses",
+      manual: "Each address gets a separate link for you to share. No email will be sent.",
+      results: "Workspace invitations",
+      handoff: "Links created. No email was sent. Share each link privately with its intended recipient.",
+      unavailable: "The link for {{email}} is unavailable. Generate a new one in Invitations.",
+      copy: "Copy invitation link for {{email}}",
+    },
     localLink: {
       title: "This link only works on this computer.",
       desktop: "In Server Settings, turn on access from other devices with Tailscale. Invitees need access to that Tailscale network. Reopen the invitation afterward to get the new link.",
@@ -7984,7 +8002,7 @@ export const en = {
     roleHint: "What the person can do. Roles add to what Everyone can. Only for people.",
     rolePersonal: "Can",
     /** Under the phone's Role list. */
-    rolesFoot: "Roles add to what Everyone can. The role's channels and agents come ticked.",
+    rolesFoot: "Roles add to what Everyone can do.",
     channels: "Channels",
     channelsPersonal: "Conversations",
     channelsHint: "Where the person starts. The role's channels come ticked.",
@@ -18982,6 +19000,7 @@ export const en = {
   /** Agora (ADR 0128 addendum): the whole workspace's work in one place, a button beside "Go to…" and its list. */
   agora: {
     label: "Now",
+    inbox: "To do",
     /** Its tip, one line each. */
     working_one: "{{count}} agent working",
     working_other: "{{count}} agents working",

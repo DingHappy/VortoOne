@@ -46,6 +46,7 @@ EVENTS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "thread.updated": (("threadId", "change"), ()),
     "agent.run": ((*_RUN, "status"), ("error", "triggerMessageId", "startedAt")),
     "agent.typing": (_RUN, ()),
+    "agent.delta": ((*_RUN, "assistantPreview", "seq", "text"), ()),
     "agent.tool": ((*_RUN, "tool"), ("toolUseId", "detail", "failed")),
     "run.finished": ((*_RUN, "status"), ("error",)),
     "approval.created": (("approval",), ()),

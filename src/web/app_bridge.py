@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 from src.gateway import app_protocol as F
 from src.gateway import protocol as P
 from src.web import app_views as views
+from src.web.assistant_stream import update_preview
 from src.workflow.members import inbox_events
 
 if TYPE_CHECKING:
@@ -114,11 +115,15 @@ class MainChatBridge:
             await self._emit("agent.tool", **self._run_fields(rid),
                              tool=str(event.get("name") or "tool") if running else None,
                              toolUseId=str(event.get("id") or "") or None,
-                             detail=str(event.get("summary") or "")[:200] or None if running else None,
                              failed=None if running or event.get("status") == "succeeded" else True)
-        elif rid and kind == P.AGENT_STREAM and not self.runs[rid].get("typing"):
-            self.runs[rid]["typing"] = True
-            await self._emit("agent.typing", **self._run_fields(rid))
+        elif rid and kind == P.AGENT_STREAM:
+            run = self.runs[rid]
+            if not run.get("typing"):
+                run["typing"] = True
+                await self._emit("agent.typing", **self._run_fields(rid))
+            if update_preview(run, event.get("text")):
+                await self._emit("agent.delta", **self._run_fields(rid),
+                                 assistantPreview=True, **run["replyPreview"])
         if kind in {P.AGENT_HISTORY, P.AGENT_EMIT, P.AGENT_QUEUE, P.AGENT_DONE, P.AGENT_CANCELLED, P.AGENT_ERROR}:
             await self.announce_new_messages()
         if rid and kind == P.AGENT_ERROR:
@@ -126,7 +131,7 @@ class MainChatBridge:
         elif rid and kind == P.AGENT_CANCELLED:
             await self._finish_run(rid, "canceled")
         elif rid and kind == P.AGENT_DONE:
-            await self._finish_run(rid, "done")
+            await self._finish_run(rid, "done" if self.runs.get(rid, {}).get("answered") else "failed")
 
     async def announce_new_messages(self) -> None:
         for message in views.main_messages(self.root, limit=400):
@@ -134,6 +139,8 @@ class MainChatBridge:
                 continue
             self.announced.add(message["id"])
             rid = message.get("agentRunId")
+            if rid in self.runs and message.get("body", "").strip():
+                self.runs[rid]["answered"] = True
             if message["author"]["type"] == "person":
                 rid = next((r for r in self.client_ids if views.message_id(r, "user") == message["id"]), None)
                 if rid:
@@ -324,10 +331,14 @@ class MainChatBridge:
             rows.append({**item, "rid": (self.confirms.get(item["id"]) or {}).get("rid")})
         return rows
 
-    def active_runs(self) -> list[Dict[str, Any]]:
+    def active_runs(self, *, private_dm: bool = False) -> list[Dict[str, Any]]:
         waiting = {item.get("rid") for item in self.pending_confirmations()}
-        return [{key: value for key, value in {**run, "status": "waiting_approval" if rid in waiting
-                                               else run["status"]}.items() if key != "typing"}
+        # Task manager and team activity must never contain even a prefix of a private answer.
+        allowed = {"channelId", "agentId", "runId", "threadId", "triggerMessageId", "startedAt", "createdAt"}
+        if private_dm:
+            allowed.add("replyPreview")
+        return [{**{key: value for key, value in run.items() if key in allowed},
+                 "status": "waiting_approval" if rid in waiting else run["status"]}
                 for rid, run in self.runs.items()]
 
 

@@ -23,21 +23,18 @@ export function InviteRouteDialog({ scoped, onDirect, onRelay, onClose }: {
           <p>{zh ? "当前地址只能在这台 Mac 上使用。请选择对方的连接方式。"
             : "This Mac’s local address only works here. Choose how others should connect."}</p>
           <section className="official-relay__group">
-            <h3>{zh ? "直连我的服务器" : "Connect directly"}</h3>
-            <p className="small muted">{zh ? "已有可访问的公网 IP 或域名？成员使用工作空间账号，无需官网账号。"
-              : "Already reachable by IP or domain? Members use workspace accounts. No VortoOne account is needed."}</p>
+            <h3>{t("invites.direct.workspace")}</h3>
+            <p className="small muted">{t("invites.direct.workspaceHint")}</p>
             {direct ? <DirectAddress onDirect={onDirect} onSaving={setSaving} /> :
               <Button size="sm" onClick={() => setDirect(true)}>{zh ? "填写直连地址" : "Enter my address"}</Button>}
           </section>
           <section className="official-relay__group official-relay__device">
-            <h3>{zh ? "使用官方中继" : "Use the official relay"}</h3>
-            <p className="small muted">{zh ? "没有公网地址时，双方用各自的 VortoOne 账号连接。仅支持指定频道的文字交流。"
-              : "Without a public address, each person signs in with their own VortoOne account for text in selected channels."}</p>
-            {scoped && <p role="note">{zh ? "改用普通成员邀请将不保留这次指定的邮箱、角色、频道或智能体。"
-              : "A regular invitation will not carry over selected email, role, channel or agent assignments."}</p>}
-            <Button size="sm" disabled={saving} onClick={onRelay}>{scoped
-              ? (zh ? "改用普通成员邀请" : "Invite as a regular member")
-              : (zh ? "通过官方中继邀请" : "Invite via relay")}</Button>
+            <h3>{t("invites.direct.relay")}</h3>
+            <p className="small muted">{t("invites.direct.relayHint")}</p>
+            {scoped && <p role="note">{t("invites.direct.relayReset")}</p>}
+            <Button size="sm" disabled={saving} onClick={onRelay}>
+              {t(scoped ? "invites.direct.switchRelay" : "invites.direct.openRelay")}
+            </Button>
           </section>
         </div>
       </DialogBody>

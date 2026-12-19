@@ -37,6 +37,8 @@ HANDLE = "personal"
 NAME = "我的助理"
 _TABLE = SessionTable(max_sessions=50)
 _LOCKS: Dict[str, asyncio.Lock] = {}
+# Serialize short transcript commits without making the next POST wait for the model.
+_WRITES: Dict[str, asyncio.Lock] = {}
 _PENDING: Dict[str, Dict[str, Dict[str, Any]]] = {}     # 成员 → 确认 id → 等他决定的那一条
 _RUNS: Dict[str, Dict[str, Dict[str, Any]]] = {}        # 成员 → 回合号 → 运行状态
 _TASKS: set = set()
@@ -173,16 +175,21 @@ def _key(member_id: str) -> str:
 
 def _factory(root: str, member_id: str):
     def build():
+        from src.agents.principal import MEMBER, Principal
         from src.gateway.agent_session import MemberSpace, build_session
         from src.gateway.trust_setting import get_trust_level
+        from src.web.app_personal_overview import status_tool
         personal = _personal_root(root, member_id)
 
         async def confirm(message, kind=None):
             return await _ask(root, member_id, str(message), kind)
 
+        def status(_confirm):
+            return [status_tool(root, Principal(MEMBER, member_id, root))]
+
         return build_session(personal, kind="web", confirm=confirm, can_ask_human=True,
                              member_space=MemberSpace(root, member_id, web=_may_browse(root, member_id),
-                                                      tool_factories=(_team_tools(root, member_id),)),
+                                                      tool_factories=(_team_tools(root, member_id), status)),
                              trust_level=lambda: get_trust_level(personal))
     return build
 
@@ -288,9 +295,17 @@ def _row(root: str, member_id: str, message: str, *, mine: bool, body: str, crea
 def messages(root: str, member_id: str, *, before: str = "", limit: int = 100) -> List[Dict[str, Any]]:
     from src.gateway.transcript_order import transcript_sequences
     items = _transcript(root, member_id)
+    receipts = views.assistant_receipts(agent_id(root, member_id), items, {
+        rid: run["status"] for rid, run in (_RUNS.get(member_id) or {}).copy().items()
+    })
     rows = [_row(root, member_id, mid, mine=item.get("role") == "user", body=str(item.get("text") or ""),
-                 created=views._iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence)
+                 created=views._iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence,
+                 **({"clientId": item["clientId"]} if item.get("role") == "user" and item.get("clientId") else {}),
+                 **views.assistant_view(item))
             for item, mid, sequence in zip(items, views._message_ids(items), transcript_sequences(items))]
+    for row in rows:
+        if row["id"] in receipts:
+            row["receipts"] = receipts[row["id"]]
     if not before:
         rows += [_row(root, member_id, views.approval_card_id(cid), mine=False, body="",
                       created=views._iso(item["created"]), run_id=item.get("rid"), meta={"approvalId": cid})
@@ -304,57 +319,119 @@ def messages(root: str, member_id: str, *, before: str = "", limit: int = 100) -
 def runs(root: str, member_id: str) -> List[Dict[str, Any]]:
     waiting = {item.get("rid") for item in (_PENDING.get(member_id) or {}).values()}
     return [{"runId": rid, "agentId": agent_id(root, member_id), "channelId": channel_id(root, member_id),
-             "threadId": None, "triggerMessageId": views.message_id(rid, "user"),
+             "threadId": views.message_id(rid, "user"), "triggerMessageId": views.message_id(rid, "user"),
              "status": "waiting_approval" if rid in waiting else "running",
-             "startedAt": run["startedAt"], "createdAt": run["startedAt"]}
-            for rid, run in (_RUNS.get(member_id) or {}).items()]
+             "startedAt": run["startedAt"], "createdAt": run["startedAt"],
+             **({"replyPreview": run["replyPreview"]} if run.get("replyPreview") else {})}
+            for rid, run in (_RUNS.get(member_id) or {}).copy().items() if run["status"] == "running"]
 
 
 async def post(root: str, member_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:
     """成员在自己助理的私聊里发一条：记下来，排一个回合（前面有回合就等它跑完）。"""
     from src.gateway.main_conversation import main_model_available
     from src.workflow.usage_month import check_member
-    if not views.model_connected() and not main_model_available(root):
-        raise Unavailable("还没有连接模型，没法回复")
-    try:
-        await asyncio.to_thread(check_member, root, member_id)
-    except ValueError as error:
-        raise Unavailable(str(error)) from error
-    rid = uuid.uuid4().hex
-    sess = await asyncio.to_thread(_session, root, member_id)
-    sess["transcript"].append({"role": "user", "text": text, "at": time.time(), "rid": rid})
-    await asyncio.to_thread(_TABLE.persist, _key(member_id), _personal_root(root, member_id))
+
+    rid = uuid.uuid5(uuid.NAMESPACE_URL, f"personal:{channel_id(root, member_id)}:{client_id}").hex \
+        if client_id else uuid.uuid4().hex
+    async with _WRITES.setdefault(member_id, asyncio.Lock()):
+        if client_id:
+            previous = next((m for m in messages(root, member_id, limit=400)
+                             if m["id"] == views.message_id(rid, "user")), None)
+            if previous:
+                if previous["body"] != text:
+                    raise Unavailable("同一条消息不能用不同的内容重发")
+                return previous
+        if not views.model_connected() and not main_model_available(root):
+            raise Unavailable("还没有连接模型，没法回复")
+        try:
+            await asyncio.to_thread(check_member, root, member_id)
+        except ValueError as error:
+            raise Unavailable(str(error)) from error
+        sess = await asyncio.to_thread(_session, root, member_id)
+        item = {"role": "user", "text": text, "at": time.time(), "rid": rid}
+        if client_id:
+            item["clientId"] = client_id
+        if not await _save(root, member_id, sess, [*sess["transcript"], item]):
+            raise Unavailable("未能保存消息，请稍后重试")
+    _RUNS.setdefault(member_id, {})[rid] = {"status": "queued"}
     task = asyncio.create_task(_turn(root, member_id, rid, text))
     _TASKS.add(task)
     task.add_done_callback(_TASKS.discard)
+    inbox_events.notify_member(root, member_id, channel_id=channel_id(root, member_id))
     row = next((row for row in messages(root, member_id, limit=400) if row["id"] == views.message_id(rid, "user")),
                None) or _row(root, member_id, views.message_id(rid, "user"), mine=True, body=text,
                              created=views.now_iso())
     return {**row, **({"clientId": client_id} if client_id else {})}
 
 
+async def _save(root: str, member_id: str, live: dict, transcript: list) -> bool:
+    """Publish the staged transcript to live readers only after the write completes."""
+    from src.gateway.session_store import _MAX_TRANSCRIPT
+
+    staged = transcript[-_MAX_TRANSCRIPT:]
+    if not await asyncio.to_thread(_TABLE.persist, _key(member_id), _personal_root(root, member_id),
+                                   transcript=staged, durable=True):
+        return False
+    live["transcript"] = staged
+    return True
+
+
 async def _turn(root: str, member_id: str, rid: str, text: str) -> None:
+    from src.agents.principal import MEMBER
     from src.llm.usage_ledger import usage_source
-    async with _LOCKS.setdefault(member_id, asyncio.Lock()):
-        _RUNS.setdefault(member_id, {})[rid] = {"startedAt": views.now_iso()}
-        reply = ""
-        try:
+    from src.web.assistant_stream import update_preview
+    from src.web.personal_answers import workspace_answer
+
+    quick = None
+    reply, status = "", "failed"
+    try:
+        async with _LOCKS.setdefault(member_id, asyncio.Lock()):
+            # Finish saving the previous answer before announcing the next turn.
+            async with _WRITES.setdefault(member_id, asyncio.Lock()):
+                run = {"status": "running", "startedAt": views.now_iso()}
+                _RUNS.setdefault(member_id, {})[rid] = run
             sess = await asyncio.to_thread(_session, root, member_id)
             with usage_source(f"personal:{member_id}"):
-                reply = await sess["agent"].run_turn(text, mode="build")
-            reply = str(reply or "").strip() or "（没有回复）"
-        except Exception:  # noqa: BLE001 —— 一轮失败不能拖垮服务；成员看到一句如实的说明
-            logger.exception("成员私人助理的回合失败")
-            reply = "这一轮没能完成，请稍后再试。"
+                quick = await workspace_answer(sess["agent"], Principal(MEMBER, member_id, root), text)
+                answer = quick.text if quick else await sess["agent"].run_turn(
+                    text, mode="build", stream_cb=lambda text: update_preview(run, text))
+            reply = str(answer or "").strip()
+            if reply:
+                status = "done"
+            else:
+                reply = "（没有回复）"
+    except asyncio.CancelledError:
+        status = "canceled"
+        raise
+    except Exception:  # noqa: BLE001 —— 一轮失败不能拖垮服务；成员看到一句如实的说明
+        logger.exception("成员私人助理的回合失败")
+        reply = "这一轮没能完成，请稍后再试。"
+    finally:
+        for item in list((_PENDING.get(member_id) or {}).values()):
+            if item.get("rid") == rid and not item["future"].done():
+                item["future"].set_result(False)          # 回合结束还没批：作废
+        try:
+            async with _WRITES.setdefault(member_id, asyncio.Lock()):
+                live = _TABLE.peek(_key(member_id))
+                if live is not None:
+                    items = list(live["transcript"])
+                    for index, item in enumerate(items):
+                        if item.get("rid") == rid and item.get("role") == "user":
+                            items[index] = {**item, "outcome": {"status": status, "at": views.now_iso()}}
+                            break
+                    if reply:
+                        row = {"role": "assistant", "text": reply, "at": time.time(), "rid": rid}
+                        if quick and status == "done":
+                            row.update(personal_view=quick.view, source_tainted=True)
+                        items.append(row)
+                    if not await _save(root, member_id, live, items):
+                        # The answer was not committed. Never show it or claim delivery.
+                        for item in live["transcript"]:
+                            if item.get("rid") == rid and item.get("role") == "user":
+                                item["outcome"] = {"status": "failed", "at": views.now_iso()}
         finally:
-            for item in list((_PENDING.get(member_id) or {}).values()):
-                if item.get("rid") == rid and not item["future"].done():
-                    item["future"].set_result(False)          # 回合结束还没批：作废
-            live = _TABLE.peek(_key(member_id))
-            if live is not None:
-                live["transcript"].append({"role": "assistant", "text": reply, "at": time.time(), "rid": rid})
-                await asyncio.to_thread(_TABLE.persist, _key(member_id), _personal_root(root, member_id))
             (_RUNS.get(member_id) or {}).pop(rid, None)
+            inbox_events.notify_member(root, member_id, channel_id=channel_id(root, member_id))
 
 
 # ── 确认 ──────────────────────────────────────────────────────────────────────
@@ -362,7 +439,7 @@ async def _turn(root: str, member_id: str, rid: str, text: str) -> None:
 async def _ask(root: str, member_id: str, message: str, kind: Optional[str]) -> bool:
     from src.agents.taint import is_tainted
     cid = uuid.uuid4().hex
-    running = list((_RUNS.get(member_id) or {}))
+    running = [rid for rid, run in (_RUNS.get(member_id) or {}).items() if run["status"] == "running"]
     loop = asyncio.get_running_loop()
     future = loop.create_future()
     _PENDING.setdefault(member_id, {})[cid] = {
@@ -412,29 +489,61 @@ def decide(root: str, who, approval_id: str, approve: bool) -> Optional[Dict[str
 
 async def watch(socket, root: str, member_id: str, *, interval: float = 1.0) -> None:
     """订阅了自己助理私聊的界面连接：定时看记录，把新消息和运行状态的变化推过去（与专员私聊同一种做法）。"""
+    with inbox_events.subscribe(root, member_id) as subscription:
+        await _watch(socket, root, member_id, subscription, interval)
+
+
+async def _watch(socket, root, member_id, subscription, interval):
     channel, agent = channel_id(root, member_id), agent_id(root, member_id)
     seen: set = set()
     active: Dict[str, str] = {}
+    pending: set = set()
+    preview_seq: Dict[str, int] = {}
+    refresh = 0.0
+
+    async def send(kind, **fields):
+        await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel,
+                                                event=F.channel_event(channel, kind, **fields)))
+
     while True:
-        rows = await asyncio.to_thread(messages, root, member_id, limit=400)
-        for row in rows:
-            if row["id"] in seen:
-                continue
-            seen.add(row["id"])
-            await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
-                channel, "message.created", messageId=row["id"], message=row, agentRunId=row.get("agentRunId"))))
+        subscription.clear()
         current = {run["runId"]: run for run in runs(root, member_id)}
-        for run_id, run in current.items():
-            if active.get(run_id) != run["status"]:
-                await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
-                    channel, "agent.run", threadId=None, runId=run_id, agentId=agent, status=run["status"],
-                    triggerMessageId=run["triggerMessageId"], startedAt=run["startedAt"])))
-        for run_id in set(active) - set(current):
-            await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
-                channel, "run.finished", threadId=None, runId=run_id, agentId=agent, status="done")))
-        active = {run_id: run["status"] for run_id, run in current.items()}
-        seen &= {row["id"] for row in rows}
-        await asyncio.sleep(interval)
+        statuses = {rid: run["status"] for rid, run in current.items()}
+        # A short answer can finish between polls. Reconcile outstanding sends against the
+        # persisted outcome; disappearance alone never proves that an answer was delivered.
+        if statuses != active or time.monotonic() >= refresh:
+            rows = await asyncio.to_thread(messages, root, member_id, limit=400)
+            outstanding, terminal = set(), {}
+            for row in rows:
+                if row["id"] not in seen:
+                    await send("message.created", messageId=row["id"], message=row, agentRunId=row.get("agentRunId"))
+                for receipt in (row.get("receipts") or {}).get("handled", []):
+                    if receipt["status"] in {"queued", "running"}:
+                        outstanding.add(receipt["runId"])
+                    else:
+                        terminal[receipt["runId"]] = receipt["status"]
+            seen = {row["id"] for row in rows}
+            for rid in (pending | set(active)) & terminal.keys():
+                await send("run.finished", threadId=views.message_id(rid, "user"), runId=rid,
+                           agentId=agent, status=terminal[rid])
+            for rid in terminal.keys() & current.keys():
+                current.pop(rid)
+                statuses.pop(rid)
+            pending = outstanding
+            refresh = time.monotonic() + interval
+        for rid, run in current.items():
+            fields = {"threadId": run["threadId"], "runId": rid, "agentId": agent}
+            if active.get(rid) != run["status"]:
+                await send("agent.run", **fields, status=run["status"],
+                           triggerMessageId=run["triggerMessageId"], startedAt=run["startedAt"])
+            preview = run.get("replyPreview")
+            if preview and preview["seq"] > preview_seq.get(rid, 0):
+                await send("agent.delta", **fields, assistantPreview=True, **preview)
+                preview_seq[rid] = preview["seq"]
+        active = statuses
+        preview_seq = {rid: seq for rid, seq in preview_seq.items() if rid in active}
+        if await subscription.wait(timeout=min(0.12, interval) if active else interval):
+            refresh = 0.0
 
 
 def forget(member_id: str) -> None:
@@ -456,5 +565,6 @@ def reset() -> None:
     """测试用：丢掉进程内的会话、确认和运行状态。"""
     _TABLE.data.clear()
     _LOCKS.clear()
+    _WRITES.clear()
     _PENDING.clear()
     _RUNS.clear()

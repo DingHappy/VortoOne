@@ -10,6 +10,7 @@ import {
   useIssueColumns,
   useMissionList,
   useNotificationAction,
+  useNotificationCount,
   useNotifications,
   useRoutines,
   useSendDm,
@@ -17,6 +18,7 @@ import {
   useWorkingRuns,
 } from "@vortoone/client";
 import { canTalk, listsAgent } from "@vortoone/client/lib/audience";
+import { isCoordinationAssistant } from "@vortoone/client/lib/channel-access";
 import { computerEdition } from "@vortoone/client/lib/computer";
 import { errorText } from "@vortoone/client/lib/errors";
 import { firstName, relativeTime, timeLeft, upcomingAt } from "@vortoone/client/lib/format";
@@ -35,6 +37,7 @@ import { aiStateOf } from "@vortoone/client/lib/no-ai";
 import { allItems, waitingCardOf, widgetNoticeOf } from "@vortoone/client/lib/notifications";
 import { can } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
+import { homeRecipient, isSidebarAssistant } from "@vortoone/client/lib/sidebar-view";
 import { dayPart } from "@vortoone/client/lib/welcome";
 import { WORKING_POLL_MS, type WorkItem, workByAgent, workingNow } from "@vortoone/client/lib/working";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
@@ -85,35 +88,35 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
   const dir = useDirectory(org.id);
   const now = useNow(60_000);
   const waitingList = useNotifications(org.id, "waiting");
+  const badge = useNotificationCount(org.id);
   const inbox = useNotifications(org.id, "all");
   const { list: missionList, missions: mine } = useMissionsWaitingYou();
   const runs = useWorkingRuns(org.id, true, WORKING_POLL_MS);
   const active = useMissionList(org.id, { status: "active" });
   const routines = useRoutines(org.id);
-  const dms = useDms(org.id);
   const composer = useRef<HTMLTextAreaElement>(null);
   const proposalsTile = useProposalsTile();
 
   const listed = (id: string) => listsAgent(org, dir.agentById.get(id));
   const waiting = homeWaiting(allItems(waitingList.data), now);
-  // My widgets that stopped updating wait on me too (ADR 0135), with Resolve.
-  const failures = homeWidgetFailures(allItems(inbox.data), now);
+  // Keep other updates visible without counting them as decisions in the viewer's inbox.
+  const updates = allItems(inbox.data).filter((n) => !n.waiting);
+  const failures = homeWidgetFailures(updates, now);
   const missions = mine.filter((m) => waitingParts(m).length > 0);
-  const mentions = homeMentions(allItems(inbox.data), now);
-  const done = homeDone(allItems(inbox.data), now);
+  const mentions = homeMentions(updates, now);
+  const done = homeDone(updates, now);
   // A run stopped on my ok or my answer waits on me: it is in "Esperando você", not working.
   const working = workByAgent(
     workingNow(runs.data, active.data?.missions).filter((w) => !w.waiting && listed(w.agentId)),
   );
   // Being deleted, its routines' slots pass: none is ahead (the server says so too, once the list is read again).
   const upcoming = org.deletion ? [] : upcomingRoutines(routines.data ?? [], now);
-  const waitingCount = waiting.length + failures.length + missions.length + mentions.length;
+  // The list is paged. Its first 50 rows are a preview, not the total.
+  const waitingCount = badge.data?.waiting ?? waitingList.data?.pages[0]?.counts.waiting ?? 0;
+  const hasUpdates = failures.length > 0 || missions.length > 0 || mentions.length > 0;
 
-  // Who I may ask, the one I talked to last first.
-  const lastTalk = new Map((dms.data ?? []).map((d) => [d.with.id, d.lastMessage?.createdAt ?? ""]));
-  const askable = dir.agents
-    .filter((a) => listsAgent(org, a) && canTalk(a))
-    .sort((a, b) => (lastTalk.get(b.id) ?? "").localeCompare(lastTalk.get(a.id) ?? ""));
+  const askable = dir.agents.filter((a) => listsAgent(org, a) && canTalk(a) &&
+    (!isCoordinationAssistant(a) || isSidebarAssistant(a, org.role, me.user.id)));
   const browsing = me.desktopModelDeferred === true && org.role === "owner" &&
     canOpenDesktopModelSettings(me.desktopManaged);
   const ai = useAiStatus(org.id, browsing);
@@ -131,7 +134,7 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
   const firstRun = useFirstRun(lodi);
   const showSteps = firstRun.ready && firstRun.state === "open";
   const loaded = waitingList.isSuccess && inbox.isSuccess && missionList.isSuccess && !runs.isLoading;
-  const calm = loaded && !showSteps && waitingCount === 0 && working.length === 0 && done.length === 0;
+  const calm = loaded && !showSteps && !hasUpdates && waitingCount === 0 && working.length === 0 && done.length === 0;
 
   const summary =
     waitingCount === 0 && working.length === 0
@@ -176,7 +179,7 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
       {askable.length > 0 && !org.deletion && (
         <div className="home-composer">
           <HomeAiSetup agentIds={askable.map((agent) => agent.id)} />
-          <AskAgent agents={chatAgents} composer={composer} />
+          <AskAgent key={`${org.id}:${me.user.id}`} agents={chatAgents} composer={composer} />
         </div>
       )}
 
@@ -187,29 +190,35 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
         waiting={{
           title: t("home.waiting.title"),
           count: waitingCount,
-          // The whole list lives here (UI 2.0): the tile holds every row and its "See more" opens them all, so
-          // nothing sends the person to another page for the rest. "Agora" links here with it open.
+          action: (
+            <Link className="home-sec__more" to="/org/$orgId/waiting" params={{ orgId: org.id }}>
+              {t("home.seeAll")}
+            </Link>
+          ),
           whole: allWaiting,
           body:
-            waitingCount > 0 ? (
+            waiting.length > 0 ? (
               <ul className="home-list">
-                {[
-                  ...waiting.map((n) =>
-                    widgetNoticeOf(n) ? (
-                      <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />
-                    ) : (
-                      <InboxRow key={n.id} n={n} dir={dir} now={now} inlineActions />
-                    ),
+                {waiting.map((n) =>
+                  widgetNoticeOf(n) ? (
+                    <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />
+                  ) : (
+                    <InboxRow key={n.id} n={n} dir={dir} now={now} inlineActions />
                   ),
-                  ...failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />),
-                  ...missions.map((m) => <MissionRow key={m.id} m={m} dir={dir} />),
-                  ...mentions.map((n) => <InboxRow key={n.id} n={n} dir={dir} now={now} />),
-                ]}
+                )}
               </ul>
+            ) : waitingList.isError ? (
+              <Button size="sm" icon="refresh" onClick={() => void waitingList.refetch()}>
+                {t("common.retry")}
+              </Button>
+            ) : waitingCount > 0 ? (
+              <Link className="wg__empty" to="/org/$orgId/waiting" params={{ orgId: org.id }}>
+                {t("agora.allWaiting", { count: waitingCount })}
+              </Link>
             ) : calm ? (
               <EmptyState
                 size="panel"
-                agent={lookOf(askable[0] ?? dir.agents[0]) ?? true}
+                agent={lookOf(homeRecipient(askable, org.role, me.user.id, null)) ?? true}
                 mood="deal"
                 title={t("home.calm.title")}
               >
@@ -241,6 +250,14 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
         }}
         proposals={proposalsTile}
       />
+
+      {hasUpdates && (
+        <Section title={t("home.updates")}>
+          {failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />)}
+          {missions.map((m) => <MissionRow key={m.id} m={m} dir={dir} />)}
+          {mentions.map((n) => <InboxRow key={n.id} n={n} dir={dir} now={now} />)}
+        </Section>
+      )}
 
       {done.length > 0 && (
         <Section title={t("home.done.title")} count={done.length} more={done.length > HOME_ROWS}>
@@ -384,26 +401,26 @@ function StartChoice() {
 /** "Peça a um agente": the message goes to the agent's DM, which opens with it sent. */
 function AskAgent({ agents, composer }: { agents: Agent[]; composer: RefObject<HTMLTextAreaElement | null> }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const navigate = useNavigate();
   const ask = useSendDm(org.id);
   const [picked, setPicked] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const agent = agents.find((a) => a.id === picked) ?? agents[0];
-  if (!agent) return null;
-  const g = agentGrammar(agent.name);
+  const agent = homeRecipient(agents, org.role, me.user.id, picked);
+  if (!agents.length) return null;
+  const g = agent && agentGrammar(agent.name);
   return (
     <section className="home-ask" aria-label={t("home.ask.title")}>
       <Composer
         value={text}
         onChange={setText}
-        label={t("home.ask.label", g)}
-        placeholder={t("home.ask.placeholder", g)}
+        label={g ? t("home.ask.label", g) : t("home.ask.choose")}
+        placeholder={g ? t("home.ask.placeholder", g) : t("home.ask.choose")}
         sendLabel={t("home.ask.send")}
         textareaRef={composer}
-        sendBlocked={ask.isPending}
+        sendBlocked={!agent || ask.isPending}
         onSend={(body) =>
-          ask.mutate(
+          agent && ask.mutate(
             { agentId: agent.id, body },
             {
               onSuccess: () => {
@@ -417,7 +434,9 @@ function AskAgent({ agents, composer }: { agents: Agent[]; composer: RefObject<H
           <Select
             size="sm"
             aria-label={t("home.ask.agent")}
-            value={agent.id}
+            value={agent?.id ?? ""}
+            placeholder={t("home.ask.choose")}
+            disabled={ask.isPending}
             onValueChange={setPicked}
             options={agents.map((a) => ({
               value: a.id,

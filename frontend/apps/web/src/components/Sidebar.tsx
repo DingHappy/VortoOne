@@ -319,7 +319,7 @@ export function Sidebar() {
   // …and the unread and latest ones as soon as the workspace opens.
   usePrefetchRecent(orgId);
   // The right hand (ADR 0137): the first row of VORTOONE; outside its audience, none.
-  const assistant = dir.agents.find((a) => isSidebarAssistant(a, org.role));
+  const assistant = dir.agents.find((a) => isSidebarAssistant(a, org.role, me.user.id));
   const rightHand = dir.agents.find((a) => isRightHand(a) && !isCoordinationAssistant(a) && canTalk(a));
   const dmOf = new Map((dms.data ?? []).map((d) => [d.with.id, d]));
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
