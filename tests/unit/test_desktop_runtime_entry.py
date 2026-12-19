@@ -41,6 +41,12 @@ def test_model_capability_probe_accepts_no_endpoint_or_credentials():
         build_parser().parse_args(["model-capabilities", "--base-url", "https://example.com"])
 
 
+def test_desktop_direct_capabilities(capsys):
+    pytest.importorskip("aiortc")
+    assert main(["direct-capabilities"]) == 0
+    assert json.loads(capsys.readouterr().out)["direct"] is True
+
+
 def test_desktop_home_move_round_trip(tmp_path, monkeypatch, capsys):
     source, destination = tmp_path / "exe-home", tmp_path / "msix-home"
     chat = source / ".vortoone" / "web_sessions" / "fixture.json"

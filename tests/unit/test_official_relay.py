@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import json
 import secrets
+import sys
+from types import ModuleType
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -148,7 +150,8 @@ class Browser:
         assert {"type": "close", "id": self.client} in self.ws.sent
 
 
-async def test_management_needs_direct_local_owner_and_never_discloses_saved_secrets(home):
+async def test_management_needs_direct_local_owner_and_never_discloses_saved_secrets(home, monkeypatch):
+    monkeypatch.setattr(relay.relay_direct, "available", lambda: True)
     path = home["base"] + "/official-relay"
     channel = _create(home, "商议").rsplit("/", 1)[1]
     member = _join(home)
@@ -165,8 +168,9 @@ async def test_management_needs_direct_local_owner_and_never_discloses_saved_sec
             (local_client, {**auth, "Origin": "https://unrelated.invalid"}), (remote_client, auth),
         ):
             assert (await client.get(path, headers=headers)).status_code in {401, 403}
-            response = await client.post(path, headers=headers, json={"action": "stop"})
-            assert response.status_code in {401, 403}
+            for op in ("stop", "invite_direct", "cancel_invite"):
+                response = await client.post(path, headers=headers, json={"action": op, "kind": "member"})
+                assert response.status_code in {401, 403}
         assert not relay._hosts
         assert (await local_client.get(path, headers=auth)).json()["status"] == "off"
         for ids in ([], [home["channel"]], [channel, "unknown"]):
@@ -182,6 +186,15 @@ async def test_management_needs_direct_local_owner_and_never_discloses_saved_sec
         assert channel in {row["id"] for row in latest.json()["channels"]}
         for value in (HOME_TOKEN, manager.record["private"], encode(manager.invite["secret"])):
             assert value not in latest.text
+        issued = await local_client.post(path, headers=auth, json={"action": "invite_direct", "kind": "member"})
+        assert issued.status_code == 200 and issued.headers["cache-control"] == "no-store"
+        assert issued.json()["directReady"] and manager.invite["secret"][0] == 2
+        assert issued.json()["url"] == f"https://vortoone.com/join/{ROUTE}#invite={encode(manager.invite['secret'])}"
+        latest = await local_client.get(path, headers=auth)
+        assert latest.json()["url"] == "" and encode(manager.invite["secret"]) not in latest.text
+        canceled = await local_client.post(path, headers=auth, json={"action": "cancel_invite"})
+        assert canceled.status_code == 200 and canceled.json()["inviteExpiresAt"] == 0
+        assert manager.invite is None and not manager.socket.permits()
 
 
 @pytest.mark.parametrize("kind,subject", [("self", "1"), ("member", "2")])
@@ -429,3 +442,191 @@ async def test_failed_device_save_undoes_new_membership_and_allows_retry(local, 
     await action(manager, "approve", device.client)
     assert device.reply()["type"] == "ready"
     assert len(channels.registry.snapshot()["members"]) == len(before) + 1
+
+
+@pytest.fixture
+def direct_home(local, monkeypatch):
+    # These tests exercise the same browser protocol even in CI without native WebRTC wheels.
+    monkeypatch.setattr(relay.relay_direct, "available", lambda: True)
+    monkeypatch.setenv("VORTOONE_STUN_URL", "off")
+    return local
+
+
+async def direct_invite(manager, *, kind="member", ids=()):
+    from src.gateway.relay_channels import available_channels
+
+    url = await manager.change("invite_direct", available_channels(manager.root), ids=list(ids), item="", kind=kind)
+    base = (f"https://vortoone.com/join/{ROUTE}" if manager.origin == relay.ORIGIN
+            else f"{manager.origin}/connect/h/{ROUTE}")
+    encoded, = parse_qs(urlsplit(url).fragment)["invite"]
+    assert len(encoded) == 43
+    secret = decode(encoded, 43)
+    assert len(secret) == 32 and secret[0] == 2 and url == f"{base}#invite={encode(secret)}"
+    assert encode(secret) not in json.dumps(manager.view([])) and encode(secret) not in manager.path.read_text()
+    return secret
+
+
+OFFER = {"op": "rtc_offer", "sdp": "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"}
+
+
+async def test_direct_invite_rejects_scope_changes_and_never_auto_approves_a_legacy_pairing(direct_home, monkeypatch):
+    manager, channels, _, grant, other = direct_home
+    manager.origin = "http://127.0.0.1:8000"
+    legacy = Browser(manager)
+    await legacy.join(await invite(manager, "member"), subject="2", owner=False)
+    assert legacy.reply()["type"] == "pairing"
+    secret = await direct_invite(manager, ids=[grant])
+    for kwargs in ({"kind": "self"}, {"ids": [other]}, {"ids": [grant, other]}):
+        with pytest.raises(ValueError, match="unavailable"):
+            await direct_invite(manager, **kwargs)
+    with pytest.raises(ValueError, match="unavailable"):
+        await action(manager, "invite_direct", kind="member")  # Empty current channel directory.
+    with monkeypatch.context() as disabled:
+        disabled.setattr(relay.relay_direct, "available", lambda: False)
+        assert not manager.view([])["directReady"]
+        with pytest.raises(ValueError, match="unavailable"):
+            await direct_invite(manager)
+    assert manager.invite["secret"] == secret and not channels.registry.snapshot()["members"]
+
+    wrong = Browser(manager)
+    await wrong.join(secret, owner=True)
+    wrong.assert_closed()
+    assert wrong.reply()["type"] == "denied" and manager.invite["secret"] == secret
+    guest = Browser(manager)
+    await guest.join(secret, subject="3", owner=False)
+    ready = guest.reply()
+    assert ready["type"] == "ready" and ready["rtc"] and ready["iceServers"] == []
+    assert manager.invite is None and len(manager.record["devices"]) == 1
+    assert [item["id"] for item in manager.view([])["pending"]] == [legacy.client]
+    reuse = Browser(manager)
+    await reuse.join(secret, subject="4", owner=False)
+    reuse.assert_closed()
+    assert len(channels.registry.snapshot()["members"]) == 1
+
+    await action(manager, "approve", legacy.client)
+    assert "rtc" not in legacy.reply()
+    await legacy.receive(legacy.packet(OFFER))
+    assert legacy.reply() == {"error": "unavailable"}
+    await legacy.receive(legacy.packet({"op": "channels"}))
+    assert legacy.reply()["result"]["channels"] == [{"id": grant, "name": "研发"}]
+
+
+@pytest.mark.parametrize("reason", ["cancel", "expire", "replace"])
+async def test_cancel_or_expire_only_the_outstanding_invitation(direct_home, reason):
+    manager, channels, *_ = direct_home
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False)
+    assert guest.reply()["type"] == "ready"
+    saved = manager.socket.permits()
+    old = await direct_invite(manager)
+    assert len(manager.socket.permits()) == 2
+    if reason == "expire":
+        manager.invite["until"] = 0
+    elif reason == "replace":
+        await invite(manager, "member")
+    else:
+        await action(manager, "cancel_invite")
+    late = Browser(manager)
+    await late.join(old, subject="3", owner=False)
+    late.assert_closed()
+    assert late.reply()["type"] == "denied"
+    if reason == "replace":
+        assert manager.invite and not manager.invite["direct"]
+        await action(manager, "cancel_invite")
+    assert manager.socket.permits() == saved and not manager.view([])["pending"]
+    assert list(manager.record["devices"]) == [guest.device] and len(channels.registry.snapshot()["members"]) == 1
+    await guest.receive(guest.packet({"op": "channels"}))
+    assert guest.reply()["result"]["channels"]
+
+
+async def test_direct_reconnect_rechecks_identity_and_membership_before_offering_ice(direct_home, monkeypatch):
+    manager, channels, owner, grant, other = direct_home
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False)
+    assert guest.reply()["rtc"]
+    member = manager.record["devices"][guest.device]["member"]
+    assert member != owner.id and not channels.registry.standing(member)["groups"]
+    await guest.receive(guest.packet({"op": "messages", "channelId": other}))
+    assert guest.reply() == {"error": "unavailable"}
+    foreign = Browser(manager, guest.key)
+    await foreign.join(subject="3", owner=False)
+    foreign.assert_closed()
+
+    with monkeypatch.context() as disabled:
+        disabled.setattr(relay.relay_direct, "available", lambda: False)
+        fallback = Browser(manager, guest.key)
+        await fallback.join(subject="2", owner=False)
+        ready = fallback.reply()
+        assert ready["type"] == "ready" and "rtc" not in ready and "iceServers" not in ready
+        await fallback.receive(fallback.packet({"op": "channels"}))
+        assert fallback.reply()["result"]["channels"] == [{"id": grant, "name": "研发"}]
+
+    channels.registry.remove_member(owner, member)
+    await guest.receive(guest.packet(OFFER))
+    assert guest.reply() == {"error": "unavailable"}
+    assert "negotiation" not in manager.peers[guest.client]
+    removed = Browser(manager, guest.key)
+    await removed.join(subject="2", owner=False)
+    assert removed.reply() == {"type": "denied"}
+    removed.assert_closed()
+
+
+async def test_device_revocation_during_direct_negotiation_cancels_without_publishing_an_answer(direct_home, monkeypatch):
+    manager, channels, *_ = direct_home
+    started, closed = asyncio.Event(), asyncio.Event()
+
+    class SlowChannel:
+        def __init__(self, receive):
+            self.receive = receive
+
+        async def answer(self, sdp, servers):
+            started.set()
+            await asyncio.Event().wait()
+
+        async def close(self):
+            closed.set()
+
+    monkeypatch.setitem(sys.modules, "aiortc", ModuleType("aiortc"))
+    monkeypatch.setattr(relay.relay_direct, "DirectChannel", SlowChannel)
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False)
+    assert guest.reply()["rtc"]
+    await guest.receive(guest.packet({"op": "rtc_offer", "sdp": "m=audio 9 RTP/AVP 0"}))
+    assert guest.reply() == {"error": "unavailable"} and not started.is_set()
+    await guest.receive(guest.packet(OFFER))
+    pending = manager.peers[guest.client]["negotiation"]
+    await asyncio.wait_for(started.wait(), timeout=2)
+    await asyncio.wait_for(action(manager, "revoke", guest.device), timeout=2)
+    assert pending.cancelled() and closed.is_set()
+    assert guest.reply() == {"type": "revoked"}
+    guest.assert_closed()
+    assert not manager.socket.permits() and not manager.record["devices"]
+    assert len(channels.registry.snapshot()["members"]) == 1
+    revoked = Browser(manager, guest.key)
+    await revoked.join(subject="2", owner=False)
+    revoked.assert_closed()
+
+
+async def test_pre_authorized_join_rolls_back_the_member_if_the_device_cannot_be_saved(direct_home, monkeypatch):
+    from src.workflow.members.accounts import MemberAccounts
+
+    manager, channels, *_ = direct_home
+    secret = await direct_invite(manager)
+    before = manager.path.read_bytes()
+
+    def unavailable(_record):
+        raise OSError("simulated write failure")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(manager, "_save", unavailable)
+        guest = Browser(manager)
+        await guest.join(secret, subject="2", owner=False)
+        guest.assert_closed()
+        assert guest.reply() == {"type": "denied"}
+    assert not channels.registry.snapshot()["members"]
+    assert MemberAccounts(manager.root).account_with_email("account2@example.com") is None
+    assert manager.path.read_bytes() == before and not manager.socket.permits()
+    assert not manager.invite and not manager.view([])["pending"]
+    retry = Browser(manager)
+    await retry.join(await direct_invite(manager), subject="2", owner=False)
+    assert retry.reply()["type"] == "ready"

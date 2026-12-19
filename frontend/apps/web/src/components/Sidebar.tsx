@@ -2421,7 +2421,7 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
       <MenuOverlayGroup label={t("shell.workspaceMenuOf", { name: org.name })}>
         {can(org, "invite_people") && (
           <MenuOverlayItem icon="plus" shortcut={next()} description={invite?.chooseRoute
-            ? (i18n.language.startsWith("zh") ? "自有地址直连或官方中继" : "Direct connection or official relay")
+            ? t("invites.quick.menu")
             : t("shell.inviteHint")} onSelect={inviteNow}>
             {t("shell.invite")}
           </MenuOverlayItem>

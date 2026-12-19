@@ -1827,7 +1827,7 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
 
 class _OfficialRelayAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["start", "stop", "invite", "approve", "reject", "revoke"]
+    action: Literal["start", "stop", "invite", "invite_direct", "cancel_invite", "approve", "reject", "revoke"]
     id: str = Field(default="", max_length=128)
     kind: Literal["self", "member"] | None = None
     channelIds: List[str] = Field(default_factory=list, max_length=100)

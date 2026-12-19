@@ -13,6 +13,7 @@ import time
 
 import aiohttp
 
+from src.gateway import relay_direct
 from src.utils.state_dir import state_dir
 
 ORIGIN = "https://account.vortotech.com"
@@ -87,7 +88,7 @@ class RelayHome:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self.socket = self.invite = None
-        self.peers.clear()
+        await self._clear_peers()
         self.link_code = ""
         self.linking_channels = []
 
@@ -96,6 +97,7 @@ class RelayHome:
         if invite and invite["until"] <= time.time():
             invite = None
         return {
+            "directReady": relay_direct.available(),
             "status": self.status, "enabled": bool((self.record and not self.record.get("disabled")) or self.link_code),
             "error": self.error, "channels": channels, "channelIds": self.record.get("channels", self.linking_channels),
             "pending": [{"id": i, "name": p["name"], "code": p["link"].code, "email": p["email"],
@@ -162,15 +164,31 @@ class RelayHome:
                     await self._close(item, "denied")
                 else:
                     await self._approve(item, peer)
-            elif action == "invite":
-                if self.status != "online" or kind not in {"self", "member"}:
+            elif action == "cancel_invite":
+                self.invite = None
+                await self._permits()
+            elif action in {"invite", "invite_direct"}:
+                if self.status != "online" or not self.socket or kind not in {"self", "member"}:
                     raise ValueError("offline")
-                raw = bytes([0 if kind == "self" else 1]) + secrets.token_bytes(31)
+                direct = action == "invite_direct"
+                if direct:
+                    grants = self.record.get("channels", [])
+                    if (kind != "member" or not relay_direct.available() or not grants
+                            or not set(grants) <= {row["id"] for row in channels}
+                            or (ids and set(ids) != set(grants))):
+                        raise ValueError("unavailable")
+                raw = bytes([2 if direct else 0 if kind == "self" else 1]) + secrets.token_bytes(31)
                 until = int(time.time()) + INVITE_TTL
                 if self.invite and until == self.invite["until"]:
                     until -= 1
-                self.invite = {"secret": raw, "kind": kind, "until": until}
-                await self._permits()
+                self.invite = {"secret": raw, "kind": kind, "until": until, "direct": direct}
+                try:
+                    await self._permits()
+                except BaseException:
+                    self.invite = None
+                    raise
+                if direct and self.origin == ORIGIN:
+                    return f"https://vortoone.com/join/{self.record['route']}#invite={encode(raw)}"
                 return f"{self.origin}/connect/h/{self.record['route']}#invite={encode(raw)}"
             else:
                 raise ValueError("invalid_action")
@@ -223,7 +241,7 @@ class RelayHome:
                     self.error = "disconnect_pending" if self.record.get("disabled") else "unreachable"
                 finally:
                     self.socket = None
-                    self.peers.clear()
+                    await self._clear_peers()
                     self.status = "off" if not self.record or self.record.get("disabled") else "offline"
                 await asyncio.sleep(delay)
                 delay = min(30, delay * 2)
@@ -260,22 +278,74 @@ class RelayHome:
             hashes.append(_digest(_invite_permit(self.invite["secret"])))
         await self.socket.send_json({"type": "permits", "hashes": hashes})
 
+    async def _clear_peers(self):
+        peers, self.peers = self.peers, {}
+        for peer in peers.values():
+            await self._end_direct(peer)
+
+    async def _end_direct(self, peer):
+        job = peer.pop("negotiation", None)
+        if job and job is not asyncio.current_task():
+            job.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await job
+        direct = peer.pop("direct", None)
+        if direct:
+            await direct.close()
+
     async def _close(self, client, reason=None):
         peer = self.peers.pop(client, None)
-        if self.socket:
-            if reason and peer and peer.get("link"):
-                await self._reply(client, peer, {"type": reason})
-            await self.socket.send_json({"type": "close", "id": client})
+        try:
+            if self.socket:
+                if reason and peer and peer.get("link"):
+                    await self._reply(client, peer, {"type": reason})
+                await self.socket.send_json({"type": "close", "id": client})
+        finally:
+            if peer:
+                await self._end_direct(peer)
 
     async def _reply(self, client, peer, data):
         packet = peer["link"].seal(data)
         await self.socket.send_json({"type": "data", "id": client, "payload": packet})
 
-    async def _handle(self, client, frame):
+    async def _negotiate(self, client, peer, sdp):
+        # ICE gathering may take seconds. Never hold the membership lock or block
+        # the Home socket, including when someone revokes a device midway through.
+        async def receive(packet):
+            async with self.lock:
+                if self.peers.get(client) is not peer or peer.get("direct") is not direct:
+                    raise ConnectionError("stale")
+                try:
+                    await self._handle(client, {"type": "data", "payload": packet}, direct=direct)
+                except Exception:
+                    await self._close(client)
+
+        direct = relay_direct.DirectChannel(receive)
+        try:
+            try:
+                await asyncio.to_thread(__import__, "aiortc")
+                answer = await asyncio.wait_for(direct.answer(sdp, peer["ice"]), timeout=8)
+            except Exception:
+                answer = None
+            async with self.lock:
+                if self.peers.get(client) is not peer or not self.socket:
+                    return
+                peer.pop("negotiation", None)
+                if answer:
+                    peer["direct"] = direct
+                    await self._reply(client, peer, {"result": {"sdp": answer}})
+                else:
+                    await self._reply(client, peer, {"error": "unavailable"})
+        finally:
+            if peer.get("direct") is not direct:
+                await direct.close()
+
+    async def _handle(self, client, frame, *, direct=None):
         from src.gateway.relay_pairing import Link
         from src.gateway import relay_channels
         if frame["type"] == "close":
-            self.peers.pop(client, None)
+            if peer := self.peers.pop(client, None):
+                await self._end_direct(peer)
             return
         if frame["type"] == "open":
             if (type(frame.get("owner")) is not bool or not isinstance(frame.get("subject"), str)
@@ -312,7 +382,16 @@ class RelayHome:
                      name={"iphone": "iPhone", "ipad": "iPad", "mac": "Mac", "android": "Android",
                            "windows": "Windows"}.get(request.get("device"), "浏览器"))
             await self._permits()
-            await self._reply(client, p, {"type": "pairing"})
+            if invite.get("direct") and p["kind"] == "member":
+                # Only this specific one-use member invitation was pre-authorized.
+                # A client-supplied flag can never change an approval or owner pairing.
+                p["preauthorized"] = True
+                try:
+                    await self._approve(client, p)
+                except ValueError:
+                    await self._close(client, "denied")
+            else:
+                await self._reply(client, p, {"type": "pairing"})
             return
         if p["stage"] != "active":
             raise ValueError
@@ -324,12 +403,38 @@ class RelayHome:
             if not record.get("member") or not p["subject"]:
                 raise ValueError
             args = {"member_id": record["member"], "subject": p["subject"]}
+        if p.get("negotiation") or (p.get("using_direct") and not direct):
+            raise ValueError("out_of_sequence")
+        if request.get("op") == "rtc_offer":
+            if (direct or "ice" not in p or set(request) != {"op", "sdp"} or p.get("offered")
+                    or not relay_direct.valid_offer(request["sdp"])):
+                await self._reply(client, p, {"error": "unavailable"})
+                return
+            # Only a current member may cause the Home to start ICE or disclose its candidates.
+            try:
+                visible = await relay_channels.dispatch(self.root, self.record["channels"], {"op": "channels"}, **args)
+            except ValueError:
+                visible = {}
+            if not visible.get("channels"):
+                await self._reply(client, p, {"error": "unavailable"})
+                return
+            p["offered"] = True
+            p["negotiation"] = asyncio.create_task(self._negotiate(client, p, request["sdp"]))
+            return
+        if direct:
+            p["using_direct"] = True
+        elif p.get("direct"):
+            # First application call arrived on WSS: the browser couldn't establish ICE.
+            await self._end_direct(p)
         try:
             result = await relay_channels.dispatch(self.root, self.record["channels"], request, **args)
             response = {"result": result}
         except ValueError:
             response = {"error": "unavailable"}
-        await self._reply(client, p, response)
+        if direct:
+            direct.send(p["link"].seal(response))
+        else:
+            await self._reply(client, p, response)
 
     async def _approve(self, client, p):
         devices = dict(self.record["devices"])
@@ -344,6 +449,8 @@ class RelayHome:
                 raise ValueError("invalid_member")
             devices[p["device"]] = {"name": p["name"], "subject": p["subject"], "email": p["email"],
                                     "kind": p["kind"], "member": member, "permitHash": _digest(permit)}
+            if p.get("preauthorized"):
+                devices[p["device"]]["direct"] = True
             self._save({**self.record, "devices": devices})
 
         if p["kind"] == "member":
@@ -364,7 +471,28 @@ class RelayHome:
 
     async def _ready(self, client, p, permit=""):
         p.update(stage="active", deadline=float("inf"))
-        await self._reply(client, p, {"type": "ready", "permit": permit})
+        ready = {"type": "ready", "permit": permit}
+        device = self.record["devices"][p["device"]]
+        if device.get("direct") and p["kind"] == "member":
+            from src.gateway import relay_channels
+            from src.workflow import desktop_setup
+            try:
+                visible = await relay_channels.dispatch(
+                    self.root, self.record["channels"], {"op": "channels"},
+                    member_id=device["member"], subject=p["subject"],
+                )
+            except ValueError:
+                visible = {}
+            if not visible.get("channels"):
+                await self._close(client, "denied")
+                return
+            profile = await asyncio.to_thread(desktop_setup.preferences, self.root)
+            if isinstance(profile.get("name"), str):
+                ready["workspace"] = profile["name"][:100]
+            if relay_direct.available():
+                p["ice"] = relay_direct.ice_servers(self.origin)
+                ready.update(rtc=True, iceServers=p["ice"])
+        await self._reply(client, p, ready)
 
 
 def home(root: str) -> RelayHome:

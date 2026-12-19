@@ -35,6 +35,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+direct = ["aiortc==1.17.2; python_version >= '3.11'"]
 evals = [
     "tiktoken>=0.12,<1",
 ]

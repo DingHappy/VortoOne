@@ -67,3 +67,17 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.official-relay__advanced {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.official-relay__advanced summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.official-relay__advanced > section {
+  margin-top: 14px;
+}
+.official-relay__warning {
+  color: var(--warn);
+}

@@ -103,11 +103,10 @@ export const useInviteDialog = () => useContext(InviteContext);
  */
 export function InviteDialogProvider({ children }: { children: ReactNode }) {
   const { org, me } = useOrg();
-  const config = useAuthConfig();
   const invites = can(org, "invite_people");
   const held = usePlanHold() !== null;
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
-  const chooseRoute = needsInviteRoute(!!localRelay(org) && invites, config.data?.hasPublicInviteOrigin);
+  const chooseRoute = needsInviteRoute(!!localRelay(org), invites);
   const [route, setRoute] = useState<"choose" | "relay" | null>(null);
   const [intent, setIntent] = useState<InviteRequest>();
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);
@@ -166,7 +165,7 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
       )}
       {invites && !held && !full && route === "choose" && (
         <InviteRouteDialog
-          key={org.id}
+          key={`${org.id}/${me.user.id}`}
           scoped={isScopedInvitation(intent)}
           onClose={() => setRoute(null)}
           onRelay={() => setRoute("relay")}

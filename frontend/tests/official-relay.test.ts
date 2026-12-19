@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   OFFICIAL_ACCOUNT, OFFICIAL_REGISTER, isScopedInvitation, needsInviteRoute,
-  invitationActive, issuedInvitation, loginLink, pairingMatches, type RelayAction,
+  canInviteDirect, firstLinkAction, invitationActive, issuedDirectInvitation, issuedInvitation, loginLink, pairingMatches, type RelayAction,
   relayClient, relayPoll, type RelayState, selectedChannels,
 } from "../apps/web/src/components/devices/official-relay";
 
@@ -10,6 +10,10 @@ const org = { id: "my home", role: "owner" as const };
 const origin = "http://127.0.0.1:4310";
 const login = "https://account.vortotech.com/connect/link";
 const invitation = "https://account.vortotech.com/connect/h/a-Z_1#invite=" + "x".repeat(43);
+const instantLink = (type: number) =>
+  "https://vortoone.com/join/" + "a1".repeat(16) + "#invite=" +
+  Buffer.from([type, ...Array(31).fill(255)]).toString("base64url");
+const branded = instantLink(2);
 const state: RelayState = {
   enabled: true, status: "online", inviteExpiresAt: Math.floor(Date.now() / 1000) + 600,
   loginUrl: "", linkCode: "", error: "", channels: [{ id: "demo", name: "Demo" }], channelIds: ["demo"],
@@ -54,13 +58,17 @@ test("reading never starts a connection and private invite fragments never reach
   assert.equal(issued, 2);
 });
 
-test("the login page has no embedded code, and polling follows connection state", () => {
-  const linking = { ...state, status: "linking" as const, loginUrl: login, linkCode: "000000" };
-  assert.equal(loginLink(linking), login);
+test("a valid owner code only prefills the confirmation page fragment, and polling follows connection state", () => {
+  const linking = { ...state, status: "linking" as const, loginUrl: login, linkCode: "00ABC12345" };
+  assert.equal(loginLink(linking), login + "#code=00ABC12345");
+  assert.equal(new URL(loginLink(linking)!).search, "");
+  assert.equal(loginLink({ ...linking, status: "online" }), null);
   for (const invalid of [login + "?code=000000", login + "#other", "https://account.vortotech.com.example.com/connect/link"]) {
     assert.equal(loginLink({ ...linking, loginUrl: invalid }), null);
   }
-  assert.equal(loginLink({ ...linking, linkCode: "" }), null);
+  for (const code of ["", "12345", "12345678901", "00ABC12345&action=bind", "00AB#12345", "00AB 12345"]) {
+    assert.equal(loginLink({ ...linking, linkCode: code }), null);
+  }
   assert.equal(relayPoll({ ...state, status: "off" }), false);
   assert.ok(relayPoll(linking));
   assert.ok(relayPoll(state));
@@ -99,14 +107,86 @@ test("selection stays within available channels and verification belongs to one 
   assert.equal(pairingMatches({ ...checked, code: "" }, { ...checked, code: "" }), false);
 });
 
-test("only local Mac owners without a configured direct origin choose an invitation route", () => {
-  assert.equal(needsInviteRoute(true, false), true);
+test("the host owner with invite permission gets the picker independently of custom address settings", () => {
+  assert.equal(needsInviteRoute(true, false), false);
   assert.equal(needsInviteRoute(false, false), false);
-  assert.equal(needsInviteRoute(true, true), false);
-  assert.equal(needsInviteRoute(true, undefined), true);
+  assert.equal(needsInviteRoute(true, true), true);
   assert.equal(needsInviteRoute(false, true), false);
   assert.equal(OFFICIAL_ACCOUNT, "https://account.vortotech.com/account");
   assert.equal(OFFICIAL_REGISTER, "https://account.vortotech.com/register");
+});
+
+test("first-time linking uses explicitly selected channels or creates a fresh private welcome channel", () => {
+  assert.deepEqual(firstLinkAction([], [], "欢迎"), { action: "create", name: "欢迎", link: true });
+  const available = [{ id: "private", name: "welcome" }, { id: "other", name: "Welcome-2" }];
+  assert.deepEqual(firstLinkAction(available, [], "Welcome"), { action: "create", name: "Welcome-3", link: true });
+  assert.deepEqual(firstLinkAction(available, ["private", "gone"], "Welcome"),
+    { action: "start", channelIds: ["private"] });
+});
+
+test("instant links require the exact branded route and member-link discriminator", () => {
+  const direct = { ...state, directReady: true };
+  assert.equal(issuedDirectInvitation(direct, branded)?.url, branded);
+  assert.equal(issuedDirectInvitation(direct, branded)?.kind, "member");
+  assert.equal(issuedInvitation(direct, branded, "member"), null);
+  assert.equal(issuedInvitation(direct, branded, "self"), null);
+  for (const bad of [
+    invitation, instantLink(0), instantLink(1), instantLink(3),
+    branded.replace("https:", "http:"), branded.replace("vortoone.com", "vortoone.com.example.org"),
+    branded.replace("vortoone.com", "account.vortotech.com"), branded.replace("/join/", "/join/../join/"),
+    branded.replace("a1", "A1"), branded.replace("a1", "a"), branded.replace("#invite=", "?invite="),
+    branded.slice(0, -1), branded + "x", branded + "&extra=1",
+  ]) assert.equal(issuedDirectInvitation(direct, bad), null);
+});
+
+test("direct member link and cancellation are explicit commands and never expose the secret in state", async () => {
+  const direct = { ...state, directReady: true };
+  const commands: RelayAction[] = [];
+  const client = relayClient(org, "mac", origin, async (_path, init) => {
+    assert.equal(init.method, "POST");
+    const action: RelayAction = JSON.parse(String(init.body));
+    commands.push(action);
+    return action.action === "cancel_invite"
+      ? Response.json({ ...direct, inviteExpiresAt: 0, url: "" })
+      : Response.json({ ...direct, url: branded });
+  });
+  assert.ok(client);
+  let received = 0;
+  const result = await client({ action: "invite_direct", kind: "member", channelIds: ["demo"] }, undefined, (issued) => {
+    assert.equal(issued.kind, "member");
+    assert.equal(issued.url, branded);
+    received++;
+  });
+  assert.deepEqual(result, direct);
+  const canceled = await client({ action: "cancel_invite" }, undefined, () => assert.fail("unexpected link"));
+  assert.equal(canceled.inviteExpiresAt, 0);
+  assert.equal("url" in canceled, false);
+  assert.equal(received, 1);
+  await assert.rejects(client({ action: "invite_direct", kind: "self", channelIds: ["demo"] } as unknown as RelayAction));
+  await assert.rejects(client({ action: "invite_direct", kind: "member", channelIds: [] }));
+  assert.deepEqual(commands, [
+    { action: "invite_direct", kind: "member", channelIds: ["demo"] }, { action: "cancel_invite" },
+  ]);
+});
+
+test("unavailable clients or unreviewable channels never surface a direct invitation", async () => {
+  const direct = { ...state, directReady: true };
+  assert.equal(canInviteDirect(direct), true);
+  for (const invalid of [
+    state, { ...direct, directReady: false }, { ...direct, enabled: false },
+    { ...direct, status: "offline" as const }, { ...direct, error: "unavailable" },
+    { ...direct, channelIds: [] }, { ...direct, channelIds: ["demo", "unknown"] },
+  ]) {
+    assert.equal(canInviteDirect(invalid), false);
+    const client = relayClient(org, "mac", origin, async () => Response.json({ ...invalid, url: branded }));
+    assert.ok(client);
+    await assert.rejects(client({ action: "invite_direct", kind: "member", channelIds: ["demo"] },
+      undefined, () => assert.fail()));
+  }
+  const changed = relayClient(org, "mac", origin, async () => Response.json({ ...direct, url: branded }));
+  assert.ok(changed);
+  await assert.rejects(changed({ action: "invite_direct", kind: "member", channelIds: ["different"] },
+    undefined, () => assert.fail()));
 });
 
 test("changing a scoped invitation to an ordinary channel invite must be explicit", () => {

@@ -41,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     subcommands.add_parser(
         "model-capabilities", help="check bundled model client without inference or credentials"
     )
+    subcommands.add_parser("direct-capabilities", help="check bundled WebRTC without contacting a peer")
     subcommands.add_parser("resident-capabilities", help="report the local resident launch protocol")
     server = subcommands.add_parser("server", help="start the local Gateway server")
     server.add_argument("--host", choices=("127.0.0.1", "localhost"), default="127.0.0.1")
@@ -74,6 +75,22 @@ async def model_capabilities() -> dict:
         await client.close()
 
 
+async def direct_capabilities() -> dict:
+    """Exercise the frozen data-channel stack without gathering candidates or using STUN."""
+    import aiortc
+    from src.gateway.relay_direct import valid_offer
+
+    peer = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
+    try:
+        peer.createDataChannel("vortoone", ordered=True)
+        offer = await peer.createOffer()
+        if not valid_offer(offer.sdp):
+            raise RuntimeError("Direct channel unavailable")
+        return {"version": 1, "direct": True, "aiortc": aiortc.__version__}
+    finally:
+        await peer.close()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "computer-connector":
@@ -98,6 +115,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         import json
 
         print(json.dumps({"schema_version": 1, "configuration_schema": 1}))
+        return 0
+    if args.command == "direct-capabilities":
+        import asyncio
+        import json
+
+        print(json.dumps(asyncio.run(direct_capabilities())))
         return 0
     if args.command == "model-capabilities":
         import asyncio
