@@ -9,8 +9,8 @@
    * window's buttons stays theirs, which don't zoom. 48: the ⌘K field (32) with 8 over it and 8 under it.
    */
   --titlebar-h: calc(48px / var(--app-zoom, 1));
-  /* The window's close, minimize and zoom buttons. */
-  --titlebar-lights: calc(78px / var(--app-zoom, 1));
+  /* The window's close, minimize and zoom buttons (includes macOS 26+ 23pt spacing clearance). */
+  --titlebar-lights: calc(84px / var(--app-zoom, 1));
 }
 /* Painted in software (main.tsx `data-desktop-renderer`): every blur and endless loop is a repaint on the CPU, many
    times a second. Glass turns solid, and a loop runs once. */

@@ -3,6 +3,7 @@
   position: relative;
   flex: none;
   display: grid;
+  box-sizing: border-box;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--plate);
@@ -11,9 +12,9 @@
   user-select: none;
 }
 .ch-avatar--sm {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
 }
 .ch-avatar--md {
   width: 28px;
@@ -49,26 +50,31 @@
   color: var(--ink-muted);
 }
 
-/* Collage layouts: 1 full, 2 split, 3 split (1 left + 2 stacked right), 4 2x2 grid */
-.ch-avatar[data-count="1"] {
+/* Collage layouts: 1 full square; 2–4 members always use a 2×2 four-grid of square tiles. */
+.ch-avatar[data-layout="single"] {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
 }
-.ch-avatar[data-count="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: 1fr;
-  gap: 1px;
-  background: var(--surface);
-}
-.ch-avatar[data-count="3"],
-.ch-avatar[data-count="4"] {
+.ch-avatar--quad {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--surface);
+  background: var(--plate);
 }
-.ch-avatar[data-count="3"] > .ch-avatar__tile:first-child {
-  grid-row: 1 / -1;
+.ch-avatar--quad.ch-avatar--sm {
+  padding: 1.5px;
+  gap: 1px;
+}
+.ch-avatar--quad.ch-avatar--md {
+  padding: 2px;
+  gap: 2px;
+}
+.ch-avatar--quad.ch-avatar--lg {
+  padding: 3px;
+  gap: 2px;
+}
+.sidebar[data-rail="true"] .sidebar__channel-avatar.ch-avatar--quad.ch-avatar--sm {
+  padding: 2px;
+  gap: 2px;
 }
 
 .ch-avatar__tile {
@@ -80,18 +86,45 @@
   overflow: hidden;
   display: grid;
   place-items: center;
+  border-radius: inherit;
   background: var(--plate-soft);
+}
+.ch-avatar--quad.ch-avatar--sm .ch-avatar__tile {
+  border-radius: 2px;
+}
+.ch-avatar--quad.ch-avatar--md .ch-avatar__tile {
+  border-radius: 3px;
+}
+.ch-avatar--quad.ch-avatar--lg .ch-avatar__tile {
+  border-radius: 5px;
+}
+.sidebar[data-rail="true"] .sidebar__channel-avatar.ch-avatar--quad.ch-avatar--sm .ch-avatar__tile {
+  border-radius: 2.5px;
+}
+.ch-avatar__tile--empty {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .ch-avatar__tile > .ac-avatar {
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  border-radius: 0;
+  border-radius: inherit;
   font-size: 10px;
 }
-.ch-avatar--lg .ch-avatar__tile > .ac-avatar {
-  font-size: 12px;
+.ch-avatar__tile > .ac-avatar.ac-avatar--framed::before {
+  content: none;
+}
+.ch-avatar--quad.ch-avatar--sm .ch-avatar__tile > .ac-avatar {
+  font-size: 6.5px;
+  letter-spacing: -0.04em;
+}
+.ch-avatar--quad.ch-avatar--md .ch-avatar__tile > .ac-avatar {
+  font-size: 7.5px;
+  letter-spacing: -0.03em;
+}
+.ch-avatar--quad.ch-avatar--lg .ch-avatar__tile > .ac-avatar {
+  font-size: 11px;
 }
 
 /* Editable button wrapper in ChannelHeader */

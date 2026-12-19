@@ -655,6 +655,42 @@ fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart, generation: u64
 }
 
 #[cfg(target_os = "macos")]
+fn darwin_major_version() -> Option<u32> {
+    let mut info: libc::utsname = unsafe { std::mem::zeroed() };
+    if unsafe { libc::uname(&mut info) } != 0 {
+        return None;
+    }
+    let release = unsafe { std::ffi::CStr::from_ptr(info.release.as_ptr()) }.to_str().ok()?;
+    parse_darwin_major(release)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_darwin_major(release: &str) -> Option<u32> {
+    release.split('.').next()?.parse::<u32>().ok()
+}
+
+/// Centers the macOS traffic lights vertically inside the 48pt web `.titlebar` (center = 24pt).
+///
+/// `tao`'s `inset_traffic_lights(x, y)` sets `title_bar_container_view.height = close.height + y`,
+/// so the button center lands at `y + close.height / 2 - close.origin.y`:
+/// - macOS 13–15 (Darwin <= 24): `close.frame = (_, 6, 14, 16)` -> `y = 22.0` gives `cy = 24.0pt`.
+/// - macOS 26+ (Darwin >= 25): `close.frame = (9, 9, 14, 14)` -> `y = 26.0` gives `cy = 24.0pt`.
+#[cfg(any(target_os = "macos", test))]
+fn macos_traffic_light_position_for_darwin(darwin_major: Option<u32>) -> (f64, f64) {
+    let y = match darwin_major {
+        Some(major) if major >= 25 => 26.0,
+        _ => 22.0,
+    };
+    (18.0, y)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_traffic_light_position() -> tauri::LogicalPosition<f64> {
+    let (x, y) = macos_traffic_light_position_for_darwin(darwin_major_version());
+    tauri::LogicalPosition::new(x, y)
+}
+
+#[cfg(target_os = "macos")]
 fn sync_live_fullscreen(window: &tauri::WebviewWindow, force: bool) {
     if window.label() != LIVE {
         return;
@@ -826,7 +862,7 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
         let builder = builder
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(18.0, 18.0));
+            .traffic_light_position(macos_traffic_light_position());
         let built = builder.build();
         match built {
             // 连上了：预览窗口让位（菜单里仍可打开）
@@ -1283,6 +1319,17 @@ mod tests {
         let script = desktop_titlebar_script();
         assert!(script.ends_with(&format!("}})({expected:?}, false);"))
             || (cfg!(target_os = "macos") && script.ends_with(&format!("}})({expected:?}, true);"))));
+    }
+
+    #[test]
+    fn macos_traffic_lights_center_in_the_48pt_titlebar() {
+        assert_eq!(parse_darwin_major("24.6.0"), Some(24));
+        assert_eq!(parse_darwin_major("27.3.0"), Some(27));
+        assert_eq!(parse_darwin_major(""), None);
+        assert_eq!(macos_traffic_light_position_for_darwin(Some(24)), (18.0, 22.0));
+        assert_eq!(macos_traffic_light_position_for_darwin(Some(25)), (18.0, 26.0));
+        assert_eq!(macos_traffic_light_position_for_darwin(Some(27)), (18.0, 26.0));
+        assert_eq!(macos_traffic_light_position_for_darwin(None), (18.0, 22.0));
     }
 
     #[test]
