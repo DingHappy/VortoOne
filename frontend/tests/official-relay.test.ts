@@ -10,6 +10,7 @@ import {
 const org = { id: "my home", role: "owner" as const };
 const origin = "http://127.0.0.1:4310";
 const login = "https://account.vortotech.com/connect/link";
+const brandedLogin = "https://account.vortoone.com/connect/link";
 const invitation = "https://account.vortotech.com/connect/h/a-Z_1#invite=" + "x".repeat(43);
 const instantLink = (type: number) =>
   "https://vortoone.com/join/" + "a1".repeat(16) + "#invite=" +
@@ -59,14 +60,24 @@ test("reading never starts a connection and private invite fragments never reach
   assert.equal(issued, 2);
 });
 
-test("a valid owner code only prefills the confirmation page fragment, and polling follows connection state", () => {
-  const linking = { ...state, status: "linking" as const, loginUrl: login, linkCode: "00ABC12345" };
-  assert.equal(loginLink(linking), login + "#code=00ABC12345");
-  assert.equal(new URL(loginLink(linking)!).search, "");
-  assert.equal(loginLink({ ...linking, status: "online" }), null);
-  for (const invalid of [login + "?code=000000", login + "#other", "https://account.vortotech.com.example.com/connect/link"]) {
-    assert.equal(loginLink({ ...linking, loginUrl: invalid }), null);
+test("both official host versions open the branded binding page without changing the host URL", () => {
+  for (const loginUrl of [login, brandedLogin]) {
+    const linking = Object.freeze({ ...state, status: "linking" as const, loginUrl, linkCode: "ABC2345678" });
+    const url = loginLink(linking);
+    assert.equal(url, brandedLogin + "#code=ABC2345678");
+    assert.equal(new URL(url!).search, "");
+    assert.equal(linking.loginUrl, loginUrl);
+    assert.equal(loginLink({ ...linking, status: "online" }), null);
+    for (const invalid of [
+      loginUrl + "?code=000000", loginUrl + "#other", loginUrl + "/", loginUrl.replace("https:", "http:"),
+      loginUrl.replace(".com/", ".com.example.org/"), loginUrl.replace("/link", "/other"),
+    ]) assert.equal(loginLink({ ...linking, loginUrl: invalid }), null);
   }
+});
+
+test("custom origins never receive a binding code and polling follows connection state", () => {
+  const linking = { ...state, status: "linking" as const, loginUrl: login, linkCode: "00ABC12345" };
+  assert.equal(loginLink({ ...linking, loginUrl: "https://team.example.org/connect/link" }), null);
   for (const code of ["", "12345", "12345678901", "00ABC12345&action=bind", "00AB#12345", "00AB 12345"]) {
     assert.equal(loginLink({ ...linking, linkCode: code }), null);
   }
@@ -113,8 +124,8 @@ test("the host owner with invite permission gets the picker independently of cus
   assert.equal(needsInviteRoute(false, false), false);
   assert.equal(needsInviteRoute(true, true), true);
   assert.equal(needsInviteRoute(false, true), false);
-  assert.equal(OFFICIAL_ACCOUNT, "https://account.vortotech.com/account");
-  assert.equal(OFFICIAL_REGISTER, "https://account.vortotech.com/register");
+  assert.equal(OFFICIAL_ACCOUNT, "https://account.vortoone.com/account");
+  assert.equal(OFFICIAL_REGISTER, "https://account.vortoone.com/register");
 });
 
 test("first-time linking uses explicitly selected channels or creates a fresh private welcome channel", () => {

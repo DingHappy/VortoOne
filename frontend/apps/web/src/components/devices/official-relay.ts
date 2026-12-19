@@ -1,8 +1,10 @@
 import { createRequester, type FetchLike, type OrgSummary } from "@vortoone/client";
 import { isLoopback } from "@vortoone/client/lib/server";
 
-export const OFFICIAL_ACCOUNT = "https://account.vortotech.com/account";
-export const OFFICIAL_REGISTER = "https://account.vortotech.com/register";
+export const OFFICIAL_ACCOUNT = "https://account.vortoone.com/account";
+export const OFFICIAL_REGISTER = "https://account.vortoone.com/register";
+const LINK_PAGE = "https://account.vortoone.com/connect/link";
+const LEGACY_LINK_PAGE = "https://account.vortotech.com/connect/link";
 
 // Owners on the host can always choose a one-time link, even with a custom address configured.
 export function needsInviteRoute(eligibleMacOwner: boolean, canInvite: boolean) {
@@ -85,9 +87,10 @@ export function relayPoll(state?: RelayState) {
 }
 
 export function loginLink(state: RelayState) {
-  // The host code may only prefill the owner's confirmation page. Keep it out of requests and referrers.
-  return state.status === "linking" && /^[a-zA-Z0-9]{10}$/.test(state.linkCode) &&
-    state.loginUrl === "https://account.vortotech.com/connect/link" ? `${state.loginUrl}#code=${state.linkCode}` : null;
+  // Only the browser confirmation page uses the new domain. Leave the host's relay URL intact.
+  if (state.loginUrl !== LEGACY_LINK_PAGE && state.loginUrl !== LINK_PAGE) return null;
+  return state.status === "linking" && /^[a-zA-Z0-9]{10}$/.test(state.linkCode)
+    ? `${LINK_PAGE}#code=${state.linkCode}` : null;
 }
 
 /** Don't issue links when the owner can't review the complete set of shared channels. */
