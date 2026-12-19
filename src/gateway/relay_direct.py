@@ -89,9 +89,12 @@ class DirectChannel:
     async def _read(self) -> None:
         start, count = time.monotonic(), 0
         try:
+            # Reclaim unused offers. Once used, the authenticated Home socket and
+            # peer lifecycle own cleanup, even when a background tab stops polling.
+            first = True
             while not self._closed:
-                # Free unused offers even when the browser successfully fell back to WSS.
-                data = await asyncio.wait_for(self._incoming.get(), 20 if not self._dc else 90)
+                data = await asyncio.wait_for(self._incoming.get(), 20) if first else await self._incoming.get()
+                first = False
                 if data is None:
                     return
                 if time.monotonic() - start >= 10:

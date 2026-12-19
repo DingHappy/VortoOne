@@ -135,15 +135,21 @@ class Browser:
 
     def reply(self):
         frame = next(f for f in reversed(self.ws.sent) if f.get("id") == self.client and f["type"] == "data")
-        box = decode(frame["payload"]["box"], 288 * 1024)
+        return self.unpack(frame["payload"])
+
+    def unpack(self, packet):
+        box = decode(packet["box"], 288 * 1024)
         raw = self.rx.decrypt(self.received.to_bytes(12, "big"), box, None)
         self.received += 1
         return json.loads(raw)
 
-    async def join(self, secret=b"", **identity):
+    async def join(self, secret=b"", *, live=None, **identity):
         await self.start(**identity)
         proof = encode(hmac.digest(secret, self.binding, "sha256"))
-        await self.receive(self.packet({"op": "join", "proof": proof, "device": "iphone"}))
+        request = {"op": "join", "proof": proof, "device": "iphone"}
+        if live is not None:
+            request["live"] = live
+        await self.receive(self.packet(request))
 
     def assert_closed(self):
         assert self.client not in self.manager.peers
@@ -651,3 +657,273 @@ async def test_only_current_instant_invite_can_enable_signup(direct_home):
     assert permit not in json.dumps(frame) and encode(raw) not in json.dumps(frame)
     await action(manager, "cancel_invite")
     assert "signup" not in manager.socket.sent[-1]
+
+
+@pytest.fixture
+def wire(direct_home, monkeypatch):
+    """Record the actual ordered encrypted envelopes on each transport."""
+    manager = direct_home[0]
+    frames = asyncio.Queue()
+    original = manager.socket.send_json
+
+    async def observe(frame):
+        if frame["type"] == "data" and "box" in frame["payload"]:
+            frames.put_nowait(("ws", frame["payload"]))
+        await original(frame)
+
+    class DelayedChannel:
+        def __init__(self):
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+            self.closed = False
+            self.answer_sdp = "answer"
+
+        def __call__(self, receive):
+            self.receive = receive
+            return self
+
+        async def answer(self, sdp, servers):
+            self.started.set()
+            await self.release.wait()
+            return self.answer_sdp
+
+        async def close(self):
+            self.closed = True
+
+        def send(self, packet):
+            assert not self.closed
+            frames.put_nowait(("dc", packet))
+
+        async def next(self, device, transport="ws"):
+            mode, packet = await asyncio.wait_for(frames.get(), 2)
+            assert mode == transport
+            return device.unpack(packet)
+
+    channel = DelayedChannel()
+    monkeypatch.setattr(manager.socket, "send_json", observe)
+    monkeypatch.setitem(sys.modules, "aiortc", ModuleType("aiortc"))
+    monkeypatch.setattr(relay.relay_direct, "DirectChannel", channel)
+    return channel
+
+
+async def live_guest(manager, wire, *, live=1):
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False, live=live)
+    ready = await wire.next(guest)
+    assert ready["rtc"] and ready.get("live") == (1 if type(live) is int and live == 1 else None)
+    return guest
+
+
+async def test_live_ice_runs_alongside_ws_and_switch_drains_in_order(direct_home, wire):
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    changed = {"type": "channel_changed", "channelId": grant}
+    await guest.receive(guest.packet(OFFER))
+    await asyncio.wait_for(wire.started.wait(), 2)
+    await guest.receive(guest.packet({"op": "messages", "channelId": grant}))
+    assert (await wire.next(guest))["result"]["messages"] == []
+    await asyncio.to_thread(channels.post, owner, grant, "before answer")
+    assert await wire.next(guest) == changed
+    wire.release.set()
+    assert await wire.next(guest) == {"type": "rtc_answer", "sdp": "answer"}
+
+    # A successful answer does not commit a path. WSS remains usable throughout ICE.
+    send = {"op": "send", "clientId": "my-post", "channelId": grant, "text": "during ICE"}
+    await guest.receive(guest.packet(send))
+    sent = (await wire.next(guest))["result"]["message"]
+    assert sent["text"] == send["text"] and sent["mine"]
+    assert await wire.next(guest) == changed
+    await guest.receive(guest.packet({"op": "rtc_switch"}))
+    assert await wire.next(guest) == {"result": {"ok": True}}
+    channels.post(owner, grant, "switch window")
+
+    async def queued():
+        while not manager.peers[guest.client].get("changed"):
+            await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(queued(), 2)
+    await wire.receive(guest.packet({"op": "channels"}))
+    assert (await wire.next(guest, "dc"))["result"]["channels"][0]["id"] == grant
+    assert await wire.next(guest, "dc") == changed
+    await wire.receive(guest.packet({"op": "messages", "channelId": grant}))
+    assert [row["text"] for row in (await wire.next(guest, "dc"))["result"]["messages"]] == [
+        "before answer", "during ICE", "switch window"]
+    channels.post(owner, grant, "after switch")
+    assert await wire.next(guest, "dc") == changed
+    await action(manager, "revoke", guest.device)
+    assert await wire.next(guest) == {"type": "revoked"}
+    assert wire.closed
+    guest.assert_closed()
+
+
+@pytest.mark.parametrize("operation", ["change", "send"])
+async def test_dropped_dc_does_not_masquerade_as_revocation(direct_home, wire, monkeypatch, operation):
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    await guest.receive(guest.packet({"op": "messages", "channelId": grant}))
+    assert (await wire.next(guest))["result"]["messages"] == []
+    wire.release.set()
+    await guest.receive(guest.packet(OFFER))
+    assert (await wire.next(guest))["type"] == "rtc_answer"
+    await guest.receive(guest.packet({"op": "rtc_switch"}))
+    assert await wire.next(guest) == {"result": {"ok": True}}
+    await wire.receive(guest.packet({"op": "channels"}))
+    assert (await wire.next(guest, "dc"))["result"]["channels"]
+
+    attempted = asyncio.Event()
+
+    def lost(packet):
+        attempted.set()
+        raise ConnectionError("lost during write")
+
+    monkeypatch.setattr(wire, "send", lost)
+    before = len(manager.socket.sent)
+    request = {"op": "send", "channelId": grant, "clientId": "retry-once", "text": "once"}
+    if operation == "change":
+        channels.post(owner, grant, "once")
+    else:
+        await wire.receive(guest.packet(request))
+    await asyncio.wait_for(attempted.wait(), 2)
+    assert wire.closed and manager.peers[guest.client]["stage"] == "draining"
+    assert "watch" not in manager.peers[guest.client]
+    assert len(manager.socket.sent) == before  # No WSS replay or close(1000).
+    await guest.receive(guest.packet({**request, "clientId": "never"}))
+    assert len(channels.messages(owner, grant)) == 1
+
+    # The previously approved device can reconnect and explicitly retry a
+    # write without duplicating it. An actual revocation still removes access.
+    await manager.socket.feed(manager, {"type": "close", "id": guest.client})
+    back = Browser(manager, guest.key)
+    await back.join(subject="2", owner=False, live=1)
+    assert (await wire.next(back))["type"] == "ready"
+    if operation == "send":
+        await back.receive(back.packet(request))
+        assert (await wire.next(back))["result"]["message"]["text"] == "once"
+        assert len(channels.messages(owner, grant)) == 1
+    await action(manager, "revoke", back.device)
+    assert await wire.next(back) == {"type": "revoked"}
+    back.assert_closed()
+    assert not manager.record["devices"]
+
+
+async def test_direct_reader_only_expires_an_unused_offer(monkeypatch):
+    deadlines = []
+    original = asyncio.wait_for
+
+    async def observe(awaitable, timeout):
+        deadlines.append(timeout)
+        return await original(awaitable, timeout)
+
+    async def packet_received(_):
+        channel._enqueue(None)  # Peer closed after one successful exchange.
+
+    channel = relay.relay_direct.DirectChannel(packet_received)
+    channel._enqueue(json.dumps({"box": "synthetic"}))
+    monkeypatch.setattr(relay.relay_direct.asyncio, "wait_for", observe)
+    await channel._read()
+    assert deadlines == [20] and channel._closed
+
+
+@pytest.mark.parametrize("invalid", ["before_switch", "ws_after_ack", "dc_write_first", "ws_after_commit"])
+async def test_live_ambiguous_transport_never_writes(direct_home, wire, invalid):
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    wire.release.set()
+    await guest.receive(guest.packet(OFFER))
+    assert (await wire.next(guest))["type"] == "rtc_answer"
+    if invalid != "before_switch":
+        await guest.receive(guest.packet({"op": "rtc_switch"}))
+        assert await wire.next(guest) == {"result": {"ok": True}}
+    if invalid == "ws_after_commit":
+        await wire.receive(guest.packet({"op": "channels"}))
+        assert (await wire.next(guest, "dc"))["result"]["channels"]
+    write = guest.packet({"op": "send", "clientId": "blocked", "channelId": grant, "text": "ignored"})
+    if invalid.startswith("ws"):
+        await guest.receive(write)
+    else:
+        await wire.receive(write)
+    guest.assert_closed()
+    assert wire.closed and not channels.messages(owner, grant)
+
+
+@pytest.mark.parametrize("live", [None, True, "1", 1])
+async def test_failed_ice_preserves_legacy_and_live_relay(direct_home, wire, live):
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire, live=live)
+    wire.answer_sdp = None
+    wire.release.set()
+    await guest.receive(guest.packet(OFFER))
+    modern = type(live) is int and live == 1
+    error = {"type": "rtc_answer", "sdp": ""} if modern else {"error": "unavailable"}
+    assert await wire.next(guest) == error
+    await guest.receive(guest.packet({"op": "messages", "channelId": grant}))
+    assert (await wire.next(guest))["result"]["messages"] == []
+    assert ("watch" in manager.peers[guest.client]) == modern
+    channels.post(owner, grant, "relay")
+    if modern:
+        assert await wire.next(guest) == {"type": "channel_changed", "channelId": grant}
+    await guest.receive(guest.packet({"op": "channels"}))
+    assert (await wire.next(guest))["result"]["channels"]
+    await manager.halt()
+
+
+@pytest.mark.parametrize("removal", ["membership", "channel", "archive", "identity"])
+async def test_live_watch_rechecks_access_before_any_notification(direct_home, wire, removal):
+    from src.workflow.members import inbox_events
+    from src.workflow.members.accounts import MemberAccounts
+
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    member = manager.record["devices"][guest.device]["member"]
+    await guest.receive(guest.packet({"op": "messages", "channelId": grant}))
+    assert (await wire.next(guest))["result"]["messages"] == []
+    assert inbox_events.active_subscriber_count(manager.root, member) == 1
+    if removal == "membership":
+        channels.registry.remove_member(owner, member)
+    elif removal == "channel":
+        channels.set_person(owner, grant, member, False)
+    elif removal == "archive":
+        channels.archive(owner, grant, True)
+    else:
+        MemberAccounts(manager.root).unbind_external_identity(member)
+        channels.post(owner, grant, "no notification to former member")
+    assert await wire.next(guest) == {"type": "denied"}
+    guest.assert_closed()
+    assert not inbox_events.active_subscriber_count(manager.root, member)
+
+
+async def test_live_watch_follows_only_current_approved_timeline(direct_home, wire):
+    from src.workflow.members import inbox_events
+
+    manager, channels, owner, first, second = direct_home
+    manager._save({**manager.record, "channels": [first, second]})
+    guest = await live_guest(manager, wire)
+    for channel in (first, second):
+        await guest.receive(guest.packet({"op": "messages", "channelId": channel}))
+        assert (await wire.next(guest))["result"]["messages"] == []
+    assert inbox_events.active_subscriber_count(manager.root) == 1
+    channels.post(owner, first, "previous")
+    channels.post(owner, second, "current")
+    assert await wire.next(guest) == {"type": "channel_changed", "channelId": second}
+    await manager.halt()
+    assert not inbox_events.active_subscriber_count(manager.root)
+
+
+async def test_post_commit_notification_excludes_reads_threads_retries_and_rollbacks(direct_home, monkeypatch):
+    from src.workflow.members import channel_events
+    from src.workflow.members.channel_history import OWNER_KEY
+
+    _, channels, owner, grant, _ = direct_home
+    changes = []
+    monkeypatch.setattr(channel_events, "notify", lambda directory, ids: changes.append(ids))
+    message = channels.post(owner, grant, "first", client_id="same")
+    assert changes == [{grant}]
+    channels.post(owner, grant, "first", client_id="same")
+    channels.post(owner, grant, "thread only", thread=message["id"])
+    channels.read(owner, grant)
+    with pytest.raises(RuntimeError):
+        with channels.history.database(write=True) as conn:
+            channels.history.append_in(conn, grant, OWNER_KEY, "rolled back", None, None, None, False)
+            raise RuntimeError
+    assert changes == [{grant}]
+    assert [row["id"] for row in channels.messages(owner, grant)] == [message["id"]]
