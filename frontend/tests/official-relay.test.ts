@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   OFFICIAL_ACCOUNT, OFFICIAL_REGISTER, isScopedInvitation, needsInviteRoute,
-  canInviteDirect, firstLinkAction, invitationActive, issuedDirectInvitation, issuedInvitation, loginLink, pairingMatches, type RelayAction,
+  canInviteDirect, canRegisterFromInvite, firstLinkAction, invitationActive, issuedDirectInvitation, issuedInvitation,
+  loginLink, pairingMatches, type RelayAction,
   relayClient, relayPoll, type RelayState, selectedChannels,
 } from "../apps/web/src/components/devices/official-relay";
 
@@ -122,6 +123,23 @@ test("first-time linking uses explicitly selected channels or creates a fresh pr
   assert.deepEqual(firstLinkAction(available, [], "Welcome"), { action: "create", name: "Welcome-3", link: true });
   assert.deepEqual(firstLinkAction(available, ["private", "gone"], "Welcome"),
     { action: "start", channelIds: ["private"] });
+});
+
+test("signup is advertised only while both the host and account service support it", () => {
+  const online = { ...state, directReady: true };
+  const supported = { ...online, workspaceSignup: true };
+  assert.equal(canRegisterFromInvite(supported), true);
+  for (const legacy of [online, { ...online, workspaceSignup: false }]) {
+    assert.equal(canRegisterFromInvite(legacy), false);
+    assert.equal(canInviteDirect(legacy), true);
+    assert.equal(issuedDirectInvitation(legacy, branded)?.kind, "member");
+  }
+  for (const unavailable of [
+    { ...state, workspaceSignup: true }, { ...supported, directReady: false },
+    { ...supported, status: "offline" as const }, { ...supported, status: "linking" as const },
+    { ...supported, enabled: false }, { ...supported, error: "unreachable" },
+    { ...supported, channelIds: [] },
+  ]) assert.equal(canRegisterFromInvite(unavailable), false);
 });
 
 test("instant links require the exact branded route and member-link discriminator", () => {

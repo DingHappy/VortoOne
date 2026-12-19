@@ -17,6 +17,7 @@ from src.gateway import relay_direct
 from src.utils.state_dir import state_dir
 
 ORIGIN = "https://account.vortotech.com"
+SIGNUP_PROTOCOL = "vortoone.signup.v1"
 INVITE_TTL = 600
 RELAY_LIMIT = 320 * 1024
 _hosts: dict[str, "RelayHome"] = {}
@@ -98,6 +99,7 @@ class RelayHome:
             invite = None
         return {
             "directReady": relay_direct.available(),
+            "workspaceSignup": getattr(self.socket, "protocol", None) == SIGNUP_PROTOCOL,
             "status": self.status, "enabled": bool((self.record and not self.record.get("disabled")) or self.link_code),
             "error": self.error, "channels": channels, "channelIds": self.record.get("channels", self.linking_channels),
             "pending": [{"id": i, "name": p["name"], "code": p["link"].code, "email": p["email"],
@@ -229,6 +231,7 @@ class RelayHome:
                         url = self.origin.replace("https://", "wss://").replace("http://", "ws://")
                         async with client.ws_connect(url + "/connect/api/home", ssl=self._tls(), heartbeat=20,
                                 headers={"Authorization": "Bearer " + self.record["token"]},
+                                protocols=(SIGNUP_PROTOCOL,),
                                 max_msg_size=RELAY_LIMIT) as ws:
                             ready = await asyncio.wait_for(ws.receive_json(), timeout=10)
                             if ready != {"type": "ready", "route": self.record["route"]}:
@@ -274,9 +277,16 @@ class RelayHome:
         if not self.socket:
             return
         hashes = [d["permitHash"] for d in self.record["devices"].values()]
+        frame = {"type": "permits", "hashes": hashes}
         if self.invite and self.invite["until"] > time.time():
-            hashes.append(_digest(_invite_permit(self.invite["secret"])))
-        await self.socket.send_json({"type": "permits", "hashes": hashes})
+            digest = _digest(_invite_permit(self.invite["secret"]))
+            hashes.append(digest)
+            # Only the host can designate a current single-use member invitation.
+            # Unmarked hashes include device reconnects and manual owner pairings.
+            if (self.invite.get("direct") and self.invite["kind"] == "member"
+                    and getattr(self.socket, "protocol", None) == SIGNUP_PROTOCOL):
+                frame["signup"] = {"hash": digest, "until": self.invite["until"]}
+        await self.socket.send_json(frame)
 
     async def _clear_peers(self):
         peers, self.peers = self.peers, {}

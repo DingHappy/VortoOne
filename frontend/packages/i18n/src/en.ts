@@ -7974,7 +7974,8 @@ export const en = {
     quick: {
       menu: "Invite someone with a one-time link",
       title: "One-time vortoone.com link · valid for 10 minutes",
-      access: "Anyone with this link and a separate verified account can accept and join as a regular member. Share it privately. New VortoOne accounts currently require a separate signup code.",
+      access: "Share this link privately. Anyone with the link and their own verified VortoOne account can sign in and select “Accept invitation” to join as a regular member.",
+      signup: "New users can enter the code sent to their email, set a password and select “Register and join” on the invitation page. No separate signup invite code is needed. Standard registration rules still apply elsewhere.",
       scoped: "This link drops the selected email, roles, channels and agents. Use a self-hosted address in Advanced to keep email or role restrictions.",
       shared: "Text access in {{names}}",
       first: "Link this Mac once. Select the channels whose text history you want to share or create a private welcome channel.",

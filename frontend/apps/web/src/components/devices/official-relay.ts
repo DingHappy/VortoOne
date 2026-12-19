@@ -23,6 +23,8 @@ export type Pairing = Device & { code: string };
 export interface RelayState {
   /** Older installations offer only manually approved device pairing. */
   directReady?: boolean;
+  /** Negotiated with the connected account service. Absent on older hosts. */
+  workspaceSignup?: boolean;
   enabled: boolean;
   status: "off" | "linking" | "connecting" | "online" | "offline" | "error";
   inviteExpiresAt: number;
@@ -93,6 +95,9 @@ export function canInviteDirect(state: RelayState) {
   return state.directReady === true && state.enabled && state.status === "online" && !state.error &&
     state.channelIds.length > 0 && state.channelIds.every((id) => state.channels.some((row) => row.id === id));
 }
+
+/** Only a live, explicitly supported one-time member invite can offer registration. */
+export const canRegisterFromInvite = (state: RelayState) => state.workspaceSignup === true && canInviteDirect(state);
 
 export interface Invitation {
   kind: InviteKind;

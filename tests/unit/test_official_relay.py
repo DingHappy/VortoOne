@@ -630,3 +630,24 @@ async def test_pre_authorized_join_rolls_back_the_member_if_the_device_cannot_be
     retry = Browser(manager)
     await retry.join(await direct_invite(manager), subject="2", owner=False)
     assert retry.reply()["type"] == "ready"
+
+
+async def test_only_current_instant_invite_can_enable_signup(direct_home):
+    manager, _, _, grant, _ = direct_home
+    await direct_invite(manager, ids=[grant])
+    assert not manager.view([])["workspaceSignup"]
+    assert "signup" not in manager.socket.sent[-1]
+    manager.socket.protocol = relay.SIGNUP_PROTOCOL
+    assert manager.view([])["workspaceSignup"]
+    await invite(manager, "self")
+    assert "signup" not in manager.socket.sent[-1]
+    await invite(manager, "member")
+    assert "signup" not in manager.socket.sent[-1]
+    raw = await direct_invite(manager, ids=[grant])
+    permit = hashlib.sha256(b"connect/permit:" + raw).hexdigest()
+    frame = manager.socket.sent[-1]
+    assert frame["signup"] == {"hash": hashlib.sha256(permit.encode()).hexdigest(),
+                               "until": manager.invite["until"]}
+    assert permit not in json.dumps(frame) and encode(raw) not in json.dumps(frame)
+    await action(manager, "cancel_invite")
+    assert "signup" not in manager.socket.sent[-1]

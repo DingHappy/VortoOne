@@ -7915,7 +7915,8 @@ export const ptBR = {
     quick: {
       menu: "Convidar com um link de uso único",
       title: "Link de uso único do vortoone.com · válido por 10 minutos",
-      access: "Quem tiver o link e outra conta verificada pode aceitar e entrar como membro comum. Compartilhe em privado. O cadastro na VortoOne ainda exige um código separado.",
+      access: "Compartilhe o link em privado. Quem já tem uma conta VortoOne verificada pode fazer login e selecionar “Aceitar convite” para entrar como membro comum.",
+      signup: "Na página do convite, novos usuários podem digitar o código recebido por e-mail, criar uma senha e selecionar “Cadastrar e entrar”. Não é preciso outro código de convite. As regras do cadastro comum continuam iguais.",
       scoped: "O link descarta o e-mail, os cargos, os canais e os agentes selecionados. Use o endereço próprio nas opções avançadas para manter restrições de e-mail ou cargo.",
       shared: "Acesso às mensagens de texto em {{names}}",
       first: "Vincule este Mac uma vez. Escolha os canais cujo histórico de texto quer compartilhar ou crie um canal privado de boas-vindas.",

@@ -6,7 +6,9 @@ import { Button, Dialog, DialogBody, Input } from "@vortoone/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localRelay, useRelayAccess } from "@/components/devices/OfficialRelay";
-import { canInviteDirect, firstLinkAction, invitationActive, loginLink, selectedChannels } from "@/components/devices/official-relay";
+import {
+  canInviteDirect, canRegisterFromInvite, firstLinkAction, invitationActive, loginLink, selectedChannels,
+} from "@/components/devices/official-relay";
 import { useOrg } from "@/components/org-context";
 import { useCopied } from "./copied";
 import "../devices/official-relay.css";
@@ -105,6 +107,7 @@ function QuickInvite({ access, scoped, locked }: {
       <section className="official-relay__group">
         <h3>{t("invites.quick.title")}</h3>
         <p>{t("invites.quick.access")}</p>
+        {canRegisterFromInvite(state) && <p>{t("invites.quick.signup")}</p>}
         {scoped && <p className="official-relay__warning" role="note">{t("invites.quick.scoped")}</p>}
         {shared.length > 0 && <p>{t("invites.quick.shared", { names: shared.join(" · ") })}</p>}
       </section>
