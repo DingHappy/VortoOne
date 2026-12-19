@@ -1674,7 +1674,10 @@
     "undo": "撤销"
   },
   "sidebarTabs": {
-    "label": "频道、智能体和成员",
+    "label": "频道、Agents 和团队成员",
+    "channels": "频道",
+    "agents": "Agents",
+    "members": "团队成员",
     "activity": {
       "wait": "有事等你",
       "work": "有智能体在工作",
@@ -1683,6 +1686,59 @@
     "team": "团队视角",
     "invite": "邀请成员加入",
     "joinPending_other": "{{count}} 待审"
+  },
+  "channelCover": {
+    "label": "频道封面",
+    "hint": "默认展示频道成员拼贴头像，也可上传自定义图片。",
+    "upload": "上传自定义图片",
+    "reset": "恢复成员拼贴",
+    "saved": "频道封面已更新",
+    "resetDone": "已恢复成员拼贴头像",
+    "tooLarge": "无法读取所选图片"
+  },
+  "quotaCard": {
+    "title": "多平台额度",
+    "refresh": "刷新额度",
+    "rateLimited": "限流待恢复 · {{name}}",
+    "lowQuota": "额度偏低 · {{name}}",
+    "platforms_other": "{{count}} 平台",
+    "subscriptions": "订阅执行器",
+    "noSubscriptions": "暂未检测到已登录的订阅工具",
+    "turnsToday_other": "今日 {{count}} 轮",
+    "statusLimited": "已触发限流",
+    "statusLow": "接近上限",
+    "apiBudget": "API 月度预算",
+    "apiThisMonth": "本月消耗",
+    "apiEmpty": "本月暂无 API 消耗记录",
+    "localModels": "本地模型 · Ollama",
+    "localEmpty": "未连接本地 Ollama 或自定义端点",
+    "localReady_other": "本地 · {{count}} 模型",
+    "manage": "前往 AI 与额度设置"
+  },
+  "homeWidgets": {
+    "pickerTitle": "添加首页组件",
+    "pickerDesc": "将实时工作区态势卡片或个人备忘录固定到首页看板。",
+    "moveEarlier": "前移",
+    "moveLater": "后移",
+    "remove": "移除组件",
+    "memoPlaceholder": "记录本轮目标、发版清单或个人待办备忘…",
+    "channelsEmpty": "加入频道后将在此展示活跃动态。",
+    "metrics": {
+      "inProgress": "进行中",
+      "overdue": "已逾期",
+      "activeRoutines": "运行中",
+      "failingRoutines": "异常待看",
+      "pausedRoutines": "已暂停",
+      "workingAgents": "执行中",
+      "idleAgents": "待命中"
+    },
+    "kinds": {
+      "tasks": { "title": "任务优先级脉搏", "desc": "实时查看 P0 核心、P1 重要、进行中及逾期任务。" },
+      "routines": { "title": "定时巡检健康度", "desc": "一览启用中、异常、暂停与只读巡检数量。" },
+      "channels": { "title": "活跃频道速览", "desc": "按提及和未读排序，一键直达重点频道。" },
+      "team": { "title": "团队在线态势", "desc": "实时展示工作中与待命的 Agents 及团队成员规模。" },
+      "memo": { "title": "个人备忘录", "desc": "可直接编辑并保存在首页的轻量便签卡片。" }
+    }
   },
   "approvalHistory": {
     "title": "审批记录",
@@ -2529,7 +2585,7 @@
     }
   },
   "coordination": {
-    "nav": "主助理",
+    "nav": "私人助理",
     "subtitle": "统筹进展与待办",
     "heading": "今天想先跟进什么？",
     "intro": "我可以帮你排优先级、跟进进展、理清需要你决定的事。具体工作也可以直接找对应的智能体。",
@@ -7896,14 +7952,16 @@
       "canceled": "已取消"
     },
     "priority": {
-      "low": "低",
-      "normal": "普通",
-      "high": "高"
+      "urgent": "P0 核心",
+      "high": "P1 重要",
+      "normal": "P2 常规",
+      "low": "Idea 想法"
     },
     "priorityLower": {
-      "low": "低",
-      "normal": "普通",
-      "high": "高"
+      "urgent": "P0 核心",
+      "high": "P1 重要",
+      "normal": "P2 常规",
+      "low": "Idea 想法"
     },
     "noAssignee": "无负责人",
     "agentRole": "智能体 · {{role}}",
@@ -8066,6 +8124,14 @@
     }
   },
   "routines": {
+    "safety": {
+      "readOnly": "只读巡检",
+      "readOnlyTip": "无人值守安全边界：仅读取与汇报，不会修改外部系统。",
+      "guarded": "受控执行 · 写操作需审批",
+      "guardedTip": "无人值守安全边界：可执行常规检索，涉及写操作或外部发送时仍需人工审批。",
+      "autonomous_other": "自动执行 · {{count}} 项授权",
+      "autonomousTip": "已预先授权自动执行的操作：{{actions}}"
+    },
     "proposalReview": {
       "title": "待核对的例行工作提议",
       "open": "核对提议",

@@ -80,6 +80,10 @@ export const STORAGE_KEYS = {
   sidebarSections: "agentes.sidebar.sections",
   /** Prefix (`.<user id>.<org id>`): the sidebar's collaboration tab that person last chose there (UI 2.0). */
   sidebarTab: "agentes.sidebar.tab",
+  /** Custom channel cover images (JSON map of `<orgId>:<channelId>` -> compressed data URL, UI 2.0). */
+  channelCovers: "agentes.channel.covers",
+  /** Prefix (`.<user id>.<org id>`): user-pinned custom HomeMural widgets (JSON array, UI 2.0). */
+  homeWidgets: "agentes.home.widgets",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed a channel's members column there. */
   membersColumn: "agentes.members.column",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed the sidebar of a DM with an agent there. */

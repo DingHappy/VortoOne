@@ -4661,7 +4661,7 @@ export type ArtifactEvent = {
 export type Actor = ArtifactAuthor;
 
 export type IssueStatus = "todo" | "in_progress" | "in_review" | "done" | "canceled";
-export type IssuePriority = "low" | "normal" | "high";
+export type IssuePriority = "low" | "normal" | "high" | "urgent";
 
 export interface IssueCriterion {
   id: string;

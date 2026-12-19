@@ -5,13 +5,24 @@
  */
 .sidebar__tabs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   column-gap: var(--space-1);
   row-gap: var(--space-2);
 }
+.sidebar__tabs:has(.sidebar__tabs-acts) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .sidebar__tabs > * > .ac-tabs--seg {
+  display: flex;
+  width: 100%;
   min-width: 0;
+}
+.sidebar__tabs > * > .ac-tabs--seg .ac-seg__item {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 8px;
+  justify-content: center;
 }
 .sidebar__tabs-acts {
   display: flex;

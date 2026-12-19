@@ -466,3 +466,57 @@ def set_chat_look(root: str, who: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         row["chatPrefs"] = chat
         _write(root, data)
     return chat
+
+
+# ── 首页版面（每个人自己的固定卡片顺序与尺寸）──────────────────────────────
+
+HOME_TILES_DEFAULT: List[Dict[str, Any]] = [
+    {"key": "waiting", "position": 0, "w": 2, "h": 1},
+    {"key": "working", "position": 3, "w": 2, "h": 1},
+    {"key": "proposals", "position": 6, "w": 2, "h": 1},
+]
+_HOME_TILE_KEYS = ("waiting", "working", "proposals")
+
+
+def home_tiles(root: str, who: str) -> List[Dict[str, Any]]:
+    saved = _own(root, who).get("homeTiles")
+    if not isinstance(saved, list):
+        return deepcopy(HOME_TILES_DEFAULT)
+    by_key: Dict[str, Dict[str, Any]] = {}
+    for entry in saved:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        if key not in _HOME_TILE_KEYS or key in by_key:
+            continue
+        pos = entry.get("position")
+        w, h = entry.get("w"), entry.get("h")
+        if isinstance(pos, int) and not isinstance(pos, bool) and w in (1, 2) and h in (1, 2):
+            by_key[key] = {"key": key, "position": max(0, pos), "w": w, "h": h}
+    for default in HOME_TILES_DEFAULT:
+        by_key.setdefault(default["key"], dict(default))
+    return sorted(by_key.values(), key=lambda t: t["position"])
+
+
+def set_home_tiles(root: str, who: str, tiles: Any) -> List[Dict[str, Any]]:
+    if not isinstance(tiles, list) or len(tiles) > 10:
+        raise ValueError("首页版面配置无效")
+    by_key: Dict[str, Dict[str, Any]] = {}
+    for entry in tiles:
+        if not isinstance(entry, dict):
+            raise ValueError("首页卡片配置无效")
+        key = entry.get("key")
+        pos = entry.get("position")
+        w, h = entry.get("w"), entry.get("h")
+        if key not in _HOME_TILE_KEYS:
+            raise ValueError(f"不认识的首页卡片：{key}")
+        if not isinstance(pos, int) or isinstance(pos, bool) or pos < 0 or pos > 1000:
+            raise ValueError("卡片位置无效")
+        if w not in (1, 2) or h not in (1, 2):
+            raise ValueError("卡片尺寸无效")
+        by_key[key] = {"key": key, "position": pos, "w": w, "h": h}
+    for default in HOME_TILES_DEFAULT:
+        by_key.setdefault(default["key"], dict(default))
+    ordered = sorted(by_key.values(), key=lambda t: t["position"])
+    _change(root, who, "homeTiles", ordered)
+    return ordered

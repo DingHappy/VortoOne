@@ -26,8 +26,13 @@ import { actorFromKey, actorKey, NO_ACTOR, useActors } from "@/components/actors
 import { useFilterCopy } from "@/components/filters";
 import { useOrg } from "@/components/org-context";
 
-/** Each priority's mark: the chips', and a flag for the normal one (which has no chip). */
-export const PRIORITY_ICON: Record<IssuePriority, IconName> = { high: "arrowUp", normal: "flag", low: "dash" };
+/** Each priority's mark: P0 critical (alert), P1 high (arrowUp), P2 normal (flag), Idea (bulb). */
+export const PRIORITY_ICON: Record<IssuePriority, IconName> = {
+  urgent: "alert",
+  high: "arrowUp",
+  normal: "flag",
+  low: "bulb",
+};
 
 const toggled = <V extends string>(list: V[], value: V) =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value];

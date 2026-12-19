@@ -1,0 +1,203 @@
+/* Custom HomeMural Widgets (UI 2.0): clean 4-column live widgets below/alongside Home's fixed tiles. */
+.hw-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+@media (max-width: 960px) {
+  .hw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .hw-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hw-card {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--e1);
+  min-width: 0;
+}
+.hw-card[data-span="1"] {
+  grid-column: span 1;
+}
+@media (max-width: 600px) {
+  .hw-card,
+  .hw-card[data-span="1"] {
+    grid-column: span 1;
+  }
+}
+
+.hw-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.hw-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.hw-card__title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hw-card__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.hw-card__link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+.hw-card__link:hover {
+  color: var(--ink);
+}
+
+.hw-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.hw-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--plate-soft);
+}
+.hw-stat__val {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.hw-stat[data-tone="danger"] .hw-stat__val {
+  color: var(--danger);
+}
+.hw-stat[data-tone="warn"] .hw-stat__val {
+  color: var(--warn);
+}
+.hw-stat[data-tone="ok"] .hw-stat__val {
+  color: var(--ok);
+}
+.hw-stat__label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.hw-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hw-list__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+}
+.hw-list__link:hover {
+  background: var(--plate-soft);
+}
+.hw-list__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hw-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hw-memo {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+.hw-memo:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+/* Picker dialog */
+.hw-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+@media (max-width: 560px) {
+  .hw-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.hw-picker__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--out), border-color var(--dur-fast) var(--out);
+}
+.hw-picker__item:hover {
+  background: var(--plate-soft);
+  border-color: var(--line-strong);
+}
+.hw-picker__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hw-picker__desc {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}

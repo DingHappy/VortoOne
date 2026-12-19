@@ -1556,6 +1556,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/dashboards/{dashboard_id}/layout",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/deepseek-harness/credential",
     "methods": [
       "POST"
