@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { buildCollageSlots } from "@/lib/channel-avatar";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import "./channel-avatar.css";
@@ -159,22 +160,29 @@ function ChannelAvatarFace({
       </span>
     );
   }
+  const slots = buildCollageSlots(tiles);
+  const isQuad = slots.length === 4;
   const avatarSize = size === "lg" ? "sm" : "xs";
   return (
     <span
-      className={cx("ch-avatar", `ch-avatar--${size}`, className)}
+      className={cx("ch-avatar", `ch-avatar--${size}`, isQuad && "ch-avatar--quad", className)}
       data-count={tiles.length}
+      data-layout={isQuad ? "quad" : "single"}
       aria-hidden="true"
     >
-      {tiles.map((tile) => (
-        <span key={`${tile.kind}:${tile.id}`} className="ch-avatar__tile">
-          {tile.kind === "agent" ? (
-            <AgentAvatar agentId={tile.id} name={tile.name} size={avatarSize} />
-          ) : (
-            <Avatar kind="person" name={tile.name} imageUrl={tile.imageUrl} size={avatarSize} />
-          )}
-        </span>
-      ))}
+      {slots.map((tile, index) =>
+        tile ? (
+          <span key={`${tile.kind}:${tile.id}`} className="ch-avatar__tile">
+            {tile.kind === "agent" ? (
+              <AgentAvatar agentId={tile.id} name={tile.name} size={avatarSize} framed />
+            ) : (
+              <Avatar kind="person" name={tile.name} imageUrl={tile.imageUrl} size={avatarSize} framed />
+            )}
+          </span>
+        ) : (
+          <span key={`empty:${index}`} className="ch-avatar__tile ch-avatar__tile--empty" />
+        ),
+      )}
     </span>
   );
 }
