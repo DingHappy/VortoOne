@@ -6,8 +6,8 @@ import { buildCollageSlots } from "../apps/web/src/lib/channel-avatar";
 test("channel avatar collage uses a 2x2 four-grid for 2, 3, and 4+ members", () => {
   assert.deepEqual(buildCollageSlots([]), []);
   assert.deepEqual(buildCollageSlots(["a"]), ["a"]);
-  // 2 members: diagonal four-grid instead of side-by-side vertical halves.
-  assert.deepEqual(buildCollageSlots(["a", "b"]), ["a", null, null, "b"]);
+  // 2 members: top-left + top-right in a 2x2 four-grid instead of stretched vertical halves.
+  assert.deepEqual(buildCollageSlots(["a", "b"]), ["a", "b", null, null]);
   // 3 members: three square quadrants plus one subtle empty quadrant.
   assert.deepEqual(buildCollageSlots(["a", "b", "c"]), ["a", "b", "c", null]);
   // 4+ members: capped to 4 square quadrants.
