@@ -112,9 +112,9 @@ export const SHORT_NAME = 5;
 export const agoraTime = (locale: string, item: AgoraItem, now = Date.now()) =>
   item.kind === "return" ? null : workTime(locale, item.since, now);
 
-/** The button's glyph: the task manager's icon at rest, the orbit while work runs, the wait mark when something waits. */
+/** Activity and inbox decisions are independent. Only active work animates. */
 export interface AgoraGlyph {
-  mark: "idle" | "working" | "you";
+  mark: "idle" | "working";
   /** The longest-running agent at work: the orbit's tones. */
   agentId: string | null;
   /** Agents at work, for its tip. */
@@ -125,7 +125,7 @@ export interface AgoraGlyph {
 
 /**
  * The button's state from the agents' work for you (`AgentStatus.work`, workspace-wide), the runs this app hears at
- * work (`live`) and what waits on you (the inbox's count): amber wins over the orbit.
+ * work (`live`) and what waits on you (the signed-in viewer's inbox).
  */
 export function agoraGlyph(
   statuses: readonly Pick<AgentStatus, "agentId" | "work">[] | undefined,
@@ -136,12 +136,10 @@ export function agoraGlyph(
     .filter((s) => s.work?.state === "working")
     .sort((a, b) => (a.work?.since ?? "").localeCompare(b.work?.since ?? ""));
   const working = new Set([...atWork.map((s) => s.agentId), ...live]);
-  const yours = (statuses ?? []).filter((s) => s.work?.state === "you").length;
-  const waiting = Math.max(waitingOnYou, yours);
   return {
-    mark: waiting > 0 ? "you" : working.size > 0 ? "working" : "idle",
+    mark: working.size > 0 ? "working" : "idle",
     agentId: atWork[0]?.agentId ?? [...live][0] ?? null,
     working: working.size,
-    waiting,
+    waiting: waitingOnYou,
   };
 }

@@ -36,6 +36,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 
 | 变量 | 默认 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
+| `VORTOONE_STUN_URL` | `stun:stun.cloudflare.com:3478` | HTTPS 邀请连接中用于发现 WebRTC 直连地址。设为空或 `off` 可停用外部 STUN，仍可尝试局域网直连。 | `gateway/relay_direct.py` |
 | `VORTOONE_ACCOUNT_URL` | `https://account.vortotech.com` | 服务端可信账号来源，只接受规范 HTTPS origin 或开发用 HTTP 回环地址。手机身份必须由该来源核验；不按邮箱匹配归属。 | `gateway/account_service.py` |
 | `VORTOONE_MOBILE_PUBLIC_ORIGIN` | — | 手机入口的完整 origin，包含实际公开端口，不含路径、查询或账号密码；精确用于来源检查和账号回调。不设时手机账号登录未就绪，独立网关拒绝启动。 | `gateway/mobile_browser.py`、`web/mobile_server.py`、`web/routers/account_access.py` |
 | `VORTOONE_MOBILE_STATE_ROOT` | — | 独立手机网关必填的绝对状态根目录，必须与进程当前工作目录一致。读取原助手资料、主聊天登记和目标，不启动执行内核。 | `web/mobile_server.py` |

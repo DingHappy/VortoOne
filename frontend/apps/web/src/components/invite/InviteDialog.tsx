@@ -1,9 +1,8 @@
-import type { Agent, BatchInviteResult, Channel, InviteBatch, InviteLinkMade } from "@vortoone/client";
-import { keys, useAllInvitations, useApi, useAuthConfig, useChannels, useInviteLinks, useWorkspaceLimits } from "@vortoone/client";
+import type { BatchInviteResult, Channel, InviteBatch, InviteLinkMade } from "@vortoone/client";
+import { keys, useAllInvitations, useApi, useAuthConfig, useInviteLinks, useWorkspaceLimits } from "@vortoone/client";
 import { errorText, noAnswer } from "@vortoone/client/lib/errors";
 import { formatShortDate } from "@vortoone/client/lib/format";
 import {
-  INVITE_LINK_DEFAULTS,
   INVITE_LINK_MAX_USES,
   INVITE_LINK_TTL,
   INVITE_LINK_TTLS,
@@ -11,13 +10,11 @@ import {
   type InviteRefusal,
   inviteRefusal,
   type LinkChoices,
-  plainLink,
   sameChoices,
 } from "@vortoone/client/lib/invite-start";
-import { INVITE_NOTE_MAX, sendsEmail } from "@vortoone/client/lib/join-requests";
+import { sendsEmail } from "@vortoone/client/lib/join-requests";
 import { membersFull } from "@vortoone/client/lib/limits";
 import { can } from "@vortoone/client/lib/permissions";
-import { playSound } from "@vortoone/client/lib/sounds";
 import { isEmail } from "@vortoone/client/lib/text";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -34,13 +31,10 @@ import {
   type IconName,
   Input,
   Locked,
-  overLimit,
   Segmented,
   Select,
-  Textarea,
 } from "@vortoone/ui";
 import { type UseMutationResult, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import {
   createContext,
   type KeyboardEvent,
@@ -48,6 +42,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -61,15 +56,11 @@ import { useOrg } from "@/components/org-context";
 import { InviteModeQuestion } from "@/components/WorkspaceModeDialog";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
-import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
 import { useCopied } from "./copied";
+import { directGrants, directInviteReceipt } from "./direct-invitation";
 import { type ChipAddress, chipsFrom } from "./EmailChips";
 import {
-  AgentsField,
-  agentsToSend,
-  ChannelsField,
-  channelsToSend,
   FieldLine,
   RoleField,
   rolesToSend,
@@ -81,17 +72,7 @@ import { InviteRouteDialog } from "./InviteRouteDialog";
 import { LocalInviteNotice } from "./LocalInviteNotice";
 import "./invite.css";
 
-/**
- * One screen invites (ADR 0090 §5 as revised by ADR 0184), from Members, Convites, the workspace menu, ⌘K, a channel's
- * "Adicionar pessoa ou agente", a cargo's "Convidar com este cargo" and the right hand's card: E-mail or Link on top,
- * then Para (e-mail only), Cargo, Canais and Agentes, each a field with its label and ⓘ on top. A link carries the same
- * choices, plus how long it works and how many people it takes; it still only asks to join.
- */
-
-/**
- * What the dialog opens with: addresses already in it, a channel already chosen (inviting from a channel), a cargo
- * with its channels and agents (a cargo's "Convidar com este cargo", or "Convidar mais pessoas" after a send).
- */
+/** Invitations can start in the workspace, a channel, or a role. Only roles carry over to direct invites. */
 export interface InviteRequest {
   emails?: string[];
   channelId?: string;
@@ -121,12 +102,11 @@ export const useInviteDialog = () => useContext(InviteContext);
  * (`InviteModeQuestion`): family keeps the workspace personal, work switches it to a team's first.
  */
 export function InviteDialogProvider({ children }: { children: ReactNode }) {
-  const { org } = useOrg();
-  const config = useAuthConfig();
+  const { org, me } = useOrg();
   const invites = can(org, "invite_people");
   const held = usePlanHold() !== null;
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
-  const chooseRoute = needsInviteRoute(!!localRelay(org) && invites, config.data?.hasPublicInviteOrigin);
+  const chooseRoute = needsInviteRoute(!!localRelay(org), invites);
   const [route, setRoute] = useState<"choose" | "relay" | null>(null);
   const [intent, setIntent] = useState<InviteRequest>();
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);
@@ -162,7 +142,15 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
     },
     ask,
   }), [chooseRoute, held, full, ask, show]);
-  useEffect(() => { setRoute(null); setIntent(undefined); }, [org.id]);
+  // A link or recipient from one account must not carry into another workspace or account.
+  useEffect(() => {
+    setRoute(null);
+    setIntent(undefined);
+    setRequest(null);
+    setOpen(false);
+    setAsking(false);
+    after.current = null;
+  }, [org.id, me.user.id]);
   const answered = (go: boolean) => {
     const then = after.current;
     after.current = null;
@@ -177,7 +165,7 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
       )}
       {invites && !held && !full && route === "choose" && (
         <InviteRouteDialog
-          key={org.id}
+          key={`${org.id}/${me.user.id}`}
           scoped={isScopedInvitation(intent)}
           onClose={() => setRoute(null)}
           onRelay={() => setRoute("relay")}
@@ -205,49 +193,35 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   const toast = useToast();
   const api = useApi();
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const dir = useDirectory(org.id);
-  const again = useInviteDialog();
   const held = usePlanHold() !== null;
-  // A server that sends no email invites through the link only.
+  // Keep the existing eligibility check for email-bound invitations. Neither mode sends mail.
   const byLink = !sendsEmail(useAuthConfig().data);
   const [how, setHow] = useState<"mail" | "link">("mail");
   const mode = byLink ? "link" : how;
-  // LinkForm creates a link on mount. A preselected recipient must never silently lose the email restriction.
+  // A preselected recipient must never silently lose the email restriction.
   const confirmLink = byLink && !!request.emails?.length && how !== "link";
   const invitations = useAllInvitations(org.id);
-  const channels = useChannels(org.id).data ?? [];
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
-  const choices = useInviteChoices(
-    {
-      roleIds: request.roleIds ?? [],
-      channelIds: [...new Set([...(request.channelId ? [request.channelId] : []), ...(request.channelIds ?? [])])],
-      agentIds: request.agentIds ?? [],
-    },
-    { exact: request.exact },
-  );
+  const choices = useInviteChoices(directGrants(request.roleIds ?? []), { exact: true });
   const [chips, setChips] = useState<ChipAddress[]>(() => chipsFrom((request.emails ?? []).join(", "), []));
   const [draft, setDraft] = useState("");
-  // Null: no note yet, only its button.
-  const [note, setNote] = useState<string | null>(null);
-  const noteLimit = useTextLimit(INVITE_NOTE_MAX);
-  const noteTooLong = overLimit(note ?? "", noteLimit);
+  const [receipts, setReceipts] = useState<BatchInviteResult[]>([]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const emails = useRef<HTMLInputElement>(null);
-  const noteField = useRef<HTMLTextAreaElement>(null);
   const send = useMutation({
     mutationFn: (input: InviteBatch) => api.orgs.inviteMany(org.id, input),
     meta: { silent: true },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.invitations(org.id) }),
   });
-  // Link's: the workspace's link renewed as it opens, or a link of its own. Here, so it locks the whole dialog.
+  // Create or renew a link only on an explicit click.
   const make = useMutation({
     mutationFn: (c: LinkChoices) => api.invites.createLink(org.id, c),
     meta: { silent: true },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.inviteLinks(org.id) }),
   });
   const pending = send.isPending || make.isPending;
-  const unsaved = useEdited(open, [chips, draft, note]) || pending;
+  const unsaved = useEdited(open, [chips, draft]) || pending;
 
   // Who is in already, and who has an invitation waiting: said on their token and left out of the send.
   const members = new Set(dir.members.map((m) => m.email.toLowerCase()));
@@ -262,34 +236,18 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   const bad = all.some((c) => !c.valid);
   const leftOut = all.some((c) => stateOf(c) === "member" || stateOf(c) === "invited");
 
-  // An agent's page opens over this dialog's place: the dialog closes for it.
-  const goTo = (a: Agent) => {
-    onClose();
-    void navigate({
-      to: "/org/$orgId/agents/$agentId",
-      params: { orgId: org.id, agentId: a.id },
-      search: { tab: "settings", sec: "audience" },
-    });
-  };
-
   const sendNow = async () => {
     if (all !== chips) {
       setChips(all);
       setDraft("");
     }
-    if (ready.length === 0 || full || noteTooLong || send.isPending) return;
+    if (ready.length === 0 || bad || full || send.isPending) return;
     setFailure(null);
-    const sending = {
-      roleIds: rolesToSend(choices),
-      channelIds: channelsToSend(choices, channels),
-      agentIds: agentsToSend(choices),
-    };
     let results: BatchInviteResult[];
     try {
       results = await send.mutateAsync({
         emails: ready.map((c) => c.email),
-        ...sending,
-        ...(note?.trim() ? { note: note.trim() } : {}),
+        ...directGrants(rolesToSend(choices)),
       });
     } catch (e) {
       const said: Failure | null = noAnswer(e) ? { kind: "offline" } : inviteRefusal(e);
@@ -297,31 +255,18 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
       else toast.show(errorText(t, e), "error");
       return;
     }
-    const sent = results.filter((r) => r.status === "invited");
-    // An address the server reads as none stays, marked, to fix or take out; the rest went.
-    const fix = new Set(results.filter((r) => r.status === "invalid_email").map((r) => r.email));
-    const words =
-      sent.length === 1
-        ? t("members.dialog.sent", { email: sent[0]?.email })
-        : t("members.dialog.sentMany", { count: sent.length });
-    if (sent.length > 0) {
-      playSound("approved");
-      toast.show(words, "info", {
-        label: t("members.dialog.again"),
-        run: () => again?.open({ ...sending, exact: true }),
-      });
-    }
-    if (fix.size > 0) {
-      for (const email of fix) toast.show(t("members.batch.invalid_email", { email }), "error");
-      setChips((list) =>
-        list.filter((c) => !c.valid || fix.has(c.email)).map((c) => (fix.has(c.email) ? { ...c, valid: false } : c)),
-      );
+    if (!results.length) {
+      toast.show(t("common.loadFailed"), "error");
       return;
     }
-    onClose();
+    // Keep every result on screen. One email-bound link belongs to exactly one recipient.
+    setReceipts(results);
+    setChips(results.filter((row) => row.status === "invalid_email")
+      .map((row) => ({ email: row.email, valid: false })));
+    send.reset();
   };
 
-  // ⌘↵ (Ctrl+Enter) sends from anywhere in the form.
+  // ⌘↵ (Ctrl+Enter) creates the addressed links.
   const onKeys = (e: KeyboardEvent) => {
     if (mode !== "mail" || e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
     e.preventDefault();
@@ -371,6 +316,31 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
     );
   }
 
+  if (receipts.length > 0) {
+    return (
+      <Dialog
+        open={open}
+        onOpenChange={(next) => !next && onClose()}
+        title={t("invites.direct.results")}
+        closeLabel={t("common.close")}
+        width={600}
+      >
+        <DialogBody className="invite-dialog">
+          <FormStack>
+            {receipts.some((r) => r.status === "invited") && <p role="status">{t("invites.direct.handoff")}</p>}
+            {receipts.map((row, i) => (
+              <InviteReceipt key={i} row={row} />
+            ))}
+          </FormStack>
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={() => setReceipts([])}>{t("members.dialog.again")}</Button>
+          <Button variant="primary" onClick={onClose}>{t("members.dialog.finish")}</Button>
+        </DialogFooter>
+      </Dialog>
+    );
+  }
+
   const toLabel = t("invites.to");
   return (
     <Dialog
@@ -387,6 +357,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
           <FormStack>
             <MembersFull />
             <OnlyYouNote orgId={org.id} viewerId={me.user.id} />
+            <FieldLine>{t("invites.direct.access")}</FieldLine>
             {!byLink && (
               <Segmented
                 block
@@ -394,7 +365,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                 value={mode}
                 onValueChange={setHow}
                 options={[
-                  { value: "mail", label: t("invites.byEmail"), mark: <Icon name="mail" size={16} /> },
+                  { value: "mail", label: t("invites.direct.byAddress"), mark: <Icon name="mail" size={16} /> },
                   { value: "link", label: t("invites.byLink"), mark: <Icon name="link" size={16} /> },
                 ]}
               />
@@ -427,19 +398,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                   )}
                 </Field>
                 <RoleField choices={choices} id="invite-role" />
-                <ChannelsField
-                  choices={choices}
-                  id="invite-channels"
-                  fromChannelId={request.channelId}
-                  refused={failure?.kind === "channel" ? failure : null}
-                />
-                <AgentsField
-                  choices={choices}
-                  id="invite-agents"
-                  live={open}
-                  refused={failure?.kind === "agent" ? failure : null}
-                  onGo={goTo}
-                />
+                <FieldLine>{t("invites.direct.manual")}</FieldLine>
                 {failure?.kind === "role" && (
                   <FieldLine tone="danger">
                     {choices.roleIds.length === 1
@@ -449,34 +408,6 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                       : t("invites.refused.roleMany")}
                   </FieldLine>
                 )}
-                {note === null ? (
-                  <div className="invite-extra">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="plus"
-                      onClick={() => {
-                        setNote("");
-                        requestAnimationFrame(() => noteField.current?.focus());
-                      }}
-                    >
-                      {t("members.dialog.note")}
-                    </Button>
-                  </div>
-                ) : (
-                  <Field label={t("members.dialog.note")} id="invite-note">
-                    <Textarea
-                      ref={noteField}
-                      autoGrow
-                      rows={2}
-                      className="invite-note"
-                      limit={noteLimit}
-                      value={note}
-                      placeholder={t(modeKey(org, "members.dialog.notePlaceholder"), { org: org.name })}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
-                  </Field>
-                )}
                 {failure?.kind === "offline" && <FieldLine tone="danger">{t("invites.offline")}</FieldLine>}
               </>
             ) : confirmLink ? (
@@ -484,7 +415,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                 ? "此工作空间未开通邮件邀请。改用普通链接后，任何拿到链接的人都可以申请加入，不再限于指定邮箱。申请仍需批准。"
                 : "Email invitations are unavailable. Anyone with a general link can request access, including people outside the selected addresses. Approval is still required."}</p>
             ) : (
-              <LinkForm make={make} choices={choices} fromChannelId={request.channelId} live={open} onGo={goTo} />
+              <LinkForm make={make} choices={choices} live={open} />
             )}
           </FormStack>
         </DialogBody>
@@ -494,16 +425,12 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
               <Button onClick={onClose}>{t("common.cancel")}</Button>
               <Button
                 variant="primary"
-                icon={failure?.kind === "offline" ? "refresh" : "send"}
-                disabled={ready.length === 0 || full || noteTooLong}
+                icon={failure?.kind === "offline" ? "refresh" : "link"}
+                disabled={ready.length === 0 || full || bad}
                 loading={send.isPending}
                 onClick={() => void sendNow()}
               >
-                {failure?.kind === "offline"
-                  ? t("common.retry")
-                  : ready.length
-                    ? t("members.dialog.send", { count: ready.length })
-                    : t("members.invite")}
+                {t(failure?.kind === "offline" ? "common.retry" : "members.link.make")}
               </Button>
             </>
           ) : confirmLink ? (
@@ -528,52 +455,57 @@ interface Made {
   link: InviteLinkMade;
 }
 
-/**
- * Link: the address to copy, until when it works, then the same fields as by e-mail, and Validade and Máximo de
- * pessoas. At the defaults the field shows the workspace's link at once, renewed to 30 days as it opens here. Any other
- * choice empties the field until "Criar link" makes a link of its own; a live link changes only from Editar. `make`:
- * the dialog's, which locks it all while it runs.
- */
+function InviteReceipt({ row }: { row: BatchInviteResult }) {
+  const { t } = useTranslation();
+  const [copied, copy] = useCopied();
+  const receipt = directInviteReceipt(row, window.location.origin);
+  const id = useId();
+  if (receipt.status === "local") return <div><strong>{row.email}</strong><LocalInviteNotice /></div>;
+  if (receipt.status === "unavailable")
+    return <FieldLine tone="danger">{t("invites.direct.unavailable", { email: row.email })}</FieldLine>;
+  if (receipt.status !== "ready")
+    return <FieldLine>{t(`members.batch.${receipt.status}`, { email: row.email })}</FieldLine>;
+  const url = receipt.url;
+  return (
+    <Field label={row.email} id={id}>
+      <div className="invite-linkrow">
+        <Input readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
+        <Button
+          icon={copied ? "check" : "copy"}
+          aria-label={t("invites.direct.copy", { email: row.email })}
+          onClick={() => copy(row.email, url)}
+        >
+          {t(copied ? "common.copied" : "members.copyLink")}
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+/** Generating the default link may renew an existing invitation. Opening the dialog is read-only. */
 function LinkForm({
   make,
   choices,
-  fromChannelId,
   live,
-  onGo,
 }: {
   make: UseMutationResult<InviteLinkMade, Error, LinkChoices>;
   choices: ReturnType<typeof useInviteChoices>;
-  fromChannelId?: string;
   live: boolean;
-  onGo: (agent: Agent) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const channels = useChannels(org.id).data ?? [];
   const links = useInviteLinks(org.id, live);
   const [expiresIn, setExpiresIn] = useState<LinkChoices["expiresIn"]>(INVITE_LINK_TTL);
   const [maxUses, setMaxUses] = useState<number | null>(null);
-  const [workspace, setWorkspace] = useState<InviteLinkMade | null>(null);
   const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, copy] = useCopied();
   const now: LinkChoices = {
-    roleIds: rolesToSend(choices),
-    channelIds: channelsToSend(choices, channels),
-    agentIds: agentsToSend(choices),
+    ...directGrants(rolesToSend(choices)),
     expiresIn,
     maxUses,
   };
-  const plain = plainLink(now);
-  const { mutate } = make;
-  // The workspace's own link, renewed to 30 days once as Link opens at the defaults, so "Vale até" says the truth.
-  const asked = useRef(false);
-  useEffect(() => {
-    if (!plain || asked.current) return;
-    asked.current = true;
-    mutate(INVITE_LINK_DEFAULTS, { onSuccess: setWorkspace, onError: (e) => setError(errorText(t, e)) });
-  }, [plain, mutate, t]);
-  const shown = plain ? workspace : made && sameChoices(made.choices, now) ? made.link : null;
+  const shown = made && sameChoices(made.choices, now) ? made.link : null;
   const refreshed = links.data?.find((link) => link.id === shown?.id);
   const destination = inviteLinkDestination(refreshed?.url ?? shown?.url, window.location.origin);
   const local = destination?.local === true;
@@ -621,7 +553,7 @@ function LinkForm({
           <Button
             variant={shown ? "default" : "primary"}
             loading={make.isPending}
-            disabled={shown ? !destination || links.isFetching : plain}
+            disabled={make.isPending || (!!shown && (!destination || links.isFetching))}
             onClick={() => {
               if (shown && destination && !destination.local) copy(shown.id, destination.url);
               else if (!shown) create();
@@ -649,8 +581,6 @@ function LinkForm({
         {local && <LocalInviteNotice id="invite-link-local" />}
       </Field>
       <RoleField choices={choices} id="invite-link-role" />
-      <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />
-      <AgentsField choices={choices} id="invite-link-agents" live={live} onGo={onGo} />
       <LinkLimits
         expiresIn={expiresIn}
         onExpiresIn={(v) => v !== "keep" && setExpiresIn(v)}
@@ -727,7 +657,7 @@ export function useInviteOffer(query: string): string | null {
   return dir.members.some((m) => m.email.toLowerCase() === typed) ? null : typed;
 }
 
-/** The row `useInviteOffer` offers: the dialog opens with that address and that channel chosen. */
+/** The channel identifies the original request for route warnings. Direct invites use only the address. */
 export function InviteOfferRow({ email, channel, onPick }: { email: string; channel: Channel; onPick: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -744,9 +674,7 @@ export function InviteOfferRow({ email, channel, onPick }: { email: string; chan
       <span className="member-row__plus" aria-hidden="true">
         <Icon name="mail" />
       </span>
-      {channel.name === "general"
-        ? t(modeKey(org, "channelMembers.inviteOrg"), { email, org: org.name })
-        : t(modeKey(org, "channelMembers.invite"), { email, org: org.name, channel: channel.name })}
+      {t(modeKey(org, "channelMembers.inviteOrg"), { email, org: org.name })}
     </button>
   );
 }

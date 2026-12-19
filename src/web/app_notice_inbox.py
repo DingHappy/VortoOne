@@ -236,6 +236,13 @@ def _items(root, member_id):
                        reverse=True))
 
 
+def current_sources(root: str, actor):
+    """首页、实时计数和私人助理使用同一份可见提及、工作卡和待审建议。先读，再锁定收件箱。"""
+    from src.web import app_mentions, app_proposals, app_work_inbox
+    return (app_mentions.items(root, actor),
+            app_work_inbox.items(root, actor) + app_proposals.waiting_items(root, actor))
+
+
 def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int | None, *, member_id: str | None = None,
          waiting=(), mentions=(), work=()):
     items = _with_waiting(_items(root, member_id), waiting, mentions, work)

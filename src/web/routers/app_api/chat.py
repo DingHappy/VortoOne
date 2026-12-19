@@ -56,6 +56,7 @@ from ._common import (
     _team_call,
     _team_receipt,
     _team_response,
+    _via_bridge,
     _who,
 )
 
@@ -1034,8 +1035,9 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             return _error(400, "empty_message", "消息不能为空")
         if len(text) > views.CHAT_MESSAGE_MAX_LENGTH:
             return _over_message_limit(len(text), views.CHAT_MESSAGE_MAX_LENGTH)
-        return await _own_assistant_call(lambda: app_member_assistant.post(
-            own[0], own[1].id, text, (body.clientId or "")[:120] or None))
+        with app_members.member_admin_scope(_via_bridge(request)):
+            return await _own_assistant_call(lambda: app_member_assistant.post(
+                own[0], own[1].id, text, (body.clientId or "")[:120] or None))
     team_channel = is_team_channel(channel_id)
     person_dm = is_person_dm(channel_id)
     task_channel = app_issue_chat.is_channel(channel_id)
@@ -1193,7 +1195,7 @@ async def channel_active_runs(org_id: str, channel_id: str, request: Request):
             root, member, codex_session=session_id)}))
     own = _own_assistant(request, org_id, channel_id)
     if own:
-        return {"runs": app_member_assistant.runs(own[0], own[1].id)}
+        return _no_store({"runs": app_member_assistant.runs(own[0], own[1].id)})
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: chat.active_runs(actor, channel_id))
     if is_person_dm(channel_id):
@@ -1220,7 +1222,7 @@ async def channel_active_runs(org_id: str, channel_id: str, request: Request):
     if root is None:
         return _error(404, "not_found", "没有这个对话")
     bridge = _pkg().existing_bridge(root)
-    return {"runs": bridge.active_runs() if bridge else []}
+    return _no_store({"runs": bridge.active_runs(private_dm=True) if bridge else []})
 
 
 @router.get(_ORG + "/active-runs", member=member_auth.empty({'runs': []}))

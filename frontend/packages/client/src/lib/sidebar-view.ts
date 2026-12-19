@@ -3,12 +3,25 @@ import { groupOf } from "./agent-groups";
 import { isCoordinationAssistant } from "./channel-access";
 import { isRightHand } from "./right-hand";
 
-type SidebarAgent = Pick<Agent, "channelJoinable" | "assistantKind" | "builtin" | "canTalk">;
+type SidebarAgent = Pick<Agent, "channelJoinable" | "assistantKind" | "builtin" | "canTalk"> &
+  Partial<Pick<Agent, "ownerUserId">>;
 
 /** The owner coordinates through the workspace assistant. A member only sees their private one. */
-export const isSidebarAssistant = (agent: SidebarAgent, role: Role) =>
+export const isSidebarAssistant = (agent: SidebarAgent, role: Role, viewerId?: string) =>
   agent.canTalk !== false && isCoordinationAssistant(agent) &&
-  (role === "owner" ? agent.assistantKind !== "personal" : agent.assistantKind === "personal");
+  (role === "owner" ? agent.assistantKind !== "personal" :
+    agent.assistantKind === "personal" && (!viewerId || agent.ownerUserId === viewerId));
+
+/** Keep a chosen recipient even when the directory changes order. A missing recipient needs a new choice. */
+export function homeRecipient<A extends SidebarAgent & { id: string }>(
+  agents: readonly A[], role: Role, viewerId: string, picked: string | null,
+): A | undefined {
+  return agents.find((a) => {
+    const assistant = isSidebarAssistant(a, role, viewerId);
+    if (picked === null) return assistant;
+    return a.id === picked && a.canTalk !== false && (assistant || !isCoordinationAssistant(a));
+  });
+}
 
 export const isSidebarSpecialist = (agent: SidebarAgent) => !isCoordinationAssistant(agent) && !isRightHand(agent);
 

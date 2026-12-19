@@ -1,0 +1,18 @@
+.assistant-action {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.assistant-action:hover,
+.assistant-action:focus-visible {
+  background: var(--hover);
+  border-color: currentColor;
+}

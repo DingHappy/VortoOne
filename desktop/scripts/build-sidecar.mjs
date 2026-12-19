@@ -14,6 +14,7 @@ import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIME_DIR_NAME, filesBelow, runtimeExecutableName, sha256Tree, treeSize } from "./runtime-tree.mjs";
+import { verifyDirectCapabilities } from "./direct-capabilities.mjs";
 import { ensureSidecarEnvironment } from "./sidecar-environment.mjs";
 import { installSpeechFfmpeg } from "./speech-ffmpeg.mjs";
 
@@ -84,6 +85,7 @@ const inputs = [
   join(desktopRoot, "runtime_entry.py"),
   join(desktopRoot, "local_resident_config.py"),
   join(desktopRoot, "scripts", "generate_third_party_notices.py"),
+  join(desktopRoot, "scripts", "direct-capabilities.mjs"),
   join(desktopRoot, "scripts", "managed-python.mjs"),
   join(desktopRoot, "scripts", "sidecar-environment.mjs"),
   join(desktopRoot, "scripts", "runtime-tree.mjs"),
@@ -110,6 +112,7 @@ if (existsSync(executablePath) && existsSync(manifestPath) && existsSync(invento
     && cached.noticesSha256 === sha256File(noticesPath)
     && cached.thirdPartyInventorySha256 === sha256File(inventoryPath)
     && cached.runtimeSha256Tree === sha256Tree(runtimeDir)) {
+    verifyDirectCapabilities(executablePath, environmentFingerprint);
     console.log(`Desktop runtime sidecar is current (${binaryName}, ${cached.size} bytes)`);
     process.exit(0);
   }
@@ -197,6 +200,7 @@ const builtExecutable = join(builtDir, executableName);
 if (!existsSync(builtExecutable) || treeSize(builtDir) < 1024 * 1024) {
   throw new Error(`PyInstaller did not produce a valid sidecar at ${builtDir}`);
 }
+verifyDirectCapabilities(builtExecutable, environmentFingerprint);
 installSpeechFfmpeg({
   targetTriple,
   runtimeDir: builtDir,

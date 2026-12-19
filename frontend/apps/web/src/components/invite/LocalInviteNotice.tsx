@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { OpenPrefsButton, useLocalServerHere } from "@/components/ThisMac";
 
 export function LocalInviteNotice({ id, withTitle = true }: { id?: string; withTitle?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const here = useLocalServerHere();
   return (
     <div id={id}>
@@ -19,11 +19,7 @@ export function LocalInviteNotice({ id, withTitle = true }: { id?: string; withT
             <strong>{t("invites.localLink.title")}</strong>{" "}
           </>
         )}
-        {here
-          ? (i18n.language.startsWith("zh")
-            ? "请先在「团队 → 邀请成员」填写对方能访问的直连地址，再回来生成链接。也可以另发官方中继邀请，但不会保留原有的定向限制。"
-            : "Set a reachable direct address in Team → Invite members, then return here. A separate relay invitation will not preserve existing restrictions.")
-          : t("invites.localLink.server")}
+        {t(here ? "invites.quick.local" : "invites.localLink.server")}
       </SettingNote>
     </div>
   );

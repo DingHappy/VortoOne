@@ -2444,6 +2444,8 @@ export interface ChannelRunProgress {
 }
 
 export interface ActiveRun {
+  /** Only the caller's own assistant conversation can opt into a cumulative, public answer prefix. */
+  replyPreview?: { seq: number; text: string };
   runProgress?: ChannelRunProgress;
   projectWork?: ChannelProjectWork;
   runId: string;
@@ -2533,9 +2535,10 @@ export type ChannelEvent =
       messageIds?: string[];
     }
   | ArtifactEvent
-  /** From a server that still streams a reply's words: read only as "it writes" (the reply shows whole, once posted). */
+  /** Untagged legacy deltas are activity signals only; they may include private reasoning. */
   | {
       type: "agent.delta";
+      assistantPreview?: true;
       channelId: string;
       threadId: string;
       runId: string;

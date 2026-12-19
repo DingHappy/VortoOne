@@ -95,7 +95,7 @@ export function DesktopTitleBar() {
         <Kbd>{modKey()}</Kbd>
         <Kbd>K</Kbd>
       </button>
-      <AgoraButton below size="sm" className="titlebar__agora" />
+      <AgoraButton below showWaiting size="sm" className="titlebar__agora" />
     </header>
   );
 }

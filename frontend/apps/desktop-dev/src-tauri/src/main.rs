@@ -86,7 +86,10 @@ impl ConnectionGate {
 }
 #[cfg(target_os = "macos")]
 #[derive(Default)]
-struct LiveFullscreen(std::sync::atomic::AtomicBool);
+struct LiveFullscreen {
+    fullscreen: std::sync::atomic::AtomicBool,
+    layout_pending: std::sync::atomic::AtomicBool,
+}
 /// 主窗口现在打开的服务（scheme://host[:port]）。导航闸据此放行：只在这个服务自己的页面里走，别的交给系统浏览器。
 /// 本机服务另记端口，盯授权请求的线程据此知道后端换没换。
 #[derive(Clone, Default)]
@@ -697,7 +700,25 @@ fn sync_live_fullscreen(window: &tauri::WebviewWindow, force: bool) {
     }
     let Ok(fullscreen) = window.is_fullscreen() else { return; };
     let state = window.app_handle().state::<LiveFullscreen>();
-    let previous = state.0.swap(fullscreen, std::sync::atomic::Ordering::Relaxed);
+    let previous = state.fullscreen.swap(fullscreen, std::sync::atomic::Ordering::Relaxed);
+    // AppKit can restore the system inset during layout (notably when the appearance
+    // changes) without redrawing TaoView. Tao 0.37 reapplies our configured inset
+    // after setTitle: on the main queue. Coalesce bursts and let AppKit finish first.
+    if !fullscreen && !state.layout_pending.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let handle = window.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let state = handle.state::<LiveFullscreen>();
+            state.layout_pending.store(false, std::sync::atomic::Ordering::Relaxed);
+            if let Some(live) = handle.get_webview_window(LIVE) {
+                if matches!(live.is_fullscreen(), Ok(false)) {
+                    if let Ok(title) = live.title() {
+                        let _ = live.set_title(&title);
+                    }
+                }
+            }
+        });
+    }
     if force || previous != fullscreen {
         let flag = if fullscreen { "true" } else { "false" };
         let _ = window.eval(format!(
@@ -1040,7 +1061,10 @@ fn main() {
                 let _ = window.hide();
             }
             #[cfg(target_os = "macos")]
-            tauri::WindowEvent::Resized(_) if window.label() == LIVE => {
+            tauri::WindowEvent::Resized(_)
+            | tauri::WindowEvent::Focused(true)
+            | tauri::WindowEvent::ThemeChanged(_)
+            | tauri::WindowEvent::ScaleFactorChanged { .. } if window.label() == LIVE => {
                 if let Some(live) = window.app_handle().get_webview_window(LIVE) {
                     sync_live_fullscreen(&live, false);
                 }

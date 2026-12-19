@@ -109,7 +109,7 @@ import { artifactRefs } from "@vortoone/client/lib/artifacts";
 import { personalProxyOf } from "@vortoone/client/lib/personal-proxy";
 import { canTalk, unavailableNotice } from "@vortoone/client/lib/audience";
 import {
-  accessInput, accessOf, accessValid, channelAliasAgent, isMainChannelAgent, type ChannelAccess,
+  accessInput, accessOf, accessValid, channelAliasAgent, isCoordinationAssistant, isMainChannelAgent, type ChannelAccess,
 } from "@vortoone/client/lib/channel-access";
 import { channelTitle, validChannelTitle } from "@vortoone/client/lib/channel-name";
 import { channelRefsOf } from "@vortoone/client/lib/channel-refs";
@@ -395,6 +395,7 @@ import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
 import { ToLatest } from "@/components/ToLatest";
+import { AssistantActions } from "@/components/AssistantActions";
 import { LiveTools, SavedTools } from "@/components/ToolCalls";
 import { AgentTasksPanel } from "@/components/tasks/AgentTasksPanel";
 import { AgentTasksContext } from "@/components/tasks/agent-tasks-context";
@@ -870,6 +871,7 @@ function ChannelView({
   const teamChannel = channel.canRead !== undefined;
   const localOnly = channel.localOnly === true;
   const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
+  const assistantDm = !thread && isCoordinationAssistant(dmAgent);
   const nativeMain = !thread && isMainChannelAgent(dmAgent) && org.role === "owner" &&
     canOpenDesktopModelSettings(me.desktopManaged);
   const mainAi = useAiStatus(org.id, nativeMain);
@@ -922,7 +924,7 @@ function ChannelView({
     [channelMessages.data],
   );
   const runVisible = useRef<(r: { threadId: string | null; provisional?: boolean }) => boolean>(() => true);
-  runVisible.current = thread ? (r) => r.threadId === thread.id : (r) => inMainTimeline(r, topLevelIds);
+  runVisible.current = thread ? (r) => r.threadId === thread.id : (r) => inMainTimeline(r, topLevelIds, assistantDm);
   const scopedRuns = (s: StreamsState) => runsInChannel(s, channel.id).filter((r) => runVisible.current(r));
   const live = useLiveStore();
   const join = useJoinChannel(org.id, channel.id);
@@ -952,7 +954,8 @@ function ChannelView({
       .join(" "),
   );
   /** The most recent run at work here (anyone writing chooses "Juntar" or "Parar e mandar" for it). */
-  const busyTarget = stoppableKey
+  // Private assistants queue a second question as a separate turn; they do not steer the first.
+  const busyTarget = !assistantDm && stoppableKey
     ? scopedRuns(live.get().streams)
         .filter((r) => isStoppable(r) && !r.stopping)
         .at(-1)
@@ -2924,6 +2927,7 @@ function ChannelView({
                       )}
                       {olderState !== "loading" && <DatePill scroller={scroller} ref={datePill} />}
                       <RowsProvider
+                        assistantDm={assistantDm}
                         asks={askRegistry}
                         stop={stopTarget?.runId}
                         drawn={rowDrawn}
@@ -4040,6 +4044,8 @@ function RunClock({ run }: { run: LiveRun }) {
   return <time dateTime={at}>{formatTime(i18n.language, at)}</time>;
 }
 
+const AssistantDmContext = createContext(false);
+
 /** The run whose live row offers its stop: the bar's rule, the latest run here the viewer may stop. */
 const RowStopContext = createContext<string | undefined>(undefined);
 /** Told when a run's live row is drawn, so the view measures which blocks are in view again. */
@@ -4050,12 +4056,14 @@ const RowDrawnContext = createContext<(() => void) | undefined>(undefined);
  * which place the right hand's cards in them show (`seat`: its work here is on that one, not on the viewer's own).
  */
 function RowsProvider({
+  assistantDm,
   asks,
   stop,
   drawn,
   seat,
   children,
 }: {
+  assistantDm: boolean;
   asks: AskRegistry;
   stop: string | undefined;
   drawn: () => void;
@@ -4066,7 +4074,9 @@ function RowsProvider({
     <ConversationSeat {...seat}>
       <AskRegistryProvider value={asks}>
         <RowDrawnContext.Provider value={drawn}>
-          <RowStopContext.Provider value={stop}>{children}</RowStopContext.Provider>
+          <RowStopContext.Provider value={stop}>
+            <AssistantDmContext.Provider value={assistantDm}>{children}</AssistantDmContext.Provider>
+          </RowStopContext.Provider>
         </RowDrawnContext.Provider>
       </AskRegistryProvider>
     </ConversationSeat>
@@ -4717,9 +4727,9 @@ export const TimelineMessage = memo(function TimelineMessage({
   // Refused by the workspace's standing: its own words, not the server's English.
   const refusal = liveFailed ? restrictionLine(t, live?.errorCode, live?.errorParams) : null;
   const liveWaiting = live?.status === "waiting_approval";
-  // At work: its words show whole once posted. Meanwhile its face and what it has to show (its browser card, a quiet
-  // run's notice), no name or time; the bar above the composer says what it does, for how long, and stops it.
+  const assistantDm = useContext(AssistantDmContext);
   const waiting = Boolean(live && waitsForWords(live));
+  const preview = assistantDm && waiting ? live?.replyPreview?.text : undefined;
   // A sent message that waits for the connection: not "Não enviada", it goes out on its own.
   const queued = useWaiting(m.local === "failed" ? m.clientId : undefined);
   const local = m.local === "failed" && queued ? "pending" : m.local;
@@ -4965,9 +4975,9 @@ export const TimelineMessage = memo(function TimelineMessage({
       ? keptAll.filter((w) => !(w.kind === "call" && onCards.some((s) => isScreenTool(w.tool, s))))
       : keptAll;
   // What's in a `MessageText`, for the bubbles: the name opens the first, the time ends the last (a row with none keeps
-  // them above its cards). At work, nothing: its words show whole once posted.
+  // them above its cards). A live answer stays in the same slot as its final persisted message.
   const bodyShown = live
-    ? false
+    ? Boolean(preview)
     : !missionCard &&
       // A request says its action itself ("Pedido de aprovação: …" would repeat it).
       !approvalId &&
@@ -5013,7 +5023,7 @@ export const TimelineMessage = memo(function TimelineMessage({
         grouped={grouped && !waiting && !pair}
         own={own}
         run={run}
-        bare={waiting || !bodyShown}
+        bare={!bodyShown}
         quote={quoted ? <QuotedMessage reply={quoted} /> : undefined}
         nameColor={dir.nameColorOf(m.author)}
         waiting={waiting}
@@ -5134,12 +5144,12 @@ export const TimelineMessage = memo(function TimelineMessage({
         aside={
           receipted || seenSlot ? (
             <>
-              {receipted && <MessageReceipts message={m} part="check" />}
+              {receipted && <MessageReceipts message={m} part="check" assistantDm={assistantDm} />}
               {seenSlot && <SeenMark personId={seen ? dmPersonId : undefined} />}
             </>
           ) : undefined
         }
-        foot={receipted ? <MessageReceipts message={m} part="line" /> : undefined}
+        foot={receipted ? <MessageReceipts message={m} part="line" assistantDm={assistantDm} /> : undefined}
         menu={
           barred && menu.touch.length > 0
             ? { label: t("channel.actions", { name }), items: <MenuEntries entries={menu.touch} /> }
@@ -5149,6 +5159,11 @@ export const TimelineMessage = memo(function TimelineMessage({
       >
         {live && waiting ? (
           <Parts resetKey={m}>
+            {preview && (
+              <MessageText key="body">
+                <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{preview}</span>
+              </MessageText>
+            )}
             <LiveRunStatus run={live} />
             {makingImage(live) && <ImageMaking color={colorOf(agent)} />}
             <RunBrowserCard run={live} name={name} />
@@ -5181,7 +5196,9 @@ export const TimelineMessage = memo(function TimelineMessage({
                 />
               </div>
             )}
-            <LiveTools work={live.work ?? []} agentName={name} color={colorOf(agent)} steerNote={steerNote} stopped />
+            {!assistantDm && (
+              <LiveTools work={live.work ?? []} agentName={name} color={colorOf(agent)} steerNote={steerNote} stopped />
+            )}
             {/* Last, after its tools: for the person still in control of its browser (they hand back from it). */}
             <RunBrowserCard run={live} name={name} />
           </Parts>
@@ -5334,7 +5351,10 @@ export const TimelineMessage = memo(function TimelineMessage({
               </ImageSet>
             )}
             {/* Its tools after its words and what it changed: the same place live, kept and saved. */}
-            {keptSteps?.length && seenLive ? (
+            {assistantDm && lastOfRun && m.author.type === "agent" && replyRun && !card && !m.local && bodyShown && (
+              <AssistantActions message={m} />
+            )}
+            {!assistantDm && keptSteps?.length && seenLive ? (
               <LiveTools
                 work={keptSteps}
                 agentName={name}
@@ -5345,7 +5365,7 @@ export const TimelineMessage = memo(function TimelineMessage({
               />
             ) : null}
             {/* A question to another agent (in their DM) carries the asking run: its work shows on that run's reply. */}
-            {m.author.type === "agent" && replyRun && !card && !m.local && !keptAll && !m.meta?.consultation && (
+            {!assistantDm && m.author.type === "agent" && replyRun && !card && !m.local && !keptAll && !m.meta?.consultation && (
               <SavedTools
                 runId={replyRun}
                 meta={m.meta}

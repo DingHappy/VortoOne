@@ -4,7 +4,6 @@ import {
   useCancelFollowUp,
   useNotificationCount,
   useTaskManager,
-  useWaitingOnMe,
 } from "@vortoone/client";
 import { returnWhen, WORK_TICK_MS } from "@vortoone/client/lib/agent-work";
 import {
@@ -51,11 +50,8 @@ import { useStreams } from "@/realtime/context";
 import "./agora.css";
 
 /*
- * Agora (ADR 0128 addendum of 2026-11-14): the whole workspace's work in one place. A 32px button beside "Ir para…" (a
- * 40px tile under ⌘K in the rail, the end of the Mac app's title bar) whose glyph is the state: the task manager's icon
- * at rest, the orbit in the longest-running agent's tones while work runs, the amber wait mark when something waits on
- * you. No count: the bell and "Esperando você" count. Its popover reads the task manager's list only while open (every
- * 3 s): what waits on you, who works, what waits on someone or something else, one line a row, whole in its tip.
+ * The desktop has room for a direct inbox link beside the running-work menu. In the narrow
+ * sidebar it lives inside the menu. Opening the menu still loads the task manager on demand.
  */
 
 const SECTIONS: AgoraSection[] = ["you", "working", "waiting"];
@@ -64,7 +60,9 @@ const SECTIONS: AgoraSection[] = ["you", "working", "waiting"];
  * `below`: its list opens under it (the Mac app's title bar, a phone's drawer), else on its right, clear of the
  * sidebar's agents. `size`: the title bar's buttons'; the sidebar's sizes it as the collapse beside it.
  */
-export function AgoraButton({ below = false, size, className }: { below?: boolean; size?: "sm"; className?: string }) {
+export function AgoraButton({ below = false, size, className, showWaiting = false }: {
+  below?: boolean; size?: "sm"; className?: string; showWaiting?: boolean;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -88,17 +86,24 @@ export function AgoraButton({ below = false, size, className }: { below?: boolea
   };
   // The computer whose line a row opened ("Ver fila"), as the task manager opens it.
   const [queue, setQueue] = useState<string | null>(null);
-  const tip =
-    glyph.mark === "idle"
-      ? t("taskManager.empty.title")
-      : [
-          glyph.working > 0 ? t("agora.working", { count: glyph.working }) : null,
-          glyph.waiting > 0 ? t("agora.waiting", { count: glyph.waiting }) : null,
-        ]
-          .filter(Boolean)
-          .join("\n");
+  const tip = [
+    glyph.working > 0 ? t("agora.working", { count: glyph.working }) : t("taskManager.title"),
+    !showWaiting && glyph.waiting > 0 ? t("agora.waiting", { count: glyph.waiting }) : null,
+  ].filter(Boolean).join("\n");
   return (
     <>
+      {showWaiting && glyph.waiting > 0 && (
+        <Link
+          className="titlebar__waiting"
+          to="/org/$orgId/waiting"
+          params={{ orgId: org.id }}
+          aria-label={t("agora.allWaiting", { count: glyph.waiting })}
+          title={t("agora.allWaiting", { count: glyph.waiting })}
+        >
+          <span>{t("agora.inbox")}</span>
+          <b>{glyph.waiting}</b>
+        </Link>
+      )}
       <Popover
         open={open}
         onOpenChange={toggle}
@@ -115,14 +120,12 @@ export function AgoraButton({ below = false, size, className }: { below?: boolea
             iconOnly
             className={cx("agora-btn", className)}
             data-mark={glyph.mark}
-            aria-label={t("agora.label")}
+            aria-label={t("taskManager.title")}
             // Its state for screen readers off the keys' focus too (the tip says it on hover and focus).
             aria-description={tip.replaceAll("\n", ". ")}
             title={tip}
           >
-            {glyph.mark === "you" ? (
-              <WaitMark />
-            ) : glyph.mark === "working" ? (
+            {glyph.mark === "working" ? (
               <PixelSpinner size={16} color={glyph.agentId ? colorOf(dir.anyAgent(glyph.agentId)) : undefined} />
             ) : (
               <Icon name="stageProgress" size={16} />
@@ -177,18 +180,7 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
       return next;
     });
   const hidden = view.data?.hidden?.total ?? 0;
-  // The sidebar's "Esperando você" count: join requests, proposals… too. Past this list's rows, a line leads there.
-  // Not by count: an admin decides approvals whose inbox item only the agent's responsável gets, so the rows can
-  // outnumber the inbox while a request to join still waits. The line shows while the inbox holds anything that
-  // isn't one of these rows' cards.
-  const waitingOnMe = useNotificationCount(org.id).data?.waiting ?? 0;
-  const cards = new Set(
-    sections.you.flatMap((i) => (i.kind === "task" && i.task.work?.card ? [i.task.work.card] : [])),
-  );
-  const elsewhere = (useWaitingOnMe(org.id).data?.items ?? []).some(
-    (w) => !w.source.messageId || !cards.has(w.source.messageId),
-  );
-  const allWaiting = elsewhere ? waitingOnMe : 0;
+  const allWaiting = useNotificationCount(org.id).data?.waiting ?? 0;
   // Nothing on only when nothing is hidden from the reader either: the button orbits for work they can't list.
   const empty = SECTIONS.every((s) => sections[s].length === 0) && hidden === 0 && allWaiting === 0;
 
@@ -255,6 +247,15 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
   return (
     <>
       <div className="agora__list">
+        {allWaiting > 0 && (
+          <div className="agora-row agora-row--all">
+            <WaitMark still />
+            <Link to="/org/$orgId/waiting" params={{ orgId: org.id }} onClick={onLeave}>
+              {t("agora.allWaiting", { count: allWaiting })}
+            </Link>
+            <Icon name="chevronRight" size={16} />
+          </div>
+        )}
         {view.isLoading ? (
           <LoadingList count={3} />
         ) : view.isError && !view.data ? (
@@ -263,11 +264,9 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
           <p className="agora__none">{t("home.working.none")}</p>
         ) : (
           SECTIONS.map((s) =>
-            sections[s].length > 0 || (s === "you" && allWaiting > 0) ? (
+            sections[s].length > 0 ? (
               <section key={s} className="agora__section" aria-label={t(`agora.sections.${s}`)}>
-                {sections[s].length > 0 && (
-                  <GroupHeading level={3} title={t(`agora.sections.${s}`)} count={sections[s].length} />
-                )}
+                <GroupHeading level={3} title={t(`agora.sections.${s}`)} count={s === "you" ? undefined : sections[s].length} />
                 <ul className="agora__rows">
                   {sections[s].map((item) =>
                     confirming === item.key && item.kind === "task" ? (
@@ -292,20 +291,6 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
                         onOpen={() => open(item)}
                       />
                     ),
-                  )}
-                  {s === "you" && allWaiting > 0 && (
-                    <li className="agora-row agora-row--all">
-                      <WaitMark still />
-                      <Link
-                        to="/org/$orgId/home"
-                        params={{ orgId: org.id }}
-                        search={{ waiting: "all" }}
-                        onClick={onLeave}
-                      >
-                        {t("agora.allWaiting", { count: allWaiting })}
-                      </Link>
-                      <Icon name="chevronRight" size={16} />
-                    </li>
                   )}
                 </ul>
               </section>

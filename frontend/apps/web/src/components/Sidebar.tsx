@@ -319,7 +319,7 @@ export function Sidebar() {
   // …and the unread and latest ones as soon as the workspace opens.
   usePrefetchRecent(orgId);
   // The right hand (ADR 0137): the first row of VORTOONE; outside its audience, none.
-  const assistant = dir.agents.find((a) => isSidebarAssistant(a, org.role));
+  const assistant = dir.agents.find((a) => isSidebarAssistant(a, org.role, me.user.id));
   const rightHand = dir.agents.find((a) => isRightHand(a) && !isCoordinationAssistant(a) && canTalk(a));
   const dmOf = new Map((dms.data ?? []).map((d) => [d.with.id, d]));
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
@@ -2421,7 +2421,7 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
       <MenuOverlayGroup label={t("shell.workspaceMenuOf", { name: org.name })}>
         {can(org, "invite_people") && (
           <MenuOverlayItem icon="plus" shortcut={next()} description={invite?.chooseRoute
-            ? (i18n.language.startsWith("zh") ? "自有地址直连或官方中继" : "Direct connection or official relay")
+            ? t("invites.quick.menu")
             : t("shell.inviteHint")} onSelect={inviteNow}>
             {t("shell.invite")}
           </MenuOverlayItem>

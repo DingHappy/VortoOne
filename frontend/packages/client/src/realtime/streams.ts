@@ -9,9 +9,8 @@ const carded = (error: string | undefined) => error === NO_AI || error === "pers
 
 /**
  * Live agent runs per channel, from `agent.run`, `agent.thinking` / `agent.typing` (`running`: it writes),
- * `agent.tool`, `agent.idle` and `run.finished`. What it writes never shows while it works: its reply shows whole,
- * once, when `message.created` (with `agentRunId`) posts it, so nothing on screen appears and then changes. A server
- * from before that still sends `agent.delta`: it only says the agent writes.
+ * `agent.tool`, `agent.idle` and `run.finished`. Only an explicitly tagged private assistant preview shows
+ * before the committed `message.created`. Untagged legacy deltas only say the agent writes.
  *
  * A row can also start *before* the server says anything: right after you
  * mention an agent, `expectReply` adds a provisional "thinking" row that the
@@ -101,6 +100,7 @@ export const workingSinceOf = (run: Pick<LiveRun, "startedAt" | "workingSince">)
   run.workingSince ?? run.startedAt;
 
 export interface LiveRun {
+  replyPreview?: ActiveRun["replyPreview"];
   runProgress?: ActiveRun["runProgress"];
   projectWork?: ActiveRun["projectWork"];
   /** When a provisional row was added (for the safety timeout). */
@@ -486,6 +486,16 @@ export function applyChannelEvent(state: StreamsState, event: StreamEvent, now =
   return { ...next, runs: { ...next.runs, [runId]: { ...r, lastEventAt: now } } };
 }
 
+/** Identical rules for pushed frames and snapshots racing them over HTTP. */
+function newerPreview(run: LiveRun | undefined, value: ActiveRun["replyPreview"]) {
+  if (!value || !Number.isSafeInteger(value.seq) || typeof value.text !== "string" || value.text.length > 40_000)
+    return undefined;
+  const previous = run?.replyPreview;
+  if (value.seq <= (previous?.seq ?? 0) || !value.text || !value.text.startsWith(previous?.text ?? ""))
+    return undefined;
+  return { seq: value.seq, text: value.text };
+}
+
 function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
   switch (event.type) {
     case "agent.run.steered": {
@@ -730,8 +740,14 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       return Object.keys(runs).length === Object.keys(state.runs).length ? state : { ...state, runs };
     }
     case "agent.delta": {
-      // From a server that still streams: its words wait for the message, the delta only says the agent writes.
       if (state.finished[event.runId]) return state;
+      if (event.assistantPreview === true) {
+        const current = state.runs[event.runId];
+        if (current && (current.status === "failed" || current.channelId !== event.channelId ||
+            current.agentId !== event.agentId || current.threadId !== event.threadId)) return state;
+        const replyPreview = newerPreview(current, event);
+        return replyPreview ? upsert(state, event, { status: "running", replyPreview }) : state;
+      }
       return upsert(state, event, { status: "running" });
     }
     default:
@@ -859,6 +875,7 @@ export function reconcileRuns(
     const served =
       typeof a.workingMs === "number" ? Math.round((askedAt + now) / 2) - Math.max(0, a.workingMs) : undefined;
     const r = s.runs[a.runId];
+    const replyPreview = newerPreview(r, a.replyPreview);
     if (r) {
       const mine = workingSinceOf(r);
       // Heard from the run after the moment the server counts from: this device was listening when that stretch
@@ -876,6 +893,7 @@ export function reconcileRuns(
             ...r,
             projectWork: a.projectWork,
             runProgress,
+            ...(replyPreview ? { replyPreview, status: "running" as const } : {}),
             ...(a.triggerMessageId ? { triggerMessageId: a.triggerMessageId } : {}),
             ...(startedAt ? { startedAt } : {}),
             ...(workingSince !== undefined ? { workingSince } : {}),
@@ -890,7 +908,8 @@ export function reconcileRuns(
     s = upsert(s, a, {
       ...(a.projectWork ? { projectWork: a.projectWork } : {}),
       ...(runProgress ? { runProgress } : {}),
-      status: "thinking",
+      status: replyPreview ? "running" : "thinking",
+      ...(replyPreview ? { replyPreview } : {}),
       startedAt: startedAt ?? now,
       // A server from before `workingMs` only knows the run's first start.
       workingSince: served ?? startedAt ?? now,
@@ -914,7 +933,9 @@ export function dismissRun(state: StreamsState, runId: string): StreamsState {
 export const inMainTimeline = (
   r: { threadId: string | null; provisional?: boolean; triggerMessageId?: string | null },
   topLevelIds: ReadonlySet<string>,
-) => r.threadId === null || Boolean(r.provisional && topLevelIds.has(r.triggerMessageId ?? r.threadId));
+  // A private assistant's synthetic threadId points to the question for receipts. The answer is flat.
+  assistantDm = false,
+) => assistantDm || r.threadId === null || Boolean(r.provisional && topLevelIds.has(r.triggerMessageId ?? r.threadId));
 
 /** Runs to show in a channel, oldest first. */
 export const runsInChannel = (state: StreamsState, channelId: string) =>

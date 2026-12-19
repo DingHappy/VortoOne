@@ -121,6 +121,20 @@ def _read(channels, actor, channel_id, message_id):
     return {"ok": True}
 
 
+def can_notify(root: str, allowed: list[str], channel: str, *, member_id: str = "", subject: str = "") -> bool:
+    """Check only identity and the current channel ACL. Do not load messages or run a full listing."""
+    if not is_team_channel(channel) or channel not in allowed:
+        return False
+    try:
+        if member_id != "" or subject != "":
+            with relay_members.verified_member(root, member_id, subject) as actor:
+                return TeamChannels(root, workspace_owner_id(root)).can_read(actor, channel)
+        channels, owner = _owner(root)
+        return channels.can_read(owner, channel)
+    except Exception:
+        return False
+
+
 def _dispatch(root, allowed, request, member_id, subject):
     if member_id != "" or subject != "":
         with relay_members.verified_member(root, member_id, subject) as actor:

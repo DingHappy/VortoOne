@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 import logging
@@ -145,13 +146,19 @@ PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_rou
 _NO_ADMIN: "ContextVar[bool]" = ContextVar("vortoone_no_member_admin", default=False)
 
 
-def without_member_admin(blocked: bool, action):
-    """在 ``blocked`` 时跑 ``action``，期间成员的管理动作一律不认（ADR-039 P4：经手机桥来的请求）。"""
-    token = _NO_ADMIN.set(blocked)
+@contextmanager
+def member_admin_scope(blocked: bool):
+    """经手机桥来的请求及其派生的异步任务都不认成员管理权限（ADR-039 P4）。"""
+    token = _NO_ADMIN.set(blocked or _NO_ADMIN.get())
     try:
-        return action()
+        yield
     finally:
         _NO_ADMIN.reset(token)
+
+
+def without_member_admin(blocked: bool, action):
+    with member_admin_scope(blocked):
+        return action()
 
 
 def admin_blocked(actor: Principal) -> bool:

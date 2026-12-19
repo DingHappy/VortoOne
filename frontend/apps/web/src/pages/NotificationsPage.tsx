@@ -1533,7 +1533,7 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
   const rest = doneView ? items : items.filter((n) => !n.waiting && n.request?.state !== "answered");
   const days = groupByDay(rest, undefined, doneView ? (n) => n.doneAt ?? n.updatedAt : undefined);
   const unreadTotal = counts?.unread ?? badge.data?.unread ?? 0;
-  const waitingTotal = counts?.waiting ?? badge.data?.waiting ?? 0;
+  const waitingTotal = badge.data?.waiting ?? counts?.waiting ?? 0;
   const nothing = list.isSuccess && (counts?.all ?? 0) === 0 && items.length === 0;
 
   // The tab says how many are unread.

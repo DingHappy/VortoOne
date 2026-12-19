@@ -38,20 +38,19 @@ export function OfficialRelay({ onClose, membersFirst = false }: { onClose?: () 
   );
 }
 
-type Action = RelayAction | { action: "create"; name: string };
+type Action = RelayAction | { action: "create"; name: string; link?: boolean };
+type Relay = NonNullable<ReturnType<typeof relayClient>>;
 
-function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof relayClient>>; zh: boolean }) {
+/** Both invitation modes share the host status and mutation lock. The secret stays local to the open panel. */
+export function useRelayAccess(relay: Relay, onUpdated?: () => void) {
   const { org, me } = useOrg();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
   const [chosen, setChosen] = useState<string[]>([]);
-  const [name, setName] = useState(zh ? "跨端消息" : "Cross-device messages");
-  const [checked, setChecked] = useState<Pairing | null>(null);
-  const [confirmStop, setConfirmStop] = useState(false);
-  const [replacement, setReplacement] = useState<Invitation["kind"] | null>(null);
   const [invite, setInvite] = useState<Invitation | null>(null);
-  const [remove, setRemove] = useState<string | null>(null);
   const queryKey = [...keys.org(org.id), "official-relay", me.user.id];
   const busy = useIsMutating({ mutationKey: queryKey }) > 0;
   const status = useQuery({
@@ -77,22 +76,20 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
         });
         void qc.invalidateQueries({ queryKey: keys.channels(org.id) });
         setChosen([channel.id]);
+        if (input.link) return relay({ action: "start", channelIds: [channel.id] });
         return null;
       }
-      if (input.action === "stop" || input.action === "invite") setInvite(null);
+      if (["stop", "invite", "invite_direct", "cancel_invite"].includes(input.action)) setInvite(null);
       return relay(input, undefined, setInvite);
     },
     onSuccess: (next) => {
       if (!next) return void status.refetch();
       qc.setQueryData(queryKey, next);
       if (next.status === "off") setChosen([]);
-      setChecked(null);
-      setRemove(null);
-      setConfirmStop(false);
-      setReplacement(null);
+      onUpdated?.();
     },
     onError: (_, input) => {
-      toast.show(input.action === "create"
+      toast.show(input.action === "create" && input.link ? t("invites.quick.checkChannel") : input.action === "create"
         ? (zh ? "未能创建频道，请检查名称后重试" : "Could not create the channel. Check its name and try again.")
         : (zh ? "操作未确认，请刷新后核对" : "Action not confirmed. Refresh to check its status."), "error");
       void status.refetch();
@@ -110,6 +107,24 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
     const timer = window.setTimeout(() => setInvite(null), Math.max(0, invite.localDeadline - Date.now()));
     return () => window.clearTimeout(timer);
   }, [invite, currentInvite, busy]);
+
+  return { state, status, busy, update, chosen, setChosen, invite, currentInvite };
+}
+
+function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [name, setName] = useState(zh ? "跨端消息" : "Cross-device messages");
+  const [checked, setChecked] = useState<Pairing | null>(null);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [replacement, setReplacement] = useState<Invitation["kind"] | null>(null);
+  const [remove, setRemove] = useState<string | null>(null);
+  const { state, status, busy, update, chosen, setChosen, invite, currentInvite } = useRelayAccess(relay, () => {
+    setChecked(null);
+    setRemove(null);
+    setConfirmStop(false);
+    setReplacement(null);
+  });
 
   const refresh = (
     <Button size="sm" disabled={busy || status.isFetching} onClick={() => void status.refetch()}>
@@ -242,8 +257,7 @@ function RelayControls({ relay, zh }: { relay: NonNullable<ReturnType<typeof rel
       )}
       {login && (
         <>
-          <p>{zh ? "在浏览器登录你自己的 VortoOne 账号，手动输入下方的电脑绑定码。此码仅供你本人使用，切勿发给受邀人。"
-            : "Sign in to your own VortoOne account in the browser and enter the computer linking code below. This code is for you only. Never send it to an invitee."}</p>
+          <p>{t("invites.quick.confirmBinding")}</p>
           <div className="official-relay__row">
             <code className="official-relay__code" dir="ltr">{state.linkCode}</code>
             <Button size="sm" variant="primary" asChild>

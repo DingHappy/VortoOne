@@ -283,6 +283,13 @@ class Board:
         with self._db() as conn:
             return [self._row(row) for row in conn.execute("SELECT * FROM issues ORDER BY board_rank, number")]
 
+    def read_issues(self) -> List[Dict[str, Any]]:
+        """Read recent work first without creating a board for a status query."""
+        with self._readonly() as conn:
+            if conn is None:
+                return []
+            return [self._row(row) for row in conn.execute("SELECT * FROM issues ORDER BY updated DESC, number DESC")]
+
     def issue(self, issue_id: str) -> Dict[str, Any]:
         with self._db() as conn:
             return self._issue(conn, issue_id)

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from heapq import nlargest
 from pathlib import Path
 
-from src.workflow.members import channel_threads, person_mentions, thread_reads
+from src.workflow.members import channel_events, channel_threads, person_mentions, thread_reads
 from src.workflow.members.registry import Damaged, Missing
 
 OWNER_KEY = "owner"
@@ -374,6 +374,11 @@ def hand_over_authorship(path, member_id: str) -> dict:
     return counts
 
 
+class _WriteConnection(sqlite3.Connection):
+    """Track new timeline rows within this transaction, never publish on rollback."""
+    changed: set[str]
+
+
 class ChannelHistory:
     def __init__(self, directory: Path, owner_id: str):
         self.path = directory / "channel-messages.sqlite3"
@@ -457,15 +462,21 @@ class ChannelHistory:
             os.close(fd)
         try:
             mode = "rw" if write else "ro"
-            with closing(sqlite3.connect(self.path.resolve().as_uri() + f"?mode={mode}", uri=True)) as conn, conn:
+            factory = _WriteConnection if write else sqlite3.Connection
+            path = self.path.resolve()
+            uri = path.as_uri() + f"?mode={mode}"
+            with closing(sqlite3.connect(uri, uri=True, factory=factory)) as conn, conn:
                 conn.row_factory = sqlite3.Row
                 conn.create_function("has_text", 1, lambda text: bool(text.strip()), deterministic=True)
                 if write:
+                    conn.changed = set()
                     conn.execute("PRAGMA foreign_keys = ON")
                     conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA
                                        + person_mentions.SCHEMA + person_mention_proxy.SCHEMA + "COMMIT;")
                     _migrate(conn)
                 yield conn
+            if write and conn.changed:
+                channel_events.notify(path.parent, conn.changed)
         except sqlite3.Error as error:
             raise Damaged("频道消息记录不可用") from error
 
@@ -716,6 +727,8 @@ class ChannelHistory:
              metadata))
         if thread is not None:
             channel_threads.apply(conn, channel, thread, actor, "reopen", now)
+        elif isinstance(conn, _WriteConnection):
+            conn.changed.add(channel)
         return self.message(self.find(conn, channel, message_id), actor), True
 
     @staticmethod
@@ -848,6 +861,8 @@ class ChannelHistory:
         conn.execute("INSERT INTO messages(id, channel, author, body, created, thread_range) VALUES (?, ?, ?, ?, ?, ?)",
                      (identifier, channel, actor, excerpt, self._next_stamp(conn, channel), encoded))
         channel_threads.write(conn, channel, identifier, channel_threads.ThreadState(title=title), "created")
+        if isinstance(conn, _WriteConnection):
+            conn.changed.add(channel)
         return self.find(conn, channel, identifier)
 
     def move_range(self, conn, row):
