@@ -20,7 +20,20 @@ from src.utils.state_dir import state_dir
 from src.workflow.tasks.tasks import TASK_STATE_LOCK
 
 STAGES = ("todo", "in_progress", "in_review", "done", "canceled")
-PRIORITIES = ("low", "normal", "high")
+PRIORITIES = ("low", "normal", "high", "urgent")
+_PRIORITY_ALIASES = {"p0": "urgent", "p1": "high", "p2": "normal", "idea": "low"}
+
+
+def _priority(raw: Any, *, default: str = "normal") -> str:
+    if raw is None or raw == "":
+        return default
+    if not isinstance(raw, str):
+        raise BoardError("优先级只能是 low、normal、high 或 urgent")
+    key = raw.strip().lower()
+    value = _PRIORITY_ALIASES.get(key, key)
+    if value not in PRIORITIES:
+        raise BoardError("优先级只能是 low、normal、high 或 urgent")
+    return value
 MAX_TITLE, MAX_DESCRIPTION, MAX_CRITERIA, MAX_CRITERION = 200, 20000, 30, 500
 MAX_LABELS, MAX_LABEL, MAX_COMMENT = 20, 40, 10000
 _LOCK = threading.RLock()
@@ -401,9 +414,7 @@ class Board:
                       issue_id: str | None = None) -> Dict[str, Any]:
         title = _text(body.get("title"), MAX_TITLE, "标题", required=True)
         description = _text(body.get("description") or "", MAX_DESCRIPTION, "说明")
-        priority = body.get("priority") or "normal"
-        if priority not in PRIORITIES:
-            raise BoardError("优先级只能是 low、normal 或 high")
+        priority = _priority(body.get("priority"))
         assignee = _actor(body["assignee"]) if body.get("assignee") else None
         number = conn.execute(
             "SELECT max(coalesce((SELECT last_number FROM issue_number_counter WHERE id = 1), 0), "
@@ -1148,9 +1159,7 @@ class Board:
             if "description" in patch:
                 changes["description"] = _text(patch["description"] or "", MAX_DESCRIPTION, "说明")
             if "priority" in patch:
-                if patch["priority"] not in PRIORITIES:
-                    raise BoardError("优先级只能是 low、normal 或 high")
-                changes["priority"] = patch["priority"]
+                changes["priority"] = _priority(patch["priority"])
             if "assignee" in patch:
                 assignee = _actor(patch["assignee"]) if patch["assignee"] else None
                 changes["assignee"] = json.dumps(assignee) if assignee else None

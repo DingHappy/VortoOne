@@ -48,6 +48,7 @@ import { OnboardingModelDialog } from "@/components/ai/OnboardingModelDialog";
 import { useConnectAi } from "@/components/ConnectAi";
 import { DesktopAiSetupDialog } from "@/components/DesktopAiSetup";
 import { useFirstRun } from "@/components/FirstRun";
+import { HomeWaitingActions } from "@/components/HomeWaitingActions";
 import { useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
 import { PersonalCodexQuota } from "@/components/new-agent/PersonalCodexDialog";
 import { NoAiBanner } from "@/components/NoAi";
@@ -197,7 +198,7 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
                     widgetNoticeOf(n) ? (
                       <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />
                     ) : (
-                      <InboxRow key={n.id} n={n} dir={dir} now={now} />
+                      <InboxRow key={n.id} n={n} dir={dir} now={now} inlineActions />
                     ),
                   ),
                   ...failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />),
@@ -515,7 +516,17 @@ function RowBody({
 }
 
 /** An inbox item: what waits on me, a mention, or what an agent finished. It opens where the inbox would. */
-function InboxRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: number }) {
+function InboxRow({
+  n,
+  dir,
+  now,
+  inlineActions = false,
+}: {
+  n: AppNotification;
+  dir: Dir;
+  now: number;
+  inlineActions?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const channels = useChannels(org.id);
@@ -542,7 +553,7 @@ function InboxRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: number }
   };
   const actor = n.actors[0];
   return (
-    <li>
+    <li className={inlineActions ? "home-wrow" : undefined}>
       <button type="button" className="home-row ac-mediarow ac-mediarow--row" onClick={open}>
         <RowBody
           face={
@@ -554,6 +565,7 @@ function InboxRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: number }
           action={card ? t(`home.action.${card.action}`) : t("home.action.open")}
         />
       </button>
+      {inlineActions && <HomeWaitingActions n={n} />}
     </li>
   );
 }

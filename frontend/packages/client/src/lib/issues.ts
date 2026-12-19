@@ -6,7 +6,7 @@ import { can } from "./permissions";
 
 export const BOARD: IssueStatus[] = ["todo", "in_progress", "in_review", "done"];
 export const STATUSES: IssueStatus[] = [...BOARD, "canceled"];
-export const PRIORITIES: IssuePriority[] = ["low", "normal", "high"];
+export const PRIORITIES: IssuePriority[] = ["urgent", "high", "normal", "low"];
 
 /** Columns a stage of the board holds at most (mirror of packages/engine/src/issue-columns.ts). */
 export const STAGE_COLUMNS_MAX = 10;

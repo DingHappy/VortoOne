@@ -1,5 +1,5 @@
 import type { CalendarEvent, CalendarRange, SeriesScope } from "@vortoone/client";
-import { useCalendar, useCalendarAction, useRoutines } from "@vortoone/client";
+import { useCalendar, useCalendarAction, useIssueAction, useRoutines } from "@vortoone/client";
 import {
   addDays,
   addMinutes,
@@ -18,6 +18,7 @@ import {
   onDay,
   rangeLabel,
   sameDay,
+  shiftDays,
   startOfDay,
   stepFocus,
   toItems,
@@ -25,6 +26,7 @@ import {
   viewDays,
   viewRange,
 } from "@vortoone/client/lib/calendar";
+import { errorText } from "@vortoone/client/lib/errors";
 import { can } from "@vortoone/client/lib/permissions";
 import { runPixelStatus, runPixels } from "@vortoone/client/lib/routine-view";
 import { browserTimezone } from "@vortoone/client/lib/routines";
@@ -46,7 +48,6 @@ import { zonedInstant } from "@vortoone/ui/recurrence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
-import { ScheduleTabs } from "@/components/ScheduleTabs";
 import { actorKey, useActors } from "@/components/actors";
 import { AgendaView } from "@/components/calendar/AgendaView";
 import { dayLabel, ItemDetails } from "@/components/calendar/EventChip";
@@ -107,6 +108,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const toast = useToast();
   const actors = useActors();
   const action = useCalendarAction(org.id);
+  const issueAction = useIssueAction(org.id);
   const [now, setNow] = useState(() => new Date());
   // The calendar can be read in another zone: items are shown at that zone's wall-clock time.
   const [viewZone, setViewZone] = useState(() => browserTimezone() ?? "UTC");
@@ -274,6 +276,23 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     if (isSeries(e)) setAsk({ action: "edit", run });
     else run();
   };
+  const moveDay = (item: CalItem, targetDay: Date) => {
+    const delta = Math.round((startOfDay(targetDay).getTime() - startOfDay(item.start).getTime()) / 86_400_000);
+    if (delta === 0) return;
+    if (item.kind === "event") {
+      move(item, { start: shiftDays(item.start, delta), end: shiftDays(item.end, delta) });
+      return;
+    }
+    if (item.kind === "deadline" && item.issueId) {
+      issueAction.mutate(
+        { type: "update", id: item.issueId, patch: { dueDate: calendarYmd(targetDay) } },
+        {
+          onSuccess: () => toast.show(t("calendar.moved")),
+          onError: (err) => toast.show(errorText(t, err), "error"),
+        },
+      );
+    }
+  };
   const remove = (item: CalItem) => {
     const e = events.get(item.key);
     if (!e) return;
@@ -343,7 +362,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     <div className="cal-page" data-panel={panel || undefined}>
       <PageHeader
         className="cal-page__header"
-        title={t("shell.schedule")}
+        title={t("calendar.title")}
         meta={rangeLabel(i18n.language, view, days, focus)}
         metaLive
         actions={
@@ -366,7 +385,6 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
           </>
         }
       >
-        <ScheduleTabs value="calendar" />
         <div className="cal-page__tools">
           {/* biome-ignore lint/a11y/useSemanticElements: prev / today / next as one compact group */}
           <div className="cal-nav" role="group" aria-label={t("calendar.nav")}>
@@ -457,6 +475,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
               onOpenKey={onOpenKey}
               details={details}
               onFocusDay={setFocus}
+              onMoveDay={posts ? moveDay : undefined}
             />
           )}
           {view === "agenda" && agendaWaits && <LoadingList count={4} avatar={false} />}

@@ -7,6 +7,11 @@ import { useTranslation } from "react-i18next";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
 import { useOrg } from "@/components/org-context";
 import { useOpenParam } from "@/lib/open-param";
+import {
+  HomeCustomWidgetGrid,
+  HomeCustomWidgetPicker,
+  useHomeCustomWidgets,
+} from "./HomeCustomWidgets";
 import { BoardActionsPill } from "./parts";
 import { BoardTile, type TileOrganize, WidgetBoard } from "./WidgetBoard";
 import { WidgetPanel } from "./WidgetPanel";
@@ -52,8 +57,9 @@ export function HomeMural({
   proposals?: MuralTile | null;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const home = useHomeBoard(orgId);
+  const custom = useHomeCustomWidgets(me.user.id, orgId);
   const [arranging, setArranging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [widgetId, setWidgetId] = useOpenParam("widget");
@@ -64,7 +70,7 @@ export function HomeMural({
   const ownEditable = own.canEdit;
   const editable = chosen ? chosen.canEdit || ownEditable : ownEditable;
   const title = home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home");
-  const count = home.chosenId ? (chosen?.widgets.length ?? 0) : own.widgets.length;
+  const count = (home.chosenId ? (chosen?.widgets.length ?? 0) : own.widgets.length) + custom.widgets.length;
   const tile = (it: MuralTile) => (organize: TileOrganize | null) => (
     <BoardTile
       title={it.title}
@@ -93,12 +99,12 @@ export function HomeMural({
                 {t("dashboards.seeAll")}
               </Link>
             )}
-            {DASHBOARDS_SHOWN && editable && (
+            {(editable || !DASHBOARDS_SHOWN) && (
               <BoardActionsPill
                 label={title}
                 arranging={arranging}
                 onArrange={() => setArranging((v) => !v)}
-                onAdd={!chosen || chosen.canEdit ? () => setAdding(true) : undefined}
+                onAdd={!chosen || chosen.canEdit || !DASHBOARDS_SHOWN ? () => setAdding(true) : undefined}
               />
             )}
           </span>
@@ -123,13 +129,26 @@ export function HomeMural({
           onOpen={(id) => setWidgetId(id)}
         />
       )}
-      <WidgetPanel orgId={orgId} widgetId={widgetId} onClose={() => setWidgetId(null)} />
-      <NewWidgetDialog
+      <HomeCustomWidgetGrid
         orgId={orgId}
-        open={adding}
-        onClose={() => setAdding(false)}
-        dashboardId={chosen ? chosen.id : null}
+        widgets={custom.widgets}
+        arranging={arranging}
+        onMove={custom.move}
+        onToggleSpan={custom.toggleSpan}
+        onRemove={custom.remove}
+        onUpdateNote={custom.updateNote}
       />
+      <WidgetPanel orgId={orgId} widgetId={widgetId} onClose={() => setWidgetId(null)} />
+      {DASHBOARDS_SHOWN ? (
+        <NewWidgetDialog
+          orgId={orgId}
+          open={adding}
+          onClose={() => setAdding(false)}
+          dashboardId={chosen ? chosen.id : null}
+        />
+      ) : (
+        <HomeCustomWidgetPicker open={adding} onClose={() => setAdding(false)} onPick={custom.add} />
+      )}
     </section>
   );
 }

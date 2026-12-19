@@ -1,6 +1,7 @@
 import type { Channel } from "@vortoone/client";
 import { CountBadge, Icon } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
+import { ChannelAvatar } from "@/components/ChannelAvatar";
 import { ChannelPinsButton } from "@/components/ChannelPins";
 import { useChannelWork } from "@/components/ChannelProjectProgress";
 import { QueueButton } from "@/components/ComputerQueue";
@@ -54,7 +55,7 @@ export function ChannelHeader({
       <div className="ac-actline channel__line">
         <div className="channel__head-text" {...entityMenu(() => channelEntries(channel))}>
           <h1 className="channel__title">
-            <Icon name="channel" className="channel__title-hash" />
+            <ChannelAvatar channel={channel} size="md" editable />
             <span>{channel.name}</span>
           </h1>
           {channel.topic && (

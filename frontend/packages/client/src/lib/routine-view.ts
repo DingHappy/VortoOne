@@ -217,7 +217,7 @@ export function routineStateTime(
   now = new Date(),
 ) {
   if (r.state === "usage_paused") return r.usagePause?.resetsAt ? clockAt(locale, r.usagePause.resetsAt, now) : "";
-  return r.waitingFor ? whenAt(t, locale, r.waitingFor.since, now) : "";
+  return r.waitingFor?.since ? whenAt(t, locale, r.waitingFor.since, now) : "";
 }
 
 /**

@@ -175,7 +175,7 @@ def test_columns_and_projects(home):
 
 
 @pytest.mark.parametrize("body", [
-    {"title": ""}, {"title": "x" * 201}, {"title": "a", "priority": "urgent"}, {"title": "a", "dueDate": "明天"},
+    {"title": ""}, {"title": "x" * 201}, {"title": "a", "priority": "invalid"}, {"title": "a", "dueDate": "明天"},
     {"title": "a", "assignee": {"type": "agent", "id": "nobody"}}, {"title": "a", "githubUrl": "https://evil.example"},
     {"title": "a", "criteria": ["x"] * 31}, {"title": "a", "projectId": "proj-none"}, {"title": "a", "secret": 1},
     {"title": "a", "attachmentIds": ["f1"]},
@@ -184,6 +184,39 @@ def test_bad_cards_are_refused(home, body):
     answer = home["owner"].post(f"{home['base']}/issues", json=body)
     assert answer.status_code in (400, 404), answer.text
     assert home["owner"].get(f"{home['base']}/issues").json() == {"issues": []}
+
+
+def test_four_tier_priorities_and_aliases(home):
+    owner, base = home["owner"], home["base"]
+    p0 = _new(owner, base, title="核心阻断", priority="urgent")
+    assert p0["priority"] == "urgent"
+    p0_alias = _new(owner, base, title="别名 P0", priority="p0")
+    assert p0_alias["priority"] == "urgent"
+    idea = _new(owner, base, title="远期想法", priority="idea")
+    assert idea["priority"] == "low"
+    updated = owner.patch(f"{base}/issues/{idea['id']}", json={"priority": "p1"}).json()
+    assert updated["priority"] == "high"
+
+
+def test_home_dashboard_layout_roundtrip(home):
+    owner, base = home["owner"], home["base"]
+    initial = owner.get(f"{base}/dashboards/home")
+    assert initial.status_code == 200
+    board = initial.json()
+    assert board["canEdit"] is True
+    assert [t["key"] for t in board["tiles"]] == ["waiting", "working", "proposals"]
+
+    reordered = [
+        {"key": "working", "position": 0, "w": 2, "h": 1},
+        {"key": "waiting", "position": 1, "w": 2, "h": 1},
+        {"key": "proposals", "position": 2, "w": 2, "h": 1},
+    ]
+    saved = owner.put(f"{base}/dashboards/{board['id']}/layout", json={"widgets": [], "tiles": reordered})
+    assert saved.status_code == 200
+    assert [t["key"] for t in saved.json()["tiles"]] == ["working", "waiting", "proposals"]
+
+    fetched = owner.get(f"{base}/dashboards/home").json()
+    assert [t["key"] for t in fetched["tiles"]] == ["working", "waiting", "proposals"]
 
 
 def test_members_see_only_their_audience_and_need_edit_rights(home):

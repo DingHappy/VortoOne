@@ -8,7 +8,6 @@ import {
   DialogBody,
   DialogFooter,
   Locked,
-  LogoMark,
 } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -403,8 +402,21 @@ export function MyFace(props: Omit<AvatarProps, "name" | "imageUrl">) {
   return <Avatar {...props} name={me.user.name} imageUrl={photo} />;
 }
 
-/** The workspace's mark: its logo when there is one, else the agent mark. */
+/** The workspace's mark: its custom logo when uploaded, else the official VortoOne app icon (design/app-icon.svg). */
 export function OrgMark({ logo, size = 28, className }: { logo?: string | null; size?: number; className?: string }) {
   if (logo) return <img className={cx("org-mark", className)} src={logo} alt="" width={size} height={size} />;
-  return <LogoMark className={className} size={size} />;
+  return (
+    <svg
+      className={cx("org-mark org-mark--app", className)}
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+    >
+      <rect width="32" height="32" rx="7" fill="#FAF5F1" />
+      <path fill="#D9ACA3" d="M7 15h10v10h-10z" />
+      <path fill="#FD765C" d="M10 6h16v16h-16z" />
+      <path fill="#29232A" d="M16 12h2v3h-2zM20 12h2v3h-2z" />
+    </svg>
+  );
 }

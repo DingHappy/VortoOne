@@ -2,10 +2,10 @@ import type { SidebarItem, SidebarItems, SidebarPlace, SidebarSection } from "..
 import { DASHBOARDS_SHOWN } from "../dashboards/shown";
 
 /**
- * Tools that live inside another tool's row (UI 2.0): Routines is the other tab of Schedule, Calendar's row (decision 2),
- * and Drive sits in the Knowledge base's tree, Wiki's row (decision 7). The server still knows them.
+ * Tools that live inside another tool's row (UI 2.0): Drive sits in the Knowledge base's tree, Wiki's row (decision 7).
+ * Calendar and Routines each keep their own top-level workspace entry. The server still knows every id.
  */
-export const SIDEBAR_INSIDE: Readonly<Partial<Record<SidebarItem, SidebarItem>>> = { routines: "calendar", drive: "wiki" };
+export const SIDEBAR_INSIDE: Readonly<Partial<Record<SidebarItem, SidebarItem>>> = { drive: "wiki" };
 
 /** Tools without a row of their own: those inside another's, and Dashboards while they have no way in. */
 const shown = (items: readonly SidebarItem[]) =>

@@ -943,9 +943,9 @@ function CardFacts({ issue: i, fields }: { issue: Issue; fields: IssuesView["fie
   if (fields.priority && i.priority !== "normal")
     facts.push({
       key: "priority",
-      icon: i.priority === "high" ? "arrowUp" : "arrowDown",
+      icon: i.priority === "urgent" ? "alert" : i.priority === "high" ? "arrowUp" : "bulb",
       text: t(`issues.priority.${i.priority}`),
-      tone: i.priority === "high" ? "warn-icon" : undefined,
+      tone: i.priority === "urgent" ? "warn" : i.priority === "high" ? "warn-icon" : undefined,
     });
   if (fields.due && i.dueDate && isOpen(i)) {
     const tone = dueTone(i.dueDate);

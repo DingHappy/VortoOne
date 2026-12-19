@@ -51,7 +51,7 @@ export function SidebarTabs({
   onValueChange: (tab: SidebarTab) => void;
   labels: Record<SidebarTab, string>;
   activity: Partial<Record<SidebarTab, Activity>>;
-  actions: ReactNode;
+  actions?: ReactNode;
   panels: Record<SidebarTab, ReactNode>;
 }) {
   const { t } = useTranslation();
@@ -75,7 +75,7 @@ export function SidebarTabs({
           };
         })}
       >
-        <div className="sidebar__tabs-acts">{actions}</div>
+        {actions ? <div className="sidebar__tabs-acts">{actions}</div> : null}
         {SIDEBAR_TABS.map((tab) => (
           <TabPanel key={tab} value={tab}>
             {panels[tab]}

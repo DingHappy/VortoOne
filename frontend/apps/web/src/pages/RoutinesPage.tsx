@@ -128,7 +128,6 @@ import { useTranslation } from "react-i18next";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
-import { ScheduleTabs } from "@/components/ScheduleTabs";
 import { useActors } from "@/components/actors";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { DetailsLink } from "@/components/details-link";
@@ -138,6 +137,7 @@ import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { SwitchComputerDialog } from "@/components/MachineOutages";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { RoutineSafetyChip } from "@/components/RoutineSafetyChip";
 import { RoutineReachWarnings } from "@/components/RoutineReachWarnings";
 import { RoutineTemplateSelect } from "@/components/RoutineTemplates";
 import { useComputerEdition, useNamesComputers } from "@/components/WorkspaceComputer";
@@ -371,8 +371,7 @@ function WorkspaceRoutinesPage({ onMine }: { onMine?: () => void } = {}) {
     <div className="page routines">
       <div className="routines__main">
         <PageHeader
-          // Schedule's title (UI 2.0); the team's routines, opened from a button, keep their own.
-          title={t(onMine ? "routines.team.title" : "shell.schedule")}
+          title={t(onMine ? "routines.team.title" : "routines.title")}
           meta={t(onMine ? "routines.team.subtitle" : "routines.subtitle")}
           actions={
             onMine ? (
@@ -388,7 +387,6 @@ function WorkspaceRoutinesPage({ onMine }: { onMine?: () => void } = {}) {
             )
           }
         />
-        <ScheduleTabs value="routines" />
         {org.role === "owner" && org.routineProposalReview && (
           <RoutineProposalReviews key={`${org.id}/${me.user.id}`} />
         )}
@@ -892,6 +890,7 @@ function RoutineRow({
               {t("routines.reminder")}
             </Chip>
           )}
+          <RoutineSafetyChip routine={r} className="routine-row__chip" />
           {showState && <RoutineStateChip routine={r} className="routine-row__chip" />}
           {fix && fix !== "resume" && <FixButton routine={r} fix={fix} />}
         </span>

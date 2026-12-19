@@ -16,7 +16,7 @@ export const ISSUES_GROUPS: readonly IssuesView["group"][] = ["stage", "assignee
 export const ISSUES_SORTS: readonly IssuesView["sort"][] = ["manual", "priority", "due"];
 
 /** Priorities from the most to the least urgent: the priority groups and the priority order. */
-export const PRIORITY_ORDER: readonly IssuePriority[] = ["high", "normal", "low"];
+export const PRIORITY_ORDER: readonly IssuePriority[] = ["urgent", "high", "normal", "low"];
 
 /**
  * What someone who never changed Tarefas sees: the board by stage, every field, no filter (mirrors
@@ -56,7 +56,7 @@ export function isDefaultIssuesView(view: IssuesView) {
   );
 }
 
-const PRIORITY_RANK: Record<IssuePriority, number> = { high: 0, normal: 1, low: 2 };
+const PRIORITY_RANK: Record<IssuePriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 /** Without a due date: after every dated one. */
 const NO_DUE = "9999-12-31";
 

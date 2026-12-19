@@ -7,28 +7,23 @@ import {
   sidebarPlace,
 } from "../packages/client/src/lib/sidebar-items";
 
-// UI 2.0 decision 2: Calendar and Routines are one way in, Schedule (Calendar's row), with a tab each.
+// UI 2.0: Calendar and Routines each have their own top-level sidebar entry.
 
-test("routines has no row of its own: it is the other tab of Schedule", () => {
+test("calendar and routines each have their own row", () => {
   for (const order of [SIDEBAR_ITEMS, PERSONAL_SIDEBAR_ITEMS]) {
     assert.ok(order.includes("calendar"));
-    assert.ok(!order.includes("routines"));
+    assert.ok(order.includes("routines"));
   }
-  // An order saved before the change, with Routines in it, comes back without it and loses nothing else.
   const saved = knownToolOrder(["routines", "calendar", "issues"]);
-  assert.ok(!saved.includes("routines"));
-  assert.deepEqual(saved.slice(0, 2), ["calendar", "issues"]);
+  assert.deepEqual(saved.slice(0, 3), ["routines", "calendar", "issues"]);
 });
 
-test("Schedule takes the place the person gave Routines, until they place Schedule itself", () => {
-  // Nothing chosen: the mode's default.
+test("calendar and routines keep their own sidebar placement independently", () => {
   assert.equal(sidebarPlace({}, "calendar"), "more");
-  // Routines kept in sight before: Schedule stays in sight.
-  assert.equal(sidebarPlace({ routines: "always" }, "calendar"), "always");
-  // A place given to Schedule (Calendar's row) wins.
-  assert.equal(sidebarPlace({ routines: "always", calendar: "more" }, "calendar"), "more");
-  // Other tools don't inherit anything.
-  assert.equal(sidebarPlace({ routines: "always" }, "drive"), sidebarPlace({}, "drive"));
+  assert.equal(sidebarPlace({}, "routines"), "more");
+  assert.equal(sidebarPlace({ routines: "always" }, "calendar"), "more");
+  assert.equal(sidebarPlace({ routines: "always" }, "routines"), "always");
+  assert.equal(sidebarPlace({ calendar: "always" }, "calendar"), "always");
 });
 
 // UI 2.0 decision 7: Wiki and Drive are one way in, the Knowledge base (Wiki's row), with Drive in its tree.

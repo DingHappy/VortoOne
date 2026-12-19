@@ -766,6 +766,16 @@ html:not([data-pointer]) .cal-band:focus-visible {
 .cal-month__cell[data-other] {
   background: color-mix(in srgb, var(--sunken) 50%, transparent);
 }
+.cal-month__cell[data-drop] {
+  background: var(--agent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--agent);
+}
+.cal-chip[data-draggable] {
+  cursor: grab;
+}
+.cal-chip[data-draggable]:active {
+  cursor: grabbing;
+}
 .cal-month__cell[data-other] .cal-month__num {
   color: var(--faint);
 }

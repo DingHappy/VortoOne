@@ -141,6 +141,7 @@ import { AgoraButton } from "./Agora";
 import { ArchivedChannelsDialog } from "./ArchivedChannelsDialog";
 import { ChangeAvatarDialog } from "./AvatarBuilder";
 import { FeedbackMark } from "./arrival/FeedbackDialog";
+import { ChannelAvatar } from "./ChannelAvatar";
 import { HarnessQuotaIndicator } from "./HarnessHubCard";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
@@ -589,8 +590,7 @@ export function Sidebar() {
       )}
     </Menu>
   );
-  // A tab's own buttons, what its header had (UI 2.0): the channels' + and the people's New message here; the agents'
-  // New agent is their last row.
+  // Used by the non-tabbed (rail / personal) people header.
   const newMessage = (
     <Button
       variant="ghost"
@@ -603,16 +603,6 @@ export function Sidebar() {
       onClick={openPalette}
     />
   );
-  const tabActions: Record<SidebarTab, ReactNode> = {
-    channels: (
-      <SectionAdd
-        label={t(modeKey(org, "shell.sidebarMenu.addToChannels"))}
-        entries={[...newChannelItem, ...newCategoryItem, ...archivedItem]}
-      />
-    ),
-    agents: agentOptions,
-    people: newMessage,
-  };
   // A tab not chosen lights while something there is new: a mention of me in a channel (it waits on me), an agent at
   // work, a request to join; else an unread message.
   const channelMentions = listedChannels.reduce((n, c) => n + (c.mentionCount ?? 0), 0);
@@ -885,14 +875,7 @@ export function Sidebar() {
         )}
       </div>
 
-      {assistant && (
-        <div className={cx("sidebar__group sidebar__coordination", personal && "sidebar__agents-plain")}>
-          <span className="sidebar__label">{t("coordination.nav")}</span>
-          {agentRow(assistant)}
-        </div>
-      )}
-
-      {/* Space, not lines, between the tools, the channels, the agents and the people. A right click on the space
+      {/* Space, not lines, between the tools, the pinned assistant and the collaboration tabs. A right click on the space
           between the rows (not on a row or a header, which have their own) opens the sidebar's menu; a link with no
           menu of its own (a tool) keeps the browser's. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the right click and Shift+F10 of the sidebar's own menu */}
@@ -903,17 +886,22 @@ export function Sidebar() {
         onContextMenu={(e) => spaceEvent(e) && sidebarMenu.onContextMenu(e)}
       >
         {blocks.workspaces}
+        {assistant && (
+          <div className={cx("sidebar__group sidebar__coordination", personal && "sidebar__agents-plain")}>
+            <span className="sidebar__label">{t("coordination.nav")}</span>
+            {agentRow(assistant)}
+          </div>
+        )}
         {tabbed ? (
           <SidebarTabs
             value={tab}
             onValueChange={setTab}
             labels={{
-              channels: t(modeKey(org, "shell.channels")),
-              agents: t("shell.agents"),
-              people: t("shell.members"),
+              channels: personal ? t("shell.channelsPersonal") : t("sidebarTabs.channels"),
+              agents: t("sidebarTabs.agents"),
+              people: t("sidebarTabs.members"),
             }}
             activity={activity}
-            actions={tabActions[tab]}
             panels={{ channels: blocks.channels, agents: blocks.agents, people: blocks.people }}
           />
         ) : (
@@ -1433,10 +1421,12 @@ function SidebarChannels({
         onClick={() => markOpen(c.id)}
         {...channelMenu(c)}
       >
-        <Icon name="channel" className="sidebar__channel-icon" />
-        <span className="sidebar__channel-abbr" aria-hidden="true">
-          {channelInitials(c.name)}
-        </span>
+        <ChannelAvatar
+          channel={c}
+          size="sm"
+          fetchMembers={c.isMember && channels.length <= 20}
+          className="sidebar__channel-avatar"
+        />
         <span className="sidebar__item-label">{c.name}</span>
         {mentions > 0 ? (
           <UnreadCount count={mentions} mentions />

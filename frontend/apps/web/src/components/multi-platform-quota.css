@@ -1,0 +1,196 @@
+/* Bottom-left Multi-Platform Quota Card (UI 2.0): harnesses + API monthly budget + local Ollama. */
+.mpq-wrap {
+  padding: 4px 10px 6px;
+}
+
+.mpq-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line2);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-fast) var(--out), border-color var(--dur-fast) var(--out);
+}
+.mpq-trigger:hover {
+  background: var(--side-hover);
+}
+.mpq-trigger[data-tone="warning"] {
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  background: color-mix(in srgb, var(--warn-soft) 72%, var(--surface-raised));
+}
+.mpq-trigger[data-tone="danger"] {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-raised));
+}
+html:not([data-pointer]) .mpq-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.mpq-trigger__left {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mpq-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--ok);
+}
+.mpq-dot[data-tone="warning"] {
+  background: var(--warn);
+}
+.mpq-dot[data-tone="danger"] {
+  background: var(--danger);
+}
+.mpq-dot[data-tone="neutral"] {
+  background: var(--muted);
+}
+
+.mpq-trigger__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.mpq-trigger__right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Upward popover breakdown */
+.mpq-pop {
+  width: 312px;
+  max-width: calc(100vw - 24px);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.mpq-pop__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.mpq-pop__title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.mpq-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.mpq-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.mpq-section__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.mpq-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mpq-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+.mpq-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--ink);
+}
+.mpq-row__val {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.mpq-row__sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+/* Native progress bar styled with tokens (zero inline styles) */
+.mpq-bar {
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--plate);
+}
+.mpq-bar::-webkit-progress-bar {
+  background: var(--plate);
+  border-radius: var(--radius-full);
+}
+.mpq-bar::-webkit-progress-value {
+  background: var(--ok);
+  border-radius: var(--radius-full);
+}
+.mpq-bar::-moz-progress-bar {
+  background: var(--ok);
+  border-radius: var(--radius-full);
+}
+.mpq-bar[data-tone="warning"]::-webkit-progress-value {
+  background: var(--warn);
+}
+.mpq-bar[data-tone="warning"]::-moz-progress-bar {
+  background: var(--warn);
+}
+.mpq-bar[data-tone="danger"]::-webkit-progress-value {
+  background: var(--danger);
+}
+.mpq-bar[data-tone="danger"]::-moz-progress-bar {
+  background: var(--danger);
+}
+.mpq-bar[data-tone="info"]::-webkit-progress-value {
+  background: var(--agent);
+}
+.mpq-bar[data-tone="info"]::-moz-progress-bar {
+  background: var(--agent);
+}
+
+.mpq-empty {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.mpq-pop__foot {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+}

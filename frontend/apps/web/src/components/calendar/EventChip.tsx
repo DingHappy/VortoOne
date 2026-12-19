@@ -3,7 +3,7 @@ import { useChannels } from "@vortoone/client";
 import { calendarTime, type CalItem, shortDay } from "@vortoone/client/lib/calendar";
 import { appearanceStyle, Button, cx, Icon, Popover } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
-import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, DragEvent as ReactDragEvent, ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorWho } from "@/components/AgentAvatar";
 import { useActors } from "@/components/actors";
@@ -70,6 +70,9 @@ export function EventChip({
   onOpenChange,
   details,
   onPointerDown,
+  draggable,
+  onDragStart,
+  onDragEnd,
   resizeHandle,
 }: {
   item: CalItem;
@@ -88,6 +91,9 @@ export function EventChip({
   onOpenChange: (open: boolean) => void;
   details: ReactNode;
   onPointerDown?: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  draggable?: boolean;
+  onDragStart?: (e: ReactDragEvent<HTMLButtonElement>) => void;
+  onDragEnd?: () => void;
   resizeHandle?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -151,12 +157,16 @@ export function EventChip({
           data-recurring={item.recurring || undefined}
           data-allday={(variant === "line" && bar) || undefined}
           data-past={(now && isOver(item, now)) || undefined}
+          data-draggable={draggable || undefined}
           data-measure={measure}
           style={{ ...accent, ...style }}
           aria-label={label}
           aria-pressed={open}
           title={owner ? t("calendar.runHint", { name: title, agent: ownerName, time }) : label}
+          draggable={draggable}
           onPointerDown={onPointerDown}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
         >
           {variant === "line" ? (
             // A row: the face, the time, the name, wrapping under the face. A day's bar: the face and the name.

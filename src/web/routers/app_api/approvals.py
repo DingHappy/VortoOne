@@ -18,7 +18,7 @@ from src.web import app_channel_agents
 from src.web import app_views as views
 from src.web import app_waiting
 from src.web import app_member_assistant
-from src.web import app_board, app_covers, app_members, app_staff, member_auth
+from src.web import app_board, app_covers, app_members, app_prefs, app_staff, member_auth
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import MemberRegistry, Refused, is_member_id
 from ._common import (
@@ -1273,19 +1273,62 @@ async def purge_artifact(org_id: str, artifact_id: str, request: Request):
     return Response(status_code=204) if removed else _error(404, "not_found", "没有这个已删除的制品")
 
 
-@router.get(_ORG + "/dashboards/home", member=member_auth.ALLOW)
-async def home_dashboard(org_id: str):
-    """首页的默认版面：「等我处理」「正在进行」和「改进建议」三块（最后一块有建议时才出现），没有自定义组件。"""
-    root = _pkg()._root(org_id)
+def _home_dashboard_payload(root: str, who: str) -> Dict[str, Any]:
     created = views.person(root)["joinedAt"]
-    return {"id": views.home_id(root), "kind": "home", "title": "", "about": "", "audience": "private",
-            "roleIds": [], "editPolicy": "owner", "editRoleIds": [], "pinned": False, "position": 0,
-            "owner": None, "ownerUserId": views.owner_id(root), "mine": True, "widgetCount": 0, "thumbs": [],
-            "viewerCount": 1, "canEdit": False, "canManage": False, "proposal": None, "createdAt": created,
-            "updatedAt": created, "widgets": [],
-            "tiles": [{"key": "waiting", "position": 0, "w": 2, "h": 1},
-                      {"key": "working", "position": 3, "w": 2, "h": 1},
-                      {"key": "proposals", "position": 6, "w": 2, "h": 1}]}
+    return {
+        "id": views.home_id(root),
+        "kind": "home",
+        "title": "",
+        "about": "",
+        "audience": "private",
+        "roleIds": [],
+        "editPolicy": "owner",
+        "editRoleIds": [],
+        "pinned": False,
+        "position": 0,
+        "owner": None,
+        "ownerUserId": views.owner_id(root),
+        "mine": True,
+        "widgetCount": 0,
+        "thumbs": [],
+        "viewerCount": 1,
+        "canEdit": True,
+        "canManage": False,
+        "proposal": None,
+        "createdAt": created,
+        "updatedAt": created,
+        "widgets": [],
+        "tiles": app_prefs.home_tiles(root, who),
+    }
+
+
+@router.get(_ORG + "/dashboards/home", member=member_auth.ALLOW)
+async def home_dashboard(org_id: str, request: Request):
+    """首页版面：「等我处理」「正在进行」和「改进建议」三块，支持持久化排序与尺寸。"""
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    user_id = who.id if who is not None else views.owner_id(root)
+    return _home_dashboard_payload(root, user_id)
+
+
+@router.put(_ORG + "/dashboards/{dashboard_id}/layout", member=member_auth.ALLOW)
+async def save_dashboard_layout(org_id: str, dashboard_id: str, request: Request):
+    """保存首页版面固定卡片顺序与尺寸。"""
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    home_id = views.home_id(root)
+    if dashboard_id not in {home_id, "home", f"home:{org_id}"}:
+        return _error(404, "not_found", "没有这个仪表盘")
+    body = await _body(request)
+    tiles = body.get("tiles")
+    if tiles is not None:
+        try:
+            await asyncio.to_thread(app_prefs.set_home_tiles, root, who.id, tiles)
+        except ValueError as exc:
+            return _error(400, "bad_request", str(exc))
+    return _home_dashboard_payload(root, who.id)
 
 
 @router.get(_ORG + "/computer-setup", member=member_auth.ALLOW)

@@ -6,23 +6,24 @@ import { useTranslation } from "react-i18next";
 import { LocalCodexRow } from "./LocalCodexRow";
 import { useOrg } from "./org-context";
 
-type Workspace = "home" | "issues" | "calendar" | "wiki";
+type Workspace = "home" | "issues" | "calendar" | "routines" | "wiki";
 
 /**
  * Each workspace's page, icon and name, and the pages reached from it that keep its row lit: what waits on you from
- * the overview (decisions 3, 6), Topics from the work board's header (decision 5), Routines in Schedule (decision 2),
- * Drive in the Knowledge base (decision 7).
+ * the overview (decisions 3, 6), Topics from the work board's header (decision 5), Drive in the Knowledge base
+ * (decision 7). Calendar and Routines stay standalone top-level entries.
  */
 const WORKSPACES = {
   home: { to: "/org/$orgId/home", icon: "home", name: "shell.home", also: ["waiting", "approvals", "proposals"] },
   issues: { to: "/org/$orgId/issues", icon: "issues", name: "issues.title", also: ["threads"] },
-  calendar: { to: "/org/$orgId/calendar", icon: "calendar", name: "shell.schedule", also: ["routines"] },
+  calendar: { to: "/org/$orgId/calendar", icon: "calendar", name: "shell.calendar", also: [] },
+  routines: { to: "/org/$orgId/routines", icon: "routines", name: "shell.routines", also: [] },
   wiki: { to: "/org/$orgId/wiki", icon: "book", name: "shell.knowledge", also: ["drive"] },
 } as const satisfies Record<Workspace, { to: string; icon: IconName; name: string; also: readonly string[] }>;
 
 /**
- * The five workspaces (UI 2.0 decision 4): Overview, Work board, Schedule, Local Codex and Knowledge, in this order in
- * every workspace, personal ones too; none can be hidden or moved. Local Codex shows only where it works (the owner,
+ * The top-level workspaces (UI 2.0): Overview, Work board, Calendar, Routines, Local Codex and Knowledge, in this order
+ * in every workspace, personal ones too; none can be hidden or moved. Local Codex shows only where it works (the owner,
  * in the desktop app on this Mac). `badges`: a row's count (what waits on you, a task's mention of you). `lead`: a row
  * before them (a personal workspace's Go to…).
  */
@@ -69,6 +70,7 @@ export function SidebarWorkspaces({
       {row("home")}
       {row("issues")}
       {row("calendar")}
+      {row("routines")}
       {localCodex && <LocalCodexRow />}
       {row("wiki")}
     </div>
