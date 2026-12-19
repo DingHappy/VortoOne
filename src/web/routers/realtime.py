@@ -638,7 +638,7 @@ def _new_agent():
 
         def waiting_for_computer(call_id, name):
             bindings.emit_tool_event("progress", {"id": call_id, "name": name,
-                                                  "summary": "电脑暂时没有可用资源，已在家中等待"})
+                                                  "summary": P.COMPUTER_WAIT_NOTICE})
 
         agent.add_tools(computer_file_tools(repo_root, on_wait=waiting_for_computer) + computer_job_tools(repo_root))
     _TURN_BINDINGS[agent] = bindings

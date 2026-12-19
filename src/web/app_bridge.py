@@ -112,8 +112,12 @@ class MainChatBridge:
             await self._start_run(rid)
         if rid and kind == P.AGENT_TOOL:
             running = event.get("status") == "running"
+            tool = str(event.get("name") or "tool") if running else None
+            # Only the fixed queue notice is public. Other summaries may contain file paths or arguments.
+            waiting = (tool and tool.startswith("connected_computer_")
+                       and event.get("summary") == P.COMPUTER_WAIT_NOTICE)
             await self._emit("agent.tool", **self._run_fields(rid),
-                             tool=str(event.get("name") or "tool") if running else None,
+                             tool=tool, detail=P.COMPUTER_WAIT_NOTICE if waiting else None,
                              toolUseId=str(event.get("id") or "") or None,
                              failed=None if running or event.get("status") == "succeeded" else True)
         elif rid and kind == P.AGENT_STREAM:

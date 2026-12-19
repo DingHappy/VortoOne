@@ -48,6 +48,7 @@ AGENT_ACTIVITY_HISTORY = "agent_activity_history"  # 重连回放：之前的结
 AGENT_PLAN = "agent_plan"                    # 计划面板更新/恢复
 AGENT_SAY = "agent_say"                      # 工具提示/流水线进度（回合内侧栏文本）
 AGENT_PHASE = "agent_phase"                  # 回合阶段：分析/执行/组织回复（同 id 增量更新）
+COMPUTER_WAIT_NOTICE = "电脑暂时没有可用资源，已在家中等待"
 AGENT_TOOL = "agent_tool"                    # 工具生命周期：running → succeeded/failed/blocked
 AGENT_HOOK = "agent_hook"                    # Hook 生命周期：running → succeeded/failed/timed_out/blocked
 AGENT_STREAM = "agent_stream"                # 流式增量（当前为累计文本，见 main_agent.run_turn）
