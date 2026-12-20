@@ -189,6 +189,7 @@ pub fn open_window(app: &tauri::AppHandle, name: &str) -> Result<(), String> {
         return Err("没有这个窗口".into());
     }
     if let Some(window) = app.get_webview_window(name) {
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
         let _ = app.emit("window://shown", name);
@@ -957,7 +958,11 @@ pub fn receive_link(app: &tauri::AppHandle, raw: &str) {
         }
         return;
     }
-    let Some(link) = accepted_link(raw) else { return };
+    let link = if crate::join::is_native(raw, &app.config().identifier) {
+        raw.to_owned()
+    } else if let Some(link) = accepted_link(raw) {
+        link
+    } else { return; };
     if let Ok(mut slot) = app.state::<ShellState>().link.lock() {
         *slot = Some(link);
     }
@@ -974,6 +979,18 @@ pub fn link_take(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<
         return Ok(None);                  // 只交给欢迎窗口
     }
     Ok(app.state::<ShellState>().link.lock().ok().and_then(|mut link| link.take()))
+}
+
+/// Join is a local action. Never pass the invitation through server_choose, discovery or an opener.
+#[tauri::command]
+pub async fn workspace_join(window: tauri::WebviewWindow, app: tauri::AppHandle, raw: String) -> Result<(), String> {
+    check(&window)?;
+    if window.label() != "welcome" || app.state::<ShellState>().installing.load(Ordering::Acquire) {
+        return Err("当前无法接受邀请".into());
+    }
+    let invitation = crate::join::Invitation::parse(&raw).ok_or("邀请无效")?;
+    tauri::async_runtime::spawn_blocking(move || crate::join::open(&app, invitation))
+        .await.map_err(|_| "未能打开本机服务".to_string())?
 }
 
 fn own_server_path(parsed: &tauri::Url, live_origin: &str, local: &places::LocalState) -> Option<String> {

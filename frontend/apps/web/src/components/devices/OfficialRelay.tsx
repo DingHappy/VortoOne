@@ -170,7 +170,7 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
     <div className="official-relay">
       <div className="official-relay__row">
         <strong role="status">
-          {expired ? (zh ? "绑定码已失效，请重新绑定" : "Linking code expired. Link this Mac again.")
+          {expired ? (zh ? "绑定码已失效，请重新绑定" : "Linking code expired. Link this computer again.")
             : failed ? (zh ? "连接异常，请重新检查" : "Connection error. Check again.")
             : ({
                 off: zh ? "尚未开启" : "Off",
@@ -186,8 +186,8 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
       </div>
       {confirmStop && active && (
         <div className="official-relay__device" role="alert">
-          <p>{zh ? `关闭后将撤销全部 ${state.devices.length} 台设备的授权，重新开启需要重新配对。团队成员身份会保留。`
-            : `Turning off access unpairs all ${state.devices.length} devices. Members stay in the team.`}</p>
+          <p>{zh ? `关闭后将撤销全部 ${state.devices.length} 台设备的授权，重新开启需要重新配对。团队成员身份会保留。已购中继月包不会自动迁移，关闭连接也不会取消续订。`
+            : `Turning off access unpairs all ${state.devices.length} devices. Members stay in the team. Relay passes do not transfer automatically. Turning off access does not cancel renewals.`}</p>
           <div className="official-relay__row">
             <Button size="sm" disabled={busy} onClick={() => setConfirmStop(false)}>{zh ? "取消" : "Cancel"}</Button>
             <Button size="sm" disabled={busy} onClick={() => update.mutate({ action: "stop" })}>
@@ -200,8 +200,8 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
         <>
           <div className="official-relay__intro">
             <strong>{zh ? "用 VortoOne 账号邀请成员" : "Invite people with your VortoOne account"}</strong>
-            <p>{zh ? "双方各用自己的账号。选好频道后，登录并绑定这台 Mac，就可以复制邀请链接。"
-              : "Use separate accounts. Select channels, sign in and link this Mac to create an invitation."}</p>
+            <p>{zh ? "双方各用自己的账号。选好频道后，登录并绑定这台电脑，就可以复制邀请链接。"
+              : "Use separate accounts. Select channels, sign in and link this computer to create an invitation."}</p>
             <div className="official-relay__links">
               <a href={OFFICIAL_ACCOUNT} target="_blank" rel="noopener noreferrer">
                 {zh ? "登录或查看账号" : "Sign in or view account"}
@@ -212,8 +212,8 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
             </div>
           </div>
           <p className="small muted">{zh
-            ? "这台 Mac 需保持在线。受邀设备可读写所选频道的文字，不能调用智能体。"
-            : "Keep this Mac online. Invited devices can read and send text in selected channels, without agent access."}</p>
+            ? "这台电脑需要保持在线。成员可访问所选频道，并在桌面端与频道成员私聊。不能调用智能体。"
+            : "Keep this computer online. Members can use shared channels and desktop DMs without agent access."}</p>
           {state.channels.length ? (
             <>
               <div className="official-relay__channels">
@@ -231,7 +231,7 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
               )}
               <Button size="sm" variant="primary" disabled={busy || !channels.length}
                 onClick={() => update.mutate({ action: "start", channelIds: channels })}>
-                {zh ? "登录并绑定这台 Mac" : "Sign in and link this Mac"}
+                {zh ? "登录并绑定这台电脑" : "Sign in and link this computer"}
               </Button>
             </>
           ) : (

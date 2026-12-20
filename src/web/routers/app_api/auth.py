@@ -375,10 +375,25 @@ async def handover_finish(code: str, request: Request):
     token = get_api_token()
     if expires is None or expires <= time.monotonic() or not token:
         return RedirectResponse("/login", status_code=303)
+    # Only the managed loopback client can enter the join page this way.
+    # The invitation stays in native memory and is never part of this request.
+    from src.web.routers.computers import direct_local_request
+    joining = request.url.query == "desktop_join=1" and direct_local_request(request)
     redirect_to = "/"
     try:
-        state = await _local_setup(request)
-        if state and state["step"] != "done":
+        if not request.url.query and direct_local_request(request):
+            from src.workflow import desktop_setup
+            if desktop_setup.enabled():
+                # A guest can join without finishing their own host setup.
+                # On a cold start return to the previously paired workspace.
+                from src.gateway.desktop_workspaces import directory
+                manager = directory(os.getcwd())
+                active = manager.guests.get(manager.active)
+                joining = bool(active and active.record.get("host"))
+        state = None if joining else await _local_setup(request)
+        if joining:
+            redirect_to = "/desktop/join"
+        elif state and state["step"] != "done":
             redirect_to = "/onboarding"
     except (OSError, ValueError):
         # Keep authentication available so the onboarding page can display and retry this read failure.

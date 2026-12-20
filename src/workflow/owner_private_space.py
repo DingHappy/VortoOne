@@ -187,6 +187,7 @@ _MIXED: Dict[str, str] = {}
 
 # 某个人账号的登录态与令牌：说不清是谁登的，不导出，也不交给新所有者，交接时作废，新所有者自己重新接
 _CREDENTIAL = {
+    "desktop-workspaces": "受邀工作区的设备密钥和账号会话",
     "browser-profile": "agent 浏览器的独立配置（里面有登录态）",
     "website-connections": "agent 浏览器的网站授权与独立登录目录",
     "connectors": "连接器令牌（如 GitHub），是某个人的账号",

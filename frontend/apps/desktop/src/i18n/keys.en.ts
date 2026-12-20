@@ -113,6 +113,8 @@ export const desktopEn = {
     inviteAction: "Join with an invitation link",
     invitePlaceholder: "Paste your invitation link",
     inviteHint: "Use the link shared by the workspace owner.",
+    joinHere: "VortoOne will start its local service on this computer and open the invitation. You can review it before joining.",
+    joinFailed: "Could not open the invitation on this computer. Try again or ask the owner for a new link.",
     invalidInvite: "Paste a valid VortoOne invitation link.",
     manualAddress: "Enter a server address manually",
     checkUpdates: "Check for updates",

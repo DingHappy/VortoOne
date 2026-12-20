@@ -105,6 +105,8 @@
     "inviteAction": "用邀请链接加入",
     "invitePlaceholder": "粘贴邀请链接",
     "inviteHint": "使用工作区所有者发给你的链接。",
+    "joinHere": "继续后，VortoOne 会启动这台电脑上的本机服务并打开邀请。你可以先核对邀请，再决定是否加入。",
+    "joinFailed": "未能在这台电脑上打开邀请，请重试或向工作区主人索取新链接。",
     "invalidInvite": "请粘贴有效的 VortoOne 邀请链接。",
     "manualAddress": "手动输入服务器地址",
     "checkUpdates": "检查更新",

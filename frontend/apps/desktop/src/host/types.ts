@@ -139,6 +139,8 @@ export interface Host {
   checkServer(server: string): Promise<ServerCheck>;
   /** The connect link (`vortoone://connect…`) waiting for an answer, taken once; null when none. */
   takeLink(): Promise<string | null>;
+  /** Only after confirmation. The native host checks the invitation again and opens its own local client. */
+  joinWorkspace(raw: string): Promise<void>;
   /** A connect link arrived (the welcome window takes it). */
   onLink(cb: () => void): () => void;
   /** Shows a local folder in Finder. */

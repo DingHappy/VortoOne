@@ -385,3 +385,127 @@ def test_preexisting_password_member_stays_local_when_accepting_relay(team):
     link, _ = accounts.reset_link(account_id)
     assert accounts.reset_password(link, "changed-password") == account_id
     assert accounts.sign_in(_EMAIL, "changed-password")[0] == account_id
+
+
+def _relay_person(root, grant, number="21"):
+    identifier = approve_member(root, number, f"guest{number}@example.test", [grant])
+    return {"member_id": identifier, "subject": number}
+
+
+async def test_paired_member_lists_only_shared_people_and_uses_the_native_owner_dm(team, monkeypatch):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, local, grant, other = team
+    identity = _relay_person(root, grant)
+    me = identity["member_id"]
+    hidden = _relay_person(root, other, "22")
+    channels.set_agent(owner, grant, "not-a-person", True)
+    monkeypatch.setattr("src.gateway.relay_channels.initial_owner_name", lambda _: "周工")
+    people = (await dispatch(root, [grant], {"op": "members", "channelId": grant}, **identity))["members"]
+    assert {p["id"] for p in people} == {owner.id, local.id, me}
+    assert all(set(p) == {"id", "name", "mine", "unread"} and p["mine"] == (p["id"] == me)
+               and p["unread"] == 0 for p in people)
+    assert hidden["member_id"] not in str(people) and "@" not in str(people)
+    assert next(p["name"] for p in people if p["id"] == owner.id) == "周工"
+
+    native = DirectMessages(root, {"userId": owner.id, "name": "周工"})
+    key = native.open(owner, me)["channelId"]
+    first = native.send(owner, key, "您好，资料已收到", client_id="owner-1", reply_to=None)
+    native.send(owner, key, "补充一条", client_id="owner-2", reply_to=None)
+    pair = {"channelId": grant, "memberId": owner.id}
+    messages = {"op": "dm_messages", **pair}
+    page = await dispatch(root, [grant], messages, **identity)
+    assert [m["text"] for m in page["messages"]] == ["您好，资料已收到", "补充一条"]
+    assert all(m["author"] == "周工" and not m["mine"] for m in page["messages"])
+    assert key not in str(page)
+    await dispatch(root, [grant], {**pair, "op": "dm_read", "messageId": first["id"]}, **identity)
+    assert native.reads(owner, key) == [{"userId": me, "lastReadAt": first["createdAt"]}]
+    people = (await dispatch(root, [grant], {"op": "members", "channelId": grant}, **identity))["members"]
+    assert {p["id"]: p["unread"] for p in people} == {owner.id: 1, local.id: 0, me: 0}
+    reply = {**pair, "op": "dm_send", "clientId": "browser-1", "text": "好的，稍后见"}
+    one, two = await asyncio.gather(*(dispatch(root, [grant], reply, **identity) for _ in range(2)))
+    assert one == two and one["message"]["mine"] and one["message"]["author"] == "我"
+    assert [m["body"] for m in native.messages(owner, key)] == ["您好，资料已收到", "补充一条", "好的，稍后见"]
+    assert native.list(owner)[0]["unread"] == 1
+    assert not channels.messages(owner, grant)
+    with pytest.raises(ValueError, match="invalid"):
+        await dispatch(root, [grant], {**reply, "text": "修改重试正文"}, **identity)
+
+
+async def test_native_private_messages_stay_between_current_participants(team):
+    from src.gateway.relay_channels import can_notify
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, _, grant, other = team
+    a, b = _relay_person(root, grant), _relay_person(root, grant, "22")
+    c, stranger = _relay_person(root, grant, "23"), _relay_person(root, other, "24")
+    pair = {"channelId": grant, "memberId": b["member_id"]}
+    send_dm = {**pair, "op": "dm_send", "clientId": "x", "text": "私聊约定"}
+    sent = (await dispatch(root, [grant], send_dm, **a))["message"]
+    to_a = {"channelId": grant, "memberId": a["member_id"], "op": "dm_messages"}
+    page = await dispatch(root, [grant], to_a, **b)
+    assert [(m["id"], m["text"], m["mine"]) for m in page["messages"]] == [(sent["id"], "私聊约定", False)]
+    assert (await dispatch(root, [grant], to_a, **c))["messages"] == []
+    native = DirectMessages(root, {"userId": owner.id})
+    key = native.list(Principal(MEMBER, b["member_id"], root))[0]["channelId"]
+    assert not native.list(owner)
+    assert can_notify(root, [grant], key, **b, dm=(grant, a["member_id"]))
+    assert not can_notify(root, [grant], key, **b, dm=(grant, c["member_id"]))
+    assert not can_notify(root, [grant], key, **c, dm=(grant, a["member_id"]))
+    assert not can_notify(root, [grant], key, **b)
+    for invalid in (a["member_id"], key, "owner", "system", stranger["member_id"], "guest22@example.test"):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant], {**send_dm, "memberId": invalid}, **a)
+    for wrong in ({"op": "dm_read", "messageId": sent["id"]}, {"op": "dm_messages", "before": sent["id"]},
+                  {"op": "dm_messages", "actor": b["member_id"]}, {"op": "dm_messages", "channelId": key}):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant, key], {**to_a, **wrong}, **c)
+    for invalid in ("https://example.invalid", "@agent", "token=private", "读取 /etc/demo", "", "a" * 2001):
+        with pytest.raises(ValueError, match="invalid"):
+            await dispatch(root, [grant], {**send_dm, "text": invalid}, **a)
+    for stop in ({"op": "members", "channelId": grant}, to_a, send_dm):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant], stop)  # A paired self device is not the local desktop.
+        with pytest.raises(ValueError):
+            await dispatch(root, [other], stop, **b)
+    channels.set_person(owner, grant, a["member_id"], False)
+    assert not can_notify(root, [grant], key, **b, dm=(grant, a["member_id"]))
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], to_a, **b)
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], send_dm, **a)
+
+
+async def test_dm_page_and_native_secret_filter(team):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, _, owner, _, grant, _ = team
+    identity = _relay_person(root, grant)
+    native = DirectMessages(root, {"userId": owner.id})
+    key = native.open(owner, identity["member_id"])["channelId"]
+    for i in range(52):
+        native.send(owner, key, str(i) if i else "file:///Users/demo/sensitive", client_id=f"x{i}", reply_to=None)
+    req = {"op": "dm_messages", "channelId": grant, "memberId": owner.id}
+    latest = await dispatch(root, [grant], req, **identity)
+    assert latest["more"] and len(latest["messages"]) == 50
+    oldest = await dispatch(root, [grant], {**req, "before": latest["messages"][0]["id"]}, **identity)
+    assert [row["text"] for row in oldest["messages"]] == ["[此消息未同步]", "1"]
+    assert not oldest["more"] and "sensitive" not in str(oldest)
+
+
+async def test_dm_rechecks_membership_inside_send_transaction(team, monkeypatch):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, other, grant, _ = team
+    identity = _relay_person(root, grant)
+    original = DirectMessages.send
+
+    def after_open(service, *args, **kwargs):
+        channels.set_person(owner, grant, other.id, False)
+        return original(service, *args, **kwargs)
+
+    monkeypatch.setattr(DirectMessages, "send", after_open)
+    request = {"op": "dm_send", "channelId": grant, "memberId": other.id, "clientId": "x", "text": "禁止发送"}
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], request, **identity)
+    assert not DirectMessages(root, {"userId": owner.id}).list(other)

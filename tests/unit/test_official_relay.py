@@ -246,7 +246,7 @@ async def test_one_use_invite_local_confirmation_reconnect_and_revoke(local, kin
         foreign.assert_closed()
     resumed = Browser(manager, device.key)
     await resumed.join(**identity)
-    assert resumed.reply() == {"type": "ready", "permit": ""}
+    assert resumed.reply() == {"type": "ready", "permit": "", **({"dm": 1} if kind == "member" else {})}
     await action(manager, "revoke", device.device)
     for current in (device, resumed):
         assert current.reply() == {"type": "revoked"}
@@ -927,3 +927,191 @@ async def test_post_commit_notification_excludes_reads_threads_retries_and_rollb
             raise RuntimeError
     assert changes == [{grant}]
     assert [row["id"] for row in channels.messages(owner, grant)] == [message["id"]]
+
+
+@pytest.mark.parametrize("supported", [False, True])
+async def test_optional_host_transport_handshake_and_permit_compatibility(local, monkeypatch, supported):
+    manager, _, _, _, _ = local
+    connected = asyncio.Event()
+    frames = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        def ws_connect(self, url, **options):
+            assert options["headers"]["X-VortoOne-Transport"] == "1"
+            assert options["protocols"] == (relay.SIGNUP_PROTOCOL,)
+            return self
+
+        async def receive_json(self):
+            return {"type": "ready", "route": ROUTE, **({"transport": 1} if supported else {})}
+
+        async def send_json(self, frame):
+            frames.append(frame)
+
+    async def connected_loop(_):
+        connected.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(relay.aiohttp, "ClientSession", Session)
+    monkeypatch.setattr(manager, "_listen", connected_loop)
+    monkeypatch.setattr(manager, "_tls", lambda: None)
+    manager.task = asyncio.create_task(manager._run())
+    try:
+        await asyncio.wait_for(connected.wait(), 2)
+        assert manager.transport_reports is supported
+        assert frames == [{"type": "permits", "hashes": []}]
+    finally:
+        await manager.halt()
+    assert not manager.transport_reports
+
+
+@pytest.mark.parametrize("supported", [False, True])
+async def test_only_confirmed_direct_path_releases_relay_and_old_servers_get_no_new_frames(direct_home, wire, supported):
+    manager, _, _, grant, _ = direct_home
+    manager.transport_reports = supported
+    guest = await live_guest(manager, wire)
+
+    def modes():
+        reports = [f for f in manager.socket.sent if f["type"] == "transport"]
+        assert all(f.keys() == {"type", "id", "mode"} and f["id"] == guest.client for f in reports)
+        return [f["mode"] for f in reports]
+
+    assert modes() == (["relay"] if supported else [])
+    wire.release.set()
+    await guest.receive(guest.packet(OFFER))
+    assert (await wire.next(guest))["type"] == "rtc_answer"
+    await guest.receive(guest.packet({"op": "rtc_switch"}))
+    assert (await wire.next(guest))["result"]["ok"]
+    assert modes() == (["relay"] if supported else [])
+    await wire.receive(guest.packet({"op": "channels"}))
+    assert (await wire.next(guest, "dc"))["result"]["channels"][0]["id"] == grant
+    await wire.receive(guest.packet({"op": "members", "channelId": grant}))
+    assert len((await wire.next(guest, "dc"))["result"]["members"]) == 2
+    assert modes() == (["relay", "direct"] if supported else [])
+    await manager.halt()
+
+
+@pytest.mark.parametrize("paired,supported", [(48, False), (120, True)])
+async def test_approved_devices_not_capped_at_48_and_all_permits_remain_valid(direct_home, paired, supported):
+    manager, _, _, _, _ = direct_home
+    manager.transport_reports = supported
+    devices = {f"{k:064x}": {"name": "browser", "email": "", "kind": "member", "permitHash": f"{k+1:064x}"}
+               for k in range(paired)}
+    manager._save({**manager.record, "devices": devices})
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False, live=1)
+    ready = guest.reply()
+    assert ready["dm"] == 1 and ready["rtc"]
+    assert manager.socket.permits() == [d["permitHash"] for d in devices.values()] + [
+        hashlib.sha256(ready["permit"].encode()).hexdigest()]
+    assert all(manager.record["devices"][k] == v for k, v in devices.items())
+    await manager.halt()
+
+
+async def test_control_frame_limits_fail_before_issuing_an_unusable_invitation(direct_home):
+    manager, _, _, _, _ = direct_home
+    for supported, n in [(False, 100), (True, relay.RELAY_LIMIT // 68 + 1)]:
+        manager.transport_reports = supported
+        devices = {f"{k:064x}": {"permitHash": f"{k+1:064x}"} for k in range(n)}
+        manager._save({**manager.record, "devices": devices})
+        with pytest.raises(ValueError, match="permits_too_large"):
+            await direct_invite(manager)
+        assert manager.invite is None and manager.record["devices"] == devices
+        assert not manager.socket.sent
+
+
+@pytest.mark.parametrize("transport", ["ws", "dc"])
+async def test_live_native_dm_delivery_and_watch_switch_preserve_privacy(direct_home, wire, transport):
+    from src.workflow.members import inbox_events
+    from src.workflow.members.direct_messages import DirectMessages
+
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    member = manager.record["devices"][guest.device]["member"]
+    if transport == "dc":
+        wire.release.set()
+        await guest.receive(guest.packet(OFFER))
+        assert (await wire.next(guest))["type"] == "rtc_answer"
+        await guest.receive(guest.packet({"op": "rtc_switch"}))
+        assert (await wire.next(guest))["result"]["ok"]
+        await wire.receive(guest.packet({"op": "channels"}))
+        assert (await wire.next(guest, "dc"))["result"]["channels"]
+
+    async def request(op, **fields):
+        packet = guest.packet({"op": op, "channelId": grant, **fields})
+        await (wire.receive(packet) if transport == "dc" else guest.receive(packet))
+        return (await wire.next(guest, transport))["result"]
+
+    assert not (await request("dm_messages", memberId=owner.id))["messages"]
+    assert inbox_events.active_subscriber_count(manager.root, member) == 1
+    native = DirectMessages(manager.root, {"userId": owner.id, "name": "工作区主人"})
+    key = native.open(owner, member)["channelId"]
+    changed = {"type": "dm_changed", "memberId": owner.id, "channelId": grant}
+    channels.post(owner, grant, "channel only")
+    await asyncio.to_thread(native.send, owner, key, "from desktop", client_id="owner", reply_to=None)
+    assert await wire.next(guest, transport) == changed
+    page = await request("dm_messages", memberId=owner.id)
+    assert [m["text"] for m in page["messages"]] == ["from desktop"]
+    sent = await request("dm_send", memberId=owner.id, text="from guest", clientId="guest")
+    assert sent["message"]["mine"] and await wire.next(guest, transport) == changed
+    assert native.messages(owner, key)[-1]["body"] == "from guest"
+    assert [m["text"] for m in (await request("messages"))["messages"]] == ["channel only"]
+    native.send(owner, key, "previous", client_id="second", reply_to=None)
+    channels.post(owner, grant, "new channel post")
+    assert await wire.next(guest, transport) == {"type": "channel_changed", "channelId": grant}
+    await manager.halt()
+    assert not inbox_events.active_subscriber_count(manager.root, member)
+
+
+async def test_live_native_dm_drops_watcher_when_peer_loses_shared_channel(direct_home, wire):
+    from src.workflow.members import inbox_events
+    from src.workflow.members.direct_messages import DirectMessages
+
+    manager, channels, owner, grant, _ = direct_home
+    guest = await live_guest(manager, wire)
+    member = manager.record["devices"][guest.device]["member"]
+    await guest.receive(guest.packet({"op": "dm_messages", "channelId": grant, "memberId": owner.id}))
+    assert not (await wire.next(guest))["result"]["messages"]
+    native = DirectMessages(manager.root, {"userId": owner.id})
+    key = native.open(owner, member)["channelId"]
+    channels.join(owner, grant, False)
+    native.send(owner, key, "not visible through this grant", client_id="after-leave", reply_to=None)
+    assert await wire.next(guest) == {"type": "denied"}
+    guest.assert_closed()
+    assert not inbox_events.active_subscriber_count(manager.root, member)
+
+
+async def test_paired_chat_interoperates_with_desktop_dm_http_api_and_permissions(home):
+    from tests.unit.test_app_board import _drop_from_everyone
+
+    grant = _create(home, "共同频道").rsplit("/", 1)[1]
+    manager = online(home["root"], grant)
+    guest = Browser(manager)
+    await guest.join(await invite(manager, "member"), owner=False, subject="33")
+    assert guest.reply()["type"] == "pairing"
+    await action(manager, "approve", guest.client)
+    assert guest.reply()["dm"] == 1
+    member = manager.record["devices"][guest.device]["member"]
+    owner_id = workspace_owner_id(home["root"])
+    pair = {"channelId": grant, "memberId": owner_id}
+    send = {"op": "dm_send", **pair, "clientId": "reply-1", "text": "私聊正文"}
+    await guest.receive(guest.packet(send))
+    posted = guest.reply()["result"]["message"]
+    client, base = home["owner"], home["base"]
+    dm = next(d for d in client.get(base + "/dms").json()["dms"] if d["with"]["id"] == member)
+    assert dm["unread"] == 1 and dm["lastMessage"]["id"] == posted["id"]
+    path = base + "/channels/" + dm["channelId"] + "/messages"
+    assert client.get(path).json()["messages"][0]["body"] == "私聊正文"
+    desktop = client.post(path, json={"body": "主机回复"}).json()
+    await guest.receive(guest.packet({"op": "dm_messages", **pair}))
+    assert [m["id"] for m in guest.reply()["result"]["messages"]] == [posted["id"], desktop["id"]]
+    _drop_from_everyone(home, "post")
+    await guest.receive(guest.packet({**send, "clientId": "reply-2"}))
+    assert guest.reply() == {"error": "unavailable"}
+    assert len(client.get(path).json()["messages"]) == 2
+    assert not home["pool"].jobs

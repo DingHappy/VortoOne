@@ -7,8 +7,8 @@ const LINK_PAGE = "https://account.vortoone.com/connect/link";
 const LEGACY_LINK_PAGE = "https://account.vortotech.com/connect/link";
 
 // Owners on the host can always choose a one-time link, even with a custom address configured.
-export function needsInviteRoute(eligibleMacOwner: boolean, canInvite: boolean) {
-  return eligibleMacOwner && canInvite;
+export function needsInviteRoute(eligibleDesktopOwner: boolean, canInvite: boolean) {
+  return eligibleDesktopOwner && canInvite;
 }
 
 export function isScopedInvitation(request?: {
@@ -54,7 +54,7 @@ export function relayClient(
   origin: string,
   send: FetchLike = (url, init) => fetch(url, init),
 ) {
-  if (org.deletion || org.role !== "owner" || platform !== "mac" || !isLoopback(origin)) return null;
+  if (org.deletion || org.role !== "owner" || (platform !== "mac" && platform !== "windows") || !isLoopback(origin)) return null;
   const request = createRequester({
     fetch: (url, init) => send(url, { ...init, cache: "no-store", mode: "same-origin", redirect: "error" }),
   });

@@ -1,0 +1,354 @@
+"""Desktop workspace membership, scoped to the local owner. No agent or filesystem RPC."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import re
+import secrets
+
+import aiohttp
+from yarl import URL
+
+from src.gateway.computer_connector import _tls_context
+from src.gateway.desktop_link import Connection, GuestError
+from src.gateway.mobile_session_store import NativeSessionStore
+from src.gateway.official_relay import _invite_permit
+from src.gateway.relay_pairing import decode, new_key
+from src.utils.state_dir import state_dir
+
+ACCOUNT = "https://account.vortoone.com"
+ROUTE = re.compile(r"[0-9a-f]{32}")
+OPS = {"channels", "members", "messages", "read", "send", "dm_messages", "dm_send", "dm_read"}
+_hosts: dict[str, DesktopWorkspaces] = {}
+
+
+class DeviceStore(NativeSessionStore):
+    """Separate key and atomic encrypted state, independent of the local port."""
+
+    def __init__(self, root):
+        self.directory = state_dir(root) / "desktop-workspaces"
+        self.path = self.directory / "connections.bin"
+        self.key_path = self.directory / "connections.key"
+        if any(
+            p.is_symlink()
+            for p in (self.directory.parent, self.directory, self.path, self.key_path)
+        ):
+            raise OSError("unsafe desktop state")
+
+
+def invitation(value):
+    raw = decode(value, 43)
+    if len(raw) != 32 or raw[0] not in (0, 1, 2):
+        raise GuestError("invalid")
+    return raw
+
+
+class Guest:
+    def __init__(self, manager, route, record, invite=b""):
+        self.manager, self.origin = manager, manager.origin
+        self.route, self.record, self.invite = route, record, invite
+        self.state, self.code = "offline", ""
+        self.dm = False
+        self.task = self.link = None
+
+    def changed(self):
+        self.manager.changed()
+
+    def status(self, state, code=""):
+        self.state, self.code = state, code
+        self.changed()
+
+    def paired(self, ready, host):
+        if self.invite:
+            if not re.fullmatch("[a-f0-9]{64}", ready.get("permit", "")):
+                raise GuestError("denied")
+            self.record.update(host=host, permit=ready["permit"])
+            self.invite = b""
+        self.dm = ready.get("dm") == 1
+        if isinstance(ready.get("workspace"), str) and ready["workspace"].strip():
+            self.record["name"] = ready["workspace"][:100]
+        self.manager.save()
+
+    def resume(self):
+        if not self.task or self.task.done():
+            self.status("connecting")
+            self.task = asyncio.create_task(self.run())
+
+    async def halt(self):
+        if self.task:
+            self.task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.task
+        self.task = None
+
+    async def run(self):
+        delay = 1
+        while True:
+            try:
+                async with self.manager.client(self.record["cookie"]) as http:
+                    identity = await self.manager.identity(http)
+                    if identity != self.record["account"]:
+                        raise GuestError("login")
+                    url = self.origin + "/connect/api/client/" + self.route + "?relay_control=1"
+                    async with http.ws_connect(
+                        url, origin=self.origin, heartbeat=25, max_msg_size=320 * 1024, compress=0
+                    ) as ws:
+                        self.link = Connection(self, ws)
+                        try:
+                            await self.link.run()
+                        except (TypeError, aiohttp.WSServerHandshakeError):
+                            raise GuestError("unavailable" if self.invite else "offline") from None
+                        finally:
+                            if self.state in {"relay", "direct"}:
+                                delay = 1
+                            self.link = None
+            except GuestError as exc:
+                reason = str(exc)
+                if reason in {
+                    "revoked",
+                    "denied",
+                    "expired",
+                    "payment",
+                    "busy",
+                    "login",
+                    "unavailable",
+                }:
+                    if reason in {"revoked", "denied", "expired"}:
+                        self.record.clear()
+                        self.invite = b""
+                        self.manager.save()
+                    self.status(reason)
+                    return
+            except Exception:
+                pass  # Never log authentication frames, account data, or reconnect credentials.
+            if self.invite:
+                self.status("unavailable")
+                return
+            self.status("offline")
+            await asyncio.sleep(delay + secrets.randbelow(400) / 1000)
+            delay = min(delay * 2, 30)
+
+    async def request(self, data):
+        if (
+            not isinstance(data, dict)
+            or data.get("op") not in OPS
+            or len(data) > 6
+            or not all(
+                isinstance(v, str) and len(v) <= (2000 if k == "text" else 128)
+                for k, v in data.items()
+            )
+        ):
+            raise GuestError("invalid")
+        if not self.dm and (data["op"].startswith("dm_") or data["op"] == "members"):
+            raise GuestError("forbidden")
+        link = self.link
+        if not link:
+            raise GuestError(self.state)
+        async with link.serial:
+            if self.link is not link:
+                raise GuestError("offline")
+            if link.paused and not link.direct:
+                raise GuestError("payment")
+            return await link.exchange(data)
+
+
+class DesktopWorkspaces:
+    def __init__(self, root, *, origin=ACCOUNT):
+        # Non-HTTPS transport is only for isolated loopback tests. Never selected by a request.
+        if origin != ACCOUNT and not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", origin):
+            raise ValueError("unsupported issuer")
+        self.origin = origin
+        self.store = DeviceStore(root)
+        self.lock = asyncio.Lock()
+        self.version = secrets.token_hex(8)
+        self.event = asyncio.Event()
+        self.guests = {}
+        self.active = ""
+        data = self.store._read()
+        if data.get("origin") == origin:
+            for route, row in data.get("routes", {}).items():
+                if ROUTE.fullmatch(route) and row.get("host"):
+                    self.guests[route] = Guest(self, route, row)
+            if data.get("active") in self.guests:
+                self.active = data["active"]
+        self.tls = _tls_context() if origin == ACCOUNT else None
+
+    def save(self):
+        self.store._write(
+            {
+                "origin": self.origin,
+                "active": self.active,
+                "routes": {k: v.record for k, v in self.guests.items() if v.record.get("host")},
+            }
+        )
+
+    def resume(self):
+        if self.active and self.guests[self.active].record:
+            self.guests[self.active].resume()
+
+    def changed(self):
+        self.version = secrets.token_hex(8)
+        self.event.set()
+        self.event = asyncio.Event()
+
+    def view(self):
+        return {
+            "version": self.version,
+            "active": self.active,
+            "workspaces": [
+                {
+                    "route": k,
+                    "name": g.record.get("name", ""),
+                    "state": g.state,
+                    "dm": g.dm,
+                    "code": g.code,
+                    "paired": bool(g.record.get("host")),
+                }
+                for k, g in self.guests.items()
+            ],
+        }
+
+    def client(self, cookie=""):
+        jar = aiohttp.CookieJar(unsafe=self.origin != ACCOUNT)
+        if cookie:
+            jar.update_cookies({"vc_session": cookie}, response_url=URL(self.origin))
+        trace = aiohttp.TraceConfig()
+
+        async def reject_redirect(_session, _context, _params):
+            raise GuestError("offline")
+
+        # aiohttp's WebSocket upgrade follows redirects unless stopped by a trace.
+        trace.on_request_redirect.append(reject_redirect)
+        return aiohttp.ClientSession(
+            cookie_jar=jar,
+            trace_configs=[trace],
+            timeout=aiohttp.ClientTimeout(total=28, sock_connect=9),
+            connector=aiohttp.TCPConnector(ssl=self.tls if self.tls else True),
+        )
+
+    async def identity(self, http):
+        async with http.get(self.origin + "/connect/api/identity", allow_redirects=False) as res:
+            if res.status == 401:
+                raise GuestError("login")
+            if res.status != 200:
+                raise GuestError("offline")
+            return (await res.json())["account"]
+
+    async def auth(self, route, data, raw):
+        email, password = data["email"].strip(), data.get("password", "")
+        if not email or len(email) > 254 or len(password) > 512:
+            raise GuestError("invalid")
+        async with self.client() as http:
+            if data["action"] == "login":
+                async with http.get(self.origin + "/login", allow_redirects=False) as res:
+                    if res.status != 200 or "vc_csrf" not in res.cookies:
+                        raise GuestError("offline")
+                    csrf = res.cookies["vc_csrf"].value
+                path = "/login"
+                args = {
+                    "data": {"email": email, "password": password, "next": "/account", "csrf": csrf}
+                }
+            else:
+                if not raw or raw[0] != 2:
+                    raise GuestError("invalid")
+                form = {"route": route, "permit": _invite_permit(raw), "email": email}
+                path = "/workspace-signup/send"
+                if data["action"] == "register":
+                    if data.get("agree") is not True:
+                        raise GuestError("consent")
+                    path = "/workspace-signup/finish"
+                    form.update(password=password, challenge=data["challenge"], code=data["code"])
+                args = {"json": form}
+            async with http.post(
+                self.origin + path, headers={"Origin": self.origin}, allow_redirects=False, **args
+            ) as res:
+                if res.status == 429:
+                    raise GuestError("limited")
+                if path == "/login":
+                    if res.status != 303:
+                        raise GuestError("credentials")
+                elif res.status != 200:
+                    raise GuestError("account_exists" if res.status == 409 else "signup")
+                elif data["action"] == "code":
+                    return {"challenge": (await res.json())["challenge"]}
+                if "vc_session" not in res.cookies:
+                    raise GuestError("login")
+                cookie = res.cookies["vc_session"].value
+            return {"cookie": cookie, "account": await self.identity(http)}
+
+    async def action(self, data):
+        action = data["action"]
+        if action == "watch" and data.get("version") == self.version:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.event.wait(), timeout=22)
+        if action in ("list", "watch"):
+            return self.view()
+        route = data.get("route", "")
+        if action != "local" and not ROUTE.fullmatch(route):
+            raise GuestError("invalid")
+        if action == "request":
+            guest = self.guests.get(route)
+            if not guest or self.active != route:
+                raise GuestError("offline")
+            return {"result": await guest.request(data["request"])}
+        async with self.lock:
+            guest = self.guests.get(route)
+            if action in ("login", "code", "register"):
+                raw = invitation(data["invite"]) if data.get("invite") else b""
+                if not raw and not (guest and guest.record.get("host")):
+                    raise GuestError("invalid")
+                if raw and guest and guest.record.get("host"):
+                    raise GuestError("paired")
+                auth = await self.auth(route, data, raw)
+                if action == "code":
+                    return auth
+                if guest and guest.record.get("host"):
+                    if auth["account"] != guest.record["account"]:
+                        raise GuestError("other")
+                    await guest.halt()
+                    guest.record.update(auth)
+                else:
+                    if guest:
+                        await guest.halt()
+                    guest = Guest(
+                        self, route, dict(auth, key=new_key(), permit=_invite_permit(raw)), raw
+                    )
+                    self.guests[route] = guest
+            elif action == "forget" and guest:
+                await guest.halt()
+                self.guests.pop(route)
+                if self.active == route:
+                    self.active = ""
+                self.changed()
+                self.save()
+                return self.view()
+            elif action != "local" and not (action in ("open", "retry") and guest and guest.record):
+                raise GuestError("invalid")
+            if self.active and (self.active != route or action == "local" or action == "retry"):
+                current = self.guests[self.active]
+                await current.halt()
+                current.status("offline")
+            self.active = "" if action == "local" else route
+            self.save()
+            self.resume()
+            self.changed()
+            return self.view()
+
+    async def halt(self):
+        for guest in self.guests.values():
+            await guest.halt()
+
+
+def directory(root):
+    root = os.path.realpath(root)
+    if root not in _hosts:
+        _hosts[root] = DesktopWorkspaces(root)
+    return _hosts[root]
+
+
+async def shutdown():
+    for current in list(_hosts.values()):
+        await current.halt()
+    _hosts.clear()

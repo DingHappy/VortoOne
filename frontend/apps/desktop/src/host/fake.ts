@@ -389,6 +389,7 @@ export function createFakeHost(
       link = null;
       return taken;
     },
+    joinWorkspace: async () => { throw new Error("Native desktop required"); },
     onLink: () => () => {},
     revealFolder: async (path) => {
       console.info("[fake] show in Finder:", path);

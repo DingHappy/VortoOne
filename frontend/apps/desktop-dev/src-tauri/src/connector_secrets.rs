@@ -8,10 +8,12 @@ use std::{
 
 pub const DEV_CHANNEL: &str = "com.vorto.vortoone.dev";
 pub const STABLE_CHANNEL: &str = "com.vorto.vortoone";
+pub const PREVIEW_CHANNEL: &str = "com.vorto.vortoone.preview";
 
 pub fn supported_channel(identifier: &str) -> Result<&'static str, String> {
     match identifier {
         STABLE_CHANNEL => Ok(STABLE_CHANNEL),
+        PREVIEW_CHANNEL => Ok(PREVIEW_CHANNEL),
         DEV_CHANNEL => Ok(DEV_CHANNEL),
         _ => Err("应用通道与本机秘密存储不一致，未启动电脑连接".into()),
     }
@@ -482,6 +484,7 @@ mod keychain {
         let account = "11111111111141118111111111111111:22222222222242228222222222222222";
         for (channel, expected) in [
             (super::DEV_CHANNEL, "com.vorto.vortoone.dev.computer-connector"),
+            (super::PREVIEW_CHANNEL, "com.vorto.vortoone.preview.computer-connector"),
             (super::STABLE_CHANNEL, "com.vorto.vortoone.computer-connector"),
         ] {
             let query = query(channel, account).unwrap();

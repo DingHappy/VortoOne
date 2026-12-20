@@ -22,7 +22,7 @@ const state: RelayState = {
   pending: [], devices: [],
 };
 
-test("management only exists on the owner's local Mac desktop", () => {
+test("management only exists on the owner's local Mac or Windows desktop", () => {
   const noAccess = () => assert.fail("Unexpected network call");
   for (const remote of ["https://app.example.com", "http://localhost.example.com", "http://192.168.0.1"]) {
     assert.equal(relayClient(org, "mac", remote, noAccess), null);
@@ -30,6 +30,8 @@ test("management only exists on the owner's local Mac desktop", () => {
   assert.equal(relayClient({ ...org, role: "member" }, "mac", origin, noAccess), null);
   assert.equal(relayClient(org, null, origin, noAccess), null);
   assert.equal(typeof relayClient(org, "mac", origin, noAccess), "function");
+  assert.equal(typeof relayClient(org, "windows", origin, noAccess), "function");
+  assert.equal(relayClient(org, "windows", "https://remote.example.com", noAccess), null);
 });
 
 test("reading never starts a connection and private invite fragments never reach query data", async () => {

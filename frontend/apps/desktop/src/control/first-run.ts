@@ -14,7 +14,7 @@ import {
 } from "@vortoone/client/lib/server";
 import { appServer, serverName } from "./server";
 
-export type FirstScreen = "choose" | "invite" | "install" | "connect" | "here" | "link" | "pair";
+export type FirstScreen = "choose" | "invite" | "install" | "connect" | "here" | "link" | "pair" | "join";
 
 /**
  * Esc in the first run: back a screen, or the window closes (when a server is open already); never while
@@ -121,8 +121,22 @@ export function typedServer(
   return { ok: false, problem: "invalid", host: raw };
 }
 
+// A relay invitation identifies a workspace, never a server to discover or persist.
+// Keep the raw spelling strict, including the final two padding bits of the 32-byte secret.
+export function isWorkspaceInvitation(raw: string): boolean {
+  const value = /^(?:https:\/\/vortoone\.com\/join|https:\/\/account\.(?:vortoone|vortotech)\.com\/connect\/h|vortoone(?:-preview)?:\/\/join)\/[0-9a-f]{32}#invite=([A-Za-z0-9_-]{43})$/.exec(raw)?.[1];
+  if (!value) return false;
+  const encoded = value.replaceAll("-", "+").replaceAll("_", "/") + "=";
+  const decoded = atob(encoded);
+  return decoded.length === 32 && decoded.charCodeAt(0) <= 2 && btoa(decoded) === encoded;
+}
+
 export function connectionInput(input: string, inviteOnly = false) {
   const raw = input.trim();
+  if (isWorkspaceInvitation(raw)) return { kind: "link", raw } as const;
+  if (/[#?&]invite=|^(?:vortoone(?:-preview)?:\/\/join|https?:\/\/(?:vortoone\.com\/join|account\.(?:vortoone|vortotech)\.com\/connect\/h))(?:[/?#]|$)/i.test(raw)) {
+    return { kind: "server", target: { ok: false, problem: "invalid-invite", host: "" } } as const;
+  }
   if (/^vortoone:\/\/\/?connect(?=\/?(?:[?#]|$))/i.test(raw)) return { kind: "link", raw } as const;
   const target = typedServer(raw);
   if (inviteOnly && (target.ok ? !target.page : target.problem !== "http")) {

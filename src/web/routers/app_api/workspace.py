@@ -1825,6 +1825,37 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
 # ── 个人 Mac / NAT 远程访问（P1 #5：Cloudflare Tunnel / Tailscale Funnel / 自定义 HTTPS）──
 
 
+@router.post("/api/app/desktop/guest")
+async def desktop_guest(request: Request):
+    """The local owner only. Never echo password, invitation or device material in validation errors."""
+    from src.gateway.desktop_link import GuestError
+    from src.gateway.desktop_workspaces import directory
+
+    root = os.getcwd()
+    if not _local_personal_codex_owner(root, request) or not member_auth.same_origin(request):
+        return _error(403, "local_owner_required", "仅可由本机所有者连接其他工作区")
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        return JSONResponse({"problem": "invalid"}, status_code=400, headers=headers)
+    try:
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 16384:
+                raise GuestError("invalid")
+            raw.extend(chunk)
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise GuestError("invalid")
+        result = await directory(root).action(body)
+    except GuestError as error:
+        result = {"problem": str(error)}
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        result = {"problem": "invalid"}
+    except Exception:
+        result = {"problem": "offline"}
+    return JSONResponse(result, headers=headers)
+
+
 class _OfficialRelayAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["start", "stop", "invite", "invite_direct", "cancel_invite", "approve", "reject", "revoke"]

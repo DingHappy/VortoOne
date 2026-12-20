@@ -1,6 +1,7 @@
 import { meQuery } from "@vortoone/client";
 import { landingFor } from "@vortoone/client/lib/guards";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { guest, localDesktop } from "@/lib/desktop-guest";
 import { showWorkspace } from "@/lib/start";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
@@ -18,6 +19,11 @@ export const Route = createFileRoute("/")({
     const me = await context.queryClient.ensureQueryData(meQuery(context.api));
     if (!me)
       throw redirect({ to: "/login", ...(search.open ? { search: { redirect: `/?open=${search.open}` } } : {}) });
+    if (!preload && !search.open && localDesktop() && me.organizations.some(org => org.role === "owner")) {
+      const recent = await guest("list").catch(() => null);
+      if (recent?.active && recent.workspaces.some(w => w.route === recent.active && w.paired))
+        throw redirect({ to: "/desktop/join" });
+    }
     const landing = landingFor(me, storage.get(STORAGE_KEYS.lastOrg));
     if ("to" in landing) throw redirect({ to: landing.to });
     if (search.open === "devices") {

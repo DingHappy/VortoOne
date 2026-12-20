@@ -9,6 +9,7 @@ publish = false
 tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
+base64 = "=0.22.1"
 dotenvy = "=0.15.7"
 getrandom = "=0.3.4"
 serde = { version = "=1.0.228", features = ["derive"] }
@@ -24,6 +25,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring"] }
 tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+tauri-plugin-single-instance = "=2.4.2"
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_Packaging_Appx"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

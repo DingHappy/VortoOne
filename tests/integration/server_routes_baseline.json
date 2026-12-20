@@ -150,6 +150,12 @@
     ]
   },
   {
+    "path": "/api/app/desktop/guest",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/device-accounts",
     "methods": [
       "GET"

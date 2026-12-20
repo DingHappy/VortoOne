@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectionInput, connectOutcome, linkView, typedServer } from "../apps/desktop/src/control/first-run";
+import { connectionInput, connectOutcome, isWorkspaceInvitation, linkView, typedServer } from "../apps/desktop/src/control/first-run";
 import { hereView, NO_SERVER } from "../apps/desktop/src/control/local-server";
 import { connectLink, parseConnectLink } from "../packages/client/src/lib/server";
 
@@ -68,6 +68,47 @@ test("invitation-only entry keeps the insecure remote HTTP error", () => {
     kind: "server",
     target: { ok: false, problem: "http", host: "home.example" },
   });
+});
+
+test("official member and legacy invitations never go to server discovery", () => {
+  for (const prefix of [
+    "https://vortoone.com/join/", "https://account.vortoone.com/connect/h/",
+    "https://account.vortotech.com/connect/h/", "vortoone://join/", "vortoone-preview://join/",
+  ]) {
+    for (const kind of [0, 1, 2]) {
+      const secret = Buffer.from([kind, ...Array(31).fill(255)]).toString("base64url");
+      const raw = prefix + "af29".repeat(8) + "#invite=" + secret;
+      assert.ok(isWorkspaceInvitation(raw));
+      for (const inviteOnly of [true, false]) {
+        assert.deepEqual(connectionInput(" " + raw + "\n", inviteOnly), {kind: "link", raw});
+      }
+    }
+  }
+});
+
+test("malformed relay links neither disclose their origin to discovery nor echo the invitation", () => {
+  const route = "af29".repeat(8);
+  const secret = Buffer.from([2, ...Array(31).fill(0)]).toString("base64url");
+  const path = route + "#invite=" + secret;
+  const raw = "https://vortoone.com/join/" + path;
+  for (const link of [
+    "https://vortoone.com.other.example/join/" + path,
+    "https://account.vortoone.com:443/connect/h/" + path,
+    "http://vortoone.com/join/" + path,
+    "https://user@vortoone.com/join/" + path,
+    "https://vortoone.com/join/" + route + "?invite=" + secret,
+    "vortoone://join/" + path + "&route=" + route,
+    "vortoone-preview://join/" + path + "#extra",
+    raw.replace(route, route.toUpperCase()), raw.replace(route, route.slice(1)),
+    raw + "=", raw.slice(0, -1), raw.slice(0, -1) + "B", raw.replace(secret, "A8" + secret.slice(2)),
+  ]) {
+    assert.ok(!isWorkspaceInvitation(link));
+    for (const inviteOnly of [true, false]) {
+      assert.deepEqual(connectionInput(link, inviteOnly), {
+        kind: "server", target: {ok: false, problem: "invalid-invite", host: ""},
+      });
+    }
+  }
 });
 
 test("local start offers Open only when the bundled server is running with an address", () => {

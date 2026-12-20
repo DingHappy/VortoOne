@@ -1,7 +1,7 @@
-"""Text-only channel operations for paired owner and member devices.
+"""Text-only channel operations and shared-member conversations for paired devices.
 
 The pairing layer supplies both root and the current grant. Neither can come from the
-remote request. This adapter deliberately has no HTTP, DM, task or agent routing.
+remote request. A paired owner's channel grant never opens the owner's private inbox.
 """
 from __future__ import annotations
 
@@ -9,21 +9,28 @@ import asyncio
 import json
 import re
 import unicodedata
+from contextlib import contextmanager
 from uuid import UUID
 
-from src.agents.principal import OWNER, Principal
+from src.agents.principal import MEMBER, OWNER, Principal
 from src.memory.write_policy import redact_secret_like
 from src.utils.ids import workspace_owner_id
 from src.gateway import relay_members
+from src.workflow.desktop_setup import initial_owner_name
 from src.workflow.members import inbox_events
 from src.workflow.members.channels import TeamChannels, is_team_channel
-from src.workflow.members.registry import Missing, Refused
+from src.workflow.members.direct_messages import DirectMessages
+from src.workflow.members.registry import MemberRegistry, Missing, Refused, is_member_id
 
 _FIELDS = {
     "channels": {"op"},
     "messages": {"op", "channelId"},
     "send": {"op", "channelId", "clientId", "text"},
     "read": {"op", "channelId", "messageId"},
+    "members": {"op", "channelId"},
+    "dm_messages": {"op", "channelId", "memberId"},
+    "dm_send": {"op", "channelId", "memberId", "clientId", "text"},
+    "dm_read": {"op", "channelId", "memberId", "messageId"},
 }
 _LIMIT = 50
 _MAX_TEXT = 2000
@@ -84,7 +91,7 @@ def _message(row, owner, names):
         text = "[此消息未同步]"
     elif len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + "…[已截断]"
-    return {"id": row["id"], "author": name if _plain(name) else "成员", "text": text,
+    return {"id": row["id"], "author": _display(name), "text": text,
             "createdAt": row["createdAt"], "mine": mine}
 
 
@@ -92,6 +99,10 @@ def _messages(channels, actor, channel_id, before):
     cutoff = channels.anchored_message(actor, channel_id, before)["createdAt"] if before else ""
     rows = channels.messages(actor, channel_id, before=cutoff, limit=_LIMIT + 1)
     names = {item["id"]: item["name"] for item in channels.roster(actor, channel_id)}
+    return _page(rows, actor, names)
+
+
+def _page(rows, actor, names):
     # Count even escaped Unicode plus separators; leave room for the envelope.
     remaining = 159 * 1024
     page = []
@@ -104,30 +115,133 @@ def _messages(channels, actor, channel_id, before):
     return {"messages": page[::-1], "more": len(page) < len(rows)}
 
 
+def _mark_read(history, viewer, channel_id, message_id):
+    # Never mark newer messages a second person sent after this page was served.
+    with history.database(write=True) as conn:
+        row = history.find(conn, channel_id, message_id)
+        if row["thread"] is not None:
+            raise Missing()
+        conn.execute(
+            "INSERT INTO read_markers(channel, person, created) VALUES (?, ?, ?) "
+            "ON CONFLICT(channel, person) DO UPDATE SET created = max(created, excluded.created)",
+            (channel_id, viewer, row["created"]),
+        )
+
+
 def _read(channels, actor, channel_id, message_id):
-    # TeamChannels.read marks the newest message, which may have arrived after this page.
     with channels.registry._locked_state() as state:
         channels._find(state, actor, channel_id, archived=False, joined=True)
-        with channels.history.database(write=True) as conn:
-            row = channels.history.find(conn, channel_id, message_id)
-            if row["thread"] is not None:
-                raise Missing()
-            conn.execute(
-                "INSERT INTO read_markers(channel, person, created) VALUES (?, ?, ?) "
-                "ON CONFLICT(channel, person) DO UPDATE SET created = max(created, excluded.created)",
-                (channel_id, channels._actor_key(actor), row["created"]),
-            )
+        _mark_read(channels.history, channels._actor_key(actor), channel_id, message_id)
     inbox_events.notify_member(channels.registry.root, actor.id)
     return {"ok": True}
 
 
-def can_notify(root: str, allowed: list[str], channel: str, *, member_id: str = "", subject: str = "") -> bool:
+def _member_channels(root):
+    # TeamChannels' local default name for the host is "我", misleading on another person's device.
+    from src.workflow.members.owner_account import OwnerAccount
+
+    account = OwnerAccount(root).profile()
+    name = (account or {}).get("name") or initial_owner_name(root) or "工作区主人"
+    return TeamChannels(root, workspace_owner_id(root), name)
+
+
+def _display(name):
+    return name if name and "@" not in unicodedata.normalize("NFKC", name) and _plain(name) else "成员"
+
+
+def _peer(channels, person):
+    if person == channels.owner_id:
+        return Principal(OWNER, person, channels.registry.root)
+    if not is_member_id(person):
+        raise Refused()
+    return Principal(MEMBER, person, channels.registry.root)
+
+
+def _members(channels, actor, grant):
+    if actor.is_owner:
+        raise Refused()
+    with channels.registry._locked_state() as state:
+        row, _ = channels._find(state, actor, grant, archived=False, joined=True)
+        people = {}
+        for person in channels._people(state, row):
+            key = person["id"]
+            if channels._access(state, _peer(channels, key), row).joined:
+                people[key] = {"id": key, "name": _display(person["name"]), "mine": actor.id == key, "unread": 0}
+        # Reuse the native private inbox's bounded count, without opening any new DM
+        # or reading the contents of conversations outside this shared roster.
+        with channels.history.database() as conn:
+            if DirectMessages._has_table(conn):
+                for pair in conn.execute("SELECT channel, first, second FROM person_direct_messages "
+                                         "WHERE first=? OR second=?", (actor.id, actor.id)):
+                    key = channels.history.person_id(DirectMessages._peer(pair, actor.id))
+                    if key in people:
+                        people[key]["unread"] = channels.history.summary(conn, pair["channel"], actor.id, "")[1]
+        return {"members": list(people.values())}
+
+
+class _SharedRegistry(MemberRegistry):
+    """Enforce the mutual channel grant *inside* each native DM transaction."""
+
+    def __init__(self, channels, actor, grant, person):
+        super().__init__(channels.registry.root)
+        if actor.is_owner or person == actor.id:
+            raise Refused()
+        self.channels, self.actor, self.grant = channels, actor, grant
+        self.peer = _peer(channels, person)
+
+    @contextmanager
+    def _locked_state(self):
+        with super()._locked_state() as state:
+            for participant in (self.actor, self.peer):
+                self.channels._find(state, participant, self.grant, archived=False, joined=True)
+            yield state
+
+
+def _dialog(channels, actor, grant, person):
+    # DirectMessages resolves the unique native person pair. Never accept a DM id from the browser.
+    service = DirectMessages(channels.registry.root, {"userId": channels.owner_id, "name": channels.owner_name})
+    service.registry = _SharedRegistry(channels, actor, grant, person)
+    return service
+
+
+def _dm(channels, actor, request, *, resolve=False):
+    person = request["memberId"]
+    service = _dialog(channels, actor, request["channelId"], person)
+    op = request["op"]
+    if op == "dm_send":
+        client, text = _post_fields(request)
+    info = service.open(actor, person)
+    key = info["channelId"]
+    if resolve:
+        return key
+    if op == "dm_send":
+        sent = service.send(actor, key, text, client_id=client, reply_to=None)
+        return {"message": _message(sent, actor.id, {})}
+    with service._access(actor, key) as (_, _, viewer, row):
+        if service.history.person_id(service._peer(row, viewer)) != person:
+            raise Refused()
+        if op == "dm_messages":
+            before = request.get("before")
+            cutoff = service.history.anchored_message(key, viewer, before)["createdAt"] if before else ""
+            rows = service.history.messages(key, viewer, before=cutoff, limit=_LIMIT + 1)
+            return _page(rows, actor, {person: info["with"]["name"]})
+        _mark_read(service.history, viewer, key, request["messageId"])
+    inbox_events.notify_member(channels.registry.root, actor.id)
+    return {"ok": True}
+
+
+def can_notify(root: str, allowed: list[str], channel: str, *, member_id: str = "", subject: str = "", dm=None) -> bool:
     """Check only identity and the current channel ACL. Do not load messages or run a full listing."""
-    if not is_team_channel(channel) or channel not in allowed:
+    grant = dm[0] if dm else channel
+    if not is_team_channel(grant) or grant not in allowed:
         return False
     try:
-        if member_id != "" or subject != "":
+        if dm or member_id != "" or subject != "":
             with relay_members.verified_member(root, member_id, subject) as actor:
+                if dm:
+                    service = _dialog(_member_channels(root), actor, grant, dm[1])
+                    with service._access(actor, channel) as (_, _, viewer, row):
+                        return service.history.person_id(service._peer(row, viewer)) == dm[1]
                 return TeamChannels(root, workspace_owner_id(root)).can_read(actor, channel)
         channels, owner = _owner(root)
         return channels.can_read(owner, channel)
@@ -135,42 +249,52 @@ def can_notify(root: str, allowed: list[str], channel: str, *, member_id: str = 
         return False
 
 
-def _dispatch(root, allowed, request, member_id, subject):
+def _dispatch(root, allowed, request, member_id, subject, resolve=False):
     if member_id != "" or subject != "":
         with relay_members.verified_member(root, member_id, subject) as actor:
-            return _as_actor(TeamChannels(root, workspace_owner_id(root)), actor, allowed, request)
+            return _as_actor(_member_channels(root), actor, allowed, request, resolve=resolve)
     return _as_actor(*_owner(root), allowed, request)
 
 
-def _as_actor(channels, actor, allowed, request):
+def _as_actor(channels, actor, allowed, request, *, resolve=False):
     op = request["op"]
     if op == "channels":
         return {"channels": [row for row in _available(channels, actor) if row["id"] in allowed]}
     channel_id = request["channelId"]
     if not is_team_channel(channel_id) or channel_id not in allowed:
         raise Refused()
+    if op == "members":
+        return _members(channels, actor, channel_id)
+    if op.startswith("dm_"):
+        return _dm(channels, actor, request, resolve=resolve)
     if op == "messages":
         return _messages(channels, actor, channel_id, request.get("before"))
     if op == "read":
         return _read(channels, actor, channel_id, request["messageId"])
     # A top-level human post only. No callbacks to wake a goal, dispatch mentions or run tools.
+    client, text = _post_fields(request)
+    message, _ = channels.post_with_receipt(actor, channel_id, text, client_id=client)
+    return {"message": _message(message, actor.id, {})}
+
+
+def _post_fields(request):
     text = request["text"].strip()
     client = request["clientId"]
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", client)
             or not 0 < len(text) <= _MAX_TEXT or not _plain(text)
             or "@" in unicodedata.normalize("NFKC", text) or text.startswith("/")):
         raise ValueError("invalid")
-    message, _ = channels.post_with_receipt(actor, channel_id, text, client_id=f"relay:{client}")
-    return {"message": _message(message, actor.id, {})}
+    return f"relay:{client}", text
 
 
-async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: str = "", subject: str = "") -> dict:
+async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: str = "", subject: str = "",
+                   watch_dm=None) -> dict:
     """Recheck channel membership on every operation. Never expose host exceptions."""
     if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
         raise ValueError("invalid")
     op = request.get("op")
     if op not in _FIELDS or (set(request) != _FIELDS[op] and not (
-            op == "messages" and set(request) == _FIELDS[op] | {"before"})):
+            op in ("messages", "dm_messages") and set(request) == _FIELDS[op] | {"before"})):
         raise ValueError("invalid")
     if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
         raise ValueError("forbidden")
@@ -178,7 +302,12 @@ async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: s
         for key in ("before", "messageId"):
             if key in request and str(UUID(request[key])) != request[key]:
                 raise ValueError("invalid")
-        return await asyncio.to_thread(_dispatch, root, frozenset(allowed), dict(request), member_id, subject)
+        args = (root, frozenset(allowed), dict(request), member_id, subject)
+        if watch_dm and op == "dm_messages" and "before" not in request:
+            # Resolve on the worker, register the wakeup on the event loop, then recheck
+            # permissions while taking the snapshot. This leaves no message gap.
+            watch_dm(await asyncio.to_thread(_dispatch, *args, resolve=True))
+        return await asyncio.to_thread(_dispatch, *args)
     except (Missing, Refused):
         raise ValueError("forbidden") from None
     except ValueError:

@@ -164,6 +164,13 @@ function QuickInvite({ access, scoped, locked }: {
             <Button variant="primary" disabled={locked} onClick={() => {
               if (invitationActive(state, active)) void copy(String(active.expires), active.url);
             }}>{t(copied === String(active.expires) ? "common.copied" : "members.copyLink")}</Button>
+            {import.meta.env.VITE_GUEST_PREVIEW === "1" && active.url.startsWith("https://vortoone.com/join/") && (
+              <Button disabled={locked} onClick={() => {
+                if (invitationActive(state, active))
+                  void copy("desktop-" + active.expires, active.url.replace("https://vortoone.com/join/", "vortoone-preview://join/"));
+              }}>{copied === "desktop-" + active.expires ? t("common.copied") :
+                (i18n.language.startsWith("zh") ? "复制桌面体验版链接" : "Copy preview link")}</Button>
+            )}
             {cancel}
           </div>
         </>
