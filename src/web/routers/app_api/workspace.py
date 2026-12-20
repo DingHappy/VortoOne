@@ -1846,7 +1846,11 @@ async def desktop_guest(request: Request):
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise GuestError("invalid")
-        result = await directory(root).action(body)
+        if body.get("action") == "host-receipts":
+            from src.gateway.desktop_host_receipts import host_receipts
+            result = await host_receipts(root, body)
+        else:
+            result = await directory(root).action(body)
     except GuestError as error:
         result = {"problem": str(error)}
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError):

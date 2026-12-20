@@ -291,6 +291,7 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
         )
     }
     count = Counter(offline_transitions=0, http_errors=0, push=0, refresh=0, rtc_payload_bytes=0)
+    acknowledged = set()
     meters = {"relay": Meter(psutil.Process(pid)), "driver": Meter(psutil.Process())}
     started = False
 
@@ -340,12 +341,19 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
 
         async def page(self, cursor=""):
             extra = {"cursor": cursor} if args.protocol == "delta" else {}
+            if args.receipts:
+                extra["receipts"] = "1"
             return await self.rpc("page", "messages", **extra)
 
         def apply(self, page):
             if args.protocol == "delta":
                 self.cursor = page["cursor"]
                 assert len(self.cursor) == 32
+            if args.receipts:
+                for mid, receipt in page["receipts"].items():
+                    assert 0 <= receipt["read"] <= receipt["delivered"] < PEOPLE
+                    if receipt["read"] == PEOPLE - 1:
+                        acknowledged.add((self.index, mid))
             for message in page["messages"]:
                 text = message["text"]
                 if text not in sent:
@@ -377,7 +385,7 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
                         and event.get("page", {}).get("delta") is True
                     ):
                         self.apply(event["page"])
-                        count["push"] += 1
+                        count["push" if event["page"]["messages"] else "receipt_events"] += 1
                     else:
                         count["refresh"] += 1
                         self.apply(await self.page(self.cursor if not event.get("page") else ""))
@@ -487,7 +495,8 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
         page = await person.page()
         assert len(page["messages"]) == HISTORY
         person.apply(page)
-        await person.rpc("read", "read", messageId=person.latest)
+        if not args.receipts:
+            await person.rpc("read", "read", messageId=person.latest)
 
     async def post(i, n):
         who = roster[i * PEOPLE + n % PEOPLE]
@@ -541,6 +550,7 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
             while (
                 len(observed) != expected
                 or len(timing["read"]) < expected
+                or (args.receipts and len(acknowledged) < len(sent))
                 or NOW() < start + args.seconds
             ):
                 for task in tasks:
@@ -557,6 +567,7 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
             homes_with_push=sum(bool(getattr(h, "push_reports", False)) for h in hosts),
             sent=len(sent),
             delivered=len(observed),
+            fully_read=len(acknowledged) if args.receipts else None,
             expected=expected,
             expected_direct=direct_count,
             ws=final,
@@ -577,6 +588,8 @@ async def exercise(pipe, pid, cookies, tokens, mode, args):
                 "ws_in_bytes", 0
             )
         assert bool(count["rtc_payload_bytes"]) == bool(direct_count)
+        if args.receipts:
+            assert acknowledged == {(sent[text][0], mid) for text, mid in messages.items()}
         assert len(timing["read"]) == expected
         assert len(timing["identity"]) and len(timing["page_health"])
         if health_route:
@@ -658,7 +671,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--require-usage", action="store_true", help="require and reconcile the server counters"
     )
+    parser.add_argument(
+        "--receipts", action="store_true", help="require every sender to see all nine peer reads"
+    )
     options = parser.parse_args()
+    if options.receipts and options.protocol != "delta":
+        parser.error("--receipts requires --protocol delta")
     if not __debug__:
         parser.error("assertions must be enabled")
     if options.require_push and options.protocol != "delta":

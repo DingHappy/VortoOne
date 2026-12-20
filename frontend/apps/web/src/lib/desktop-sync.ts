@@ -2,6 +2,7 @@ import type { Message } from "./desktop-guest";
 
 export type Page = {
   messages: Message[];
+  receipts?: Receipts;
   more: boolean;
   cursor?: string;
   delta?: boolean;
@@ -84,4 +85,72 @@ export function prepareSend(
   return previous?.text === text
     ? previous
     : { text, clientId: crypto.randomUUID() };
+}
+
+export type Receipt = { delivered: number; read: number };
+export type Receipts = Record<string, Receipt>;
+
+export function updateReceipts(previous: Receipts, page: Page) {
+  const next = page.delta === false ? ({} as Receipts) : { ...previous };
+  for (const [id, r] of Object.entries(page.receipts ?? {})) {
+    if (
+      !r ||
+      !Number.isSafeInteger(r.delivered) ||
+      !Number.isSafeInteger(r.read) ||
+      r.read < 0 ||
+      r.read > r.delivered ||
+      r.delivered < 0
+    )
+      continue;
+    const last = previous[id];
+    next[id] = {
+      delivered: Math.max(last?.delivered ?? 0, r.delivered),
+      read: Math.max(last?.read ?? 0, r.read),
+    };
+  }
+  return next;
+}
+
+export function receiptLabel(
+  receipt: Receipt | undefined,
+  dm: boolean,
+  t: (zh: string, en: string) => string,
+) {
+  if (!receipt?.delivered) return t("主机已保存", "Saved on host");
+  if (dm)
+    return receipt.read ? t("已读", "Read") : t("对方已收到", "Delivered");
+  const reached = t(
+    `${receipt.delivered} 人已收到`,
+    `Delivered to ${receipt.delivered}`,
+  );
+  return receipt.read
+    ? reached + t(` · ${receipt.read} 人已读`, ` · Read by ${receipt.read}`)
+    : reached;
+}
+
+// Only acknowledge runs that actually exist in this rendered timeline. A visible
+// row must never imply that older, unloaded messages were received.
+export function acknowledgementRanges(
+  rows: Message[],
+  include: (row: Message) => boolean,
+) {
+  const result: string[][] = [];
+  let current: string[] = [];
+  for (const row of rows) {
+    if (
+      row.mine ||
+      row.text === "[此消息未同步]" ||
+      row.text.endsWith("…[已截断]") ||
+      !include(row)
+    ) {
+      current = [];
+      continue;
+    }
+    if (!current.length || current.length === 50) {
+      current = [];
+      result.push(current);
+    }
+    current.push(row.id);
+  }
+  return result;
 }

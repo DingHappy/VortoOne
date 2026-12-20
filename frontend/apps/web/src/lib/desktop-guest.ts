@@ -10,6 +10,10 @@ export type Workspace = {
   dm: boolean;
   delta: boolean;
   generation: string;
+  receipts: boolean;
+  outboxVersion: number;
+  pending: number;
+  storageError: boolean;
   code: string;
 };
 export type Snapshot = {
@@ -19,7 +23,23 @@ export type Snapshot = {
   notice?: import("./desktop-sync").Notice;
 };
 export type Item = { id: string; name: string; mine?: boolean };
+export type Pending = {
+  op: "send" | "dm_send";
+  channelId: string;
+  memberId?: string;
+  clientId: string;
+  createdAt: string;
+  text: string;
+  failed?: boolean;
+};
+export type OutboxView = {
+  items: Pending[];
+  version: number;
+  channels: Item[];
+  members: Record<string, Item[]>;
+};
 export type Message = {
+  clientId?: string;
   id: string;
   author: string;
   text: string;

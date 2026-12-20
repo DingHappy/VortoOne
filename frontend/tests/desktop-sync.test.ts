@@ -79,3 +79,61 @@ test("retry after lost acknowledgement reuses the same client ID only for the un
   assert.notEqual(prepareSend(first, "您好").clientId, first.clientId);
   assert.notEqual(prepareSend(undefined, "你好").clientId, first.clientId);
 });
+
+import {
+  acknowledgementRanges,
+  receiptLabel,
+  updateReceipts,
+} from "../apps/web/src/lib/desktop-sync";
+
+test("a read acknowledgement cannot be demoted by late delivery and counts never cross rooms", () => {
+  const old = { a: { delivered: 2, read: 1 } };
+  const current = updateReceipts(old, {
+    delta: true,
+    messages: [],
+    more: false,
+    receipts: { a: { delivered: 1, read: 0 } },
+  });
+  assert.deepEqual(current, old);
+  assert.deepEqual(
+    updateReceipts(old, {
+      delta: false,
+      messages: [],
+      more: false,
+      receipts: { b: { delivered: 0, read: 1 } },
+    }),
+    {},
+  );
+  const zh = (text: string) => text;
+  assert.equal(receiptLabel(undefined, true, zh), "主机已保存");
+  assert.equal(receiptLabel({ delivered: 1, read: 0 }, true, zh), "对方已收到");
+  assert.equal(receiptLabel({ delivered: 1, read: 1 }, true, zh), "已读");
+  assert.equal(receiptLabel(old.a, false, zh), "2 人已收到 · 1 人已读");
+});
+
+test("only applied or visible contiguous foreign rows are acknowledged in bounded batches", () => {
+  const rows = [
+    message("left"),
+    message("offscreen"),
+    message("visible"),
+    { ...message("mine"), mine: true },
+    message("last"),
+    { ...message("omitted"), text: "[此消息未同步]" },
+    message("new"),
+  ];
+  assert.deepEqual(
+    acknowledgementRanges(rows, (m) => m.id !== "offscreen"),
+    [["left"], ["visible"], ["last"], ["new"]],
+  );
+  assert.deepEqual(
+    acknowledgementRanges(rows, () => false),
+    [],
+  );
+  assert.deepEqual(
+    acknowledgementRanges(
+      Array.from({ length: 103 }, (_, i) => message(String(i))),
+      () => true,
+    ).map((g) => g.length),
+    [50, 50, 3],
+  );
+});

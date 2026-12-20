@@ -1264,3 +1264,51 @@ async def test_delta_push_never_includes_voice_clip_or_transcription(direct_home
     assert [m["text"] for m in event["page"]["messages"]] == ["[此消息未同步]"]
     assert all(value not in str(event) for value in ("secret-clip", "private voice transcript", "clipId"))
     await manager.halt()
+
+
+@pytest.mark.parametrize("dm", [False, True])
+async def test_author_alone_gets_receipt_push_without_replaying_history(direct_home, wire, dm):
+    from src.gateway import relay_channels
+    from src.gateway.desktop_host_receipts import host_receipts
+    from src.workflow.members.direct_messages import DirectMessages
+
+    manager, channels, owner, grant, _ = direct_home
+    manager.transport_reports = manager.push_reports = True
+    guest = Browser(manager)
+    await guest.join(await direct_invite(manager), subject="2", owner=False, live=1)
+    assert (await wire.next(guest))["receipts"] == 1
+    member = manager.record["devices"][guest.device]["member"]
+    room = {"channelId": grant, **({"memberId": owner.id} if dm else {})}
+    op = "dm_" if dm else ""
+    await guest.receive(guest.packet({**room, "op": op + "send", "clientId": "stable", "text": "hello"}))
+    mid = (await wire.next(guest))["result"]["message"]["id"]
+    latest = {**room, "op": op + "messages", "cursor": "", "receipts": "1"}
+    await guest.receive(guest.packet(latest))
+    first = (await wire.next(guest))["result"]
+    assert first["messages"][0]["clientId"] == "stable"
+    assert first["receipts"][mid] == {"delivered": 0, "read": 0}
+    if dm:
+        native = DirectMessages(manager.root, {"userId": owner.id})
+        key = native.open(owner, member)["channelId"]
+        await host_receipts(manager.root, {"action": "host-receipts", "channelId": key, "read": [mid]})
+    else:
+        await relay_channels.dispatch(manager.root, [grant], {
+            "op": "delivered", "channelId": grant, "messageId": mid,
+        })
+    changed = await wire.next(guest)
+    assert changed["previousCursor"] == first["cursor"]
+    assert changed["type"] == ("dm_changed" if dm else "channel_changed")
+    page = changed["page"]
+    assert page["cursor"] != first["cursor"] and page["delta"] and not page["messages"]
+    assert page["receipts"] == {mid: {"delivered": 1, "read": int(dm)}}
+    if not dm:
+        await host_receipts(manager.root, {"action": "host-receipts", "channelId": grant, "read": [mid]})
+        changed = await wire.next(guest)
+        assert changed["previousCursor"] == page["cursor"]
+        page = changed["page"]
+        assert not page["messages"] and page["receipts"] == {mid: {"delivered": 1, "read": 1}}
+    await guest.receive(guest.packet({**latest, "cursor": page["cursor"]}))
+    idle = (await wire.next(guest))["result"]
+    assert idle["cursor"] == page["cursor"] and idle["delta"] and not idle["receipts"]
+    assert all("stable" not in json.dumps(f) for f in manager.socket.sent)
+    await manager.halt()

@@ -9,11 +9,16 @@ import {
   type Invitation,
   type Item,
   type Message,
+  type Pending,
+  type OutboxView,
   type Snapshot,
   type Workspace,
 } from "@/lib/desktop-guest";
 import {
   mergePage,
+  type Receipts,
+  updateReceipts,
+  receiptLabel,
   prepareSend,
   pushedPage,
   validPage,
@@ -21,12 +26,33 @@ import {
   type Outgoing,
   type Page,
 } from "@/lib/desktop-sync";
+import { useDesktopReceipts } from "@/hooks/useDesktopReceipts";
 import "./DesktopJoinPage.css";
 
 type Words = (zh: string, en: string) => string;
 const errorText = (code: string, t: Words) =>
   (
     ({
+      storage: t(
+        "无法写入本机发件箱，请检查可用空间和文件权限。",
+        "Cannot write to the local outbox. Check disk space and permissions.",
+      ),
+      full: t(
+        "发件箱已满，草稿已保留。请先处理待发消息。",
+        "Outbox full. Resolve pending messages first. Your draft is preserved.",
+      ),
+      conflict: t(
+        "消息编号冲突，草稿已保留。请检查发件箱。",
+        "Message ID conflict. Check your outbox. Your draft is preserved.",
+      ),
+      sending: t(
+        "消息正在传输，请等待主机确认。",
+        "Message in transit. Waiting for the host.",
+      ),
+      forbidden: t(
+        "此对话暂不可发送，请核对最新访问权限。",
+        "Check whether you still have access to this conversation.",
+      ),
       paired: t(
         "此工作区已配对。可从顶部切换进入。如需更换账号或重新配对，请先移除旧连接。",
         "Already paired. Open this workspace above, or remove it before pairing again.",
@@ -322,7 +348,7 @@ function Conversations({
   notice?: Notice;
   retry: () => void;
 }) {
-  const { route, dm, state, code, delta, generation } = workspace;
+  const { route, dm, state, code, delta, generation, receipts } = workspace;
   const online = ready(workspace);
   const [channels, setChannels] = useState<Item[]>([]);
   const [channel, setChannel] = useState("");
@@ -337,9 +363,112 @@ function Conversations({
   const timeline = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const cursor = useRef(0);
-  const draftKey = peer ? "dm-" + peer : "channel-" + channel;
+  const draftKey = JSON.stringify([channel, peer]);
   const draft = drafts[draftKey] ?? "";
   const outgoing = useRef(new Map<string, Outgoing>());
+  const [delivery, setDelivery] = useState<Receipts>({});
+  const [box, setBox] = useState<OutboxView>();
+  const [boxProblem, setBoxProblem] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState("");
+  const applyBox = (next: OutboxView) =>
+    setBox((old) => (old && old.version > next.version ? old : next));
+  const canQueue = workspace.paired && !workspace.storageError;
+  const cached = !online && workspace.paired;
+  const showRoom = online || (cached && channels.length > 0);
+  const pending = (box?.items ?? []).filter(
+    (item) =>
+      item.channelId === channel &&
+      (item.memberId ?? "") === peer &&
+      !messages.some((m) => m.mine && m.clientId === item.clientId),
+  );
+  const stranded = (box?.items ?? []).filter(
+    (item) => item.failed && !pending.includes(item),
+  );
+  useEffect(() => {
+    if (!workspace.paired) {
+      setBox(undefined);
+      return;
+    }
+    let done = false;
+    void guest<OutboxView>("outbox", { route })
+      .then((next) => {
+        if (!done) {
+          applyBox(next);
+          setBoxProblem("");
+        }
+      })
+      .catch(() => {
+        if (!done)
+          setBoxProblem(
+            t("暂时无法读取本机发件箱。", "Unable to open the local outbox."),
+          );
+      });
+    return () => {
+      done = true;
+    };
+  }, [route, workspace.paired, workspace.outboxVersion, online, generation]);
+  useEffect(() => {
+    if (!cached || !box) return;
+    const next = box.channels.some((c) => c.id === channel)
+      ? channel
+      : (box.items.find((row) =>
+          box.channels.some((c) => c.id === row.channelId),
+        )?.channelId ??
+        box.channels[0]?.id ??
+        "");
+    const roster = (box.members[next] ?? []).filter((p) => !p.mine);
+    setChannels(box.channels);
+    setPeople(roster);
+    if (next !== channel) {
+      setChannel(next);
+      const queued = box.items.find((row) => row.channelId === next);
+      setPeer(roster.find((p) => p.id === queued?.memberId)?.id ?? "");
+    } else if (peer && !roster.some((p) => p.id === peer)) {
+      setPeer("");
+    }
+  }, [cached, box, channel, peer]);
+  useDesktopReceipts(
+    timeline,
+    messages,
+    route,
+    generation,
+    channel,
+    peer,
+    online && receipts,
+  );
+  async function manageDraft(action: "resend" | "discard", clientId: string) {
+    setWarning("");
+    try {
+      const result = await guest<OutboxView>(action, { route, clientId });
+      applyBox(result);
+      setConfirmDiscard("");
+    } catch (error) {
+      setWarning(errorText((error as Error).message, t));
+    }
+  }
+  const actions = (item: Pending) => (
+    <span className="guest-outbox-controls">
+      {item.failed && (
+        <button onClick={() => void manageDraft("resend", item.clientId)}>
+          {t("重试", "Retry")}
+        </button>
+      )}
+      {confirmDiscard === item.clientId ? (
+        <>
+          <button onClick={() => void manageDraft("discard", item.clientId)}>
+            {t("确认停止补发", "Confirm stop")}
+          </button>
+          <button onClick={() => setConfirmDiscard("")}>
+            {t("取消", "Cancel")}
+          </button>
+        </>
+      ) : (
+        <button onClick={() => setConfirmDiscard(item.clientId)}>
+          {t("停止补发", "Stop retrying")}
+        </button>
+      )}
+    </span>
+  );
   const selected = (peer ? people : channels).find(
     (item) => item.id === (peer || channel),
   );
@@ -361,8 +490,11 @@ function Conversations({
     if (!online) {
       cursor.current++;
       setMessages([]);
-      setPeople([]);
-      setChannels([]);
+      setDelivery({});
+      if (!cached) {
+        setPeople([]);
+        setChannels([]);
+      }
       return;
     }
     let done = false;
@@ -423,6 +555,7 @@ function Conversations({
     function reset() {
       epoch++;
       token = last = seen = "";
+      setDelivery({});
       setMessages([]);
       setMore(false);
     }
@@ -441,11 +574,11 @@ function Conversations({
           pushedPage({ route, generation, channel, peer }, token, change);
         const page =
           pushed ||
-          (await exchange<Page>(
-            route,
-            op("messages"),
-            delta ? { ...room, cursor: token } : room,
-          ));
+          (await exchange<Page>(route, op("messages"), {
+            ...room,
+            ...(delta ? { cursor: token } : {}),
+            ...(receipts ? { receipts: "1" } : {}),
+          }));
         if (!current() || revision !== epoch) return;
         if (delta && (!validPage(page) || (page.delta && !token)))
           throw Error("cursor");
@@ -458,12 +591,20 @@ function Conversations({
         const atEnd =
           !el || el.scrollHeight - el.scrollTop - el.clientHeight < 100;
         setMessages((old) => mergePage(old, page));
+        if (receipts) setDelivery((old) => updateReceipts(old, page));
         if (page.messages.length && atEnd)
           requestAnimationFrame(() => {
             if (el && current()) el.scrollTop = el.scrollHeight;
           });
         last = page.messages.at(-1)?.id ?? last;
-        if (last && last !== seen && !document.hidden && atEnd) {
+        if (
+          !receipts &&
+          last &&
+          last !== seen &&
+          !document.hidden &&
+          document.hasFocus() &&
+          atEnd
+        ) {
           const messageId = (seen = last);
           void exchange(route, op("read"), { ...room, messageId }).catch(() => {
             if (seen === messageId) seen = "";
@@ -493,12 +634,22 @@ function Conversations({
       sync.current = null;
       cursor.current++;
     };
-  }, [route, channel, peer, online, generation, delta]);
+  }, [route, channel, peer, online, generation, delta, receipts]);
   useEffect(() => {
     sync.current?.run(notice);
     // A watch timeout returns the same version without the transient notice.
     // Only a new version or a refresh is a reason to synchronize.
-  }, [route, channel, peer, online, generation, delta, version, refresh]);
+  }, [
+    route,
+    channel,
+    peer,
+    online,
+    generation,
+    delta,
+    receipts,
+    version,
+    refresh,
+  ]);
   useEffect(() => {
     if (!online) return;
     const check = () => {
@@ -515,19 +666,20 @@ function Conversations({
   const earlier = async () => {
     const before = messages[0]?.id,
       pos = cursor.current;
-    if (!before) return;
+    if (!online || !before) return;
     try {
-      const page = await exchange<{ messages: Message[]; more: boolean }>(
-        route,
-        op("messages"),
-        { ...room, before },
-      );
+      const page = await exchange<Page>(route, op("messages"), {
+        ...room,
+        before,
+        ...(receipts ? { receipts: "1" } : {}),
+      });
       if (pos !== cursor.current) return;
       const el = timeline.current,
         height = el?.scrollHeight ?? 0;
       setMessages((old) =>
         old[0]?.id === before ? [...page.messages, ...old] : old,
       );
+      if (receipts) setDelivery((old) => updateReceipts(old, page));
       setMore(page.more);
       requestAnimationFrame(() => {
         if (el && cursor.current === pos)
@@ -539,43 +691,45 @@ function Conversations({
     }
   };
   const post = async () => {
-    if (sending || !online || !draft.trim() || !selected) return;
+    if (sending || !canQueue || !draft.trim() || !selected) return;
     const pos = cursor.current;
     const attempt = prepareSend(outgoing.current.get(draftKey), draft);
     outgoing.current.set(draftKey, attempt);
     setSending(true);
     setWarning("");
     try {
-      const { message } = await exchange<{ message: Message }>(
+      // Resolves only after encrypted local commit. Delivery is owned by the
+      // desktop runtime and survives a closed window, route switch or restart.
+      const result = await guest<OutboxView>("enqueue", {
         route,
-        op("send"),
-        {
-          ...room,
-          ...attempt,
-        },
-      );
+        request: { op: op("send"), ...room, ...attempt },
+      });
+      applyBox(result);
       outgoing.current.delete(draftKey);
       setDrafts((all) =>
         all[draftKey] === draft ? { ...all, [draftKey]: "" } : all,
       );
-      if (pos === cursor.current) {
-        setMessages((old) =>
-          old.some((m) => m.id === message.id) ? old : [...old, message],
-        );
-        requestAnimationFrame(() => {
-          if (timeline.current && cursor.current === pos)
-            timeline.current.scrollTop = timeline.current.scrollHeight;
-          input.current?.focus();
-        });
-      }
-    } catch {
-      if (pos === cursor.current)
-        setWarning(
-          t(
-            "未收到主机确认，草稿已保留。原文重试会自动去重。仅支持纯文字，请避开链接、命令和 @ 提及。",
-            "No host confirmation. Retrying the same draft avoids duplicates. Use plain text without links, commands or mentions.",
-          ),
-        );
+      requestAnimationFrame(() => {
+        if (pos !== cursor.current) return;
+        if (timeline.current)
+          timeline.current.scrollTop = timeline.current.scrollHeight;
+        input.current?.focus();
+      });
+    } catch (error) {
+      const reason = (error as Error).message;
+      setWarning(
+        reason === "invalid"
+          ? t(
+              "请发送纯文字，避开链接、命令、凭据和 @ 提及。",
+              "Use plain text without links, commands, credentials or mentions.",
+            )
+          : ["storage", "full", "forbidden", "conflict"].includes(reason)
+            ? errorText(reason, t)
+            : t(
+                "未确认写入发件箱，草稿已保留。请核对后重试。",
+                "Could not confirm local storage. Check the outbox before retrying.",
+              ),
+      );
     } finally {
       setSending(false);
     }
@@ -625,7 +779,7 @@ function Conversations({
         )}
       </aside>
       <main className="guest-conversation">
-        {!online ? (
+        {!showRoom ? (
           <div className="guest-center">
             <p>{errorText(state, t)}</p>
             {code && <strong>{code}</strong>}
@@ -651,6 +805,7 @@ function Conversations({
                 </span>
               </div>
               <button
+                disabled={!online}
                 aria-label={t("刷新", "Refresh")}
                 onClick={() => {
                   setWarning("");
@@ -660,13 +815,26 @@ function Conversations({
                 <Icon name="refresh" size={16} />
               </button>
             </header>
+            {!online && (
+              <div className="guest-offline" role="status">
+                <span>
+                  {state === "payment" || state === "busy"
+                    ? errorText(state, t)
+                    : t(
+                        "当前离线，消息会先保存到这台电脑，重连后自动发送。",
+                        "Offline. Messages are saved here and sent automatically after reconnecting.",
+                      )}
+                </span>
+                <button onClick={retry}>{t("重新连接", "Reconnect")}</button>
+              </div>
+            )}
             <div className="guest-log" role="log" ref={timeline}>
-              {more && (
+              {online && more && (
                 <button onClick={() => void earlier()}>
                   {t("查看更早的消息", "Earlier messages")}
                 </button>
               )}
-              {!messages.length && selected && (
+              {!messages.length && !pending.length && online && selected && (
                 <p>
                   {t(
                     "还没有消息，发一句问候吧。",
@@ -675,15 +843,59 @@ function Conversations({
                 </p>
               )}
               {messages.map((m) => (
-                <article key={m.id} data-own={m.mine}>
+                <article key={m.id} data-own={m.mine} data-saved-id={m.id}>
                   <small>
                     {m.mine ? t("我", "You") : m.author} · {timeOf(m.createdAt)}
-                    {m.mine && t(" · 主机已保存", " · Saved on host")}
+                    {m.mine && (
+                      <span
+                        className="guest-receipt"
+                        data-read={!!delivery[m.id]?.read}
+                      >
+                        {" "}
+                        · {receiptLabel(delivery[m.id], !!peer, t)}
+                      </span>
+                    )}
                   </small>
                   <div>{m.text}</div>
                 </article>
               ))}
+              {pending.map((item) => (
+                <article
+                  key={item.clientId}
+                  data-own="true"
+                  data-pending={item.failed ? "failed" : "queued"}
+                >
+                  <small>
+                    {t("我", "You")} · {timeOf(item.createdAt)} ·{" "}
+                    {item.failed
+                      ? t("发送失败 · 已存本机", "Send failed · Saved locally")
+                      : online
+                        ? t("等待主机确认", "Awaiting host confirmation")
+                        : t("待发送 · 已存本机", "Queued · Saved locally")}
+                  </small>
+                  <div>{item.text}</div>
+                  {(item.failed || !online) && actions(item)}
+                </article>
+              ))}
             </div>
+            {stranded.length > 0 && (
+              <details className="guest-stranded">
+                <summary>
+                  {t(
+                    `其他会话有 ${stranded.length} 条发送失败`,
+                    `${stranded.length} failed in other conversations`,
+                  )}
+                </summary>
+                {stranded.map((item) => (
+                  <p key={item.clientId}>
+                    {item.text} {actions(item)}
+                  </p>
+                ))}
+              </details>
+            )}
+            {(boxProblem || workspace.storageError) && (
+              <p role="alert">{boxProblem || errorText("storage", t)}</p>
+            )}
             {warning && <p role="alert">{warning}</p>}
             <footer>
               <textarea
@@ -715,9 +927,9 @@ function Conversations({
               <button
                 className="guest-primary"
                 onClick={() => void post()}
-                disabled={sending || !selected || !draft.trim()}
+                disabled={sending || !canQueue || !selected || !draft.trim()}
               >
-                {t("发送", "Send")}
+                {online ? t("发送", "Send") : t("加入待发", "Queue")}
               </button>
             </footer>
           </>
@@ -876,10 +1088,15 @@ export function DesktopJoinPage() {
       )}
       {forget && selected && (
         <div className="guest-error">
-          {t(
-            "清除此设备上的连接。再次加入需要新邀请。",
-            "Remove the local connection? You’ll need another invite.",
-          )}
+          {selected.pending > 0
+            ? t(
+                `移除连接将同时删除本机 ${selected.pending} 条待发消息，且无法恢复。`,
+                `Removing this connection permanently discards ${selected.pending} pending messages.`,
+              )
+            : t(
+                "清除此设备上的连接。再次加入需要新邀请。",
+                "Remove the local connection? You’ll need another invite.",
+              )}
           <button onClick={() => void act("forget", selected.route)}>
             {t("确认移除", "Remove")}
           </button>

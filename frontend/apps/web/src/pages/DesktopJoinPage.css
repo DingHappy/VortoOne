@@ -303,3 +303,42 @@
     padding: 12px;
   }
 }
+
+.guest-offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  background: var(--warn-soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.guest-offline button,
+.guest-outbox-controls button {
+  color: var(--ink2);
+  padding: 4px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.guest-receipt[data-read="true"] {
+  color: var(--ok);
+}
+.guest-log [data-pending] div {
+  background: var(--sunken);
+  border: 1px dashed var(--line-strong);
+}
+.guest-log [data-pending="failed"] small {
+  color: var(--danger);
+}
+.guest-stranded {
+  padding: 6px 18px;
+  font-size: 13px;
+  overflow: auto;
+  max-height: 130px;
+  overflow-wrap: anywhere;
+}
+.guest-stranded summary {
+  cursor: pointer;
+  color: var(--danger);
+}

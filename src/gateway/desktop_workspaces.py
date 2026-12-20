@@ -12,7 +12,9 @@ import aiohttp
 from yarl import URL
 
 from src.gateway.computer_connector import _tls_context
+from src.gateway.desktop_delivery import Delivery
 from src.gateway.desktop_link import Connection, GuestError
+from src.gateway.desktop_outbox import Outbox
 from src.gateway.mobile_session_store import NativeSessionStore
 from src.gateway.official_relay import _invite_permit
 from src.gateway.relay_pairing import decode, new_key
@@ -20,7 +22,18 @@ from src.utils.state_dir import state_dir
 
 ACCOUNT = "https://account.vortoone.com"
 ROUTE = re.compile(r"[0-9a-f]{32}")
-OPS = {"channels", "members", "messages", "read", "send", "dm_messages", "dm_send", "dm_read"}
+OPS = {
+    "channels",
+    "members",
+    "messages",
+    "read",
+    "send",
+    "dm_messages",
+    "dm_send",
+    "dm_read",
+    "delivered",
+    "dm_delivered",
+}
 _hosts: dict[str, DesktopWorkspaces] = {}
 
 
@@ -50,9 +63,11 @@ class Guest:
         self.manager, self.origin = manager, manager.origin
         self.route, self.record, self.invite = route, record, invite
         self.state, self.code = "offline", ""
-        self.dm = self.delta = False
+        self.dm = record.get("dm") is True
+        self.delta = self.receipts = False
         self.generation = ""
         self.task = self.link = None
+        self.delivery = Delivery(self, manager.outbox) if hasattr(manager, "outbox") else None
 
     def changed(self, notice=None):
         if notice is not None:
@@ -65,8 +80,10 @@ class Guest:
         self.state, self.code = state, code
         if state not in ("relay", "direct", "payment"):
             self.generation = ""
-            self.delta = False
+            self.delta = self.receipts = False
         self.changed()
+        if self.delivery:
+            self.delivery.start()
 
     def paired(self, ready, host):
         if self.invite:
@@ -75,6 +92,8 @@ class Guest:
             self.record.update(host=host, permit=ready["permit"])
             self.invite = b""
         self.dm = ready.get("dm") == 1
+        self.record["dm"] = self.dm
+        self.receipts = type(ready.get("receipts")) is int and ready["receipts"] == 1
         self.generation = secrets.token_hex(16)
         self.delta = all(type(ready.get(k)) is int and ready[k] == 1 for k in ("live", "delta"))
         if isinstance(ready.get("workspace"), str) and ready["workspace"].strip():
@@ -87,6 +106,8 @@ class Guest:
             self.task = asyncio.create_task(self.run())
 
     async def halt(self):
+        if self.delivery:
+            await self.delivery.stop()
         if self.task:
             self.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -113,6 +134,8 @@ class Guest:
                         finally:
                             if self.state in {"relay", "direct"}:
                                 delay = 1
+                            if self.delivery:
+                                await self.delivery.stop()
                             self.link = None
             except GuestError as exc:
                 reason = str(exc)
@@ -126,10 +149,17 @@ class Guest:
                     "unavailable",
                 }:
                     if reason in {"revoked", "denied", "expired"}:
+                        if self.delivery and self.record.get("host"):
+                            with contextlib.suppress(GuestError):
+                                self.delivery.call(self.manager.outbox.clear)
+                            self.delivery.items = []
                         self.record.clear()
                         self.invite = b""
                         self.manager.save()
                     self.status(reason)
+                    if reason in {"busy", "payment"} and self.delivery and self.delivery.pending:
+                        await asyncio.sleep(30)
+                        continue
                     return
             except Exception:
                 pass  # Never log authentication frames, account data, or reconnect credentials.
@@ -137,6 +167,8 @@ class Guest:
                 self.status("unavailable")
                 return
             self.status("offline")
+            if self.delivery and self.manager.active != self.route and not self.delivery.pending:
+                return
             await asyncio.sleep(delay + secrets.randbelow(400) / 1000)
             delay = min(delay * 2, 30)
 
@@ -153,6 +185,10 @@ class Guest:
             raise GuestError("invalid")
         if not self.dm and (data["op"].startswith("dm_") or data["op"] == "members"):
             raise GuestError("forbidden")
+        if not self.receipts and (
+            data["op"] in {"delivered", "dm_delivered"} or "receipts" in data
+        ):
+            raise GuestError("forbidden")
         link = self.link
         if not link:
             raise GuestError(self.state)
@@ -161,7 +197,10 @@ class Guest:
                 raise GuestError("offline")
             if link.paused and not link.direct:
                 raise GuestError("payment")
-            return await link.exchange(data)
+            result = await link.exchange(data)
+            if self.delivery and data["op"] in ("channels", "members"):
+                self.delivery.remember(data, result)
+            return result
 
 
 class DesktopWorkspaces:
@@ -171,6 +210,7 @@ class DesktopWorkspaces:
             raise ValueError("unsupported issuer")
         self.origin = origin
         self.store = DeviceStore(root)
+        self.outbox = Outbox(root, origin)
         self.lock = asyncio.Lock()
         self.version = secrets.token_hex(8)
         self._watchers = set()
@@ -195,8 +235,9 @@ class DesktopWorkspaces:
         )
 
     def resume(self):
-        if self.active and self.guests[self.active].record:
-            self.guests[self.active].resume()
+        for route, guest in self.guests.items():
+            if guest.record and (route == self.active or guest.delivery.pending):
+                guest.resume()
 
     def changed(self, notice=None):
         self.version = secrets.token_hex(8)
@@ -239,6 +280,10 @@ class DesktopWorkspaces:
                     "state": g.state,
                     "dm": g.dm,
                     "delta": g.delta,
+                    "receipts": g.receipts,
+                    "outboxVersion": g.delivery.version,
+                    "pending": len(g.delivery.items),
+                    "storageError": g.delivery.error,
                     "generation": g.generation,
                     "code": g.code,
                     "paired": bool(g.record.get("host")),
@@ -331,6 +376,18 @@ class DesktopWorkspaces:
             return {"result": await guest.request(data["request"])}
         async with self.lock:
             guest = self.guests.get(route)
+            if action in {"enqueue", "outbox", "resend", "discard"}:
+                if (
+                    not guest
+                    or self.active != route
+                    or not guest.record.get("host")
+                    or guest.state == "login"
+                ):
+                    raise GuestError("offline")
+                result = guest.delivery.action(action, data)
+                if guest.delivery.pending and action in {"enqueue", "resend"}:
+                    guest.resume()
+                return result
             if action in ("login", "code", "register"):
                 raw = invitation(data["invite"]) if data.get("invite") else b""
                 if not raw and not (guest and guest.record.get("host")):
@@ -354,11 +411,14 @@ class DesktopWorkspaces:
                     self.guests[route] = guest
             elif action == "forget" and guest:
                 await guest.halt()
+                if guest.record.get("host") and guest.record.get("key"):
+                    guest.delivery.call(self.outbox.clear)
                 self.guests.pop(route)
                 if self.active == route:
                     self.active = ""
                 self.changed()
                 self.save()
+                self.resume()
                 return self.view()
             elif action != "local" and not (action in ("open", "retry") and guest and guest.record):
                 raise GuestError("invalid")

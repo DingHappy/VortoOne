@@ -29,10 +29,12 @@ _FIELDS = {
     "messages": {"op", "channelId"},
     "send": {"op", "channelId", "clientId", "text"},
     "read": {"op", "channelId", "messageId"},
+    "delivered": {"op", "channelId", "messageId"},
     "members": {"op", "channelId"},
     "dm_messages": {"op", "channelId", "memberId"},
     "dm_send": {"op", "channelId", "memberId", "clientId", "text"},
     "dm_read": {"op", "channelId", "memberId", "messageId"},
+    "dm_delivered": {"op", "channelId", "memberId", "messageId"},
 }
 _LIMIT = 50
 _MAX_TEXT = 2000
@@ -83,7 +85,7 @@ def approve_member(root: str, subject: str, email: str, allowed: list[str], *, s
         raise ValueError("unavailable") from None
 
 
-def _message(row, owner, names):
+def _message(row, owner, names, *, include_client=False):
     author = row["author"]
     mine = author["type"] == "person" and author["id"] == owner
     name = "我" if mine else names.get(author["id"], "成员") if author["type"] == "person" else "Agent"
@@ -93,8 +95,13 @@ def _message(row, owner, names):
         text = "[此消息未同步]"
     elif len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + "…[已截断]"
-    return {"id": row["id"], "author": _display(name), "text": text,
-            "createdAt": row["createdAt"], "mine": mine}
+    message = {"id": row["id"], "author": _display(name), "text": text,
+               "createdAt": row["createdAt"], "mine": mine}
+    if include_client and mine:
+        match = re.fullmatch(r"relay:([A-Za-z0-9_-]{1,100})", row.get("clientId") or "")
+        if match:
+            message["clientId"] = match[1]
+    return message
 
 
 def _messages(channels, actor, request, window):
@@ -102,7 +109,12 @@ def _messages(channels, actor, request, window):
     cutoff = channels.anchored_message(actor, channel_id, before)["createdAt"] if before else ""
     rows = channels.messages(actor, channel_id, before=cutoff, limit=_latest_limit(window))
     names = {item["id"]: item["name"] for item in channels.roster(actor, channel_id)}
-    return _page(rows, actor, names, request, window)
+    def counts(ids):
+        with channels.registry._locked_state() as state:
+            channels._find(state, actor, channel_id, archived=False, joined=True)
+            return channels.history.receipt_counts(channel_id, channels._actor_key(actor), ids)
+
+    return _page(rows, actor, names, request, window, counts)
 
 
 class LatestPage:
@@ -112,12 +124,11 @@ class LatestPage:
         self.cursor = ""
         self.room = None
         self.last = ""
-        self.digest = None
+        self.digest = self.receipts = None
 
-    def update(self, rows, room, cursor, page):
+    def update(self, rows, room, cursor, page, latest, counts):
         # Re-render the previous visible page against the same database snapshot.
         # Any gap, deletion, correction or changed redaction forces a new snapshot.
-        latest = page(len(rows))
         digest = _digest(latest)
         delta = False
         messages = latest["messages"]
@@ -129,11 +140,21 @@ class LatestPage:
                 if previous == self.digest:
                     delta = True
                     messages = messages[-added:] if added else []
-        if not delta or messages:
+        # Receipts are absolute counts, independent of the timeline digest.
+        # A missed receipt-only push must also invalidate the old cursor.
+        updates = {}
+        if counts is not None:
+            updates = {key: value for key, value in counts.items()
+                       if not delta or value != self.receipts.get(key)}
+        self.receipts = counts
+        if not delta or messages or updates:
             self.cursor = secrets.token_hex(16)
         self.room, self.digest = room, digest
         self.last = rows[-1]["id"] if rows else ""
-        return {"messages": messages, "more": latest["more"], "delta": delta, "cursor": self.cursor}
+        result = {"messages": messages, "more": latest["more"], "delta": delta, "cursor": self.cursor}
+        if counts is not None:
+            result["receipts"] = updates
+        return result
 
 
 def _digest(page):
@@ -145,7 +166,7 @@ def _latest_limit(window):
     return _LIMIT * 2 + 1 if window and window.cursor else _LIMIT + 1
 
 
-def _page(rows, actor, names, request, window):
+def _page(rows, actor, names, request, window, receipt_counts):
     rendered = {}
 
     def page(end):
@@ -154,7 +175,7 @@ def _page(rows, actor, names, request, window):
         messages = []
         for index in range(end - 1, max(-1, end - _LIMIT - 1), -1):
             if index not in rendered:
-                message = _message(rows[index], actor.id, names)
+                message = _message(rows[index], actor.id, names, include_client="receipts" in request)
                 rendered[index] = (message, len(json.dumps(message)) + 2)
             message, size = rendered[index]
             remaining -= size
@@ -163,30 +184,27 @@ def _page(rows, actor, names, request, window):
             messages.append(message)
         return {"messages": messages[::-1], "more": len(messages) < end}
 
+    latest = page(len(rows))
+    counts = None
+    if "receipts" in request:
+        counts = receipt_counts([m["id"] for m in latest["messages"] if m["mine"]])
     if window is None:
-        return page(len(rows))
-    room = actor.id, request["channelId"], request.get("memberId")
-    return window.update(rows, room, request["cursor"], page)
+        if counts is not None:
+            latest["receipts"] = counts
+        return latest
+    room = actor.id, request["channelId"], request.get("memberId"), counts is not None
+    return window.update(rows, room, request["cursor"], page, latest, counts)
 
 
-def _mark_read(history, viewer, channel_id, message_id):
-    # Never mark newer messages a second person sent after this page was served.
-    with history.database(write=True) as conn:
-        row = history.find(conn, channel_id, message_id)
-        if row["thread"] is not None:
-            raise Missing()
-        conn.execute(
-            "INSERT INTO read_markers(channel, person, created) VALUES (?, ?, ?) "
-            "ON CONFLICT(channel, person) DO UPDATE SET created = max(created, excluded.created)",
-            (channel_id, viewer, row["created"]),
-        )
-
-
-def _read(channels, actor, channel_id, message_id):
+def _confirm(channels, actor, request):
+    channel_id = request["channelId"]
+    read = request["op"] == "read"
     with channels.registry._locked_state() as state:
         channels._find(state, actor, channel_id, archived=False, joined=True)
-        _mark_read(channels.history, channels._actor_key(actor), channel_id, message_id)
-    inbox_events.notify_member(channels.registry.root, actor.id)
+        channels.history.confirm_page(channel_id, channels._actor_key(actor), request["messageId"],
+                                      first_id=request.get("firstMessageId"), read=read)
+    if read:
+        inbox_events.notify_member(channels.registry.root, actor.id)
     return {"ok": True}
 
 
@@ -270,7 +288,7 @@ def _dm(channels, actor, request, *, resolve=False, window=None):
         return key
     if op == "dm_send":
         sent = service.send(actor, key, text, client_id=client, reply_to=None)
-        return {"message": _message(sent, actor.id, {})}
+        return {"message": _message(sent, actor.id, {}, include_client="receipts" in request)}
     with service._access(actor, key) as (_, _, viewer, row):
         if service.history.person_id(service._peer(row, viewer)) != person:
             raise Refused()
@@ -278,9 +296,15 @@ def _dm(channels, actor, request, *, resolve=False, window=None):
             before = request.get("before")
             cutoff = service.history.anchored_message(key, viewer, before)["createdAt"] if before else ""
             rows = service.history.messages(key, viewer, before=cutoff, limit=_latest_limit(window))
-            return _page(rows, actor, {person: info["with"]["name"]}, request, window)
-        _mark_read(service.history, viewer, key, request["messageId"])
-    inbox_events.notify_member(channels.registry.root, actor.id)
+
+            def counts(ids):
+                return service.history.receipt_counts(key, viewer, ids, peer=service._peer(row, viewer))
+
+            return _page(rows, actor, {person: info["with"]["name"]}, request, window, counts)
+        service.history.confirm_page(key, viewer, request["messageId"], first_id=request.get("firstMessageId"),
+                                     read=op == "dm_read")
+    if op == "dm_read":
+        inbox_events.notify_member(channels.registry.root, actor.id)
     return {"ok": True}
 
 
@@ -323,12 +347,12 @@ def _as_actor(channels, actor, allowed, request, *, resolve=False, window=None):
         return _dm(channels, actor, request, resolve=resolve, window=window)
     if op == "messages":
         return _messages(channels, actor, request, window)
-    if op == "read":
-        return _read(channels, actor, channel_id, request["messageId"])
+    if op in ("read", "delivered"):
+        return _confirm(channels, actor, request)
     # A top-level human post only. No callbacks to wake a goal, dispatch mentions or run tools.
     client, text = _post_fields(request)
     message, _ = channels.post_with_receipt(actor, channel_id, text, client_id=client)
-    return {"message": _message(message, actor.id, {})}
+    return {"message": _message(message, actor.id, {}, include_client="receipts" in request)}
 
 
 def _post_fields(request):
@@ -350,7 +374,16 @@ async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: s
     if op not in _FIELDS or not _FIELDS[op] <= set(request):
         raise ValueError("invalid")
     extra = set(request) - _FIELDS[op]
-    if extra and (op not in ("messages", "dm_messages") or extra not in ({"before"}, {"cursor"})):
+    if op in ("messages", "dm_messages"):
+        if request.get("receipts", "1") != "1" or (extra - {"receipts"}) not in (set(), {"before"}, {"cursor"}):
+            raise ValueError("invalid")
+    elif op in ("send", "dm_send"):
+        if extra - {"receipts"} or request.get("receipts", "1") != "1":
+            raise ValueError("invalid")
+    elif op in ("read", "dm_read", "delivered", "dm_delivered"):
+        if extra - {"firstMessageId"}:
+            raise ValueError("invalid")
+    elif extra:
         raise ValueError("invalid")
     if "cursor" in request:
         if request["cursor"] and not re.fullmatch(r"[0-9a-f]{32}", request["cursor"]):
@@ -361,7 +394,7 @@ async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: s
     if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
         raise ValueError("forbidden")
     try:
-        for key in ("before", "messageId"):
+        for key in ("before", "messageId", "firstMessageId"):
             if key in request and str(UUID(request[key])) != request[key]:
                 raise ValueError("invalid")
         args = (root, frozenset(allowed), dict(request), member_id, subject, window)

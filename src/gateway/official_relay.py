@@ -384,15 +384,17 @@ class RelayHome:
             return {"member_id": record["member"], "subject": peer["subject"]}
         return {}
 
-    def _watch(self, client, peer, channel, identity, *, dm=None):
+    def _watch(self, client, peer, channel, identity, *, dm=None, receipts=False):
         from src.utils.ids import workspace_owner_id
         from src.workflow.members.channel_events import ChannelWatch
 
         if peer.get("watch") and peer["watch"].channel == channel and peer.get("dm_watch") == dm:
+            peer["watch"].receipts = receipts
             return
         self._unwatch(peer)
         member = identity.get("member_id") or workspace_owner_id(self.root)
         watch = peer["watch"] = ChannelWatch(self.root, member, channel)
+        watch.receipts = receipts
         if dm:
             peer["dm_watch"] = dm
         peer["watch_task"] = asyncio.create_task(self._changes(client, peer, watch))
@@ -409,6 +411,8 @@ class RelayHome:
         # identity, membership, DM and content checks as a client-initiated read.
         previous = window.cursor
         request = {"op": "dm_messages" if dm else "messages", "cursor": previous, **room}
+        if watch.receipts:
+            request["receipts"] = "1"
         page = await relay_channels.dispatch(self.root, self.record["channels"], request,
                                              window=window, **self._identity(peer))
         if not page["delta"]:
@@ -416,7 +420,7 @@ class RelayHome:
             # A fresh request will recheck current permissions before recovery.
             peer.pop("window", None)
             return event
-        if not page["messages"]:
+        if not page["messages"] and not page.get("receipts"):
             return None  # a racing foreground request already drained this change
         return {**event, "previousCursor": previous, "page": page}
 
@@ -608,18 +612,20 @@ class RelayHome:
         elif p.get("direct") and not live:
             # Legacy clients complete ICE before the first application request.
             await self._end_direct(p)
+        receipts = request.get("receipts") == "1"
         follow = (live and request.get("op") == "messages" and isinstance(request.get("channelId"), str)
-                  and set(request) in ({"op", "channelId"}, {"op", "channelId", "cursor"}))
+                  and set(request) <= {"op", "channelId", "cursor", "receipts"})
         follow_dm = live and request.get("op") == "dm_messages" and "before" not in request
         if follow and request["channelId"] not in self.record["channels"]:
             self._unwatch(p)
         elif follow:
             # Register before taking the snapshot. The lock prevents any event
             # from being sent until the read and its access check have succeeded.
-            self._watch(client, p, request["channelId"], args)
+            self._watch(client, p, request["channelId"], args, receipts=receipts)
         elif follow_dm:
             def watch_dm(key):
-                self._watch(client, p, key, args, dm=(request["channelId"], request["memberId"]))
+                self._watch(client, p, key, args, dm=(request["channelId"], request["memberId"]),
+                            receipts=receipts)
 
             args = {**args, "watch_dm": watch_dm}
         if (follow or follow_dm) and "cursor" in request:
@@ -679,7 +685,7 @@ class RelayHome:
         p.update(stage="active", deadline=float("inf"))
         ready = {"type": "ready", "permit": permit}
         if p.get("live"):
-            ready.update(live=1, delta=1)
+            ready.update(live=1, delta=1, receipts=1)
         device = self.record["devices"][p["device"]]
         if p["kind"] == "member":
             from src.gateway import relay_channels
