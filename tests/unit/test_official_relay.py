@@ -151,6 +151,19 @@ class Browser:
             request["live"] = live
         await self.receive(self.packet(request))
 
+    async def assert_terminal_notice(self):
+        # No credentials, channel state or transport survive while the final
+        # authenticated message drains. A late request cannot reach the Home.
+        peer = self.manager.peers[self.client]
+        assert set(peer) == {"stage", "deadline"} and peer["stage"] == "draining"
+        assert {"type": "close", "id": self.client} not in self.ws.sent
+        before = len(self.ws.sent)
+        await self.receive(self.packet({"op": "channels"}))
+        assert len(self.ws.sent) == before
+        peer["deadline"] = 0
+        await self.ws.feed(self.manager, {"type": "close", "id": "unrelated"})
+        self.assert_closed()
+
     def assert_closed(self):
         assert self.client not in self.manager.peers
         assert {"type": "close", "id": self.client} in self.ws.sent
@@ -754,7 +767,7 @@ async def test_live_ice_runs_alongside_ws_and_switch_drains_in_order(direct_home
     await action(manager, "revoke", guest.device)
     assert await wire.next(guest) == {"type": "revoked"}
     assert wire.closed
-    guest.assert_closed()
+    await guest.assert_terminal_notice()
 
 
 @pytest.mark.parametrize("operation", ["change", "send"])
@@ -803,7 +816,7 @@ async def test_dropped_dc_does_not_masquerade_as_revocation(direct_home, wire, m
         assert len(channels.messages(owner, grant)) == 1
     await action(manager, "revoke", back.device)
     assert await wire.next(back) == {"type": "revoked"}
-    back.assert_closed()
+    await back.assert_terminal_notice()
     assert not manager.record["devices"]
 
 
@@ -889,7 +902,7 @@ async def test_live_watch_rechecks_access_before_any_notification(direct_home, w
         MemberAccounts(manager.root).unbind_external_identity(member)
         channels.post(owner, grant, "no notification to former member")
     assert await wire.next(guest) == {"type": "denied"}
-    guest.assert_closed()
+    await guest.assert_terminal_notice()
     assert not inbox_events.active_subscriber_count(manager.root, member)
 
 
@@ -1086,7 +1099,7 @@ async def test_live_native_dm_drops_watcher_when_peer_loses_shared_channel(direc
     channels.join(owner, grant, False)
     native.send(owner, key, "not visible through this grant", client_id="after-leave", reply_to=None)
     assert await wire.next(guest) == {"type": "denied"}
-    guest.assert_closed()
+    await guest.assert_terminal_notice()
     assert not inbox_events.active_subscriber_count(manager.root, member)
 
 
@@ -1178,7 +1191,7 @@ async def test_ordered_delta_push_only_for_current_authorized_timeline(direct_ho
     else:
         channels.post(owner, grant, "no longer shared")
     assert await wire.next(guest) == {"type": "denied"}
-    guest.assert_closed()
+    await guest.assert_terminal_notice()
     assert [f for f in manager.socket.sent if f.get("push")] == marked
     await manager.halt()
 

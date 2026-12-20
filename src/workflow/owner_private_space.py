@@ -154,6 +154,7 @@ _MACHINE = {
     "mobile-devices": "手机配对与设备钥匙",
     "phone_push.json": "所有者手机的推送登记",
     "connected-computers": "电脑授权",
+    "ddns-preview": "本机 DDNS 实验租约",
     "computer-file-intents": "电脑文件的收据",
     "computer-job-intents": "电脑任务的派发记录",
     "im-pairings": "IM 配对",
@@ -187,7 +188,7 @@ _MIXED: Dict[str, str] = {}
 
 # 某个人账号的登录态与令牌：说不清是谁登的，不导出，也不交给新所有者，交接时作废，新所有者自己重新接
 _CREDENTIAL = {
-    "desktop-workspaces": "受邀工作区的设备密钥和账号会话",
+    "desktop-workspaces": "受邀工作区的设备密钥、账号会话和待发消息",
     "browser-profile": "agent 浏览器的独立配置（里面有登录态）",
     "website-connections": "agent 浏览器的网站授权与独立登录目录",
     "connectors": "连接器令牌（如 GitHub），是某个人的账号",

@@ -112,6 +112,37 @@ def paired_guest(tmp_path, *, delta=1):
     return manager, guest
 
 
+@pytest.mark.parametrize(
+    ("code", "notice", "reason"),
+    [
+        (1000, None, "offline"),
+        (1006, None, "offline"),
+        (4402, None, "payment"),
+        (4429, None, "busy"),
+        (1000, "revoked", "revoked"),
+        (1000, "denied", "offline"),
+        (1000, "expired", "offline"),
+    ],
+)
+async def test_transport_close_alone_cannot_revoke_a_pairing(tmp_path, code, notice, reason):
+    _, guest = paired_guest(tmp_path)
+
+    class ClosedSocket:
+        close_code = code
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise StopAsyncIteration
+
+    guest.link.ws = ClosedSocket()
+    if notice:
+        guest.link.incoming({"type": notice})
+    await guest.link.listen()
+    assert guest.link.dead.is_set() and guest.link.error == reason
+
+
 async def waiting_watch(manager):
     task = asyncio.create_task(manager.action({"action": "watch", "version": manager.version}))
     await asyncio.sleep(0)

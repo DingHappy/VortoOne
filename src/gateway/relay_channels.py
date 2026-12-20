@@ -230,7 +230,7 @@ def _peer(channels, person):
 
 
 def _members(channels, actor, grant):
-    if actor.is_owner:
+    if not actor.is_member:
         raise Refused()
     with channels.registry._locked_state() as state:
         row, _ = channels._find(state, actor, grant, archived=False, joined=True)
@@ -256,7 +256,7 @@ class _SharedRegistry(MemberRegistry):
 
     def __init__(self, channels, actor, grant, person):
         super().__init__(channels.registry.root)
-        if actor.is_owner or person == actor.id:
+        if not actor.is_member or person == actor.id:
             raise Refused()
         self.channels, self.actor, self.grant = channels, actor, grant
         self.peer = _peer(channels, person)

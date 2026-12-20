@@ -56,8 +56,12 @@ def test_every_kind_of_state_the_home_knows_is_classified():
 
 
 def test_what_the_home_moves_and_leaves_behind_agrees_with_the_classes():
-    for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs"}:
-        assert classify(name) == MACHINE, name            # 搬家不带的，都绑在这台电脑上
+    assert {"desktop-workspaces", "ddns-preview"} <= home_move.LEFT_BEHIND
+    for name in home_move.LEFT_BEHIND - {home_move.MARKER, "logs", "desktop-workspaces"}:
+        assert classify(name) == MACHINE, name
+    # 受邀会话属于原所有者，交接时还需撤销；本机模拟的 DDNS 租约则只跟设备走。
+    assert classify("desktop-workspaces") == CREDENTIAL
+    assert classify("ddns-preview") == MACHINE
     assert classify("logs") == SPLIT                      # 搬家不带，但里面有推给所有者的通知正文
     assert classify("members") == SPLIT and classify("tasks") == ROWS and classify("staff") == SPLIT
 

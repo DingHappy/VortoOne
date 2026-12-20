@@ -143,6 +143,47 @@ def _package(path: Path, members, manifest=None):
     return path
 
 
+@pytest.mark.parametrize("directory, filenames", [
+    ("desktop-workspaces", ("connections.key", "connections.bin", "outbox-abc.key", "outbox-abc.bin")),
+    ("ddns-preview", ("leases.sqlite3", "leases.sqlite3-wal")),
+])
+@pytest.mark.parametrize("upper", [False, True])
+def test_local_desktop_state_never_moves_between_homes(tmp_path, directory, filenames, upper):
+    # Archives can travel between case-sensitive and case-insensitive filesystems.
+    name = directory.upper() if upper else directory
+    old = tmp_path / "old"
+    local = old / ".vortoone" / name
+    local.mkdir(parents=True)
+    for filename in filenames:
+        (local / filename).write_bytes(b"local only")
+
+    package = tmp_path / "move.tar.gz"
+    result = M.export_home(str(old), str(package))
+    assert name in result["left_behind"]
+    assert not any(path.casefold().startswith(f".vortoone/{directory}/") for path in _names(package))
+
+    # An older archive may contain the very same files. Filter on import as well.
+    legacy = _package(tmp_path / "legacy.tar.gz", [
+        (".vortoone/audit.log", "file"),
+        *((f".vortoone/{name}/{filename}", "file") for filename in filenames),
+    ])
+    new = tmp_path / "new"
+    assert M.import_home(str(new), str(legacy))["files"] == 1
+    assert (new / ".vortoone" / "audit.log").is_file()
+    assert not (new / ".vortoone" / name).exists()
+
+    # Even without chats or a desktop setup, never merge local pairings into a new home.
+    with pytest.raises(M.MoveError, match="已经有数据"):
+        M.import_home(str(old), str(legacy))
+    for filename in filenames:
+        assert (local / filename).read_bytes() == b"local only"
+    replaced = M.import_home(str(old), str(legacy), replace=True)
+    assert replaced["replaced"] is True
+    assert not local.exists()
+    for filename in filenames:
+        assert (Path(replaced["kept_aside"]) / name / filename).read_bytes() == b"local only"
+
+
 @pytest.mark.parametrize("member", ["embedded\\separator", "file:stream", "NUL.txt", "directory."])
 def test_import_rejects_windows_path_aliases(tmp_path, monkeypatch, member):
     monkeypatch.setattr(M, "_WINDOWS", True)

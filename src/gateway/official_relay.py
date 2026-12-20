@@ -343,6 +343,12 @@ class RelayHome:
             if self.socket:
                 if reason and peer and peer.get("link"):
                     await self._reply(client, peer, {"type": reason})
+                    if peer.get("live"):
+                        # An immediate relay close can cancel its queued notification.
+                        # Revoke access now and let the guest close after consuming it.
+                        # _listen reaps this inert entry if the guest never responds.
+                        self.peers[client] = {"stage": "draining", "deadline": time.monotonic() + 5}
+                        return
                 await self.socket.send_json({"type": "close", "id": client})
         finally:
             if peer:
@@ -366,7 +372,7 @@ class RelayHome:
             try:
                 peer["direct"].send(packet)
             except ConnectionError:
-                # A relay close(1000) means revoked, not a dropped data channel.
+                # Older browser clients treat a relay close(1000) as revocation.
                 # Never replay a possibly sent packet. Let the browser reconnect
                 # on DC loss, bounding cleanup if its socket remains half-open.
                 peer.update(stage="draining", deadline=time.monotonic() + 20)

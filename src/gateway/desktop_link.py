@@ -92,7 +92,9 @@ class Connection:
         data = self.link.open(packet)
         kind = data.get("type")
         if kind in {"denied", "revoked", "expired"}:
-            self.stop(kind)
+            # A channel denial or switch timeout need not invalidate other
+            # conversations. Recheck membership at the next handshake.
+            self.stop("revoked" if kind == "revoked" else "offline")
         elif kind in {"channel_changed", "dm_changed"}:
             if self.dead.is_set() or self.guest.link is not self:
                 return
@@ -290,6 +292,6 @@ class Connection:
                     break
                 self.incoming(msg.json())
         finally:
-            self.stop(
-                {4402: "payment", 4429: "busy", 1000: "revoked"}.get(self.ws.close_code, "offline")
-            )
+            # Home may close normally after a transient failure. Only its authenticated
+            # revocation in incoming() may remove a live pairing and its outbox.
+            self.stop({4402: "payment", 4429: "busy"}.get(self.ws.close_code, "offline"))
