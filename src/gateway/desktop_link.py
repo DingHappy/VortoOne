@@ -94,7 +94,16 @@ class Connection:
         if kind in {"denied", "revoked", "expired"}:
             self.stop(kind)
         elif kind in {"channel_changed", "dm_changed"}:
-            self.guest.changed()
+            if self.dead.is_set() or self.guest.link is not self:
+                return
+            notice = {"type": kind, "channelId": data.get("channelId")}
+            if kind == "dm_changed":
+                if not self.guest.dm:
+                    return
+                notice["memberId"] = data.get("memberId")
+            if self.guest.delta and "page" in data and "previousCursor" in data:
+                notice.update(page=data["page"], previousCursor=data["previousCursor"])
+            self.guest.changed(notice)
         elif kind == "rtc_answer":
             if self.answer and not self.answer.done():
                 self.answer.set_result(data.get("sdp"))

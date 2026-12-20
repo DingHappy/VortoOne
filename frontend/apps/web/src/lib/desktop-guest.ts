@@ -8,12 +8,15 @@ export type Workspace = {
   state: string;
   paired: boolean;
   dm: boolean;
+  delta: boolean;
+  generation: string;
   code: string;
 };
 export type Snapshot = {
   active: string;
   workspaces: Workspace[];
   version: string;
+  notice?: import("./desktop-sync").Notice;
 };
 export type Item = { id: string; name: string; mine?: boolean };
 export type Message = {

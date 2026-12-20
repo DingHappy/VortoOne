@@ -49,6 +49,24 @@ async def main():
             await asyncio.sleep(0.1)
         raise RuntimeError("not direct: " + g.state)
 
+    async def push(manager, sender, request, snapshot, kind):
+        version = manager.version
+        watching = asyncio.create_task(manager.action({"action": "watch", "version": version}))
+        await asyncio.sleep(0)
+        sent = await sender.request(request)
+        result = await asyncio.wait_for(watching, 5)
+        notice = result["notice"]
+        assert notice["type"] == kind and notice["route"] == manager.active
+        assert notice["generation"] == manager.guests[manager.active].generation
+        assert notice["channelId"] == request["channelId"]
+        assert notice["previousCursor"] == snapshot["cursor"]
+        page = notice["page"]
+        assert page["delta"] and page["cursor"] != snapshot["cursor"]
+        assert [m["id"] for m in page["messages"]] == [sent["message"]["id"]]
+        assert page["messages"][0]["text"] == request["text"]
+        assert "notice" not in await manager.action({"action": "watch", "version": version})
+        return notice
+
     with tempfile.TemporaryDirectory() as work:
         guests = []
         try:
@@ -103,13 +121,16 @@ async def main():
             )
             second = await direct(b)
             print("PASS invite-only registration and second native client direct", flush=True)
-            await first.request(req)
-            current = a.version
-            await second.request(
-                dict(op="send", channelId=channel, text="来自第二个客户端", clientId="win1")
+            assert first.delta and second.delta
+            snapshot = await first.request(dict(req, cursor=""))
+            assert not snapshot["delta"]
+            notice = await push(
+                a, second, dict(op="send", channelId=channel, text="来自第二个客户端", clientId="win1"),
+                snapshot, "channel_changed",
             )
-            await asyncio.wait_for(a.action({"action": "watch", "version": current}), 4)
-            print("PASS live notification", flush=True)
+            idle = await first.request(dict(req, cursor=notice["page"]["cursor"]))
+            assert idle["delta"] and not idle["messages"]
+            print("PASS direct incremental channel push and empty idle read", flush=True)
             assert first.dm and second.dm
 
             async def ids(g):
@@ -120,20 +141,25 @@ async def main():
             theirid = next(i["id"] for i in right if i["mine"])
             convo = dict(channelId=channel, memberId=theirid)
             other = dict(channelId=channel, memberId=myid)
-            await first.request(dict(op="dm_messages", **convo))
-            current = a.version
-            await second.request(dict(op="dm_send", text="只给你看", clientId="private1", **other))
-            await asyncio.wait_for(a.action({"action": "watch", "version": current}), 5)
-            assert (await first.request(dict(op="dm_messages", **convo)))["messages"][-1][
-                "text"
-            ] == "只给你看"
+            snapshot = await first.request(dict(op="dm_messages", cursor="", **convo))
+            assert not snapshot["delta"]
+            notice = await push(
+                a, second, dict(op="dm_send", text="只给你看", clientId="private1", **other),
+                snapshot, "dm_changed",
+            )
+            assert notice["memberId"] == theirid
+            stale = notice["page"]["cursor"]
+            generation = first.generation
             assert "只给你看" not in await host("messages")
             print("PASS live DM to other member, not in channel", flush=True)
             link = first.link
             await link.ws.close(code=1011)
             await asyncio.sleep(0.3)
             assert (await direct(a)).link is not link
-            print("PASS link failure reconnect", flush=True)
+            assert first.generation and generation != first.generation
+            restored = await first.request(dict(op="dm_messages", cursor=stale, **convo))
+            assert not restored["delta"] and restored["messages"][-1]["text"] == "只给你看"
+            print("PASS link failure reconnect restores DM snapshot", flush=True)
             await host("revoke")
             await asyncio.sleep(0.8)
             print("revoke states", first.state, second.state, flush=True)

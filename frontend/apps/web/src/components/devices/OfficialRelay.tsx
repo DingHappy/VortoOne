@@ -184,6 +184,13 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
         {stop}
         {!expired && (failed || state.status === "offline") && refresh}
       </div>
+      {active && !linking && (
+        <div className="official-relay__links">
+          <a href="https://account.vortoone.com/connect/relay" target="_blank" rel="noopener noreferrer">
+            {zh ? "查看连接、流量与直连成功率" : "View connections, traffic and direct success rate"}
+          </a>
+        </div>
+      )}
       {confirmStop && active && (
         <div className="official-relay__device" role="alert">
           <p>{zh ? `关闭后将撤销全部 ${state.devices.length} 台设备的授权，重新开启需要重新配对。团队成员身份会保留。已购中继月包不会自动迁移，关闭连接也不会取消续订。`

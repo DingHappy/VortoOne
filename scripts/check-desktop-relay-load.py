@@ -78,8 +78,8 @@ client_codes = []
 _orig_init = relay._Peer.__init__
 
 
-def init(self, *, home=False):
-    _orig_init(self, home=home)
+def init(self, *, home=False, **options):
+    _orig_init(self, home=home, **options)
     self.kind = "home" if home else "client"
     if home:
         hosts.append(self)
@@ -89,12 +89,12 @@ relay._Peer.__init__ = init
 _orig_send = relay._Peer.send
 
 
-def send(self, obj):
-    _orig_send(self, obj)
+def send(self, obj, **flags):
+    _orig_send(self, obj, **flags)
     peak[self.kind] = max(peak[self.kind], self.outbox.qsize())
     if self.kind == "client":
         peak["client_bytes"] = max(
-            peak.get("client_bytes", 0), sum(len(frame.encode()) for frame in self.outbox._queue)
+            peak.get("client_bytes", 0), self.queued_bytes
         )
 
 
@@ -142,7 +142,7 @@ class Manager:
     def save(self):
         pass
 
-    def changed(self):
+    def changed(self, notice=None):
         self.changes += 1
 
 

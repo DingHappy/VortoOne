@@ -12,6 +12,15 @@ import {
   type Snapshot,
   type Workspace,
 } from "@/lib/desktop-guest";
+import {
+  mergePage,
+  prepareSend,
+  pushedPage,
+  validPage,
+  type Notice,
+  type Outgoing,
+  type Page,
+} from "@/lib/desktop-sync";
 import "./DesktopJoinPage.css";
 
 type Words = (zh: string, en: string) => string;
@@ -304,14 +313,16 @@ function Conversations({
   t,
   workspace,
   version,
+  notice,
   retry,
 }: {
   t: Words;
   workspace: Workspace;
   version: string;
+  notice?: Notice;
   retry: () => void;
 }) {
-  const { route, dm, state, code } = workspace;
+  const { route, dm, state, code, delta, generation } = workspace;
   const online = ready(workspace);
   const [channels, setChannels] = useState<Item[]>([]);
   const [channel, setChannel] = useState("");
@@ -328,6 +339,7 @@ function Conversations({
   const cursor = useRef(0);
   const draftKey = peer ? "dm-" + peer : "channel-" + channel;
   const draft = drafts[draftKey] ?? "";
+  const outgoing = useRef(new Map<string, Outgoing>());
   const selected = (peer ? people : channels).find(
     (item) => item.id === (peer || channel),
   );
@@ -379,6 +391,7 @@ function Conversations({
     void load().catch(() => {
       if (!done) {
         setPeople([]);
+        sync.current?.reset();
         setMessages([]);
         setWarning(
           t("无法读取成员或频道，请刷新。", "Refresh to check access."),
@@ -388,56 +401,104 @@ function Conversations({
     return () => {
       done = true;
     };
-  }, [route, channel, peer, online, dm, refresh, state]);
+  }, [route, channel, peer, online, dm, refresh, state, generation]);
 
+  // One outstanding snapshot per room. A watch event during the request
+  // schedules a single cursor catch-up instead of racing two snapshots.
+  const sync = useRef<{
+    run: (change?: Notice) => void;
+    reset: () => void;
+  } | null>(null);
   useEffect(() => {
     if (!online || !channel) return;
-    let done = false;
-    const pos = cursor.current;
-    const load = async () => {
-      const page = await exchange<{ messages: Message[]; more: boolean }>(
-        route,
-        op("messages"),
-        { ...room },
-      );
-      if (done || cursor.current !== pos) return;
-      const el = timeline.current;
-      const atEnd =
-        !el || el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-      setMessages((old) => {
-        const first = page.messages[0]?.id;
-        const cut = old.findIndex((m) => m.id === first);
-        return cut > 0
-          ? [...old.slice(0, cut), ...page.messages]
-          : page.messages;
-      });
-      setMore(page.more);
-      if (atEnd)
-        requestAnimationFrame(() => {
-          if (el && cursor.current === pos) el.scrollTop = el.scrollHeight;
-        });
-      const last = page.messages.at(-1);
-      if (last && !document.hidden && atEnd) {
-        void exchange(route, op("read"), { ...room, messageId: last.id }).catch(
-          () => {},
-        );
+    const pos = ++cursor.current;
+    let token = "",
+      last = "",
+      seen = "",
+      busy = false,
+      queued = false,
+      stopped = false;
+    let epoch = 0;
+    const current = () => !stopped && cursor.current === pos;
+    function reset() {
+      epoch++;
+      token = last = seen = "";
+      setMessages([]);
+      setMore(false);
+    }
+    reset();
+    async function load(change?: Notice) {
+      if (!current()) return;
+      if (busy) {
+        queued = true;
+        return;
       }
-    };
-    void load().catch(() => {
-      if (!done && cursor.current === pos) {
-        setMessages([]);
-        setWarning(
-          t(
-            "暂时无法读取对话，请确认主机和访问权限。",
-            "Check the host and your access.",
-          ),
-        );
+      busy = true;
+      const revision = epoch;
+      try {
+        const pushed =
+          delta &&
+          pushedPage({ route, generation, channel, peer }, token, change);
+        const page =
+          pushed ||
+          (await exchange<Page>(
+            route,
+            op("messages"),
+            delta ? { ...room, cursor: token } : room,
+          ));
+        if (!current() || revision !== epoch) return;
+        if (delta && (!validPage(page) || (page.delta && !token)))
+          throw Error("cursor");
+        token = delta ? page.cursor! : "";
+        if (!page.delta) {
+          setMore(page.more);
+          last = "";
+        }
+        const el = timeline.current;
+        const atEnd =
+          !el || el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+        setMessages((old) => mergePage(old, page));
+        if (page.messages.length && atEnd)
+          requestAnimationFrame(() => {
+            if (el && current()) el.scrollTop = el.scrollHeight;
+          });
+        last = page.messages.at(-1)?.id ?? last;
+        if (last && last !== seen && !document.hidden && atEnd) {
+          const messageId = (seen = last);
+          void exchange(route, op("read"), { ...room, messageId }).catch(() => {
+            if (seen === messageId) seen = "";
+          });
+        }
+      } catch {
+        if (current() && revision === epoch) {
+          reset();
+          setWarning(
+            t(
+              "暂时无法读取对话，请确认主机和访问权限。",
+              "Check the host and your access.",
+            ),
+          );
+        }
+      } finally {
+        busy = false;
+        if (queued && current()) {
+          queued = false;
+          void load();
+        }
       }
-    });
+    }
+    sync.current = { run: load, reset };
     return () => {
-      done = true;
+      stopped = true;
+      sync.current = null;
+      cursor.current++;
     };
-  }, [route, channel, peer, online, version, refresh]);
+  }, [route, channel, peer, online, generation, delta]);
+  useEffect(() => {
+    sync.current?.run(notice);
+    // A watch timeout returns the same version without the transient notice.
+    // Only a new version or a refresh is a reason to synchronize.
+  }, [route, channel, peer, online, generation, delta, version, refresh]);
   useEffect(() => {
     if (!online) return;
     const check = () => {
@@ -480,6 +541,8 @@ function Conversations({
   const post = async () => {
     if (sending || !online || !draft.trim() || !selected) return;
     const pos = cursor.current;
+    const attempt = prepareSend(outgoing.current.get(draftKey), draft);
+    outgoing.current.set(draftKey, attempt);
     setSending(true);
     setWarning("");
     try {
@@ -488,10 +551,10 @@ function Conversations({
         op("send"),
         {
           ...room,
-          text: draft.trim(),
-          clientId: crypto.randomUUID(),
+          ...attempt,
         },
       );
+      outgoing.current.delete(draftKey);
       setDrafts((all) =>
         all[draftKey] === draft ? { ...all, [draftKey]: "" } : all,
       );
@@ -509,8 +572,8 @@ function Conversations({
       if (pos === cursor.current)
         setWarning(
           t(
-            "未确认送达，草稿已保留。请先核对记录，发送纯文字时请避开链接、命令和 @ 提及。",
-            "Delivery unconfirmed. Check the history before retrying. Use plain text without links, commands or mentions.",
+            "未收到主机确认，草稿已保留。原文重试会自动去重。仅支持纯文字，请避开链接、命令和 @ 提及。",
+            "No host confirmation. Retrying the same draft avoids duplicates. Use plain text without links, commands or mentions.",
           ),
         );
     } finally {
@@ -615,6 +678,7 @@ function Conversations({
                 <article key={m.id} data-own={m.mine}>
                   <small>
                     {m.mine ? t("我", "You") : m.author} · {timeOf(m.createdAt)}
+                    {m.mine && t(" · 主机已保存", " · Saved on host")}
                   </small>
                   <div>{m.text}</div>
                 </article>
@@ -853,6 +917,7 @@ export function DesktopJoinPage() {
             key={selected.route}
             workspace={selected}
             version={data?.version ?? ""}
+            notice={data?.notice}
             retry={() => void act("retry", selected.route)}
           />
         )}

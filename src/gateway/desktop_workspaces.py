@@ -50,14 +50,22 @@ class Guest:
         self.manager, self.origin = manager, manager.origin
         self.route, self.record, self.invite = route, record, invite
         self.state, self.code = "offline", ""
-        self.dm = False
+        self.dm = self.delta = False
+        self.generation = ""
         self.task = self.link = None
 
-    def changed(self):
-        self.manager.changed()
+    def changed(self, notice=None):
+        if notice is not None:
+            if not self.generation or self.state not in ("relay", "direct"):
+                return
+            notice = {**notice, "route": self.route, "generation": self.generation}
+        self.manager.changed(notice)
 
     def status(self, state, code=""):
         self.state, self.code = state, code
+        if state not in ("relay", "direct", "payment"):
+            self.generation = ""
+            self.delta = False
         self.changed()
 
     def paired(self, ready, host):
@@ -67,6 +75,8 @@ class Guest:
             self.record.update(host=host, permit=ready["permit"])
             self.invite = b""
         self.dm = ready.get("dm") == 1
+        self.generation = secrets.token_hex(16)
+        self.delta = all(type(ready.get(k)) is int and ready[k] == 1 for k in ("live", "delta"))
         if isinstance(ready.get("workspace"), str) and ready["workspace"].strip():
             self.record["name"] = ready["workspace"][:100]
         self.manager.save()
@@ -163,7 +173,7 @@ class DesktopWorkspaces:
         self.store = DeviceStore(root)
         self.lock = asyncio.Lock()
         self.version = secrets.token_hex(8)
-        self.event = asyncio.Event()
+        self._watchers = set()
         self.guests = {}
         self.active = ""
         data = self.store._read()
@@ -188,10 +198,35 @@ class DesktopWorkspaces:
         if self.active and self.guests[self.active].record:
             self.guests[self.active].resume()
 
-    def changed(self):
+    def changed(self, notice=None):
         self.version = secrets.token_hex(8)
-        self.event.set()
-        self.event = asyncio.Event()
+        # Deliver only to waiting calls. Never keep a message on the directory,
+        # include it in a list response, or write it to the paired-device store.
+        for waiter in self._watchers:
+            if not waiter.done():
+                waiter.set_result((self.version, notice))
+
+    async def _watch(self):
+        waiter = asyncio.get_running_loop().create_future()
+        self._watchers.add(waiter)
+        try:
+            version, notice = await asyncio.wait_for(waiter, timeout=22)
+        except TimeoutError:
+            return self.view()
+        finally:
+            self._watchers.discard(waiter)
+        current = self.guests.get(self.active)
+        if (
+            version == self.version
+            and notice
+            and current
+            and self.active == notice["route"]
+            and current.generation == notice["generation"]
+            and current.state in ("relay", "direct")
+        ):
+            return {**self.view(), "notice": notice}
+        # A missed, superseded or stale notification prompts a cursor read.
+        return self.view()
 
     def view(self):
         return {
@@ -203,6 +238,8 @@ class DesktopWorkspaces:
                     "name": g.record.get("name", ""),
                     "state": g.state,
                     "dm": g.dm,
+                    "delta": g.delta,
+                    "generation": g.generation,
                     "code": g.code,
                     "paired": bool(g.record.get("host")),
                 }
@@ -281,8 +318,7 @@ class DesktopWorkspaces:
     async def action(self, data):
         action = data["action"]
         if action == "watch" and data.get("version") == self.version:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.event.wait(), timeout=22)
+            return await self._watch()
         if action in ("list", "watch"):
             return self.view()
         route = data.get("route", "")

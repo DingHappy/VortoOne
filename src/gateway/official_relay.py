@@ -43,6 +43,7 @@ class RelayHome:
         self.task = None
         self.socket = None
         self.transport_reports = False
+        self.push_reports = False
         self.link_code = ""
         self.linking_channels = []
         self.invite = None
@@ -232,15 +233,18 @@ class RelayHome:
                         url = self.origin.replace("https://", "wss://").replace("http://", "ws://")
                         async with client.ws_connect(url + "/connect/api/home", ssl=self._tls(), heartbeat=20,
                                 headers={"Authorization": "Bearer " + self.record["token"],
-                                         "X-VortoOne-Transport": "1"},
+                                         "X-VortoOne-Transport": "1", "X-VortoOne-Push": "1"},
                                 protocols=(SIGNUP_PROTOCOL,),
                                 max_msg_size=RELAY_LIMIT) as ws:
                             ready = await asyncio.wait_for(ws.receive_json(), timeout=10)
                             expected = {"type": "ready", "route": self.record["route"]}
-                            reports = ready == {**expected, "transport": 1} and type(ready["transport"]) is int
-                            if ready != expected and not reports:
+                            modern = {**expected, "transport": 1}
+                            push = ready == {**modern, "push": 1} and type(ready["push"]) is int
+                            if ready != expected and not (
+                                    (ready == modern or push) and type(ready["transport"]) is int):
                                 raise ValueError
-                            self.transport_reports = reports
+                            self.transport_reports = ready != expected
+                            self.push_reports = push
                             self.socket = ws
                             await self._permits()
                             self.status, self.error, delay = "online", "", 1
@@ -249,7 +253,7 @@ class RelayHome:
                     self.error = "disconnect_pending" if self.record.get("disabled") else "unreachable"
                 finally:
                     self.socket = None
-                    self.transport_reports = False
+                    self.transport_reports = self.push_reports = False
                     await self._clear_peers()
                     self.status = "off" if not self.record or self.record.get("disabled") else "offline"
                 await asyncio.sleep(delay)
@@ -314,6 +318,7 @@ class RelayHome:
     @staticmethod
     def _unwatch(peer):
         peer.pop("dm_watch", None)
+        peer.pop("window", None)
         if watch := peer.pop("watch", None):
             watch.close()
         job = peer.pop("watch_task", None)
@@ -345,7 +350,13 @@ class RelayHome:
 
     async def _reply(self, client, peer, data):
         packet = peer["link"].seal(data)
-        await self.socket.send_json({"type": "data", "id": client, "payload": packet})
+        frame = {"type": "data", "id": client, "payload": packet}
+        if "page" in data:
+            # Only unsolicited bodies need an independent relay lease check.
+            if not self.push_reports:
+                raise ValueError("push_not_negotiated")
+            frame["push"] = True
+        await self.socket.send_json(frame)
 
     async def _deliver(self, client, peer, data):
         # Responses and notifications share one ordered stream. Once committed,
@@ -386,6 +397,29 @@ class RelayHome:
             peer["dm_watch"] = dm
         peer["watch_task"] = asyncio.create_task(self._changes(client, peer, watch))
 
+    async def _notification(self, peer, watch, dm):
+        from src.gateway import relay_channels
+
+        room = {"channelId": dm[0], "memberId": dm[1]} if dm else {"channelId": watch.channel}
+        event = {"type": "dm_changed" if dm else "channel_changed", **room}
+        window = peer.get("window")
+        if not window or not (peer.get("using_direct") or self.push_reports):
+            return event
+        # No access decision or body is cached. Re-read through the same native
+        # identity, membership, DM and content checks as a client-initiated read.
+        previous = window.cursor
+        request = {"op": "dm_messages" if dm else "messages", "cursor": previous, **room}
+        page = await relay_channels.dispatch(self.root, self.record["channels"], request,
+                                             window=window, **self._identity(peer))
+        if not page["delta"]:
+            # Do not transmit replacement history on a background notification.
+            # A fresh request will recheck current permissions before recovery.
+            peer.pop("window", None)
+            return event
+        if not page["messages"]:
+            return None  # a racing foreground request already drained this change
+        return {**event, "previousCursor": previous, "page": page}
+
     async def _changes(self, client, peer, watch):
         from src.gateway import relay_channels
 
@@ -396,6 +430,9 @@ class RelayHome:
                     return
                 try:
                     dm = peer.get("dm_watch")
+                    event = None
+                    if changed and not peer.get("switching"):
+                        event = await self._notification(peer, watch, dm)
                     allowed = await asyncio.to_thread(
                         relay_channels.can_notify, self.root, self.record["channels"], watch.channel,
                         dm=dm, **self._identity(peer),
@@ -409,11 +446,13 @@ class RelayHome:
                         continue
                     if peer.get("switching"):
                         peer["changed"] = True
-                    elif dm:
-                        await self._deliver(client, peer, {"type": "dm_changed", "channelId": dm[0],
-                                                          "memberId": dm[1]})
-                    else:
-                        await self._deliver(client, peer, {"type": "channel_changed", "channelId": watch.channel})
+                    elif event:
+                        await self._deliver(client, peer, event)
+                except ValueError:
+                    if self.peers.get(client) is peer:
+                        with contextlib.suppress(Exception):
+                            await self._close(client, "denied")
+                    return
                 except Exception:
                     if self.peers.get(client) is peer:
                         with contextlib.suppress(Exception):
@@ -569,7 +608,8 @@ class RelayHome:
         elif p.get("direct") and not live:
             # Legacy clients complete ICE before the first application request.
             await self._end_direct(p)
-        follow = live and set(request) == {"op", "channelId"} and request["op"] == "messages"
+        follow = (live and request.get("op") == "messages" and isinstance(request.get("channelId"), str)
+                  and set(request) in ({"op", "channelId"}, {"op", "channelId", "cursor"}))
         follow_dm = live and request.get("op") == "dm_messages" and "before" not in request
         if follow and request["channelId"] not in self.record["channels"]:
             self._unwatch(p)
@@ -582,8 +622,12 @@ class RelayHome:
                 self._watch(client, p, key, args, dm=(request["channelId"], request["memberId"]))
 
             args = {**args, "watch_dm": watch_dm}
+        if (follow or follow_dm) and "cursor" in request:
+            args["window"] = p.get("window") or relay_channels.LatestPage()
         try:
             result = await relay_channels.dispatch(self.root, self.record["channels"], request, **args)
+            if follow or follow_dm:
+                p["window"] = args.get("window")
             response = {"result": result}
         except ValueError:
             if follow or follow_dm:
@@ -635,7 +679,7 @@ class RelayHome:
         p.update(stage="active", deadline=float("inf"))
         ready = {"type": "ready", "permit": permit}
         if p.get("live"):
-            ready["live"] = 1
+            ready.update(live=1, delta=1)
         device = self.record["devices"][p["device"]]
         if p["kind"] == "member":
             from src.gateway import relay_channels

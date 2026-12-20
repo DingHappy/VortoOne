@@ -6,8 +6,10 @@ remote request. A paired owner's channel grant never opens the owner's private i
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
+import secrets
 import unicodedata
 from contextlib import contextmanager
 from uuid import UUID
@@ -95,24 +97,76 @@ def _message(row, owner, names):
             "createdAt": row["createdAt"], "mine": mine}
 
 
-def _messages(channels, actor, channel_id, before):
+def _messages(channels, actor, request, window):
+    channel_id, before = request["channelId"], request.get("before")
     cutoff = channels.anchored_message(actor, channel_id, before)["createdAt"] if before else ""
-    rows = channels.messages(actor, channel_id, before=cutoff, limit=_LIMIT + 1)
+    rows = channels.messages(actor, channel_id, before=cutoff, limit=_latest_limit(window))
     names = {item["id"]: item["name"] for item in channels.roster(actor, channel_id)}
-    return _page(rows, actor, names)
+    return _page(rows, actor, names, request, window)
 
 
-def _page(rows, actor, names):
-    # Count even escaped Unicode plus separators; leave room for the envelope.
-    remaining = 159 * 1024
-    page = []
-    for row in reversed(rows[-_LIMIT:]):
-        message = _message(row, actor.id, names)
-        remaining -= len(json.dumps(message)) + 2
-        if remaining < 0:
-            break
-        page.append(message)
-    return {"messages": page[::-1], "more": len(page) < len(rows)}
+class LatestPage:
+    """One active, authorized timeline per connection. Retain no message content."""
+
+    def __init__(self):
+        self.cursor = ""
+        self.room = None
+        self.last = ""
+        self.digest = None
+
+    def update(self, rows, room, cursor, page):
+        # Re-render the previous visible page against the same database snapshot.
+        # Any gap, deletion, correction or changed redaction forces a new snapshot.
+        latest = page(len(rows))
+        digest = _digest(latest)
+        delta = False
+        messages = latest["messages"]
+        if self.room == room and cursor and cursor == self.cursor:
+            end = next((i for i, row in enumerate(rows, 1) if row["id"] == self.last), 0)
+            added = len(rows) - end
+            if (end or not self.last) and added <= len(messages):
+                previous = digest if not added else _digest(page(end))
+                if previous == self.digest:
+                    delta = True
+                    messages = messages[-added:] if added else []
+        if not delta or messages:
+            self.cursor = secrets.token_hex(16)
+        self.room, self.digest = room, digest
+        self.last = rows[-1]["id"] if rows else ""
+        return {"messages": messages, "more": latest["more"], "delta": delta, "cursor": self.cursor}
+
+
+def _digest(page):
+    return hashlib.sha256(json.dumps(page, separators=(",", ":")).encode()).digest()
+
+
+def _latest_limit(window):
+    # At most two pages plus a lookbehind for the previous page's "more" flag.
+    return _LIMIT * 2 + 1 if window and window.cursor else _LIMIT + 1
+
+
+def _page(rows, actor, names, request, window):
+    rendered = {}
+
+    def page(end):
+        # Count even escaped Unicode plus separators; leave room for the envelope.
+        remaining = 159 * 1024
+        messages = []
+        for index in range(end - 1, max(-1, end - _LIMIT - 1), -1):
+            if index not in rendered:
+                message = _message(rows[index], actor.id, names)
+                rendered[index] = (message, len(json.dumps(message)) + 2)
+            message, size = rendered[index]
+            remaining -= size
+            if remaining < 0:
+                break
+            messages.append(message)
+        return {"messages": messages[::-1], "more": len(messages) < end}
+
+    if window is None:
+        return page(len(rows))
+    room = actor.id, request["channelId"], request.get("memberId")
+    return window.update(rows, room, request["cursor"], page)
 
 
 def _mark_read(history, viewer, channel_id, message_id):
@@ -204,7 +258,7 @@ def _dialog(channels, actor, grant, person):
     return service
 
 
-def _dm(channels, actor, request, *, resolve=False):
+def _dm(channels, actor, request, *, resolve=False, window=None):
     person = request["memberId"]
     service = _dialog(channels, actor, request["channelId"], person)
     op = request["op"]
@@ -223,8 +277,8 @@ def _dm(channels, actor, request, *, resolve=False):
         if op == "dm_messages":
             before = request.get("before")
             cutoff = service.history.anchored_message(key, viewer, before)["createdAt"] if before else ""
-            rows = service.history.messages(key, viewer, before=cutoff, limit=_LIMIT + 1)
-            return _page(rows, actor, {person: info["with"]["name"]})
+            rows = service.history.messages(key, viewer, before=cutoff, limit=_latest_limit(window))
+            return _page(rows, actor, {person: info["with"]["name"]}, request, window)
         _mark_read(service.history, viewer, key, request["messageId"])
     inbox_events.notify_member(channels.registry.root, actor.id)
     return {"ok": True}
@@ -249,14 +303,14 @@ def can_notify(root: str, allowed: list[str], channel: str, *, member_id: str = 
         return False
 
 
-def _dispatch(root, allowed, request, member_id, subject, resolve=False):
+def _dispatch(root, allowed, request, member_id, subject, window, resolve=False):
     if member_id != "" or subject != "":
         with relay_members.verified_member(root, member_id, subject) as actor:
-            return _as_actor(_member_channels(root), actor, allowed, request, resolve=resolve)
-    return _as_actor(*_owner(root), allowed, request)
+            return _as_actor(_member_channels(root), actor, allowed, request, resolve=resolve, window=window)
+    return _as_actor(*_owner(root), allowed, request, window=window)
 
 
-def _as_actor(channels, actor, allowed, request, *, resolve=False):
+def _as_actor(channels, actor, allowed, request, *, resolve=False, window=None):
     op = request["op"]
     if op == "channels":
         return {"channels": [row for row in _available(channels, actor) if row["id"] in allowed]}
@@ -266,9 +320,9 @@ def _as_actor(channels, actor, allowed, request, *, resolve=False):
     if op == "members":
         return _members(channels, actor, channel_id)
     if op.startswith("dm_"):
-        return _dm(channels, actor, request, resolve=resolve)
+        return _dm(channels, actor, request, resolve=resolve, window=window)
     if op == "messages":
-        return _messages(channels, actor, channel_id, request.get("before"))
+        return _messages(channels, actor, request, window)
     if op == "read":
         return _read(channels, actor, channel_id, request["messageId"])
     # A top-level human post only. No callbacks to wake a goal, dispatch mentions or run tools.
@@ -288,21 +342,29 @@ def _post_fields(request):
 
 
 async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: str = "", subject: str = "",
-                   watch_dm=None) -> dict:
+                   watch_dm=None, window: LatestPage | None = None) -> dict:
     """Recheck channel membership on every operation. Never expose host exceptions."""
     if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
         raise ValueError("invalid")
     op = request.get("op")
-    if op not in _FIELDS or (set(request) != _FIELDS[op] and not (
-            op in ("messages", "dm_messages") and set(request) == _FIELDS[op] | {"before"})):
+    if op not in _FIELDS or not _FIELDS[op] <= set(request):
         raise ValueError("invalid")
+    extra = set(request) - _FIELDS[op]
+    if extra and (op not in ("messages", "dm_messages") or extra not in ({"before"}, {"cursor"})):
+        raise ValueError("invalid")
+    if "cursor" in request:
+        if request["cursor"] and not re.fullmatch(r"[0-9a-f]{32}", request["cursor"]):
+            raise ValueError("invalid")
+        window = window or LatestPage()
+    else:
+        window = None
     if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
         raise ValueError("forbidden")
     try:
         for key in ("before", "messageId"):
             if key in request and str(UUID(request[key])) != request[key]:
                 raise ValueError("invalid")
-        args = (root, frozenset(allowed), dict(request), member_id, subject)
+        args = (root, frozenset(allowed), dict(request), member_id, subject, window)
         if watch_dm and op == "dm_messages" and "before" not in request:
             # Resolve on the worker, register the wakeup on the event loop, then recheck
             # permissions while taking the snapshot. This leaves no message gap.

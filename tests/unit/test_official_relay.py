@@ -710,6 +710,7 @@ async def live_guest(manager, wire, *, live=1):
     guest = Browser(manager)
     await guest.join(await direct_invite(manager), subject="2", owner=False, live=live)
     ready = await wire.next(guest)
+    assert ready.get("delta") == (1 if type(live) is int and live == 1 else None)
     assert ready["rtc"] and ready.get("live") == (1 if type(live) is int and live == 1 else None)
     return guest
 
@@ -929,8 +930,8 @@ async def test_post_commit_notification_excludes_reads_threads_retries_and_rollb
     assert [row["id"] for row in channels.messages(owner, grant)] == [message["id"]]
 
 
-@pytest.mark.parametrize("supported", [False, True])
-async def test_optional_host_transport_handshake_and_permit_compatibility(local, monkeypatch, supported):
+@pytest.mark.parametrize(("supported", "push"), [(False, False), (True, False), (True, True)])
+async def test_optional_host_transport_handshake_and_permit_compatibility(local, monkeypatch, supported, push):
     manager, _, _, _, _ = local
     connected = asyncio.Event()
     frames = []
@@ -944,11 +945,13 @@ async def test_optional_host_transport_handshake_and_permit_compatibility(local,
 
         def ws_connect(self, url, **options):
             assert options["headers"]["X-VortoOne-Transport"] == "1"
+            assert options["headers"]["X-VortoOne-Push"] == "1"
             assert options["protocols"] == (relay.SIGNUP_PROTOCOL,)
             return self
 
         async def receive_json(self):
-            return {"type": "ready", "route": ROUTE, **({"transport": 1} if supported else {})}
+            return {"type": "ready", "route": ROUTE, **({"transport": 1} if supported else {}),
+                    **({"push": 1} if push else {})}
 
         async def send_json(self, frame):
             frames.append(frame)
@@ -964,10 +967,11 @@ async def test_optional_host_transport_handshake_and_permit_compatibility(local,
     try:
         await asyncio.wait_for(connected.wait(), 2)
         assert manager.transport_reports is supported
+        assert manager.push_reports is push
         assert frames == [{"type": "permits", "hashes": []}]
     finally:
         await manager.halt()
-    assert not manager.transport_reports
+    assert not manager.transport_reports and not manager.push_reports
 
 
 @pytest.mark.parametrize("supported", [False, True])
@@ -1115,3 +1119,148 @@ async def test_paired_chat_interoperates_with_desktop_dm_http_api_and_permission
     assert guest.reply() == {"error": "unavailable"}
     assert len(client.get(path).json()["messages"]) == 2
     assert not home["pool"].jobs
+
+
+@pytest.mark.parametrize("direct,push", [(False, True), (True, False), (False, False)])
+@pytest.mark.parametrize("dm", [False, True])
+async def test_ordered_delta_push_only_for_current_authorized_timeline(direct_home, wire, direct, push, dm):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    manager, channels, owner, grant, _ = direct_home
+    manager.transport_reports = manager.push_reports = push
+    guest = await live_guest(manager, wire)
+    member = manager.record["devices"][guest.device]["member"]
+    if direct:
+        wire.release.set()
+        await guest.receive(guest.packet(OFFER))
+        assert (await wire.next(guest))["type"] == "rtc_answer"
+        await guest.receive(guest.packet({"op": "rtc_switch"}))
+        assert (await wire.next(guest))["result"]["ok"]
+        await wire.receive(guest.packet({"op": "channels"}))
+        assert (await wire.next(guest, "dc"))["result"]["channels"]
+    mode = "dc" if direct else "ws"
+    room = {"channelId": grant, **({"memberId": owner.id} if dm else {})}
+    event = {"type": "dm_changed" if dm else "channel_changed", **room}
+
+    async def latest(cursor):
+        frame = guest.packet({"op": "dm_messages" if dm else "messages", **room, "cursor": cursor})
+        await (wire.receive(frame) if direct else guest.receive(frame))
+        return (await wire.next(guest, mode))["result"]
+
+    first = await latest("")
+    assert not first["delta"] and not first["messages"]
+    assert not any(f.get("push") for f in manager.socket.sent)
+    if dm:
+        native = DirectMessages(manager.root, {"userId": owner.id})
+        key = native.open(owner, member)["channelId"]
+        channels.post(owner, grant, "wrong timeline")
+        native.send(owner, key, "for this member", client_id="p1", reply_to=None)
+    else:
+        channels.post(owner, grant, "for this member")
+    changed = await wire.next(guest, mode)
+    if direct or push:
+        page = changed["page"]
+        assert changed == {**event, "previousCursor": first["cursor"], "page": page}
+        assert page["cursor"] != first["cursor"]
+    else:
+        assert changed == event
+        page = await latest(first["cursor"])
+    assert page["delta"] and [m["text"] for m in page["messages"]] == ["for this member"]
+    marked = [f for f in manager.socket.sent if f.get("push")]
+    assert len(marked) == int(push)
+    assert "for this member" not in json.dumps(manager.socket.sent)
+    unchanged = await latest(page["cursor"])
+    assert unchanged == {**page, "messages": []}
+    # Never relay bodies again when current membership has been removed.
+    channels.set_person(owner, grant, member, False)
+    if dm:
+        native.send(owner, key, "no longer shared", client_id="p2", reply_to=None)
+    else:
+        channels.post(owner, grant, "no longer shared")
+    assert await wire.next(guest) == {"type": "denied"}
+    guest.assert_closed()
+    assert [f for f in manager.socket.sent if f.get("push")] == marked
+    await manager.halt()
+
+
+async def test_gap_recovery_sends_only_a_content_free_wakeup(direct_home, wire):
+    manager, channels, owner, grant, _ = direct_home
+    manager.transport_reports = manager.push_reports = True
+    guest = await live_guest(manager, wire)
+    row = channels.post(owner, grant, "before")
+    req = {"op": "messages", "channelId": grant, "cursor": ""}
+    await guest.receive(guest.packet(req))
+    first = (await wire.next(guest))["result"]
+    with channels.history.database(write=True) as conn:
+        conn.execute("UPDATE messages SET removed = 1 WHERE id = ?", (row["id"],))
+    channels.post(owner, grant, "after")
+    assert await wire.next(guest) == {"type": "channel_changed", "channelId": grant}
+    assert not any(f.get("push") for f in manager.socket.sent)
+    await guest.receive(guest.packet({**req, "cursor": first["cursor"]}))
+    replaced = (await wire.next(guest))["result"]
+    assert not replaced["delta"] and [m["text"] for m in replaced["messages"]] == ["after"]
+    await manager.halt()
+
+
+@pytest.mark.parametrize("dm", [False, True])
+async def test_paired_retry_after_lost_ack_preserves_one_native_message(direct_home, monkeypatch, dm):
+    """Disconnect after commit but before the first encrypted response reaches its sender."""
+    from src.workflow.members.direct_messages import DirectMessages
+
+    manager, channels, owner, grant, _ = direct_home
+    first = Browser(manager)
+    await first.join(await direct_invite(manager), subject="2", owner=False, live=1)
+    assert first.reply()["type"] == "ready"
+    member = manager.record["devices"][first.device]["member"]
+    request = {"op": "dm_send" if dm else "send", "channelId": grant,
+               "clientId": "retry-stable-1", "text": "已经送达，回执丢失"}
+    if dm:
+        request["memberId"] = owner.id
+        native = DirectMessages(manager.root, {"userId": owner.id})
+        conversation = native.open(owner, member)["channelId"]
+
+    def persisted():
+        return native.messages(owner, conversation) if dm else channels.messages(owner, grant)
+
+    dropped = []
+    original = manager.socket.send_json
+
+    async def disconnect(frame):
+        if frame.get("id") == first.client and frame["type"] == "data":
+            dropped.append(first.unpack(frame["payload"]))
+            raise ConnectionError("simulated receipt loss")
+        await original(frame)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager.socket, "send_json", disconnect)
+        await first.receive(first.packet(request))
+    first.assert_closed()
+    assert len(dropped) == 1
+    record = dropped[0]["result"]["message"]
+    assert [(row["id"], row["body"]) for row in persisted()] == [(record["id"], request["text"])]
+
+    restored = Browser(manager, key=first.key)
+    await restored.join(subject="2", owner=False, live=1)
+    assert restored.reply()["type"] == "ready"
+    await restored.receive(restored.packet(request))
+    assert restored.reply() == dropped[0]
+    await restored.receive(restored.packet({**request, "text": "不同正文不能覆盖原消息"}))
+    assert restored.reply() == {"error": "unavailable"}
+    assert [(row["id"], row["body"]) for row in persisted()] == [(record["id"], request["text"])]
+    await manager.halt()
+
+
+async def test_delta_push_never_includes_voice_clip_or_transcription(direct_home, wire):
+    manager, channels, owner, grant, _ = direct_home
+    manager.transport_reports = manager.push_reports = True
+    guest = await live_guest(manager, wire)
+    await guest.receive(guest.packet({"op": "messages", "channelId": grant, "cursor": ""}))
+    first = (await wire.next(guest))["result"]
+    channels.post(owner, grant, "private voice transcript", media={
+        "kind": "voice", "clipId": "secret-clip", "durationMs": 1200, "peaks": [], "expiresAt": "later",
+    })
+    event = await wire.next(guest)
+    assert event["previousCursor"] == first["cursor"]
+    assert [m["text"] for m in event["page"]["messages"]] == ["[此消息未同步]"]
+    assert all(value not in str(event) for value in ("secret-clip", "private voice transcript", "clipId"))
+    await manager.halt()

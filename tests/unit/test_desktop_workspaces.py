@@ -95,3 +95,87 @@ def test_handover_resumes_only_active_paired_workspace(installed):
     manager.active = ""
     sign_in(spawn())
     assert marker.read_bytes() == original
+
+
+def paired_guest(tmp_path, *, delta=1):
+    from src.gateway.desktop_link import Connection
+    from src.gateway.relay_pairing import new_key
+
+    manager = DesktopWorkspaces(str(tmp_path), origin="http://127.0.0.1:12345")
+    guest = Guest(manager, ROUTE, {"host": "test", "key": new_key()})
+    manager.guests[ROUTE] = guest
+    manager.active = ROUTE
+    guest.paired({"live": 1, "dm": 1, "delta": delta}, "test")
+    guest.status("relay")
+    guest.link = Connection(guest, None)
+    guest.link.link.open = lambda packet: packet
+    return manager, guest
+
+
+async def waiting_watch(manager):
+    task = asyncio.create_task(manager.action({"action": "watch", "version": manager.version}))
+    await asyncio.sleep(0)
+    assert manager._watchers
+    return task
+
+
+@pytest.mark.parametrize("dm", [True, False])
+async def test_live_notice_is_one_shot_scoped_to_the_current_connection(tmp_path, dm):
+    manager, guest = paired_guest(tmp_path)
+    before = manager.view()
+    active = before["workspaces"][0]
+    assert active["delta"] and active["generation"] == guest.generation
+    message = {"id": "one", "text": "private test content"}
+    event = {
+        "type": "dm_changed" if dm else "channel_changed",
+        "channelId": "shared",
+        "previousCursor": "a" * 32,
+        "page": {"messages": [message], "cursor": "c" * 32, "delta": True, "more": False},
+    }
+    if dm:
+        event["memberId"] = "peer"
+    waiting = await waiting_watch(manager)
+    guest.link.incoming({**event, "route": "untrusted", "generation": "untrusted"})
+    result = await asyncio.wait_for(waiting, 1)
+    assert result["notice"] == {**event, "route": ROUTE, "generation": guest.generation}
+    assert result["version"] != before["version"]
+    assert not manager._watchers
+    assert "notice" not in await manager.action({"action": "list"})
+    assert "notice" not in await manager.action({"action": "watch", "version": before["version"]})
+    assert "private test content" not in str(manager.store._read())
+    previous = guest.generation
+    guest.paired({"live": 1, "dm": 1, "delta": 1}, "test")
+    assert previous != guest.generation
+
+
+@pytest.mark.parametrize("stale", ["disconnect", "superseded", "changed_route", "new_generation"])
+async def test_notices_are_dropped_if_a_connection_changed_before_delivery(tmp_path, stale):
+    manager, guest = paired_guest(tmp_path)
+    waiting = await waiting_watch(manager)
+    guest.link.incoming({"type": "channel_changed", "channelId": "shared"})
+    if stale == "disconnect":
+        guest.status("offline")
+    elif stale == "superseded":
+        manager.changed()
+    elif stale == "changed_route":
+        manager.active = ""
+    else:
+        guest.paired({"live": 1, "delta": 1}, "test")
+    assert "notice" not in await asyncio.wait_for(waiting, 1)
+    assert not manager._watchers
+
+
+@pytest.mark.parametrize("delta", [None, "1", True, 0])
+async def test_legacy_host_only_wakes_watch_without_sending_a_body(tmp_path, delta):
+    manager, guest = paired_guest(tmp_path, delta=delta)
+    assert not guest.delta
+    waiting = await waiting_watch(manager)
+    event = {"type": "channel_changed", "channelId": "shared"}
+    guest.link.incoming({**event, "page": {"messages": [{"text": "never"}]}, "previousCursor": "a" * 32})
+    result = await asyncio.wait_for(waiting, 1)
+    assert result["notice"] == {**event, "route": ROUTE, "generation": guest.generation}
+    cancelled = await waiting_watch(manager)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert not manager._watchers
