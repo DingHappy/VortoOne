@@ -310,7 +310,11 @@ def _shareable_invitation_origin(origin: str) -> str:
         return ""
     if not url.host or not url.port or url.username is not None or url.password is not None:
         return ""
+    from src.gateway.remote_access import preview_hostname
+
     host = url.host.strip("[]").rstrip(".")
+    if preview_hostname(host):
+        return ""
     try:
         address = ip_address(host)
     except ValueError:

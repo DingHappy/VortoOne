@@ -27,6 +27,7 @@ from ._common import (
     _NOT_MEMBER,
     _ORG,
     _admin,
+    _configured_invitation_origin,
     _current_profile,
     _error,
     _invitation_origin,
@@ -1846,7 +1847,10 @@ async def desktop_guest(request: Request):
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise GuestError("invalid")
-        if body.get("action") == "host-receipts":
+        if body.get("action") == "ddns-preview":
+            from src.gateway.ddns_preview import preview_action
+            result = await preview_action(root, body)
+        elif body.get("action") == "host-receipts":
             from src.gateway.desktop_host_receipts import host_receipts
             result = await host_receipts(root, body)
         else:
@@ -1908,6 +1912,7 @@ class _RemoteAccessUpdate(BaseModel):
     cloudflareToken: str | None = Field(default=None, max_length=2048)
     clearCloudflareToken: bool = False
     startTunnel: bool = True
+    syncDirectory: StrictBool | None = None
 
 
 def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[str, Any]:
@@ -1930,6 +1935,8 @@ def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[s
         "mode": cfg["mode"],
         "publicOrigin": cfg["public_origin"] or None,
         "effectiveOrigin": effective or None,
+        "inviteOrigin": _configured_invitation_origin() or None,
+        "syncDirectory": cfg["sync_directory"],
         "tunnelRunning": bool(tunnel["running"]),
         "tunnelStatus": tunnel["status"],
         "tunnelError": tunnel["error"],
@@ -1978,6 +1985,7 @@ async def update_remote_access(
             public_origin=body.publicOrigin or "",
             cloudflare_token=body.cloudflareToken,
             clear_cloudflare_token=body.clearCloudflareToken,
+            sync_directory=body.syncDirectory,
         )
     except ValueError as error:
         return _error(400, "invalid_remote_access", str(error))
@@ -2003,7 +2011,7 @@ async def update_remote_access(
 
     # 若已连接瘦登录平台，立即更新持久化 endpoint 并推送一次心跳，让手机工作空间目录秒级生效
     live_origin = active_public_origin(root)
-    if live_origin:
+    if live_origin and saved["sync_directory"]:
         binding = await asyncio.to_thread(PlatformBindingStore(root).read)
         if binding is not None and binding.get("endpoint") != live_origin:
             try:

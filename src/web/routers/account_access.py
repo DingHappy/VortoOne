@@ -97,6 +97,10 @@ async def _sync_platform_home_registration(
     name: str,
 ) -> bool:
     """所有者登记账号归属后，若已配置公网入口，则顺带向瘦登录平台登记本空间并持久化 vth_ 凭据。"""
+    from src.gateway.remote_access import directory_sync_enabled
+
+    if not directory_sync_enabled(root):
+        return False
     endpoint_raw = (
         os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
         or os.getenv("VORTOONE_PUBLIC_URL", "").strip()

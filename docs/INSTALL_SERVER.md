@@ -80,7 +80,7 @@ curl -fsSL https://github.com/DingHappy/VortoOne/releases/download/server-latest
 安装命令把 `https://chat.example.com` 写进 `server.env`，生成 `<目录>/Caddyfile`（自动申请证书，转给本机的服务）。装 Caddy、监听 80 和 443 要 sudo，安装命令不替你做，最后会打印要跑的命令：装好 [Caddy](https://caddyserver.com/docs/install)，把 `Caddyfile` 的内容放进 `/etc/caddy/Caddyfile`，`sudo systemctl reload caddy`。
 反向代理弄好后认领链接才打得开。还没认领的家只认带密钥的认领链接，不收别的登录。
 
-用别的反向代理也行：在对外站点的根路径提供服务，转给 `127.0.0.1:<端口>`，要能转 WebSocket（`/ws`）；在 `server.env` 里填 `VORTOONE_PUBLIC_URL=https://<你的域名>`，重启服务（Linux：`systemctl --user restart vortoone`；macOS：`launchctl kickstart -k gui/$(id -u)/com.vorto.vortoone.server`）。
+用别的反向代理也行：在对外站点的根路径提供服务，转给 `127.0.0.1:<端口>`，要支持 WebSocket 升级（包括 `/api/ws` 和 `/ws`）；在 `server.env` 里填 `VORTOONE_PUBLIC_URL=https://<你的域名>`，重启服务（Linux：`systemctl --user restart vortoone`；macOS：`launchctl kickstart -k gui/$(id -u)/com.vorto.vortoone.server`）。
 
 ## Docker
 

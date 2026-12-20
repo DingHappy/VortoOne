@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 import httpx
 
+from src.gateway import remote_access
 from src.utils.file_lock import exclusive_file_lock
 
 logger = logging.getLogger(__name__)
@@ -350,6 +351,11 @@ def platform_client_from_root(root: str) -> Optional[ThinPlatformClient]:
     return None
 
 
+def directory_client_from_root(root: str) -> Optional[ThinPlatformClient]:
+    """仅供新增目录数据。关闭同步仍保留原绑定、密文推送与成员移除通知。"""
+    return platform_client_from_root(root) if remote_access.directory_sync_enabled(root) else None
+
+
 def platform_client_from_env() -> Optional[ThinPlatformClient]:
     """兼容旧调用点：按当前工作目录解析环境变量或持久化的平台绑定。"""
     return platform_client_from_root(os.getcwd())
@@ -359,7 +365,6 @@ def _resolved_home_meta(root: str) -> tuple[str, str, str]:
     """返回 (home_id, home_name, public_endpoint)。"""
     from src.gateway.account_registration import AccountRegistration
     from src.gateway.mobile_devices import MobileStoreError
-    from src.gateway.remote_access import active_public_origin
     from src.workflow.home_identity import ensure_home_identity
 
     home_id = str(ensure_home_identity(root)["home_instance_id"])
@@ -372,11 +377,13 @@ def _resolved_home_meta(root: str) -> tuple[str, str, str]:
     except (MobileStoreError, ValueError, OSError):
         pass
     endpoint = (
-        active_public_origin(root)
+        remote_access.active_public_origin(root)
         or os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
         or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
         or str(saved.get("endpoint") or "").strip()
     ).rstrip("/")
+    if not remote_access.directory_sync_enabled(root):
+        endpoint = ""
     return home_id, home_name, endpoint
 
 
@@ -453,13 +460,13 @@ async def enrich_invitation_with_platform(
     *,
     email: str = "",
 ) -> Dict[str, Any]:
-    """统一邀请码同步：无论从 Desktop 还是手机创建邀请，只要已接瘦平台都附带 platformCode / platformJoinUrl。"""
+    """Desktop 和手机仅在启用目录同步且已绑定时附带平台邀请码。"""
     if not isinstance(invitation, dict) or invitation.get("platformCode"):
         return invitation
     url = str(invitation.get("url") or "")
     if "/invite/" not in url:
         return invitation
-    client = platform_client_from_root(root)
+    client = directory_client_from_root(root)
     if client is None:
         return invitation
     from src.workflow.home_identity import ensure_home_identity
@@ -492,6 +499,8 @@ async def sync_platform_heartbeat_once(
     unread_by_subject_provider: Optional[Callable[[str, str], Dict[str, int]]] = None,
 ) -> bool:
     """发送一次平台心跳（附带各成员未读数），并将本地在册成员目录全量对账到瘦登录平台。未配置平台时静默返回 False。"""
+    if not remote_access.directory_sync_enabled(root):
+        return False
     active = client if client is not None else platform_client_from_root(root)
     if active is None:
         return False
@@ -502,12 +511,17 @@ async def sync_platform_heartbeat_once(
             unread_map = await asyncio.to_thread(unread_by_subject_provider, root, active.base_url)
         except Exception:  # noqa: BLE001 —— 未读统计异常不阻塞心跳上报
             logger.warning("统计平台心跳未读数失败", exc_info=True)
+    # 读取未读数、等待平台回应期间，所有者都可能已关闭同步。
+    if not remote_access.directory_sync_enabled(root):
+        return False
     try:
         await active.heartbeat(home_id, name=home_name, endpoint=endpoint, unread_by_subject=unread_map)
     except PlatformClientError as error:
         logger.warning("瘦登录平台心跳失败：%s", error)
         return False
     subjects = await asyncio.to_thread(active_external_member_subjects, root, active.base_url)
+    if not remote_access.directory_sync_enabled(root):
+        return False
     try:
         await active.reconcile_members(home_id, subjects=subjects)
     except PlatformClientError as error:

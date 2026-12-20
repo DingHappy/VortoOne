@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { directGrants, directInviteReceipt } from "../apps/web/src/components/invite/direct-invitation";
+import { addressForInvite, directGrants, directInviteReceipt, selfHostedOrigin } from "../apps/web/src/components/invite/direct-invitation";
 
 const email = "member@example.test";
 const origin = "https://team.example.test";
@@ -27,4 +27,31 @@ test("never offer a local-only, missing or malformed receipt for sharing", () =>
   for (const url of [undefined, "", "/invite/", "file:///invite/sample", "https://team.example.test/login"]) {
     assert.deepEqual(directInviteReceipt({ ...made, url }, origin), { email, status: "unavailable", url: null });
   }
+});
+
+test("self-hosted invitations keep the explicit HTTPS origin and reject test domains and pasted secrets", () => {
+  assert.equal(selfHostedOrigin(" https://Team.example.org:8443/ "), "https://team.example.org:8443");
+  assert.equal(selfHostedOrigin("https://home.example.com"), "https://home.example.com");
+  assert.equal(selfHostedOrigin("https://office.tail1234.ts.net"), "https://office.tail1234.ts.net");
+  for (const value of [
+    "", "http://home.example.com", "https://home.vortoone.test", "https://happy.home.vortoone.test",
+    "https://HAPPY.home.VortoOne.test.:8443", "https://test%2ehome.vortoone.test", "https://localhost:8080",
+    "https://127.0.0.1", "https://[::1]", "https://user:pw@home.example.com", "https://home.example.com:0",
+    "https://home.example.com/path", "https://vortoone.com/join/route#invite=secret",
+    "https://home.example.com/?code=abc", "https://home.example.com#token=abc",
+  ]) assert.equal(selfHostedOrigin(value), null, value);
+});
+
+test("invitation settings never substitute a mobile URL or replace an existing tunnel", () => {
+  const off = { mode: "off" as const, tunnelRunning: false, effectiveOrigin: "https://mobile.example.com" };
+  assert.deepEqual(addressForInvite(off, false), { state: "enter" });
+  assert.deepEqual(addressForInvite(off, true), { state: "ready", origin: null });
+  assert.deepEqual(addressForInvite({ ...off, inviteOrigin: null }, true), { state: "check" });
+  assert.deepEqual(addressForInvite({ ...off, inviteOrigin: origin }, false), { state: "ready", origin });
+  assert.deepEqual(addressForInvite({ ...off, inviteOrigin: "https://team.home.vortoone.test" }, true), { state: "check" });
+  for (const mode of ["cloudflare", "tailscale", "custom"] as const) {
+    assert.deepEqual(addressForInvite({ ...off, mode, inviteOrigin: null }, true), { state: "check" });
+    assert.deepEqual(addressForInvite({ ...off, mode, inviteOrigin: origin }, false), { state: "ready", origin });
+  }
+  assert.deepEqual(addressForInvite({ ...off, tunnelRunning: true }), { state: "check" });
 });

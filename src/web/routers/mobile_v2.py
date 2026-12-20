@@ -383,9 +383,9 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
                     role = "member"
                     member_id = str(existing["member"])
                     account_id = existing_id
-                    from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+                    from src.gateway.platform_client import PlatformClientError, directory_client_from_root
 
-                    plat_client = platform_client_from_root(root)
+                    plat_client = directory_client_from_root(root)
                     if plat_client is not None:
                         try:
                             await plat_client.sync_member(home_id, subject=verified.subject, role="member")
@@ -467,9 +467,9 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
             return _error(400, "invite_bind_failed", str(error))
 
         # 两阶段邀请确认（P0 #2）：仅在本家成功接纳成员并完成绑定后，才通知瘦登录平台核销邀请并写入成员目录
-        from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+        from src.gateway.platform_client import PlatformClientError, directory_client_from_root
 
-        plat_client = platform_client_from_root(root)
+        plat_client = directory_client_from_root(root)
         if plat_client is not None:
             try:
                 await plat_client.confirm_invite(
@@ -657,10 +657,11 @@ async def bind_platform_account(body: _BindPlatformBody, request: Request):
     from src.gateway.platform_client import (
         PlatformBindingStore,
         PlatformClientError,
-        platform_client_from_root,
+        directory_client_from_root,
         register_home_with_platform,
         sync_platform_heartbeat_once,
     )
+    from src.gateway.remote_access import directory_sync_enabled
 
     role = str(session.get("role") or "")
     home_registered = False
@@ -710,7 +711,8 @@ async def bind_platform_account(body: _BindPlatformBody, request: Request):
             or os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
             or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
         ).rstrip("/")
-        if body.platformAccessToken and endpoint_raw:
+        sync_directory = directory_sync_enabled(root)
+        if sync_directory and body.platformAccessToken and endpoint_raw:
             try:
                 valid_endpoint = account_origin(endpoint_raw)
                 platform_base = account_origin(verified.issuer)
@@ -732,7 +734,7 @@ async def bind_platform_account(body: _BindPlatformBody, request: Request):
                 platform_synced = await sync_platform_heartbeat_once(root)
             except (PlatformClientError, ValueError, OSError) as error:
                 logger.warning("所有者绑定平台时注册 Home 失败（本地归属已写入）：%s", error)
-        else:
+        elif sync_directory:
             platform_synced = await sync_platform_heartbeat_once(root)
     else:
         member_id = str(session.get("member_id") or "")
@@ -747,7 +749,7 @@ async def bind_platform_account(body: _BindPlatformBody, request: Request):
         except (Damaged, OSError) as error:
             return _error(503, "store_unavailable", str(error))
 
-        plat_client = platform_client_from_root(root)
+        plat_client = directory_client_from_root(root)
         if plat_client is not None:
             try:
                 await plat_client.sync_member(home_id, subject=verified.subject, role="member")
