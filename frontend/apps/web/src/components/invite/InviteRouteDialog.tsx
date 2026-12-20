@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useAuthConfig, useRemoteAccess, useUpdateRemoteAccess } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
-import { inviteLinkDestination } from "@vortoone/client/lib/invite-start";
-import { Button, Dialog, DialogBody, Input } from "@vortoone/ui";
+import { Button, Dialog, DialogBody, Icon, Input, Segmented } from "@vortoone/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localRelay, useRelayAccess } from "@/components/devices/OfficialRelay";
@@ -11,6 +10,7 @@ import {
 } from "@/components/devices/official-relay";
 import { useOrg } from "@/components/org-context";
 import { useCopied } from "./copied";
+import { addressForInvite, selfHostedOrigin } from "./direct-invitation";
 import "../devices/official-relay.css";
 
 type Routes = {
@@ -29,10 +29,11 @@ function InviteRoutes({ scoped, onDirect, onRelay, onClose, relay }: Routes & {
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  // Switching routes is a local choice only. Keep a live one-time invite and its expiry in this dialog.
   const access = useRelayAccess(relay);
   const { state, status, busy } = access;
-  const configured = useAuthConfig().data?.hasPublicInviteOrigin;
-  const [direct, setDirect] = useState(false);
+  const [route, setRoute] = useState<"official" | "selfHosted">(scoped ? "selfHosted" : "official");
+  const [address, setAddress] = useState("");
   const [saving, setSaving] = useState(false);
   const locked = saving || busy || access.update.isPending;
   const fallback = status.isError || (!!state && state.directReady !== true);
@@ -41,26 +42,46 @@ function InviteRoutes({ scoped, onDirect, onRelay, onClose, relay }: Routes & {
       onOpenChange={(next) => !next && !locked && onClose()} width={510}>
       <DialogBody>
         <div className="official-relay">
-          <QuickInvite access={access} scoped={scoped} locked={locked} />
-          <details className="official-relay__advanced" open={fallback || scoped}>
-            <summary>{t("invites.quick.advanced")}</summary>
-            <section className="official-relay__group">
-              <h3>{t("invites.quick.approval")}</h3>
-              <p className="small muted">{t("invites.direct.relayHint")}</p>
-              {scoped && <p role="note">{t("invites.direct.relayReset")}</p>}
-              <Button size="sm" disabled={locked} onClick={onRelay}>{t("invites.quick.manage")}</Button>
-            </section>
-            <section className="official-relay__group official-relay__device">
-              <h3>{t("invites.quick.selfHosted")}</h3>
-              <p className="small muted">{t("invites.direct.workspaceHint")}</p>
-              {configured ? (
-                <Button size="sm" disabled={locked} onClick={onDirect}>{t("invites.quick.useAddress")}</Button>
-              ) : direct ? <DirectAddress onDirect={onDirect} onSaving={setSaving} /> :
-                <Button size="sm" disabled={locked} onClick={() => setDirect(true)}>{t("invites.quick.enterAddress")}</Button>}
-              {!locked && <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }}
-                onClick={onClose}>{t("invites.quick.devices")}</Link>}
-            </section>
-          </details>
+          <Segmented
+            block
+            label={t("invites.how")}
+            value={route}
+            onValueChange={setRoute}
+            disabled={locked}
+            options={[
+              { value: "official", label: t("invites.quick.official"), mark: <Icon name="cloud" size={16} /> },
+              { value: "selfHosted", label: t("invites.quick.selfHosted"), mark: <Icon name="computer" size={16} /> },
+            ]}
+          />
+          {route === "official" ? (
+            <>
+              <QuickInvite access={access} scoped={scoped} locked={locked} />
+              <details className="official-relay__advanced" open={fallback || scoped}>
+                <summary>{t("invites.quick.advanced")}</summary>
+                <section className="official-relay__group">
+                  <h3>{t("invites.quick.approval")}</h3>
+                  <p className="small muted">{t("invites.direct.relayHint")}</p>
+                  {scoped && <p role="note">{t("invites.direct.relayReset")}</p>}
+                  <Button size="sm" disabled={locked} onClick={onRelay}>{t("invites.quick.manage")}</Button>
+                </section>
+              </details>
+            </>
+          ) : (
+            <>
+              <section className="official-relay__group">
+                <h3>{t("invites.direct.workspace")}</h3>
+                <p>{t("invites.direct.workspaceHint")}</p>
+                <p className="small muted">{t("invites.quick.directOnly")}</p>
+              </section>
+              <DirectAddress value={address} onChange={setAddress} locked={locked}
+                onDirect={onDirect} onSaving={setSaving} />
+              <div className="official-relay__group official-relay__device">
+                {!locked && <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }}
+                  onClick={onClose}>{t("invites.quick.devices")}</Link>}
+                <p className="small muted">{t("invites.quick.ddnsPreview")}</p>
+              </div>
+            </>
+          )}
         </div>
       </DialogBody>
     </Dialog>
@@ -164,6 +185,13 @@ function QuickInvite({ access, scoped, locked }: {
             <Button variant="primary" disabled={locked} onClick={() => {
               if (invitationActive(state, active)) void copy(String(active.expires), active.url);
             }}>{t(copied === String(active.expires) ? "common.copied" : "members.copyLink")}</Button>
+            {import.meta.env.VITE_GUEST_PREVIEW === "1" && active.url.startsWith("https://vortoone.com/join/") && (
+              <Button disabled={locked} onClick={() => {
+                if (invitationActive(state, active))
+                  void copy("desktop-" + active.expires, active.url.replace("https://vortoone.com/join/", "vortoone-preview://join/"));
+              }}>{copied === "desktop-" + active.expires ? t("common.copied") :
+                (i18n.language.startsWith("zh") ? "复制桌面体验版链接" : "Copy preview link")}</Button>
+            )}
             {cancel}
           </div>
         </>
@@ -191,59 +219,60 @@ function QuickInvite({ access, scoped, locked }: {
   );
 }
 
-function DirectAddress({ onDirect, onSaving }: { onDirect: () => void; onSaving: (saving: boolean) => void }) {
+function DirectAddress({ value, onChange, locked, onDirect, onSaving }: {
+  value: string; onChange: (value: string) => void; locked: boolean;
+  onDirect: () => void; onSaving: (saving: boolean) => void;
+}) {
   const { org } = useOrg();
   const { t, i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
   const remote = useRemoteAccess(org.id);
   const config = useAuthConfig();
   const update = useUpdateRemoteAccess(org.id);
-  const [origin, setOrigin] = useState("");
   const [error, setError] = useState("");
-  if (config.data?.hasPublicInviteOrigin) {
-    return <Button size="sm" onClick={onDirect}>{zh ? "继续直连邀请" : "Continue with a direct invite"}</Button>;
+  if (remote.isError || config.isError) return <p role="alert">{t("invites.quick.addressError")}</p>;
+  if (!remote.data || !config.data) return <span role="status">{t("invites.quick.addressLoading")}</span>;
+  const target = addressForInvite(remote.data, config.data.hasPublicInviteOrigin);
+  if (target.state === "check") return <p role="alert">{t("invites.quick.checkAddress")}</p>;
+  if (target.state === "ready") {
+    return (
+      <>
+        {target.origin && <code dir="ltr">{target.origin}</code>}
+        {error && <p role="alert">{error}</p>}
+        <Button variant="primary" disabled={locked} onClick={onDirect}>{t("invites.quick.useAddress")}</Button>
+      </>
+    );
   }
-  if (remote.isError) return <p role="alert">{zh ? "无法读取远程访问配置，请在设置中检查。" : "Check remote access in Settings."}</p>;
-  if (!remote.data) return <span role="status">{zh ? "读取地址设置…" : "Checking settings…"}</span>;
-  if (remote.data.mode !== "off" && remote.data.mode !== "custom") {
-    return <p role="alert">{zh ? "已有隧道配置。请先在「设置 → 设备」检查，避免替换现有隧道。"
-      : "A tunnel is configured. Check Settings → Devices before replacing it."}</p>;
-  }
-  const address = origin.trim();
-  // Parse bare hosts for the local-address hint without changing what gets saved.
-  const bareHost = /^[\da-f.]*:[\da-f.:]*:[\da-f.:]*$/i.test(address) ? `[${address}]` : address;
-  const destination = inviteLinkDestination(address) ??
-    inviteLinkDestination(`https://${bareHost}`);
-  const local = destination?.local === true;
+  const origin = selfHostedOrigin(value);
+  const invalid = !!value.trim() && !origin;
   const save = async () => {
-    if (!address || local) return;
+    if (!origin || locked) return;
     setError("");
     onSaving(true);
     try {
-      await update.mutateAsync({ mode: "custom", publicOrigin: address, startTunnel: false });
+      const saved = await update.mutateAsync({
+        mode: "custom", publicOrigin: origin, startTunnel: false, syncDirectory: false,
+      });
       const current = await config.refetch();
-      if (current.isSuccess && current.data.hasPublicInviteOrigin) onDirect();
-      else setError(zh ? "请在「设置 → 设备」核对当前直连地址。" : "Check the direct address in Settings → Devices.");
+      const result = addressForInvite(saved, current.data?.hasPublicInviteOrigin);
+      if (current.isSuccess && current.data.hasPublicInviteOrigin && result.state === "ready" &&
+        (!result.origin || result.origin === origin)) onDirect();
+      else setError(t("invites.quick.checkAddress"));
     } catch (e) {
-      setError(errorText(t, e, i18n.language) || (zh ? "保存失败，请核对地址" : "Could not save this address."));
+      setError(errorText(t, e, i18n.language) || t("invites.quick.checkAddress"));
     } finally {
       onSaving(false);
     }
   };
   return (
     <>
-      <Input aria-label={zh ? "工作空间 HTTPS 地址" : "Workspace HTTPS address"}
-        placeholder="https://team.example.com" value={origin} disabled={update.isPending}
-        aria-invalid={local} onChange={(e) => { setOrigin(e.target.value); setError(""); }} />
-      <p className="small muted">{zh ? "仅填写由你控制、已能访问此工作空间的 HTTPS 地址，可含端口。保存后将用于后续邀请，不会自动配置网络。"
-        : "Use a working HTTPS origin you control, optionally with a port. Saving sets future invite links and does not configure your network."}</p>
-      {remote.data.platformLinked && <p className="small muted">{zh ? "此工作空间已单独绑定手机目录，保存时也会更新目录地址。"
-        : "The existing mobile directory binding will also be updated."}</p>}
-      {local ? <p role="alert">{zh ? "这个地址只能在本机使用，请填写对方可访问的 HTTPS 地址"
-        : "This address only works on this device. Enter an HTTPS address the other person can reach."}</p>
-        : error && <p role="alert">{error}</p>}
-      <Button size="sm" variant="primary" disabled={!address || local || update.isPending} onClick={() => void save()}>
-        {zh ? "保存地址并继续邀请" : "Save and continue"}
+      <Input aria-label={t("invites.quick.enterAddress")} placeholder="https://team.example.com:8443"
+        autoComplete="off" dir="ltr" spellCheck={false} value={value} disabled={locked}
+        aria-invalid={invalid} onChange={(e) => { onChange(e.target.value); setError(""); }} />
+      <p className="small muted">{t("invites.quick.addressHint")}</p>
+      {remote.data.platformLinked && <p className="small muted">{t("invites.quick.syncNotice")}</p>}
+      {invalid ? <p role="alert">{t("invites.quick.invalidAddress")}</p> : error && <p role="alert">{error}</p>}
+      <Button variant="primary" disabled={!origin || locked} onClick={() => void save()}>
+        {t("invites.quick.saveAddress")}
       </Button>
     </>
   );

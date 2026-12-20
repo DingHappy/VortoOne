@@ -1,6 +1,6 @@
 {
   "productName": "VortoOne",
-  "version": "0.3.52",
+  "version": "0.3.53",
   "identifier": "com.vorto.vortoone",
   "mainBinaryName": "vortoone",
   "build": {
@@ -15,6 +15,11 @@
     }
   },
   "bundle": {
+    "windows": {
+      "nsis": {
+        "installerHooks": "protocol.nsh"
+      }
+    },
     "linux": {
       "deb": {
         "depends": ["pkexec"]

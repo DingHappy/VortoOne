@@ -27,6 +27,7 @@ from ._common import (
     _NOT_MEMBER,
     _ORG,
     _admin,
+    _configured_invitation_origin,
     _current_profile,
     _error,
     _invitation_origin,
@@ -1825,6 +1826,44 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
 # ── 个人 Mac / NAT 远程访问（P1 #5：Cloudflare Tunnel / Tailscale Funnel / 自定义 HTTPS）──
 
 
+@router.post("/api/app/desktop/guest")
+async def desktop_guest(request: Request):
+    """The local owner only. Never echo password, invitation or device material in validation errors."""
+    from src.gateway.desktop_link import GuestError
+    from src.gateway.desktop_workspaces import directory
+
+    root = os.getcwd()
+    if not _local_personal_codex_owner(root, request) or not member_auth.same_origin(request):
+        return _error(403, "local_owner_required", "仅可由本机所有者连接其他工作区")
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        return JSONResponse({"problem": "invalid"}, status_code=400, headers=headers)
+    try:
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 16384:
+                raise GuestError("invalid")
+            raw.extend(chunk)
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise GuestError("invalid")
+        if body.get("action") == "ddns-preview":
+            from src.gateway.ddns_preview import preview_action
+            result = await preview_action(root, body)
+        elif body.get("action") == "host-receipts":
+            from src.gateway.desktop_host_receipts import host_receipts
+            result = await host_receipts(root, body)
+        else:
+            result = await directory(root).action(body)
+    except GuestError as error:
+        result = {"problem": str(error)}
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        result = {"problem": "invalid"}
+    except Exception:
+        result = {"problem": "offline"}
+    return JSONResponse(result, headers=headers)
+
+
 class _OfficialRelayAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["start", "stop", "invite", "invite_direct", "cancel_invite", "approve", "reject", "revoke"]
@@ -1873,6 +1912,7 @@ class _RemoteAccessUpdate(BaseModel):
     cloudflareToken: str | None = Field(default=None, max_length=2048)
     clearCloudflareToken: bool = False
     startTunnel: bool = True
+    syncDirectory: StrictBool | None = None
 
 
 def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[str, Any]:
@@ -1895,6 +1935,8 @@ def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[s
         "mode": cfg["mode"],
         "publicOrigin": cfg["public_origin"] or None,
         "effectiveOrigin": effective or None,
+        "inviteOrigin": _configured_invitation_origin() or None,
+        "syncDirectory": cfg["sync_directory"],
         "tunnelRunning": bool(tunnel["running"]),
         "tunnelStatus": tunnel["status"],
         "tunnelError": tunnel["error"],
@@ -1943,6 +1985,7 @@ async def update_remote_access(
             public_origin=body.publicOrigin or "",
             cloudflare_token=body.cloudflareToken,
             clear_cloudflare_token=body.clearCloudflareToken,
+            sync_directory=body.syncDirectory,
         )
     except ValueError as error:
         return _error(400, "invalid_remote_access", str(error))
@@ -1968,7 +2011,7 @@ async def update_remote_access(
 
     # 若已连接瘦登录平台，立即更新持久化 endpoint 并推送一次心跳，让手机工作空间目录秒级生效
     live_origin = active_public_origin(root)
-    if live_origin:
+    if live_origin and saved["sync_directory"]:
         binding = await asyncio.to_thread(PlatformBindingStore(root).read)
         if binding is not None and binding.get("endpoint") != live_origin:
             try:

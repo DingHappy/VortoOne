@@ -26,12 +26,15 @@ import {
 } from "./types";
 
 /** Tauri's `listen` is async; this returns a plain unsubscribe that also works before it resolves. */
-function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
+function subscribe<T>(event: string, cb: (payload: T) => void, ready?: () => void): () => void {
   let off: UnlistenFn | null = null;
   let stopped = false;
   void listen<T>(event, (e) => cb(e.payload)).then((fn) => {
     if (stopped) fn();
-    else off = fn;
+    else {
+      off = fn;
+      ready?.();
+    }
   });
   return () => {
     stopped = true;
@@ -74,7 +77,9 @@ export function createTauriHost(): Host {
     // From the web view itself: every server answers `/api/instance` to any origin (it is public).
     checkServer: (server) => checkServer(server),
     takeLink: () => invoke<string | null>("link_take"),
-    onLink: (cb) => subscribe<null>("link://pending", () => cb()),
+    joinWorkspace: (raw) => invoke<void>("workspace_join", { raw }),
+    // Also drain the slot after subscription, closing the cold-start take/listen race.
+    onLink: (cb) => subscribe<null>("link://pending", cb, cb),
     revealFolder: (path) => invoke<void>("reveal_folder", { path }),
     pickFolder: () => invoke<string | null>("pick_folder"),
     showWindow: (w) => invoke<void>("show_window", { name: w }),

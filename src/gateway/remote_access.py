@@ -46,6 +46,11 @@ _QUICK_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com\b")
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
+def preview_hostname(host: str) -> bool:
+    """An isolated local DDNS experiment must never become a shareable address."""
+    return ("." + host.lower().rstrip(".")).endswith(".home.vortoone.test")
+
+
 def validate_public_https_origin(raw: str) -> str:
     """校验公开 HTTPS origin：禁止明文 HTTP、回环、本地域名、私网/未指定 IP、凭据与路径。"""
     cleaned = str(raw or "").strip().rstrip("/")
@@ -59,6 +64,8 @@ def validate_public_https_origin(raw: str) -> str:
     if parts.scheme != "https" or not parts.hostname:
         raise ValueError("远程访问地址必须使用 HTTPS")
     host = parts.hostname.lower().rstrip(".")
+    if preview_hostname(host):
+        raise ValueError("本机体验域名不能用于对外邀请")
     try:
         addr = ip_address(host)
     except ValueError:
@@ -112,6 +119,7 @@ class RemoteAccessStore:
             return {
                 "schema_version": 1,
                 "mode": "off",
+                "sync_directory": True,
                 "public_origin": "",
                 "has_cloudflare_token": False,
                 "updated_at": None,
@@ -138,6 +146,7 @@ class RemoteAccessStore:
             return {
                 "schema_version": 1,
                 "mode": mode,
+                "sync_directory": data.get("sync_directory", True) is True,
                 "public_origin": public_origin,
                 "has_cloudflare_token": has_token,
                 "updated_at": data.get("updated_at"),
@@ -150,6 +159,7 @@ class RemoteAccessStore:
         public_origin: str = "",
         cloudflare_token: Optional[str] = None,
         clear_cloudflare_token: bool = False,
+        sync_directory: bool | None = None,
     ) -> Dict[str, Any]:
         clean_mode = str(mode or "off").strip().lower()
         if clean_mode not in _MODES:
@@ -161,6 +171,9 @@ class RemoteAccessStore:
             clean_origin = validate_public_https_origin(public_origin)
 
         with self._locked():
+            # Older clients must not silently re-enable an existing binding.
+            if sync_directory is None:
+                sync_directory = self._directory_enabled()
             if clear_cloudflare_token:
                 with contextlib.suppress(OSError):
                     self._token_path.unlink()
@@ -174,12 +187,23 @@ class RemoteAccessStore:
             record = {
                 "schema_version": 1,
                 "mode": clean_mode,
+                "sync_directory": sync_directory,
                 "public_origin": clean_origin,
                 "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             }
             self._atomic_write(self._path, json.dumps(record, ensure_ascii=False, indent=2))
             has_token = self._token_path.exists() and self._token_path.stat().st_size > 0
             return {**record, "has_cloudflare_token": has_token}
+
+    def _directory_enabled(self) -> bool:
+        # Atomic replacement guarantees a complete snapshot for background tasks.
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+            return isinstance(data, dict) and data.get("sync_directory", True) is True
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            return False
 
     def read_cloudflare_token(self) -> str:
         with self._locked():
@@ -189,6 +213,11 @@ class RemoteAccessStore:
                 return self._token_path.read_text(encoding="utf-8").strip()
             except OSError:
                 return ""
+
+
+def directory_sync_enabled(root: str) -> bool:
+    """Honor the opt-out even when a platform token comes from the environment."""
+    return RemoteAccessStore(root)._directory_enabled()
 
 
 def detect_remote_tools(*, probe_tailscale: bool = True) -> Dict[str, Any]:

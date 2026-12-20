@@ -40,6 +40,7 @@ import {
   escapeAction,
   type FirstScreen,
   foundServers,
+  isWorkspaceInvitation,
   type LinkView,
   LOOK_MS,
   linkView,
@@ -97,6 +98,9 @@ export function FirstRun() {
   const [localReadAttempt, setLocalReadAttempt] = useState(0);
   // Connect's address: it stays when a sheet about it is cancelled (the screen comes back new).
   const [address, setAddress] = useState("");
+  const [invitation, setInvitation] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [joinFailed, setJoinFailed] = useState(false);
   // The setup's screen is up (running, failed or done): Esc and the window shown again leave it on screen.
   const settingUp = useRef(false);
   const setSettingUp = useCallback((busy: boolean) => {
@@ -117,6 +121,7 @@ export function FirstRun() {
   );
   const back = useCallback(() => {
     linkSeq.current += 1;
+    if (screenRef.current === "join") setInvitation("");
     setTrail((t) => {
       const prev = t[t.length - 1];
       if (prev) setScreen(prev);
@@ -156,6 +161,14 @@ export function FirstRun() {
   const openLink = useCallback(
     async (raw: string, typed = false) => {
       const seq = ++linkSeq.current;
+      if (isWorkspaceInvitation(raw)) {
+        setAddress("");
+        setJoinFailed(false);
+        setInvitation(raw);
+        setTrail(typed ? ["choose", screenRef.current] : ["choose"]);
+        setScreen("join");
+        return;
+      }
       const asked = parsePairLink(raw);
       if (asked) {
         setPair({ ...asked, seq });
@@ -202,7 +215,7 @@ export function FirstRun() {
         // No account left on the server the app runs, or it was just erased: straight to Run here's form, which
         // makes the new owner.
         const at = screenRef.current;
-        if (mode !== "owner" || at === "link" || at === "pair" || settingUp.current) return;
+        if (mode !== "owner" || at === "link" || at === "pair" || at === "join" || settingUp.current) return;
         setTrail(["choose"]);
         setScreen("here");
       })
@@ -247,7 +260,7 @@ export function FirstRun() {
   useOnShown("welcome", () => {
     takeMode();
     // A link or pair screen whose sheet is gone has nothing to draw: it starts over too.
-    if ((screen === "link" && link) || (screen === "pair" && pair) || settingUp.current) return;
+    if ((screen === "link" && link) || (screen === "pair" && pair) || (screen === "join" && invitation) || settingUp.current) return;
     setTrail([]);
     setScreen("choose");
     setAddress("");
@@ -267,6 +280,27 @@ export function FirstRun() {
     return () => window.removeEventListener("keydown", onKey);
   }, [host, trail, back]);
 
+  const join = async () => {
+    if (!invitation || settingUp.current) return;
+    const seq = linkSeq.current;
+    settingUp.current = true;
+    setJoining(true);
+    setJoinFailed(false);
+    try {
+      await host.joinWorkspace(invitation);
+      if (seq !== linkSeq.current) return;
+      setInvitation("");
+      setTrail([]);
+      setScreen("choose");
+      await host.hideWindow("welcome").catch(() => {});
+    } catch {
+      if (seq === linkSeq.current) setJoinFailed(true);
+    } finally {
+      settingUp.current = false;
+      setJoining(false);
+    }
+  };
+
   return (
     <div className="dk-fr" data-screen={screen}>
       <div className="dk-fr__body" key={screen}>
@@ -279,6 +313,19 @@ export function FirstRun() {
           />
         )}
         {screen === "install" && <Install onBack={back} />}
+        {screen === "join" && (
+          <>
+            <h1>{t("desktop.connect.joinWorkspace")}</h1>
+            <p className="dk-lead">{t("desktop.connect.joinHere")}</p>
+            <div className="dk-fr__acts">
+              <Button variant="primary" disabled={joining} onClick={() => void join()}>
+                {joining ? <><PixelSpinner size={14} color="sky" />{t("desktop.status.starting")}</> : t("desktop.common.continue")}
+              </Button>
+              <Button disabled={joining} onClick={back}>{t("desktop.common.cancel")}</Button>
+            </div>
+            {joinFailed && <p className="dk-help" role="alert">{t("desktop.connect.joinFailed")}</p>}
+          </>
+        )}
         {(screen === "invite" || screen === "connect") && (
           <Connect
             inviteOnly={screen === "invite"}
@@ -634,10 +681,11 @@ function Connect({
     <>
       <BackLink label={t("desktop.common.back")} onClick={onBack} />
       <h1>{t(inviteOnly ? "desktop.connect.joinWorkspace" : "desktop.connect.title")}</h1>
-      <form className="dk-fr__form" onSubmit={onSubmit}>
+      <form className="dk-fr__form" onSubmit={onSubmit} autoComplete="off">
         <Input
           autoFocus
           value={address}
+          autoComplete="off"
           readOnly={checking}
           placeholder={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.placeholder")}
           aria-label={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.label")}

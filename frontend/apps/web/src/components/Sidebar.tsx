@@ -121,6 +121,7 @@ import { useWorkspaceGroups } from "@/hooks/useWorkspaceGroups";
 import { requestAgentPanel } from "@/lib/agent-panel-ask";
 import { requestChannelDetails } from "@/lib/channel-details";
 import type { MenuEntry } from "@/lib/context-menu";
+import { guest, localDesktop, type Workspace as RemoteWorkspace } from "@/lib/desktop-guest";
 import { onPhoneAsk, takePhoneAsk, thisMac } from "@/lib/desktop";
 import { entityMenu } from "@/lib/entity-menu";
 import { useOpenParam } from "@/lib/open-param";
@@ -2382,6 +2383,15 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const look = useWorkspaceLook();
+  const [remote, setRemote] = useState<RemoteWorkspace[]>([]);
+  const desktop = localDesktop() && org.role === "owner";
+  const zh = i18n.language.startsWith("zh");
+  useEffect(() => {
+    if (!desktop) return;
+    const controller = new AbortController();
+    void guest("list", {}, controller.signal).then(view => setRemote(view.workspaces.filter(w => w.paired))).catch(() => {});
+    return () => controller.abort();
+  }, [desktop]);
   const notes = workspaceNotes(t, i18n.language, me.organizations);
   const groups = useWorkspaceGroups({ orgs: me.organizations, currentOrgId: org.id });
   const navigate = useNavigate();
@@ -2444,6 +2454,17 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
           {t("shell.workspaceSettings")}
         </MenuOverlayItem>
       </MenuOverlayGroup>
+      {desktop && <MenuOverlayGroup heading={zh ? "已加入的工作区" : "Joined workspaces"}>
+        {remote.map(w => <MenuOverlayItem icon="members" key={w.route} onSelect={() => {
+          onDone();
+          void guest("open", {route: w.route}).then(() => navigate({to:"/desktop/join"}))
+            .catch(() => navigate({to:"/desktop/join"}));
+        }}>{w.name || (zh ? "工作区 " : "Workspace ") + w.route.slice(-8)}</MenuOverlayItem>)}
+        <MenuOverlayItem icon="plus" description={zh ? "粘贴邀请链接，进入频道和私聊" : "Use your invitation to join channels and DMs"}
+          onSelect={() => {onDone(); void navigate({to:"/desktop/join", search:{add:true}});}}>
+          {zh ? "加入工作区" : "Join a workspace"}
+        </MenuOverlayItem>
+      </MenuOverlayGroup>}
       <MenuOverlayGroup heading={t("shell.yourWorkspaces")}>
         {groups ? (
           <>

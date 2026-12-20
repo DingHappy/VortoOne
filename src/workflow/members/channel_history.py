@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS read_markers (
     created TEXT NOT NULL,
     PRIMARY KEY(channel, person)
 );
+CREATE TABLE IF NOT EXISTS message_receipts (
+    message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    was_read INTEGER NOT NULL CHECK(was_read IN (0, 1)),
+    PRIMARY KEY(message, person)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS person_direct_messages (
     channel TEXT PRIMARY KEY,
     first TEXT NOT NULL,
@@ -366,6 +372,8 @@ def hand_over_authorship(path, member_id: str) -> dict:
             counts["messages"] = conn.execute("UPDATE messages SET author = CASE author WHEN ? THEN ? ELSE ? END"
                                               " WHERE author IN (?, ?)",
                                               (OWNER_KEY, member_id, proxy_new, OWNER_KEY, proxy_old)).rowcount
+        if "message_receipts" in tables:
+            conn.execute("UPDATE message_receipts SET person = ? WHERE person = ?", (member_id, OWNER_KEY))
         for table, column, key in (("pins", "author", "pins"), ("message_reactions", "person", "reactions"),
                                    ("channel_consensus", "confirmed_by", "consensus")):
             if table in tables:
@@ -377,6 +385,7 @@ def hand_over_authorship(path, member_id: str) -> dict:
 class _WriteConnection(sqlite3.Connection):
     """Track new timeline rows within this transaction, never publish on rollback."""
     changed: set[str]
+    receipt_authors: dict[str, set[str]]
 
 
 class ChannelHistory:
@@ -470,6 +479,7 @@ class ChannelHistory:
                 conn.create_function("has_text", 1, lambda text: bool(text.strip()), deterministic=True)
                 if write:
                     conn.changed = set()
+                    conn.receipt_authors = {}
                     conn.execute("PRAGMA foreign_keys = ON")
                     conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA
                                        + person_mentions.SCHEMA + person_mention_proxy.SCHEMA + "COMMIT;")
@@ -477,6 +487,8 @@ class ChannelHistory:
                 yield conn
             if write and conn.changed:
                 channel_events.notify(path.parent, conn.changed)
+            if write and conn.receipt_authors:
+                channel_events.notify_receipts(path.parent, conn.receipt_authors)
         except sqlite3.Error as error:
             raise Damaged("频道消息记录不可用") from error
 
@@ -1096,6 +1108,82 @@ class ChannelHistory:
             return 0
         with self.database() as conn:
             return thread_reads.count(conn, readers)
+
+    def _confirm_rows(self, conn, channel, actor, rows, read):
+        # One fact per recipient account, even if several devices retry out of order.
+        # Never count the sender or emit recipient identities in the outbound event.
+        for row in rows:
+            author = row["author"]
+            if author == actor or author.startswith(AGENT_AUTHOR):
+                continue
+            changed = conn.execute(
+                "INSERT INTO message_receipts(message, person, was_read) VALUES (?, ?, ?) "
+                "ON CONFLICT(message, person) DO UPDATE SET was_read = 1 "
+                "WHERE excluded.was_read = 1 AND message_receipts.was_read = 0",
+                (row["id"], actor, int(read)),
+            ).rowcount
+            if changed:
+                conn.receipt_authors.setdefault(channel, set()).add(self.person_id(author))
+
+    def confirm_page(self, channel, actor, last_id, *, first_id=None, read=False):
+        """Acknowledge just the applied page while the caller holds its membership lock."""
+        with self.database(write=True) as conn:
+            last = self.find(conn, channel, last_id)
+            first = self.find(conn, channel, first_id) if first_id else last
+            if (first["thread"] is not None or last["thread"] is not None
+                    or first["sequence"] > last["sequence"]):
+                raise Missing()
+            rows = conn.execute(
+                "SELECT id, author FROM messages WHERE channel = ? AND thread IS NULL AND removed = 0 "
+                "AND sequence BETWEEN ? AND ? ORDER BY sequence LIMIT 51",
+                (channel, first["sequence"], last["sequence"]),
+            ).fetchall()
+            if len(rows) > 50:
+                raise ValueError("invalid page")
+            self._confirm_rows(conn, channel, actor, rows, read)
+            if read:
+                # Existing unread indicators have a high-water mark. It is not
+                # delivery evidence for older pages the device has never seen.
+                conn.execute(
+                    "INSERT INTO read_markers(channel, person, created) VALUES (?, ?, ?) "
+                    "ON CONFLICT(channel, person) DO UPDATE SET created = max(created, excluded.created)",
+                    (channel, actor, last["created"]),
+                )
+
+    def confirm_ids(self, channel, actor, delivered, read, *, peer=None):
+        """A native client confirms exact visible rows only. Leave the unread marker alone."""
+        ids = delivered | read
+        if not ids or not self.path.exists():
+            return
+        with self.database(write=True) as conn:
+            sql = ("SELECT id, author FROM messages WHERE channel = ? AND thread IS NULL AND removed = 0 "
+                   "AND (? IS NULL OR author = ?) AND id IN (" + ",".join("?" for _ in ids) + ")")
+            rows = conn.execute(sql, (channel, peer, peer, *ids)).fetchall()
+            for seen in (False, True):
+                subset = (row for row in rows if (row["id"] in read) == seen)
+                self._confirm_rows(conn, channel, actor, subset, seen)
+
+    def receipt_counts(self, channel, actor, ids, *, peer=None):
+        """Only the original sender may query counts. A DM also pins the other participant."""
+        if not ids:
+            return {}
+        with self.database() as conn:
+            if conn is None:
+                return {}
+            has_receipts = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_receipts'"
+            ).fetchone()
+            where = (" WHERE m.channel = ? AND m.author = ? AND m.thread IS NULL" + _visible_sql(conn)
+                     + " AND m.id IN (" + ",".join("?" for _ in ids) + ")")
+            if not has_receipts:
+                # Pre-upgrade history has no explicit acknowledgements.
+                rows = conn.execute("SELECT m.id, 0, 0 FROM messages m" + where, (channel, actor, *ids))
+            else:
+                sql = ("SELECT m.id, COUNT(r.person), COALESCE(SUM(r.was_read), 0) FROM messages m "
+                       "LEFT JOIN message_receipts r ON r.message = m.id AND r.person != m.author "
+                       "AND (? IS NULL OR r.person = ?)" + where + " GROUP BY m.id")
+                rows = conn.execute(sql, (peer, peer, channel, actor, *ids))
+            return {key: {"delivered": delivered, "read": read} for key, delivered, read in rows}
 
     def mark_read(self, channel, actor):
         with self.database(write=True) as conn:

@@ -42,6 +42,8 @@ class RelayHome:
         self.status, self.error = "off", ""
         self.task = None
         self.socket = None
+        self.transport_reports = False
+        self.push_reports = False
         self.link_code = ""
         self.linking_channels = []
         self.invite = None
@@ -230,12 +232,19 @@ class RelayHome:
                     async with aiohttp.ClientSession() as client:
                         url = self.origin.replace("https://", "wss://").replace("http://", "ws://")
                         async with client.ws_connect(url + "/connect/api/home", ssl=self._tls(), heartbeat=20,
-                                headers={"Authorization": "Bearer " + self.record["token"]},
+                                headers={"Authorization": "Bearer " + self.record["token"],
+                                         "X-VortoOne-Transport": "1", "X-VortoOne-Push": "1"},
                                 protocols=(SIGNUP_PROTOCOL,),
                                 max_msg_size=RELAY_LIMIT) as ws:
                             ready = await asyncio.wait_for(ws.receive_json(), timeout=10)
-                            if ready != {"type": "ready", "route": self.record["route"]}:
+                            expected = {"type": "ready", "route": self.record["route"]}
+                            modern = {**expected, "transport": 1}
+                            push = ready == {**modern, "push": 1} and type(ready["push"]) is int
+                            if ready != expected and not (
+                                    (ready == modern or push) and type(ready["transport"]) is int):
                                 raise ValueError
+                            self.transport_reports = ready != expected
+                            self.push_reports = push
                             self.socket = ws
                             await self._permits()
                             self.status, self.error, delay = "online", "", 1
@@ -244,6 +253,7 @@ class RelayHome:
                     self.error = "disconnect_pending" if self.record.get("disabled") else "unreachable"
                 finally:
                     self.socket = None
+                    self.transport_reports = self.push_reports = False
                     await self._clear_peers()
                     self.status = "off" if not self.record or self.record.get("disabled") else "offline"
                 await asyncio.sleep(delay)
@@ -273,10 +283,10 @@ class RelayHome:
                     except Exception:
                         await self._close(client)
 
-    async def _permits(self):
-        if not self.socket:
-            return
+    def _permit_frame(self, extra=""):
         hashes = [d["permitHash"] for d in self.record["devices"].values()]
+        if extra:
+            hashes.append(extra)
         frame = {"type": "permits", "hashes": hashes}
         if self.invite and self.invite["until"] > time.time():
             digest = _digest(_invite_permit(self.invite["secret"]))
@@ -286,7 +296,19 @@ class RelayHome:
             if (self.invite.get("direct") and self.invite["kind"] == "member"
                     and getattr(self.socket, "protocol", None) == SIGNUP_PROTOCOL):
                 frame["signup"] = {"hash": digest, "until": self.invite["until"]}
-        await self.socket.send_json(frame)
+        # Older relays reject >100 hashes. New relays accept any list that fits
+        # the actual control frame; do not silently drop an existing device.
+        if (not self.transport_reports and len(hashes) > 100) or len(json.dumps(frame).encode()) > RELAY_LIMIT:
+            raise ValueError("permits_too_large")
+        return frame
+
+    async def _permits(self):
+        if self.socket:
+            await self.socket.send_json(self._permit_frame())
+
+    async def _transport(self, client, mode):
+        if self.transport_reports:
+            await self.socket.send_json({"type": "transport", "id": client, "mode": mode})
 
     async def _clear_peers(self):
         peers, self.peers = self.peers, {}
@@ -295,6 +317,8 @@ class RelayHome:
 
     @staticmethod
     def _unwatch(peer):
+        peer.pop("dm_watch", None)
+        peer.pop("window", None)
         if watch := peer.pop("watch", None):
             watch.close()
         job = peer.pop("watch_task", None)
@@ -319,6 +343,12 @@ class RelayHome:
             if self.socket:
                 if reason and peer and peer.get("link"):
                     await self._reply(client, peer, {"type": reason})
+                    if peer.get("live"):
+                        # An immediate relay close can cancel its queued notification.
+                        # Revoke access now and let the guest close after consuming it.
+                        # _listen reaps this inert entry if the guest never responds.
+                        self.peers[client] = {"stage": "draining", "deadline": time.monotonic() + 5}
+                        return
                 await self.socket.send_json({"type": "close", "id": client})
         finally:
             if peer:
@@ -326,7 +356,13 @@ class RelayHome:
 
     async def _reply(self, client, peer, data):
         packet = peer["link"].seal(data)
-        await self.socket.send_json({"type": "data", "id": client, "payload": packet})
+        frame = {"type": "data", "id": client, "payload": packet}
+        if "page" in data:
+            # Only unsolicited bodies need an independent relay lease check.
+            if not self.push_reports:
+                raise ValueError("push_not_negotiated")
+            frame["push"] = True
+        await self.socket.send_json(frame)
 
     async def _deliver(self, client, peer, data):
         # Responses and notifications share one ordered stream. Once committed,
@@ -336,7 +372,7 @@ class RelayHome:
             try:
                 peer["direct"].send(packet)
             except ConnectionError:
-                # A relay close(1000) means revoked, not a dropped data channel.
+                # Older browser clients treat a relay close(1000) as revocation.
                 # Never replay a possibly sent packet. Let the browser reconnect
                 # on DC loss, bounding cleanup if its socket remains half-open.
                 peer.update(stage="draining", deadline=time.monotonic() + 20)
@@ -354,16 +390,45 @@ class RelayHome:
             return {"member_id": record["member"], "subject": peer["subject"]}
         return {}
 
-    def _watch(self, client, peer, channel, identity):
+    def _watch(self, client, peer, channel, identity, *, dm=None, receipts=False):
         from src.utils.ids import workspace_owner_id
         from src.workflow.members.channel_events import ChannelWatch
 
-        if peer.get("watch") and peer["watch"].channel == channel:
+        if peer.get("watch") and peer["watch"].channel == channel and peer.get("dm_watch") == dm:
+            peer["watch"].receipts = receipts
             return
         self._unwatch(peer)
         member = identity.get("member_id") or workspace_owner_id(self.root)
         watch = peer["watch"] = ChannelWatch(self.root, member, channel)
+        watch.receipts = receipts
+        if dm:
+            peer["dm_watch"] = dm
         peer["watch_task"] = asyncio.create_task(self._changes(client, peer, watch))
+
+    async def _notification(self, peer, watch, dm):
+        from src.gateway import relay_channels
+
+        room = {"channelId": dm[0], "memberId": dm[1]} if dm else {"channelId": watch.channel}
+        event = {"type": "dm_changed" if dm else "channel_changed", **room}
+        window = peer.get("window")
+        if not window or not (peer.get("using_direct") or self.push_reports):
+            return event
+        # No access decision or body is cached. Re-read through the same native
+        # identity, membership, DM and content checks as a client-initiated read.
+        previous = window.cursor
+        request = {"op": "dm_messages" if dm else "messages", "cursor": previous, **room}
+        if watch.receipts:
+            request["receipts"] = "1"
+        page = await relay_channels.dispatch(self.root, self.record["channels"], request,
+                                             window=window, **self._identity(peer))
+        if not page["delta"]:
+            # Do not transmit replacement history on a background notification.
+            # A fresh request will recheck current permissions before recovery.
+            peer.pop("window", None)
+            return event
+        if not page["messages"] and not page.get("receipts"):
+            return None  # a racing foreground request already drained this change
+        return {**event, "previousCursor": previous, "page": page}
 
     async def _changes(self, client, peer, watch):
         from src.gateway import relay_channels
@@ -374,9 +439,13 @@ class RelayHome:
                 if self.peers.get(client) is not peer or peer.get("watch") is not watch:
                     return
                 try:
+                    dm = peer.get("dm_watch")
+                    event = None
+                    if changed and not peer.get("switching"):
+                        event = await self._notification(peer, watch, dm)
                     allowed = await asyncio.to_thread(
                         relay_channels.can_notify, self.root, self.record["channels"], watch.channel,
-                        **self._identity(peer),
+                        dm=dm, **self._identity(peer),
                     )
                     if self.peers.get(client) is not peer or not self.socket:
                         return
@@ -387,8 +456,13 @@ class RelayHome:
                         continue
                     if peer.get("switching"):
                         peer["changed"] = True
-                    else:
-                        await self._deliver(client, peer, {"type": "channel_changed", "channelId": watch.channel})
+                    elif event:
+                        await self._deliver(client, peer, event)
+                except ValueError:
+                    if self.peers.get(client) is peer:
+                        with contextlib.suppress(Exception):
+                            await self._close(client, "denied")
+                    return
                 except Exception:
                     if self.peers.get(client) is peer:
                         with contextlib.suppress(Exception):
@@ -537,27 +611,45 @@ class RelayHome:
             p["offered"] = True
             p["negotiation"] = asyncio.create_task(self._negotiate(client, p, request["sdp"]))
             return
+        first_direct = direct and not p.get("using_direct")
         if direct:
             p.update(using_direct=True, deadline=float("inf"))
             p.pop("switching", None)
         elif p.get("direct") and not live:
             # Legacy clients complete ICE before the first application request.
             await self._end_direct(p)
-        follow = live and set(request) == {"op", "channelId"} and request["op"] == "messages"
+        receipts = request.get("receipts") == "1"
+        follow = (live and request.get("op") == "messages" and isinstance(request.get("channelId"), str)
+                  and set(request) <= {"op", "channelId", "cursor", "receipts"})
+        follow_dm = live and request.get("op") == "dm_messages" and "before" not in request
         if follow and request["channelId"] not in self.record["channels"]:
             self._unwatch(p)
         elif follow:
             # Register before taking the snapshot. The lock prevents any event
             # from being sent until the read and its access check have succeeded.
-            self._watch(client, p, request["channelId"], args)
+            self._watch(client, p, request["channelId"], args, receipts=receipts)
+        elif follow_dm:
+            def watch_dm(key):
+                self._watch(client, p, key, args, dm=(request["channelId"], request["memberId"]),
+                            receipts=receipts)
+
+            args = {**args, "watch_dm": watch_dm}
+        if (follow or follow_dm) and "cursor" in request:
+            args["window"] = p.get("window") or relay_channels.LatestPage()
         try:
             result = await relay_channels.dispatch(self.root, self.record["channels"], request, **args)
+            if follow or follow_dm:
+                p["window"] = args.get("window")
             response = {"result": result}
         except ValueError:
-            if follow:
+            if follow or follow_dm:
                 self._unwatch(p)
             response = {"error": "unavailable"}
         await self._deliver(client, p, response)
+        if first_direct and "result" in response and p["stage"] == "active":
+            # Only report a completed, authenticated data-channel round trip.
+            # ICE offers, answers and the WSS switch ack are not proof of a direct path.
+            await self._transport(client, "direct")
         if direct and p.pop("changed", False):
             p["watch"].changed()
 
@@ -565,9 +657,10 @@ class RelayHome:
         devices = dict(self.record["devices"])
         if p["device"] in devices or p["stage"] != "pending":
             raise ValueError("already_paired")
-        if len(devices) >= 48 or not p["subject"]:
-            raise ValueError("too_many_devices")
+        if not p["subject"]:
+            raise ValueError("missing_subject")
         permit = secrets.token_hex(32)
+        self._permit_frame(_digest(permit))  # check before creating the member or storing any device
 
         def save_device(member: str):
             if p["kind"] == "member" and not member:
@@ -598,9 +691,9 @@ class RelayHome:
         p.update(stage="active", deadline=float("inf"))
         ready = {"type": "ready", "permit": permit}
         if p.get("live"):
-            ready["live"] = 1
+            ready.update(live=1, delta=1, receipts=1)
         device = self.record["devices"][p["device"]]
-        if device.get("direct") and p["kind"] == "member":
+        if p["kind"] == "member":
             from src.gateway import relay_channels
             from src.workflow import desktop_setup
             try:
@@ -613,13 +706,15 @@ class RelayHome:
             if not visible.get("channels"):
                 await self._close(client, "denied")
                 return
+            ready["dm"] = 1
             profile = await asyncio.to_thread(desktop_setup.preferences, self.root)
             if isinstance(profile.get("name"), str):
                 ready["workspace"] = profile["name"][:100]
-            if relay_direct.available():
+            if device.get("direct") and relay_direct.available():
                 p["ice"] = relay_direct.ice_servers(self.origin)
                 ready.update(rtc=True, iceServers=p["ice"])
         await self._reply(client, p, ready)
+        await self._transport(client, "relay")
 
 
 def home(root: str) -> RelayHome:

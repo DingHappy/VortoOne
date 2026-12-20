@@ -21,6 +21,8 @@ class ChannelWatch:
 
     def __init__(self, root: str, member: str, channel: str):
         self.channel = channel
+        self.member = member
+        self.receipts = False
         self._key = (MemberRegistry(root).directory.resolve(), channel)
         self._signal = inbox_events.subscribe(root, member)
         self._changed = False
@@ -58,5 +60,16 @@ def notify(directory: Path, channels: set[str]) -> None:
         if not _watches:
             return
         targets = [watch for channel in channels for watch in _watches.get((directory, channel), ())]
+    for watch in targets:
+        watch.changed()
+
+
+
+def notify_receipts(directory: Path, authors: dict[str, set[str]]) -> None:
+    """Only opted-in authors on the matching timeline should wake up."""
+    with _lock:
+        targets = [watch for channel, people in authors.items()
+                   for watch in _watches.get((directory, channel), ())
+                   if watch.receipts and watch.member in people]
     for watch in targets:
         watch.changed()

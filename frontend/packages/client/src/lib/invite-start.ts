@@ -15,7 +15,9 @@ export function inviteLinkDestination(value: string | null | undefined, origin?:
   try {
     const url = new URL(raw, raw.startsWith("/invite/") ? origin : undefined);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
-    const host = url.hostname.replace(/\.$/, "");
+    const host = url.hostname.replace(/\.+$/, "");
+    // The built-in DDNS preview has no public routing, including for old links and batch receipts.
+    if (/(?:^|\.)home\.vortoone\.test$/.test(host)) return null;
     const local = isLoopback(url.origin) || host === "localhost" || host.endsWith(".localhost") ||
       host === "0.0.0.0" || host === "[::]" || /^\[::ffff:(?:7f[\da-f]{2}:[\da-f]{1,4}|0:0)\]$/.test(host);
     return { url: url.href, local };

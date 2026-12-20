@@ -6,7 +6,7 @@
   也就是 ``.vortoone/`` 里除了下面这些之外的全部。
 - **不带**：凭据和绑在这台电脑、这个地址上的东西——手机配对与设备钥匙、IM 配对与机器人凭据、AI 应用的连接
   （绑在旧地址上，到新家重新连）、运行锁、git 工作副本及其路径绑定、日志。模型密钥和所有者密钥本来就不在家里。
-  符号链接一律不带。
+  受邀工作区的配对、待发消息和 DDNS 实验租约留在原设备。符号链接一律不带。
 - **旧的家停用**：以「搬走」导出时，旧的家里留一个标记（``moved.json``），之后那里的服务拒绝启动并说明已搬走；
   旧数据原样留着，不删。
 - **导入**只进空的家；已经有数据的，要明确说替换，原来的先挪到旁边。包里每一项都核对：只能落在
@@ -36,13 +36,18 @@ VERSION = 1
 MARKER = "moved.json"
 MAX_BYTES = 20 * 1024 ** 3                    # 包里所有文件加起来最多 20 GB
 MAX_FILES = 500_000
+# 既不能跨设备搬走，也不能把目标机器已有的配对和租约当作空目录里的杂项并入新家。
+_LOCAL_DESKTOP_STATE = {"desktop-workspaces", "ddns-preview"}
 # .vortoone/ 下不带走的顶层项
 LEFT_BEHIND = frozenset({
     "runtime.lock", "worktrees", "worktree_bindings.json", "isolated_deliveries", "shadow.git", "logs",
     "ai_apps", "mobile-devices", "connected-computers", "computer-file-intents", "computer-job-intents",
-    "im-pairings", "im-bots", MARKER,
+    "im-pairings", "im-bots", MARKER, *_LOCAL_DESKTOP_STATE,
 })
-_DATA_ROOTS = ("sessions.db", "web_sessions", "staff", "members", "tasks", "memory", "main_chat.json", "connected-computers", desktop_setup.FILE)
+_DATA_ROOTS = frozenset({
+    "sessions.db", "web_sessions", "staff", "members", "tasks", "memory", "main_chat.json",
+    "connected-computers", desktop_setup.FILE, *_LOCAL_DESKTOP_STATE,
+})
 _WINDOWS = os.name == "nt"
 
 
@@ -60,10 +65,8 @@ def moved(root: str) -> Optional[Dict[str, Any]]:
 
 
 def _left_behind(relative: PurePosixPath) -> bool:
-    top, name = relative.parts[0], relative.name
-    if _WINDOWS:
-        top, name = top.casefold(), name.casefold()
-    return top in LEFT_BEHIND or name.endswith(".lock")
+    # 归档和解包的文件系统可能不同，两端都按不区分大小写的目录名过滤。
+    return relative.parts[0].casefold() in LEFT_BEHIND or relative.name.casefold().endswith(".lock")
 
 
 def _unsafe_windows_component(part: str) -> bool:
@@ -137,7 +140,7 @@ def _export_home(root: str, destination: str, *, moving: bool) -> Dict[str, Any]
 
 
 def _has_data(state: Path) -> bool:
-    return (any((state / name).exists() for name in _DATA_ROOTS)
+    return (any(path.name.casefold() in _DATA_ROOTS for path in state.iterdir())
             or (state.parent / desktop_setup.LEGACY_FILE).exists())
 
 

@@ -33,3 +33,12 @@ test("legacy root-relative links use the actual origin and invalid destinations 
     assert.equal(inviteLinkDestination(url), null);
   }
 });
+
+test("local DDNS previews never reach the copy action, including on an older or relative invite", () => {
+  for (const host of ["home.vortoone.test", "demo.home.vortoone.test.:8443", "demo%2ehome.VortoOne.test"]) {
+    const origin = "https://" + host;
+    assert.equal(inviteLinkDestination(origin + "/invite/sample"), null);
+    assert.equal(inviteLinkDestination("/invite/sample", origin), null);
+  }
+  assert.equal(inviteLinkDestination("https://home.vortoone.test.example.org/invite/sample")?.local, false);
+});

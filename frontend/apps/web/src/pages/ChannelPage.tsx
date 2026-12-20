@@ -351,6 +351,9 @@ import { InlineDeliveryBranchCard } from "@/components/InlineDeliveryBranchCard"
 import { MessageFeedback } from "@/components/MessageFeedback";
 import { MessageMoreMenu, PersonMessageActions, ReplyButton, useMessageMenu } from "@/components/MessageMore";
 import { MessageReceipts, SeenMark } from "@/components/MessageReceipts";
+import { useHostReceipts } from "@/hooks/useHostReceipts";
+import { localDesktop } from "@/lib/desktop-guest";
+import { receiptLabel, type Receipt, type Receipts } from "@/lib/desktop-sync";
 import { MembersColumn, MembersSheet } from "@/components/members/MembersColumn";
 import {
   MissionDecisionCard,
@@ -1561,6 +1564,9 @@ function ChannelView({
   // Newest at the bottom: follow new messages and streaming text while the person is at the
   // bottom; if they scrolled up, the round button at the top right leads back instead of jumping.
   const scroller = useRef<HTMLElement>(null);
+  const hostRoom = serverRead && readable && isMember && sharesFiles && org.role === "owner" &&
+    !thread && !adjustThreadId && !chrome?.dmAgentId && localDesktop();
+  const hostReceipts = useHostReceipts(scroller, hostRoom ? channel.id : undefined, consultRows, me.user.id);
   // More than a screen above the end: the round button shows even with nothing new below. Never while pinned to
   // the end, so it stays gone while its own click glides down.
   const [far, setFar] = useState(false);
@@ -3078,6 +3084,7 @@ function ChannelView({
                                 dmPersonId={thread ? undefined : chrome?.dmPersonId}
                                 consultGroups={consultGroups}
                                 seenId={thread ? null : seenId}
+                                hostReceipts={hostReceipts}
                                 marks={contextMarkIds}
                               />
                               {/* A thread's root is on screen from the channel: only its replies are loading. */}
@@ -3657,6 +3664,7 @@ const Timeline = memo(function Timeline({
   dmPersonId,
   consultGroups,
   seenId = null,
+  hostReceipts,
   marks,
 }: {
   items: ReturnType<typeof buildTimeline>;
@@ -3677,6 +3685,7 @@ const Timeline = memo(function Timeline({
   consultGroups: ConsultGroups;
   /** My message they read last: their face is its receipt. */
   seenId?: string | null;
+  hostReceipts?: Receipts;
   /** Messages that are a thread's context and still in the channel: the gutter mark. */
   marks: ReadonlySet<string>;
 }) {
@@ -3838,6 +3847,7 @@ const Timeline = memo(function Timeline({
           lastOfRun={Boolean(m.agentRunId && lastByRun.get(m.agentRunId) === item.key)}
           dmPersonId={dmPersonId}
           seen={m.id === seenId}
+          hostReceipt={hostReceipts?.[m.id]}
           helping={m.agentRunId && !isMediaAfterReply(m.meta) ? consultGroups.helping.get(m.agentRunId) : undefined}
           run={run}
         />
@@ -4690,6 +4700,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   lastOfRun = false,
   dmPersonId,
   seen = false,
+  hostReceipt,
   helping,
   readOnly = false,
   run = "solo",
@@ -4712,6 +4723,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   dmPersonId?: string;
   /** My latest message, which they read: their face in that slot. */
   seen?: boolean;
+  hostReceipt?: Receipt;
   /** Posted by a run answering another agent's question from here: "ajudando o Theo · Ver conversa". */
   helping?: RunConsultation;
   /** Shown where the person can't act on it (a question opened in the panel): no feedback, reactions or menu. */
@@ -5145,11 +5157,20 @@ export const TimelineMessage = memo(function TimelineMessage({
           receipted || seenSlot ? (
             <>
               {receipted && <MessageReceipts message={m} part="check" assistantDm={assistantDm} />}
-              {seenSlot && <SeenMark personId={seen ? dmPersonId : undefined} />}
+              {seenSlot && !hostReceipt && <SeenMark personId={seen ? dmPersonId : undefined} />}
             </>
           ) : undefined
         }
-        foot={receipted ? <MessageReceipts message={m} part="line" assistantDm={assistantDm} /> : undefined}
+        foot={receipted ? (
+          <>
+            <MessageReceipts message={m} part="line" assistantDm={assistantDm} />
+            {own && hostReceipt && (
+              <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>
+                {receiptLabel(hostReceipt, Boolean(dmPersonId), (zh, en) => i18n.language.startsWith("zh") ? zh : en)}
+              </span>
+            )}
+          </>
+        ) : undefined}
         menu={
           barred && menu.touch.length > 0
             ? { label: t("channel.actions", { name }), items: <MenuEntries entries={menu.touch} /> }

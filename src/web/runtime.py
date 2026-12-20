@@ -169,13 +169,18 @@ async def runtime_lifespan():
             from src.agents.staff import set_wiki_tools
             from src.web.wiki_agent_tools import build_wiki_tools
             set_wiki_tools(build_wiki_tools)
-        from src.gateway import official_relay
+        from src.gateway import desktop_workspaces, official_relay
         from src.workflow import desktop_setup
         try:
             if general and desktop_setup.enabled():
                 official_relay.home(os.getcwd()).resume()
+                try:
+                    desktop_workspaces.directory(os.getcwd()).resume()
+                except (OSError, ValueError):
+                    pass
             yield
         finally:
+            await desktop_workspaces.shutdown()
             await official_relay.shutdown()
             from src.workflow.staff.codex_external_shared import disconnect as disconnect_shared_codex
             from src.workflow.staff.codex_session_control import shutdown

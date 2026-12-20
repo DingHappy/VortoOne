@@ -8829,6 +8829,8 @@ export interface RemoteAccessTools {
 }
 
 export interface RemoteAccessStatus {
+  inviteOrigin?: string | null;
+  syncDirectory?: boolean;
   mode: RemoteAccessMode;
   publicOrigin: string | null;
   effectiveOrigin: string | null;
@@ -8841,6 +8843,7 @@ export interface RemoteAccessStatus {
 }
 
 export interface RemoteAccessUpdateInput {
+  syncDirectory?: boolean;
   mode: RemoteAccessMode;
   publicOrigin?: string | null;
   cloudflareToken?: string | null;

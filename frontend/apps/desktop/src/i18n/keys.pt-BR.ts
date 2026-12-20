@@ -114,6 +114,8 @@ export const desktopPtBR = {
     inviteAction: "Entrar com um link de convite",
     invitePlaceholder: "Cole seu link de convite",
     inviteHint: "Use o link compartilhado por quem gerencia o espaço de trabalho.",
+    joinHere: "O VortoOne vai iniciar o serviço local neste computador e abrir o convite. Você pode conferir os dados antes de entrar.",
+    joinFailed: "Não foi possível abrir o convite neste computador. Tente de novo ou peça um novo link.",
     invalidInvite: "Cole um link de convite válido do VortoOne.",
     manualAddress: "Digitar o endereço do servidor",
     checkUpdates: "Procurar atualizações",

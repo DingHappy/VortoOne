@@ -47,6 +47,34 @@ def sign_in(browser, expected="/onboarding", headers=None):
     assert landed.headers["cache-control"] == "no-store"
 
 
+def test_native_join_handover_is_fixed_local_and_does_not_complete_setup(installed):
+    spawn, marker = installed
+    browser = spawn()
+    original = marker.read_bytes()
+    minted = browser.post("/api/auth/handover", headers=BEARER).json()
+    path = f"/api/auth/handover/{minted['code']}?desktop_join=1"
+    joined = browser.get(path)
+    assert (joined.status_code, joined.headers["location"]) == (303, "/desktop/join")
+    assert joined.headers["referrer-policy"] == "no-referrer"
+    assert joined.headers["cache-control"] == "no-store"
+    assert browser.cookies.get(SESSION_COOKIE)
+    assert marker.read_bytes() == original
+    assert browser.get(path).headers["location"] == "/login"
+    sign_in(browser)
+
+
+@pytest.mark.parametrize("query,headers", [
+    ("desktop_join=1&next=https://other.example", {}),
+    ("desktop_join=1&desktop_join=1", {}),
+    ("desktop_join=1", {"X-Forwarded-Host": "other.example"}),
+])
+def test_join_handover_ignores_forwarding_and_unexpected_queries(installed, query, headers):
+    browser = installed[0]()
+    minted = browser.post("/api/auth/handover", headers=BEARER).json()
+    response = browser.get(f"/api/auth/handover/{minted['code']}?{query}", headers=headers)
+    assert response.headers["location"] == ("/" if headers else "/onboarding")
+
+
 def advance(browser, step, next_step, **answer):
     response = browser.patch(ROUTE, json={"step": step, **answer}, headers=ORIGIN)
     assert response.status_code == 200, response.text

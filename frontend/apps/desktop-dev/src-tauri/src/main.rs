@@ -4,6 +4,7 @@ mod backend;
 mod places;
 mod reach;
 mod shell;
+mod join;
 mod model_settings;
 #[cfg(target_os = "macos")]
 mod microphone_settings;
@@ -763,6 +764,7 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
             if let Err(error) = window.navigate(url) {
                 eprintln!("无法重新连接主窗口: {error}");
             }
+            let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
             return;
@@ -771,7 +773,14 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
         let new_window_address = address.clone();
         let new_window_handle = handle.clone();
         let setup_handle = handle.clone();
+        // A cold start can finish restoring the workspace after the OS opened
+        // the invitation. Keep its confirmation visible until the user acts.
+        let welcome = handle.get_webview_window("welcome").filter(|w| {
+            url.query() != Some("desktop_join=1") && handle.get_webview_window("main").is_some()
+                && w.is_focused().unwrap_or(false)
+        });
         let builder = desktop_window(&handle, LIVE, WebviewUrl::External(url))
+            .focused(welcome.is_none())
             .title(&handle.package_info().name)
             .initialization_script(desktop_titlebar_script())
             .inner_size(1440.0, 960.0)
@@ -874,6 +883,7 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         let builder = builder.on_page_load(|window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                join::deliver(&window, payload.url());
                 advertise_native_update(&window, payload.url());
                 #[cfg(target_os = "macos")]
                 sync_live_fullscreen(&window, true);
@@ -890,6 +900,9 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
             Ok(_) => {
                 if let Some(preview) = handle.get_webview_window("main") {
                     let _ = preview.close();
+                }
+                if let Some(welcome) = welcome {
+                    let _ = welcome.set_focus();
                 }
             }
             Err(error) => eprintln!("无法打开主窗口: {error}"),
@@ -995,7 +1008,28 @@ fn main() {
         }
         return;
     }
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "windows")]
+    let builder = if stable_update::is_msix() {
+        builder // The Store package has its own home and must not receive NSIS handoffs.
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let app = app.clone();
+            // Return from WM_COPYDATA before creating a new WebView2 window.
+            tauri::async_runtime::spawn_blocking(move || {
+                if args.len() == 1 {
+                    if let Some(window) = app.get_webview_window(LIVE).or_else(|| app.get_webview_window("welcome")) {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                } else if let [_, raw] = args.as_slice() {
+                    shell::receive_link(&app, raw);
+                }
+            });
+        }))
+    };
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let builder = if is_stable_channel(context.config()) && stable_update::supported() {
         builder
@@ -1011,6 +1045,7 @@ fn main() {
         .manage(ConnectionGate::default())
         .manage(LiveAddress::default())
         .manage(shell::ShellState::default())
+        .manage(join::Pending::default())
         .manage(connector::ConnectorManager::default())
         .invoke_handler(tauri::generate_handler![
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -1041,6 +1076,7 @@ fn main() {
             connector::task_browser_enabled, connector::task_browser_set,
             shell::servers_get, shell::server_choose, shell::server_remove, shell::server_sign_out, shell::workspaces_get,
             shell::welcome_mode_take, shell::welcome_add, shell::discover, shell::link_take, shell::open_external,
+            shell::workspace_join,
             shell::show_window, shell::hide_window, shell::app_info, shell::quit_app, shell::reveal_folder,
             shell::local_server_status, shell::local_server_install, shell::local_server_cancel, shell::local_server_start,
             shell::local_server_stop, shell::local_server_restart, shell::local_server_reach, shell::local_server_backup,
@@ -1150,6 +1186,12 @@ fn main() {
             if let Some(deadline) = timed_hold {
                 let generation = *app.state::<ConnectionGate>().intent().map_err(std::io::Error::other)?;
                 shell::schedule_resume(app.handle().clone(), deadline, generation);
+            }
+            #[cfg(target_os = "windows")]
+            if !stable_update::is_msix() {
+                if let [_, raw] = std::env::args().collect::<Vec<_>>().as_slice() {
+                    shell::receive_link(app.handle(), raw);
+                }
             }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if stable && stable_update::supported() {

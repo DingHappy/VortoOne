@@ -22,6 +22,7 @@ import { Route as OwnerRouteImport } from './routes/owner'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as DesktopHandoverRouteImport } from './routes/desktop.handover'
+import { Route as DesktopJoinRouteImport } from './routes/desktop.join'
 import { Route as DesktopSignInRouteImport } from './routes/desktop.sign-in'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as DevGalleryRouteImport } from './routes/dev.gallery'
@@ -128,6 +129,11 @@ const SignupRoute = SignupRouteImport.update({
 const DesktopHandoverRoute = DesktopHandoverRouteImport.update({
   id: '/desktop/handover',
   path: '/desktop/handover',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DesktopJoinRoute = DesktopJoinRouteImport.update({
+  id: '/desktop/join',
+  path: '/desktop/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesktopSignInRoute = DesktopSignInRouteImport.update({
@@ -364,6 +370,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/desktop/handover': typeof DesktopHandoverRoute
+  '/desktop/join': typeof DesktopJoinRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/dev/gallery': typeof DevGalleryRoute
@@ -421,6 +428,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/desktop/handover': typeof DesktopHandoverRoute
+  '/desktop/join': typeof DesktopJoinRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/dev/gallery': typeof DevGalleryRoute
@@ -478,6 +486,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/desktop/handover': typeof DesktopHandoverRoute
+  '/desktop/join': typeof DesktopJoinRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/dev/gallery': typeof DevGalleryRoute
@@ -537,6 +546,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/desktop/handover'
+    | '/desktop/join'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
     | '/dev/gallery'
@@ -594,6 +604,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/desktop/handover'
+    | '/desktop/join'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
     | '/dev/gallery'
@@ -650,6 +661,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/desktop/handover'
+    | '/desktop/join'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
     | '/dev/gallery'
@@ -708,6 +720,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   DesktopHandoverRoute: typeof DesktopHandoverRoute
+  DesktopJoinRoute: typeof DesktopJoinRoute
   DesktopSignInRoute: typeof DesktopSignInRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
   DevGalleryRoute: typeof DevGalleryRoute
@@ -806,6 +819,13 @@ declare module '@tanstack/react-router' {
       path: '/desktop/handover'
       fullPath: '/desktop/handover'
       preLoaderRoute: typeof DesktopHandoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/desktop/join': {
+      id: '/desktop/join'
+      path: '/desktop/join'
+      fullPath: '/desktop/join'
+      preLoaderRoute: typeof DesktopJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/desktop/sign-in': {
@@ -1207,6 +1227,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   DesktopHandoverRoute: DesktopHandoverRoute,
+  DesktopJoinRoute: DesktopJoinRoute,
   DesktopSignInRoute: DesktopSignInRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
   DevGalleryRoute: DevGalleryRoute,

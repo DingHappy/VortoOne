@@ -385,3 +385,350 @@ def test_preexisting_password_member_stays_local_when_accepting_relay(team):
     link, _ = accounts.reset_link(account_id)
     assert accounts.reset_password(link, "changed-password") == account_id
     assert accounts.sign_in(_EMAIL, "changed-password")[0] == account_id
+
+
+def _relay_person(root, grant, number="21"):
+    identifier = approve_member(root, number, f"guest{number}@example.test", [grant])
+    return {"member_id": identifier, "subject": number}
+
+
+async def test_paired_member_lists_only_shared_people_and_uses_the_native_owner_dm(team, monkeypatch):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, local, grant, other = team
+    identity = _relay_person(root, grant)
+    me = identity["member_id"]
+    hidden = _relay_person(root, other, "22")
+    channels.set_agent(owner, grant, "not-a-person", True)
+    monkeypatch.setattr("src.gateway.relay_channels.initial_owner_name", lambda _: "周工")
+    people = (await dispatch(root, [grant], {"op": "members", "channelId": grant}, **identity))["members"]
+    assert {p["id"] for p in people} == {owner.id, local.id, me}
+    assert all(set(p) == {"id", "name", "mine", "unread"} and p["mine"] == (p["id"] == me)
+               and p["unread"] == 0 for p in people)
+    assert hidden["member_id"] not in str(people) and "@" not in str(people)
+    assert next(p["name"] for p in people if p["id"] == owner.id) == "周工"
+
+    native = DirectMessages(root, {"userId": owner.id, "name": "周工"})
+    key = native.open(owner, me)["channelId"]
+    first = native.send(owner, key, "您好，资料已收到", client_id="owner-1", reply_to=None)
+    native.send(owner, key, "补充一条", client_id="owner-2", reply_to=None)
+    pair = {"channelId": grant, "memberId": owner.id}
+    messages = {"op": "dm_messages", **pair}
+    page = await dispatch(root, [grant], messages, **identity)
+    assert [m["text"] for m in page["messages"]] == ["您好，资料已收到", "补充一条"]
+    assert all(m["author"] == "周工" and not m["mine"] for m in page["messages"])
+    assert key not in str(page)
+    await dispatch(root, [grant], {**pair, "op": "dm_read", "messageId": first["id"]}, **identity)
+    assert native.reads(owner, key) == [{"userId": me, "lastReadAt": first["createdAt"]}]
+    people = (await dispatch(root, [grant], {"op": "members", "channelId": grant}, **identity))["members"]
+    assert {p["id"]: p["unread"] for p in people} == {owner.id: 1, local.id: 0, me: 0}
+    reply = {**pair, "op": "dm_send", "clientId": "browser-1", "text": "好的，稍后见"}
+    one, two = await asyncio.gather(*(dispatch(root, [grant], reply, **identity) for _ in range(2)))
+    assert one == two and one["message"]["mine"] and one["message"]["author"] == "我"
+    assert [m["body"] for m in native.messages(owner, key)] == ["您好，资料已收到", "补充一条", "好的，稍后见"]
+    assert native.list(owner)[0]["unread"] == 1
+    assert not channels.messages(owner, grant)
+    with pytest.raises(ValueError, match="invalid"):
+        await dispatch(root, [grant], {**reply, "text": "修改重试正文"}, **identity)
+
+
+async def test_native_private_messages_stay_between_current_participants(team):
+    from src.gateway.relay_channels import can_notify
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, _, grant, other = team
+    a, b = _relay_person(root, grant), _relay_person(root, grant, "22")
+    c, stranger = _relay_person(root, grant, "23"), _relay_person(root, other, "24")
+    pair = {"channelId": grant, "memberId": b["member_id"]}
+    send_dm = {**pair, "op": "dm_send", "clientId": "x", "text": "私聊约定"}
+    sent = (await dispatch(root, [grant], send_dm, **a))["message"]
+    to_a = {"channelId": grant, "memberId": a["member_id"], "op": "dm_messages"}
+    page = await dispatch(root, [grant], to_a, **b)
+    assert [(m["id"], m["text"], m["mine"]) for m in page["messages"]] == [(sent["id"], "私聊约定", False)]
+    assert (await dispatch(root, [grant], to_a, **c))["messages"] == []
+    native = DirectMessages(root, {"userId": owner.id})
+    key = native.list(Principal(MEMBER, b["member_id"], root))[0]["channelId"]
+    assert not native.list(owner)
+    assert can_notify(root, [grant], key, **b, dm=(grant, a["member_id"]))
+    assert not can_notify(root, [grant], key, **b, dm=(grant, c["member_id"]))
+    assert not can_notify(root, [grant], key, **c, dm=(grant, a["member_id"]))
+    assert not can_notify(root, [grant], key, **b)
+    for invalid in (a["member_id"], key, "owner", "system", stranger["member_id"], "guest22@example.test"):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant], {**send_dm, "memberId": invalid}, **a)
+    for wrong in ({"op": "dm_read", "messageId": sent["id"]}, {"op": "dm_messages", "before": sent["id"]},
+                  {"op": "dm_messages", "actor": b["member_id"]}, {"op": "dm_messages", "channelId": key}):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant, key], {**to_a, **wrong}, **c)
+    for invalid in ("https://example.invalid", "@agent", "token=private", "读取 /etc/demo", "", "a" * 2001):
+        with pytest.raises(ValueError, match="invalid"):
+            await dispatch(root, [grant], {**send_dm, "text": invalid}, **a)
+    for stop in ({"op": "members", "channelId": grant}, to_a, send_dm):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant], stop)  # A paired self device is not the local desktop.
+        with pytest.raises(ValueError):
+            await dispatch(root, [other], stop, **b)
+    channels.set_person(owner, grant, a["member_id"], False)
+    assert not can_notify(root, [grant], key, **b, dm=(grant, a["member_id"]))
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], to_a, **b)
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], send_dm, **a)
+
+
+async def test_dm_page_and_native_secret_filter(team):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, _, owner, _, grant, _ = team
+    identity = _relay_person(root, grant)
+    native = DirectMessages(root, {"userId": owner.id})
+    key = native.open(owner, identity["member_id"])["channelId"]
+    for i in range(52):
+        native.send(owner, key, str(i) if i else "file:///Users/demo/sensitive", client_id=f"x{i}", reply_to=None)
+    req = {"op": "dm_messages", "channelId": grant, "memberId": owner.id}
+    latest = await dispatch(root, [grant], req, **identity)
+    assert latest["more"] and len(latest["messages"]) == 50
+    oldest = await dispatch(root, [grant], {**req, "before": latest["messages"][0]["id"]}, **identity)
+    assert [row["text"] for row in oldest["messages"]] == ["[此消息未同步]", "1"]
+    assert not oldest["more"] and "sensitive" not in str(oldest)
+
+
+async def test_dm_rechecks_membership_inside_send_transaction(team, monkeypatch):
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, other, grant, _ = team
+    identity = _relay_person(root, grant)
+    original = DirectMessages.send
+
+    def after_open(service, *args, **kwargs):
+        channels.set_person(owner, grant, other.id, False)
+        return original(service, *args, **kwargs)
+
+    monkeypatch.setattr(DirectMessages, "send", after_open)
+    request = {"op": "dm_send", "channelId": grant, "memberId": other.id, "clientId": "x", "text": "禁止发送"}
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], request, **identity)
+    assert not DirectMessages(root, {"userId": owner.id}).list(other)
+
+
+async def test_cursor_reconciles_a_sliding_timeline_and_recovers_lost_pages(team):
+    from src.gateway.relay_channels import LatestPage
+
+    root, channels, owner, _, grant, _ = team
+    req = {"op": "messages", "channelId": grant}
+    window = LatestPage()
+
+    async def page(cursor, state=window):
+        return await dispatch(root, [grant], {**req, "cursor": cursor}, window=state)
+
+    ids = [channels.post(owner, grant, f"message {i}")["id"] for i in range(55)]
+    first = await page("")
+    assert not first["delta"] and len(first["cursor"]) == 32
+    assert first["more"] and [m["id"] for m in first["messages"]] == ids[5:]
+    older = await dispatch(root, [grant], {**req, "before": ids[5]}, window=window)
+    assert set(older) == {"messages", "more"} and len(older["messages"]) == 5
+    same = await page(first["cursor"])
+    assert same == {"messages": [], "more": True, "delta": True, "cursor": first["cursor"]}
+    channels.post(owner, grant, "do not relay", thread=ids[-1])
+    assert await page(first["cursor"]) == same
+
+    channels.post(owner, grant, "你好")
+    channels.post(owner, grant, "file:///Users/test/confidential")
+    update = await page(first["cursor"])
+    assert update["delta"] and update["cursor"] != first["cursor"]
+    assert [m["text"] for m in update["messages"]] == ["你好", "[此消息未同步]"]
+    assert "confidential" not in repr(vars(window))
+    # A different connection cannot use this cursor. Losing a push also resets.
+    fresh = await page(update["cursor"], LatestPage())
+    assert not fresh["delta"] and len(fresh["messages"]) == 50
+    lost = await page(first["cursor"])
+    assert not lost["delta"] and lost["messages"] == fresh["messages"]
+
+    for i in range(51):
+        channels.post(owner, grant, f"new {i}")
+    recovery = await page(lost["cursor"])
+    assert not recovery["delta"] and recovery["more"]
+    assert [m["text"] for m in recovery["messages"]] == [f"new {i}" for i in range(1, 51)]
+    for extras in ({"cursor": "bad"}, {"cursor": True}, {"before": ids[1], "cursor": ""}):
+        with pytest.raises(ValueError, match="invalid"):
+            await dispatch(root, [grant], {**req, **extras}, window=window)
+
+
+async def test_cursor_rechecks_changes_deletions_and_empty_room_transitions(team):
+    from src.gateway.relay_channels import LatestPage
+
+    root, channels, owner, _, grant, other = team
+    window = LatestPage()
+
+    async def page(room):
+        return await dispatch(root, [grant, other], {"op": "messages", "channelId": room,
+                                                     "cursor": window.cursor}, window=window)
+
+    assert not (await page(grant))["delta"]
+    assert not (await page(other))["delta"]  # even two empty rooms cannot share a cursor
+    assert not (await page(grant))["delta"]
+    old = channels.post(owner, grant, "before")["id"]
+    channels.post(owner, grant, "anchor")
+    assert (await page(grant))["delta"]
+    with channels.history.database(write=True) as conn:
+        conn.execute("UPDATE messages SET body=? WHERE id=?", ("revised", old))
+    revised = await page(grant)
+    assert not revised["delta"] and revised["messages"][0]["text"] == "revised"
+    with channels.history.database(write=True) as conn:
+        conn.execute("UPDATE messages SET removed=1 WHERE id=?", (old,))
+    channels.post(owner, grant, "after")
+    removed = await page(grant)
+    assert not removed["delta"] and [m["text"] for m in removed["messages"]] == ["anchor", "after"]
+
+
+async def test_dm_delta_tracks_only_the_shared_pair_and_preserves_native_checks(team):
+    from src.gateway.relay_channels import LatestPage
+    from src.workflow.members.direct_messages import DirectMessages
+
+    root, channels, owner, other, grant, _ = team
+    identity = _relay_person(root, grant)
+    window = LatestPage()
+
+    async def page(person):
+        req = {"op": "dm_messages", "channelId": grant, "memberId": person, "cursor": window.cursor}
+        return await dispatch(root, [grant], req, window=window, **identity)
+
+    assert not (await page(owner.id))["delta"]
+    service = DirectMessages(root, {"userId": owner.id})
+    key = service.open(owner, identity["member_id"])["channelId"]
+    service.send(owner, key, "private", client_id="a", reply_to=None)
+    first = await page(owner.id)
+    assert first["delta"] and [m["text"] for m in first["messages"]] == ["private"]
+    assert key not in str(first)
+    next_dm = await page(other.id)
+    assert not next_dm["delta"] and not next_dm["messages"]
+    assert not (await page(owner.id))["delta"]
+    channels.set_person(owner, grant, identity["member_id"], False)
+    with pytest.raises(ValueError, match="forbidden"):
+        await page(owner.id)
+
+
+async def test_receipts_are_persisted_per_other_account_and_only_returned_to_sender(team):
+    from src.gateway.relay_channels import LatestPage
+
+    root, channels, owner, _, grant, _ = team
+    a, b, c = [_relay_person(root, grant, str(i)) for i in (21, 22, 23)]
+    req = {"op": "messages", "channelId": grant}
+    sent = (await dispatch(root, [grant], send(grant), **a))["message"]
+    replay = await dispatch(root, [grant], {**send(grant), "receipts": "1"}, **a)
+    assert replay["message"] == {**sent, "clientId": "device_1-2"}
+    native = channels.post(owner, grant, "native", client_id="local-client")
+    key = sent["id"]
+    assert "clientId" not in sent
+    legacy = await dispatch(root, [grant], req, **a)
+    assert "receipts" not in legacy and legacy["messages"][0] == sent
+    window = LatestPage()
+
+    async def latest():
+        return await dispatch(root, [grant], {**req, "cursor": window.cursor, "receipts": "1"}, window=window, **a)
+
+    first = await latest()
+    assert first["messages"][0] == {**sent, "clientId": "device_1-2"}
+    assert first["receipts"] == {key: {"delivered": 0, "read": 0}}
+    assert "clientId" not in first["messages"][1]
+    for viewer in (b, c, {}):
+        other = await dispatch(root, [grant], {**req, "receipts": "1"}, **viewer)
+        assert "clientId" not in str(other) and key not in other["receipts"]
+        assert set(other["receipts"]) == (set() if viewer else {native["id"]})
+
+    ack = {"op": "delivered", "messageId": key, "channelId": grant}
+    assert await dispatch(root, [grant], ack, **a) == {"ok": True}
+    unchanged = await latest()
+    assert unchanged["delta"] and not unchanged["messages"] and not unchanged["receipts"]
+    assert unchanged["cursor"] == first["cursor"]
+    await asyncio.gather(*(dispatch(root, [grant], ack, **b) for _ in range(3)))
+    delivered = await latest()
+    assert delivered["delta"] and not delivered["messages"]
+    assert delivered["receipts"] == {key: {"delivered": 1, "read": 0}}
+    assert delivered["cursor"] != first["cursor"]
+    await dispatch(root, [grant], {**ack, "op": "read"}, **c)
+    await dispatch(root, [grant], ack, **c)
+    assert (await latest())["receipts"] == {key: {"delivered": 2, "read": 1}}
+    await dispatch(root, [grant], {**ack, "op": "read"}, **b)
+    await dispatch(root, [grant], ack, **b)
+    persisted = await dispatch(root, [grant], {**req, "receipts": "1"}, **a)
+    assert persisted["receipts"] == {key: {"delivered": 2, "read": 2}}
+    assert all(str(v["member_id"]) not in str(persisted) for v in (b, c))
+    channels.set_person(owner, grant, b["member_id"], False)
+    with pytest.raises(ValueError, match="forbidden"):
+        await dispatch(root, [grant], ack, **b)
+
+
+async def test_receipt_ranges_are_explicit_bounded_and_channel_local(team):
+    root, channels, owner, _, grant, other = team
+    recipient = _relay_person(root, grant)
+    ids = [channels.post(owner, grant, f"row {i}", client_id=f"relay:batch{i}")["id"] for i in range(52)]
+    message = {"op": "messages", "channelId": grant, "receipts": "1"}
+    ack = {"op": "read", "channelId": grant, "messageId": ids[-1]}
+    wrong = channels.post(owner, other, "unrelated")["id"]
+    thread = channels.post(owner, grant, "thread", thread=ids[1])["id"]
+    for data in ({**ack, "firstMessageId": ids[0]}, {**ack, "firstMessageId": ids[1]},
+                 {**ack, "firstMessageId": ids[4], "messageId": ids[2]}, {**ack, "firstMessageId": wrong},
+                 {**ack, "messageId": wrong}, {**ack, "firstMessageId": thread}, {**ack, "messageId": thread},
+                 {**ack, "op": "delivered", "actor": owner.id}, {**message, "receipts": 1},
+                 {**message, "receipts": "0"}, {**message, "firstMessageId": ids[0]}):
+        with pytest.raises(ValueError):
+            await dispatch(root, [grant], data, **recipient)
+    await dispatch(root, [grant], ack, **recipient)
+    actual = await dispatch(root, [grant], message)
+    assert actual["receipts"][ids[-1]] == {"delivered": 1, "read": 1}
+    assert actual["receipts"][ids[-2]] == {"delivered": 0, "read": 0}
+    await dispatch(root, [grant], {**ack, "op": "delivered", "firstMessageId": ids[2]}, **recipient)
+    latest = await dispatch(root, [grant], message)
+    assert len(latest["receipts"]) == 50
+    assert latest["receipts"][ids[2]] == {"delivered": 1, "read": 0}
+    assert latest["receipts"][ids[-1]] == {"delivered": 1, "read": 1}
+    older = await dispatch(root, [grant], {**message, "before": ids[2]})
+    assert older["receipts"] == {key: {"delivered": 0, "read": 0} for key in ids[:2]}
+    assert [m["clientId"] for m in older["messages"]] == ["batch0", "batch1"]
+
+
+async def test_dm_receipt_counts_exclude_third_parties_and_author(team):
+    root, channels, owner, _, grant, _ = team
+    a, b, c = [_relay_person(root, grant, str(i)) for i in (31, 32, 33)]
+    pair = {"channelId": grant, "memberId": b["member_id"]}
+    send_dm = {**pair, "op": "dm_send", "clientId": "message-1", "text": "private"}
+    sent = (await dispatch(root, [grant], send_dm, **a))["message"]
+    replay = await dispatch(root, [grant], {**send_dm, "receipts": "1"}, **a)
+    assert "clientId" not in sent and replay["message"] == {**sent, "clientId": "message-1"}
+    mine = {**pair, "op": "dm_messages", "receipts": "1"}
+    theirs = {**mine, "memberId": a["member_id"]}
+    visible = await dispatch(root, [grant], theirs, **b)
+    assert visible["receipts"] == {} and "clientId" not in visible["messages"][0]
+    mid = sent["id"]
+    received = {"channelId": grant, "memberId": a["member_id"], "op": "dm_delivered", "messageId": mid}
+    await dispatch(root, [grant], {**received, **pair}, **a)
+    assert (await dispatch(root, [grant], mine, **a))["receipts"][mid]["delivered"] == 0
+    for request, viewer in ((received, c), ({**received, "memberId": c["member_id"]}, b),
+                            ({"op": "delivered", "channelId": grant, "messageId": mid}, b)):
+        with pytest.raises(ValueError, match="forbidden"):
+            await dispatch(root, [grant], request, **viewer)
+    assert not (await dispatch(root, [grant], theirs, **c))["receipts"]
+    await dispatch(root, [grant], received, **b)
+    latest = await dispatch(root, [grant], mine, **a)
+    assert latest["messages"][0]["clientId"] == send_dm["clientId"]
+    assert latest["receipts"] == {mid: {"delivered": 1, "read": 0}}
+    for op in ("dm_read", "dm_delivered", "dm_read"):
+        await dispatch(root, [grant], {**received, "op": op}, **b)
+    assert (await dispatch(root, [grant], mine, **a))["receipts"] == {mid: {"delivered": 1, "read": 1}}
+    channels.set_person(owner, grant, b["member_id"], False)
+    for request, viewer in ((mine, a), (received, b)):
+        with pytest.raises(ValueError, match="forbidden"):
+            await dispatch(root, [grant], request, **viewer)
+
+
+async def test_pre_receipt_history_opens_without_inventing_receipts(team):
+    root, channels, owner, _, grant, _ = team
+    row = channels.post(owner, grant, "older")
+    with channels.history.database(write=True) as conn:
+        conn.execute("DROP TABLE message_receipts")
+    request = {"op": "messages", "channelId": grant, "receipts": "1"}
+    expected = {row["id"]: {"delivered": 0, "read": 0}}
+    assert (await dispatch(root, [grant], request))["receipts"] == expected
+    channels.read(owner, grant)
+    assert (await dispatch(root, [grant], request))["receipts"] == expected
