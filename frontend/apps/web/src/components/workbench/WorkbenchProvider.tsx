@@ -2,6 +2,7 @@ import {
   advertisedWorkbenchHost,
   createWorkbenchClient,
   decodeBase64Utf8,
+  useMe,
   type WorkbenchAnnotation,
   type WorkbenchClient,
   type WorkbenchDesk,
@@ -16,6 +17,8 @@ import {
   type WorkbenchWsServerFrame,
 } from "@vortoone/client";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { resolveEnterpriseOrgId } from "@/lib/space-mode";
+import { STORAGE_KEYS, storage } from "@/lib/storage";
 
 const MAX_PTY_CHARS = 180_000;
 
@@ -63,6 +66,11 @@ function appendPtyChunk(prev: string, chunk: string): string {
 }
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
+  const me = useMe().data;
+  const defaultOrgId = useMemo(
+    () => resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg)) ?? "local",
+    [me],
+  );
   const [hostInfo, setHostInfo] = useState<WorkbenchHostAdvertisement | null>(() => advertisedWorkbenchHost());
   const [desks, setDesks] = useState<WorkbenchDesk[]>([]);
   const [loadingDesks, setLoadingDesks] = useState(true);
@@ -147,14 +155,14 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const refreshEnterpriseWork = useCallback(
     async (orgId?: string) => {
       try {
-        const res = await client.listEnterpriseWork({ orgId: orgId || "local", limit: 30 });
+        const res = await client.listEnterpriseWork({ orgId: orgId || defaultOrgId || "local", limit: 30 });
         setEnterpriseWork(res.items);
         return res.items;
       } catch {
         return [];
       }
     },
-    [client],
+    [client, defaultOrgId],
   );
 
   const savePolicy = useCallback(

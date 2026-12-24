@@ -15,6 +15,7 @@ import base64
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -103,15 +104,33 @@ def pkce_s256_challenge(code_verifier: str) -> str:
 def _validate_url(url: str, label: str, *, allow_insecure_loopback: bool = False) -> str:
     cleaned = str(url or "").strip().rstrip("/")
     parsed = urlparse(cleaned)
-    if parsed.scheme == "https" and parsed.netloc:
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise OidcError(f"{label} 必须是有效的 https:// 地址")
+    if allow_insecure_loopback and parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
         return cleaned
-    if (
-        allow_insecure_loopback
-        and parsed.scheme == "http"
-        and parsed.hostname in ("127.0.0.1", "localhost", "::1")
-    ):
-        return cleaned
-    raise OidcError(f"{label} 必须是有效的 https:// 地址")
+    if parsed.scheme != "https":
+        raise OidcError(f"{label} 必须是有效的 https:// 地址")
+    if not allow_insecure_loopback:
+        if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
+            raise OidcError(f"{label} 不能指向本机回环地址")
+        try:
+            ip: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None:
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_reserved
+                or ip.is_unspecified
+            ):
+                raise OidcError(f"{label} 不能指向内网、回环或云元数据保留 IP 地址")
+    return cleaned
 
 
 def _validate_return_to(raw: str) -> str:
@@ -256,6 +275,12 @@ def verify_id_token(
     aud_list = [aud] if isinstance(aud, str) else (list(aud) if isinstance(aud, list) else [])
     if client_id not in aud_list:
         raise OidcAuthError("id_token 受众（aud）不包含当前 client_id")
+    # OIDC Core 3.1.3.7: 多受众时必须存在 azp 且等于 client_id；存在 azp 时也必须匹配 client_id
+    azp = claims.get("azp")
+    if len(aud_list) > 1 and azp != client_id:
+        raise OidcAuthError("id_token 多受众缺少匹配的授权方（azp）")
+    if azp is not None and azp != client_id:
+        raise OidcAuthError("id_token 授权方（azp）与 client_id 不匹配")
 
     token_nonce = str(claims.get("nonce") or "")
     if not expected_nonce or not secrets.compare_digest(token_nonce, expected_nonce):
@@ -310,7 +335,15 @@ async def discover_oidc_provider(
             "jwks_uri",
             allow_insecure_loopback=allow_insecure_loopback,
         ),
-        "userinfo_endpoint": str(doc.get("userinfo_endpoint") or "").strip(),
+        "userinfo_endpoint": (
+            _validate_url(
+                str(doc.get("userinfo_endpoint") or ""),
+                "userinfo_endpoint",
+                allow_insecure_loopback=allow_insecure_loopback,
+            )
+            if str(doc.get("userinfo_endpoint") or "").strip()
+            else ""
+        ),
     }
 
 
@@ -454,6 +487,13 @@ class OidcService:
             token_endpoint, "token_endpoint", allow_insecure_loopback=allow_insecure_loopback
         )
         jwks = _validate_url(jwks_uri, "jwks_uri", allow_insecure_loopback=allow_insecure_loopback)
+        clean_userinfo = (
+            _validate_url(
+                userinfo_endpoint, "userinfo_endpoint", allow_insecure_loopback=allow_insecure_loopback
+            )
+            if str(userinfo_endpoint or "").strip()
+            else ""
+        )
         domains = sorted({str(d).strip().lower().lstrip("@") for d in allowed_domains if str(d).strip()})
         pid = (provider_id or "").strip() or f"oidc_{uuid.uuid4().hex[:16]}"
         now = time.time()
@@ -500,7 +540,7 @@ class OidcService:
                     auth_ep,
                     tok_ep,
                     jwks,
-                    userinfo_endpoint.strip(),
+                    clean_userinfo,
                     scopes.strip() or "openid profile email",
                     json.dumps(domains, ensure_ascii=False),
                     1 if auto_provision else 0,

@@ -27,7 +27,9 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
   const me = useMe().data;
   const { client, tools, policy, canEditPolicy, enterpriseWork, savePolicy, refreshEnterpriseWork } = useWorkbench();
 
-  const orgId = desk.org_id || resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg)) || "local";
+  const resolvedOrgId = resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg));
+  const navOrgId = (desk.org_id && desk.org_id !== "local" ? desk.org_id : null) ?? resolvedOrgId;
+  const orgId = navOrgId ?? "local";
 
   const handoverOptions = useMemo(
     () =>
@@ -186,7 +188,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
       const res = await client.createStagingBundle(desk.id, {
         sourceSessionId: session?.id,
         summary: summary.trim() || desk.title,
-        verifyCommand: verifyCmd.trim() || undefined,
+        verifyCommand: desk.execution_host === "server_hosted" ? undefined : verifyCmd.trim() || undefined,
       });
       setBundles((prev) => [res.bundle, ...prev.filter((b) => b.id !== res.bundle.id)]);
     } catch (err) {
@@ -241,7 +243,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
                 <span className="wb-kv__v" style={{ textAlign: "left" }} title={lnk.title}>
                   {lnk.title}
                 </span>
-                {snapNum !== null && orgId && (
+                {snapNum !== null && navOrgId && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -249,7 +251,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
                       rememberSpace("enterprise");
                       void navigate({
                         to: "/org/$orgId/issues/$number",
-                        params: { orgId, number: String(snapNum) },
+                        params: { orgId: navOrgId, number: String(snapNum) },
                       });
                     }}
                   >
@@ -451,13 +453,15 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
             rows={2}
           />
         </Field>
-        <Field label={t("workbench.drawer.verifyCmdLabel")}>
-          <Input
-            value={verifyCmd}
-            onChange={(e) => setVerifyCmd(e.target.value)}
-            placeholder={t("workbench.drawer.verifyCmdPlaceholder")}
-          />
-        </Field>
+        {desk.execution_host !== "server_hosted" && (
+          <Field label={t("workbench.drawer.verifyCmdLabel")}>
+            <Input
+              value={verifyCmd}
+              onChange={(e) => setVerifyCmd(e.target.value)}
+              placeholder={t("workbench.drawer.verifyCmdPlaceholder")}
+            />
+          </Field>
+        )}
 
         {stagingErr && <Alert tone="danger">{stagingErr}</Alert>}
         {pushNotice && <Alert tone="neutral">{pushNotice}</Alert>}

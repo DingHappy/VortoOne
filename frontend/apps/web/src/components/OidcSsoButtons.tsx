@@ -15,7 +15,11 @@ export function OidcSsoButtons({ returnTo = "/workbench" }: OidcSsoButtonsProps)
   const { t } = useTranslation();
   const [providers, setProviders] = useState<OidcPublicProvider[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const raw = new URLSearchParams(window.location.search).get("oidc_error");
+    return raw && raw.trim() ? raw.trim().slice(0, 200) : null;
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -33,7 +37,7 @@ export function OidcSsoButtons({ returnTo = "/workbench" }: OidcSsoButtonsProps)
     };
   }, []);
 
-  if (providers.length === 0) return null;
+  if (providers.length === 0 && !error) return null;
 
   const handleStart = async (provider: OidcPublicProvider) => {
     setBusyId(provider.id);
@@ -50,7 +54,7 @@ export function OidcSsoButtons({ returnTo = "/workbench" }: OidcSsoButtonsProps)
 
   return (
     <>
-      <div className="auth__or">{t("common.or")}</div>
+      {providers.length > 0 && <div className="auth__or">{t("common.or")}</div>}
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", width: "100%" }}>
         {providers.map((provider) => (
           <Button

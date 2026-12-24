@@ -16,6 +16,7 @@ import pytest
 from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.oidc import (
     OidcAuthError,
+    OidcError,
     OidcService,
     pkce_s256_challenge,
     verify_id_token,
@@ -128,6 +129,82 @@ def test_verify_id_token_supports_rs256_and_es256_and_rejects_forgeries():
         verify_id_token(
             tok_rsa, issuer="https://sso.acme.example", client_id="vorto-client-1",
             expected_nonce="nonce-xyz", jwks=jwks, now=now + 600,
+        )
+
+    # OIDC Core 3.1.3.7: 多受众必须包含匹配的 azp；单受众若有不匹配 azp 也必须拒绝
+    multi_aud_no_azp = _sign_rs256(
+        rsa_priv,
+        {"alg": "RS256", "kid": "k-rsa"},
+        {**base_claims, "aud": ["vorto-client-1", "other-client"]},
+    )
+    with pytest.raises(OidcAuthError):
+        verify_id_token(
+            multi_aud_no_azp, issuer="https://sso.acme.example", client_id="vorto-client-1",
+            expected_nonce="nonce-xyz", jwks=jwks, now=now,
+        )
+
+    multi_aud_bad_azp = _sign_rs256(
+        rsa_priv,
+        {"alg": "RS256", "kid": "k-rsa"},
+        {**base_claims, "aud": ["vorto-client-1", "other-client"], "azp": "other-client"},
+    )
+    with pytest.raises(OidcAuthError):
+        verify_id_token(
+            multi_aud_bad_azp, issuer="https://sso.acme.example", client_id="vorto-client-1",
+            expected_nonce="nonce-xyz", jwks=jwks, now=now,
+        )
+
+    multi_aud_ok_azp = _sign_rs256(
+        rsa_priv,
+        {"alg": "RS256", "kid": "k-rsa"},
+        {**base_claims, "aud": ["vorto-client-1", "other-client"], "azp": "vorto-client-1"},
+    )
+    assert verify_id_token(
+        multi_aud_ok_azp, issuer="https://sso.acme.example", client_id="vorto-client-1",
+        expected_nonce="nonce-xyz", jwks=jwks, now=now,
+    )["sub"] == "user-42"
+
+    single_aud_bad_azp = _sign_rs256(
+        rsa_priv,
+        {"alg": "RS256", "kid": "k-rsa"},
+        {**base_claims, "azp": "other-client"},
+    )
+    with pytest.raises(OidcAuthError):
+        verify_id_token(
+            single_aud_bad_azp, issuer="https://sso.acme.example", client_id="vorto-client-1",
+            expected_nonce="nonce-xyz", jwks=jwks, now=now,
+        )
+
+
+def test_oidc_upsert_rejects_ssrf_metadata_loopback_and_private_urls(tmp_path: Path):
+    svc = OidcService(tmp_path)
+    blocked_urls = [
+        "https://169.254.169.254/latest/meta-data",
+        "https://127.0.0.1/oidc",
+        "https://10.0.0.5/oidc",
+        "https://localhost/oidc",
+        "https://[::ffff:169.254.169.254]/oidc",
+    ]
+    for bad in blocked_urls:
+        with pytest.raises(OidcError):
+            svc.upsert_provider(
+                name="Bad IdP",
+                issuer=bad,
+                client_id="cid",
+                authorization_endpoint="https://idp.example/auth",
+                token_endpoint="https://idp.example/token",
+                jwks_uri="https://idp.example/jwks",
+            )
+    # 同样拒绝指向内网 IP 的 userinfo_endpoint
+    with pytest.raises(OidcError):
+        svc.upsert_provider(
+            name="Bad Userinfo",
+            issuer="https://idp.example",
+            client_id="cid",
+            authorization_endpoint="https://idp.example/auth",
+            token_endpoint="https://idp.example/token",
+            jwks_uri="https://idp.example/jwks",
+            userinfo_endpoint="https://192.168.1.10/userinfo",
         )
 
 

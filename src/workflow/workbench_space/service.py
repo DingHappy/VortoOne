@@ -18,7 +18,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Any, AsyncIterator, Optional, Sequence
+from typing import Any, AsyncIterator, Callable, Optional, Sequence
 import uuid
 
 from src.agents.backends.execution import ExecutionState
@@ -223,6 +223,7 @@ class WorkbenchService:
         org_id: str = "local",
         include_done: bool = False,
         limit: int = 40,
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
     ) -> list[dict[str, Any]]:
         return list_enterprise_work(
             self.root,
@@ -231,6 +232,7 @@ class WorkbenchService:
             org_id=org_id,
             include_done=include_done,
             limit=limit,
+            can_see=can_see,
         )
 
     def pull_enterprise_work(
@@ -243,10 +245,11 @@ class WorkbenchService:
         repo_root: Optional[str] = None,
         base_branch: Optional[str] = None,
         execution_host: ExecutionHost = "local_sidecar",
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
     ) -> dict[str, Any]:
         resolved_dir = str(Path(working_dir).expanduser().resolve()) if working_dir else self.root
         resolved_repo = repo_root
-        if resolved_repo is None:
+        if resolved_repo is None and execution_host != "server_hosted":
             found_repo = resolve_git_repo_root(resolved_dir)
             resolved_repo = str(found_repo) if found_repo is not None else None
         desk, link, ctx_path, reused = pull_enterprise_work(
@@ -260,6 +263,7 @@ class WorkbenchService:
             repo_root=resolved_repo,
             base_branch=base_branch,
             execution_host=execution_host,
+            can_see=can_see,
         )
         desk_dict = desk.to_dict()
         desk_dict["sessions"] = [
@@ -288,6 +292,8 @@ class WorkbenchService:
         target_work_id: Optional[str] = None,
         move_to_review: bool = True,
         allow_failed_evidence: bool = False,
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
+        can_edit: bool = True,
     ) -> dict[str, Any]:
         return push_staging_bundle_to_work(
             self.root,
@@ -300,6 +306,8 @@ class WorkbenchService:
             target_work_id=target_work_id,
             move_to_review=move_to_review,
             allow_failed_evidence=allow_failed_evidence,
+            can_see=can_see,
+            can_edit=can_edit,
         )
 
     def create_bridge_mcp(

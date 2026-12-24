@@ -44,13 +44,18 @@ def test_phase3_oidc_admin_public_hosted_desk_and_audit_export_http(tmp_path: Pa
     assert len(pub_res.json()["providers"]) == 1
     assert set(pub_res.json()["providers"][0].keys()) == {"id", "name", "issuer"}
 
-    # 3. 发起 PKCE OIDC 登录获得授权跳转地址
+    # 3. 发起 PKCE OIDC 登录获得授权跳转地址（验证 VORTOONE_PUBLIC_URL 受信任回跳域名优先）
+    monkeypatch.setenv("VORTOONE_PUBLIC_URL", "https://vorto.corp.example")
     start_res = client.post(
         "/api/auth/oidc/start",
+        headers={"Host": "evil.attacker.example"},
         json={"providerId": prov["id"], "returnTo": "/workbench"},
     )
     assert start_res.status_code == 200
-    assert "code_challenge_method=S256" in start_res.json()["authorizationUrl"]
+    auth_url = start_res.json()["authorizationUrl"]
+    assert "code_challenge_method=S256" in auth_url
+    assert "redirect_uri=https%3A%2F%2Fvorto.corp.example%2Fapi%2Fauth%2Foidc%2Fcallback" in auth_url
+    monkeypatch.delenv("VORTOONE_PUBLIC_URL", raising=False)
 
     # 4. 创建 server_hosted 轻量托管工作台并导出 JSONL / CSV 审计日志
     desk_res = client.post(
@@ -89,7 +94,9 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
     - 不可见所有者工作桌（404），不可修改策略/导出审计/配置 OIDC（403）；
     - /ws/workbench 按成员主体隔离。
     """
-    from src.web import member_auth
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_views, member_auth
+    from src.workflow.board.store import Board
     from src.workflow.members.accounts import MemberAccounts
     from src.workflow.members.registry import MemberRegistry
 
@@ -179,3 +186,82 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
         err_frame = ws.receive_json()
         assert err_frame["event"] == "error"
         assert err_frame["status"] == 404
+
+    # ── 企业工作项可见性与编辑权隔离（安全回归） ─────────────────────────
+    owner_uid = app_views.owner_id(str(tmp_path))
+    board = Board(str(tmp_path))
+    private_issue = board.create(
+        {"type": "person", "id": owner_uid},
+        {"title": "Confidential Executive Comp", "description": "Owner eyes only"},
+        audience={"mode": "people", "userIds": [owner_uid], "channelId": None},
+    )
+    public_issue = board.create(
+        {"type": "person", "id": owner_uid},
+        {"title": "Q4 Launch Plan", "description": "Visible to everyone"},
+        audience={"mode": "everyone", "userIds": [], "channelId": None},
+    )
+
+    # 成员列表企业工作项仅返回公开项，绝不泄露私密项
+    work_res = member_client.get("/api/workbench/enterprise/work", headers=same_origin)
+    assert work_res.status_code == 200
+    visible_ids = {item["id"] for item in work_res.json()["items"]}
+    assert public_issue["id"] in visible_ids
+    assert private_issue["id"] not in visible_ids
+
+    # 成员尝试 Pull 私密工作项必须 404
+    pull_priv = member_client.post(
+        "/api/workbench/enterprise/pull",
+        headers=same_origin,
+        json={"workId": private_issue["id"], "orgId": "local"},
+    )
+    assert pull_priv.status_code == 404
+
+    # 成员在 server_hosted 工作桌执行 verifyCommand 必须被 403 拦截（禁止宿主机命令执行）
+    bad_stage = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging",
+        headers=same_origin,
+        json={"summary": "attempt shell", "verifyCommand": "echo pwn"},
+    )
+    assert bad_stage.status_code == 403
+
+    # 成员生成纯摘要暂存包：推向私密工作项必须 404；推向公开工作项成功且评论作者为规范成员 ID (mid)
+    ok_stage = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging",
+        headers=same_origin,
+        json={"summary": "PM verified spec ready"},
+    )
+    assert ok_stage.status_code == 200
+    bundle_id = ok_stage.json()["bundle"]["id"]
+
+    push_priv = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging/{bundle_id}/push",
+        headers=same_origin,
+        json={"targetWorkId": private_issue["id"], "moveToReview": True},
+    )
+    assert push_priv.status_code == 404
+
+    push_pub = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging/{bundle_id}/push",
+        headers=same_origin,
+        json={"targetWorkId": public_issue["id"], "moveToReview": True},
+    )
+    assert push_pub.status_code == 200
+    activities = board.activity(public_issue["id"])
+    comments = [a for a in activities if a["kind"] == "comment"]
+    assert comments
+    assert comments[-1]["author"] == {"type": "person", "id": mid}
+
+    # 撤销 EVERYONE 组「编辑资料」权限后，成员再尝试 Push 必须 403
+    registry.change_group(Principal(kind=OWNER, id=owner_uid), "everyone", items=())
+    ok_stage2 = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging",
+        headers=same_origin,
+        json={"summary": "Should be denied without edit_wiki"},
+    )
+    assert ok_stage2.status_code == 200
+    push_denied = member_client.post(
+        f"/api/workbench/desks/{pm_desk['id']}/staging/{ok_stage2.json()['bundle']['id']}/push",
+        headers=same_origin,
+        json={"targetWorkId": public_issue["id"], "moveToReview": False},
+    )
+    assert push_denied.status_code == 403

@@ -19,6 +19,9 @@ export function OidcAdminCard() {
   const [clientSecret, setClientSecret] = useState("");
   const [domainsRaw, setDomainsRaw] = useState("");
   const [discover, setDiscover] = useState(true);
+  const [authorizationEndpoint, setAuthorizationEndpoint] = useState("");
+  const [tokenEndpoint, setTokenEndpoint] = useState("");
+  const [jwksUri, setJwksUri] = useState("");
   const [autoProvision, setAutoProvision] = useState(false);
 
   const callbackUrl =
@@ -53,6 +56,9 @@ export function OidcAdminCard() {
         issuer: issuer.trim(),
         clientId: clientId.trim(),
         clientSecret: clientSecret.trim() || undefined,
+        authorizationEndpoint: discover ? undefined : authorizationEndpoint.trim() || undefined,
+        tokenEndpoint: discover ? undefined : tokenEndpoint.trim() || undefined,
+        jwksUri: discover ? undefined : jwksUri.trim() || undefined,
         allowedDomains,
         autoProvision,
         discover,
@@ -63,6 +69,9 @@ export function OidcAdminCard() {
       setClientId("");
       setClientSecret("");
       setDomainsRaw("");
+      setAuthorizationEndpoint("");
+      setTokenEndpoint("");
+      setJwksUri("");
       setAdding(false);
       await load();
     } catch (err) {
@@ -186,6 +195,34 @@ export function OidcAdminCard() {
               <Checkbox id="oidc-discover" checked={discover} onCheckedChange={setDiscover} />
               <span>{t("workbench.oidc.discoverToggle")}</span>
             </label>
+            {!discover && (
+              <>
+                <Field label={t("workbench.oidc.authEndpointLabel")}>
+                  <Input
+                    value={authorizationEndpoint}
+                    onChange={(e) => setAuthorizationEndpoint(e.target.value)}
+                    placeholder="https://sso.example.com/authorize"
+                    required
+                  />
+                </Field>
+                <Field label={t("workbench.oidc.tokenEndpointLabel")}>
+                  <Input
+                    value={tokenEndpoint}
+                    onChange={(e) => setTokenEndpoint(e.target.value)}
+                    placeholder="https://sso.example.com/oauth/token"
+                    required
+                  />
+                </Field>
+                <Field label={t("workbench.oidc.jwksUriLabel")}>
+                  <Input
+                    value={jwksUri}
+                    onChange={(e) => setJwksUri(e.target.value)}
+                    placeholder="https://sso.example.com/.well-known/jwks.json"
+                    required
+                  />
+                </Field>
+              </>
+            )}
             <label htmlFor="oidc-autoprov" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--text-xs)" }}>
               <Checkbox id="oidc-autoprov" checked={autoProvision} onCheckedChange={setAutoProvision} />
               <span>{t("workbench.oidc.autoProvisionToggle")}</span>
@@ -194,7 +231,18 @@ export function OidcAdminCard() {
               <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
                 {t("workbench.diff.cancel")}
               </Button>
-              <Button type="submit" variant="primary" size="sm" disabled={saving || !name.trim() || !issuer.trim() || !clientId.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={
+                  saving ||
+                  !name.trim() ||
+                  !issuer.trim() ||
+                  !clientId.trim() ||
+                  (!discover && (!authorizationEndpoint.trim() || !tokenEndpoint.trim() || !jwksUri.trim()))
+                }
+              >
                 {saving ? t("workbench.oidc.savingProvider") : t("workbench.oidc.saveProvider")}
               </Button>
             </div>

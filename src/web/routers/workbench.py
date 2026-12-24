@@ -19,7 +19,7 @@ from typing import Any, Literal, Optional
 from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.web import app_members, app_views, member_auth
+from src.web import app_board, app_members, app_views, member_auth
 from src.web.auth import ws_token_ok
 from src.workflow.workbench_space import (
     WorkbenchConflict,
@@ -508,12 +508,14 @@ async def list_enterprise_work_route(
     limit: int = Query(default=40, ge=1, le=100),
 ):
     svc = _service(request.app)
+    who = member_auth.principal(request, svc.root)
     try:
         items = svc.list_enterprise_work(
             _owner_subject(request),
             org_id=orgId,
             include_done=includeDone,
             limit=limit,
+            can_see=lambda issue: app_board.can_see(issue, who),
         )
         return {"items": items}
     except Exception as error:
@@ -523,6 +525,7 @@ async def list_enterprise_work_route(
 @router.post("/api/workbench/enterprise/pull", status_code=201, member=member_auth.ALLOW)
 async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkBody):
     svc = _service(request.app)
+    who = member_auth.principal(request, svc.root)
     host = _effective_host(request, body.executionHost)
     try:
         return svc.pull_enterprise_work(
@@ -533,6 +536,7 @@ async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkB
             repo_root=body.repoRoot,
             base_branch=body.baseBranch,
             execution_host=host,
+            can_see=lambda issue: app_board.can_see(issue, who),
         )
     except Exception as error:
         raise _translate_error(error) from None
@@ -581,15 +585,18 @@ async def push_staging(
 ):
     svc = _service(request.app)
     owner = _owner_subject(request)
+    who = member_auth.principal(request, svc.root)
     try:
         return svc.push_staging_bundle(
             owner_subject=owner,
-            actor_id=owner,
+            actor_id=who.id,
             desk_id=desk_id,
             bundle_id=bundle_id,
             target_work_id=body.targetWorkId,
             move_to_review=body.moveToReview,
             allow_failed_evidence=body.allowFailedEvidence,
+            can_see=lambda issue: app_board.can_see(issue, who),
+            can_edit=app_board.can_edit(svc.root, who),
         )
     except Exception as error:
         raise _translate_error(error) from None

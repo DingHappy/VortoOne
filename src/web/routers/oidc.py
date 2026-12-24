@@ -145,8 +145,10 @@ async def admin_delete_oidc_provider(request: Request, provider_id: str):
 
 @router.post("/api/auth/oidc/start")
 async def start_oidc_login(request: Request, body: StartOidcBody):
+    from src.web.routers.ai_apps import server_url
+
     svc = _oidc_service()
-    origin = str(request.base_url).rstrip("/")
+    origin = (server_url(request) or str(request.base_url)).rstrip("/")
     redirect_uri = f"{origin}/api/auth/oidc/callback"
     try:
         payload = svc.start_login(

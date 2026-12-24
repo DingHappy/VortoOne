@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 import uuid
 
 from src.workflow.board.store import Board, NotFound as BoardNotFound
@@ -42,8 +42,9 @@ def list_enterprise_work(
     org_id: str = "local",
     include_done: bool = False,
     limit: int = 40,
+    can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
 ) -> list[dict[str, Any]]:
-    """读取企业看板工作项，并标注当前用户是否已在个人工具台认领（linkedDeskId）。"""
+    """读取当前主体可见的企业看板工作项，并标注是否已在个人工具台认领（linkedDeskId）。"""
     board = Board(str(root))
     raw_issues = board.read_issues()
 
@@ -56,6 +57,8 @@ def list_enterprise_work(
 
     items: list[dict[str, Any]] = []
     for issue in raw_issues:
+        if can_see is not None and not can_see(issue):
+            continue
         status = str(issue.get("status") or "todo")
         if not include_done and status not in _ACTIVE_STAGES:
             continue
@@ -140,11 +143,12 @@ def pull_enterprise_work(
     repo_root: Optional[str] = None,
     base_branch: Optional[str] = None,
     execution_host: ExecutionHost = "local_sidecar",
+    can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
 ) -> tuple[DeskRecord, EnterpriseLinkRecord, Path, bool]:
-    """一键将企业 Work 卡片 Pull 到个人工具台（同 Work 幂等复用已有 Desk 并刷新快照）。"""
+    """一键将当前主体可见的企业 Work 卡片 Pull 到个人工具台（同 Work 幂等复用已有 Desk 并刷新快照）。"""
     board = Board(str(root))
     issue = board.read_issue(work_id)
-    if issue is None:
+    if issue is None or (can_see is not None and not can_see(issue)):
         raise WorkbenchNotFound(f"企业工作项不存在：{work_id}")
 
     clean_org = str(org_id or "local").strip() or "local"
@@ -290,12 +294,17 @@ def push_staging_bundle_to_work(
     target_work_id: Optional[str] = None,
     move_to_review: bool = True,
     allow_failed_evidence: bool = False,
+    can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
+    can_edit: bool = True,
 ) -> dict[str, Any]:
-    """将本机已验证暂存包单向推送到企业 Work 卡片（写评论 + 可选流转至待验收 + 记元数据审计）。"""
+    """将本机已验证暂存包单向推送到企业 Work 卡片（校验可见性/编辑权 + 写评论 + 记元数据审计）。"""
     desk = store.get_desk(owner_subject, desk_id)
     bundle = store.get_staging_bundle(owner_subject, bundle_id)
     if bundle.desk_id != desk.id:
         raise WorkbenchError("暂存包不属于当前工作桌")
+
+    if not can_edit:
+        raise WorkbenchSecurityError("当前成员缺少「编辑资料」权限，不能向企业工作项推送交付卡")
 
     # 策略门检查：send_message / external delivery 策略评估
     action_check = guard.check_action("send_message", tainted=False)
@@ -313,7 +322,7 @@ def push_staging_bundle_to_work(
 
     board = Board(str(root))
     issue = board.read_issue(work_id)
-    if issue is None:
+    if issue is None or (can_see is not None and not can_see(issue)):
         raise WorkbenchNotFound(f"目标企业工作项不存在：{work_id}")
 
     author = {"type": "person", "id": actor_id}
