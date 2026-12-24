@@ -663,9 +663,13 @@ describe("createWorkbenchClient HTTP methods", () => {
     await p8Client.runSessionBootstrap("sess_1");
     await p8Client.openSessionInIde("sess_1", "antigravity");
     await p8Client.getSessionGitStatus("sess_1");
-    await p8Client.commitSessionGit("sess_1", { message: "feat: ship", stageAll: true });
-    await p8Client.pushSessionGit("sess_1", { remote: "origin", confirmed: true });
-    await p8Client.createSessionPr("sess_1", { title: "feat: ship", confirmed: true, draft: false });
+    const expected = { expectedBranch: "vorto/wb-1", expectedHead: "abc1234", expectedRemoteUrl: "https://github.com/acme/repo" };
+    await p8Client.commitSessionGit("sess_1", { message: "feat: ship", expectedPaths: ["src/file.ts"], stageAll: true });
+    await p8Client.pushSessionGit("sess_1", { remote: "origin", confirmed: true, ...expected });
+    await p8Client.createSessionPr("sess_1", { title: "feat: ship", confirmed: true, draft: false, ...expected });
+    assert.deepEqual(p8Calls[7]?.body, { message: "feat: ship", expectedPaths: ["src/file.ts"], stageAll: true });
+    assert.deepEqual(p8Calls[8]?.body, { remote: "origin", confirmed: true, ...expected });
+    assert.deepEqual(p8Calls[9]?.body, { title: "feat: ship", confirmed: true, draft: false, ...expected });
 
     assert.deepEqual(
       p8Calls.map((c) => c.req),

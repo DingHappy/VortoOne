@@ -212,24 +212,28 @@ class GitCommitBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     paths: list[str] = Field(default_factory=list, max_length=200)
     stageAll: bool = True
+    expectedPaths: Optional[list[str]] = Field(default=None, max_length=600)
 
 
-class GitPushBody(BaseModel):
+class GitConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    remote: str = Field(default="origin", min_length=1, max_length=64)
+    expectedBranch: str = Field(default="", max_length=256)
+    expectedHead: str = Field(default="", max_length=64)
+    expectedRemoteUrl: str = Field(default="", max_length=4096)
     confirmed: bool = False
     tainted: bool = False
 
 
-class GitCreatePrBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class GitPushBody(GitConfirmation):
+    remote: str = Field(default="origin", min_length=1, max_length=64)
+
+
+class GitCreatePrBody(GitConfirmation):
     title: str = Field(min_length=1, max_length=256)
     body: str = Field(default="", max_length=16000)
     baseBranch: Optional[str] = Field(default=None, max_length=128)
     draft: bool = False
     stagingBundleId: Optional[str] = Field(default=None, max_length=64)
-    confirmed: bool = False
-    tainted: bool = False
 
 
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
@@ -845,6 +849,8 @@ async def session_git_status(
 async def session_git_commit(request: Request, session_id: str, body: GitCommitBody):
     if not _is_policy_admin(request):
         raise HTTPException(status_code=403, detail="仅工作空间所有者可执行本地 Git 提交")
+    if body.expectedPaths is None:
+        raise HTTPException(status_code=409, detail="请先刷新并确认待提交文件清单")
     svc = _service(request.app)
     try:
         return await svc.git_commit_session(
@@ -853,6 +859,7 @@ async def session_git_commit(request: Request, session_id: str, body: GitCommitB
             message=body.message,
             paths=body.paths,
             stage_all=body.stageAll,
+            expected_paths=body.expectedPaths,
         )
     except Exception as error:
         raise _translate_error(error) from None
@@ -869,6 +876,9 @@ async def session_git_push(request: Request, session_id: str, body: GitPushBody)
             session_id,
             remote=body.remote,
             confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
             tainted=body.tainted,
         )
     except Exception as error:
@@ -890,6 +900,9 @@ async def session_git_pr(request: Request, session_id: str, body: GitCreatePrBod
             draft=body.draft,
             staging_bundle_id=body.stagingBundleId,
             confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
             tainted=body.tainted,
         )
     except Exception as error:

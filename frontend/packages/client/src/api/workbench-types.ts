@@ -491,11 +491,19 @@ export interface WorkbenchGitStatus {
   stagedFiles: string[];
   unstagedFiles: string[];
   untrackedFiles: string[];
+  excludedPaths: string[];
   stagedCount: number;
   unstagedCount: number;
   untrackedCount: number;
   ghAvailable: boolean;
   pullRequest: WorkbenchGitPrInfo | null;
+}
+
+/** Exact published revision and redacted push destination presented to the user. */
+export interface WorkbenchGitConfirmation {
+  expectedBranch: string;
+  expectedHead: string;
+  expectedRemoteUrl: string;
 }
 
 export interface WorkbenchGitCommitResult {
@@ -521,6 +529,7 @@ export interface WorkbenchGitPrCreateResult {
   baseBranch: string;
   draft: boolean;
   bundle: WorkbenchStagingBundle | null;
+  bundleWarning?: string;
 }
 
 export type WorkbenchFleetLane = "attention" | "running" | "review" | "idle";

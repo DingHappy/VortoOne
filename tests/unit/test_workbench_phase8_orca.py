@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
+import time
 import stat
 import subprocess
 import sys
@@ -18,6 +20,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from src.sandbox import policy as sandbox_policy
+from src.gateway.app_protocol import make_workbench_frame
+from src.web import app_views
 from src.web.server import app
 from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.registry import MemberRegistry
@@ -28,6 +32,9 @@ from src.workflow.workbench_space import (
 )
 from src.workflow.workbench_space.bootstrap import inspect_repo_bootstrap, launch_external_ide
 from src.workflow.workbench_space.gitops import _sanitize_remote_url
+
+
+pytestmark = pytest.mark.usefixtures("isolated_personal_codex_git")
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -140,7 +147,17 @@ defaultTabs:
             )
             assert trusted_boot["trusted"] is True
 
-            ran = await svc.run_session_bootstrap("owner", sess.id)
+            unisolated = await svc.create_session(
+                owner_subject="owner", desk_id=desk.id, tool_id="builtin", create_worktree=False
+            )
+            with pytest.raises(WorkbenchSecurityError):
+                await svc.run_session_bootstrap("owner", unisolated.id)
+            assert not (repo / ".bootstrap_ran.txt").exists()
+            async with svc.subscribe(desk.id) as updates:
+                ran = await svc.run_session_bootstrap("owner", sess.id)
+                assert make_workbench_frame(**updates.get_nowait()) == {
+                    "event": "diff.dirty", "sessionId": sess.id, "deskId": desk.id,
+                }
             assert ran["ranScript"] is True
             assert ran["exitCode"] == 0
             assert (wt / ".bootstrap_ran.txt").read_text(encoding="utf-8").strip() == "BOOTSTRAP_OK"
@@ -224,9 +241,7 @@ sys.exit(1)
         encoding="utf-8",
     )
     fake_gh.chmod(fake_gh.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{fake_bin}:{monkeypatch.syspath_prepend if False else ''}" + str(Path("/usr/bin")) + ":/bin")
-    import os
-    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("PATH", str(fake_bin), prepend=os.pathsep)
 
     svc = WorkbenchService(tmp_path / "state")
 
@@ -253,7 +268,11 @@ sys.exit(1)
             assert "feature.py" in st_before["untrackedFiles"]
             assert st_before["protectedBranch"] is False
 
-            committed = await svc.git_commit_session("owner", sess.id, message="feat: add orca hello")
+            async with svc.subscribe(desk.id) as updates:
+                committed = await svc.git_commit_session(
+                    "owner", sess.id, message="feat: add orca hello", expected_paths=["feature.py"]
+                )
+                assert make_workbench_frame(**updates.get_nowait())["deskId"] == desk.id
             assert committed["committedCount"] == 1
             assert committed["branch"] == sess.worktree_branch
             # 主工作区绝不被污染
@@ -263,7 +282,11 @@ sys.exit(1)
             with pytest.raises(WorkbenchConflict):
                 await svc.git_push_session("owner", sess.id, confirmed=False)
 
-            pushed = await svc.git_push_session("owner", sess.id, confirmed=True)
+            approval = dict(expected_branch=committed["branch"], expected_head=committed["headCommit"],
+                            expected_remote_url=st_before["remoteUrl"])
+            with pytest.raises(WorkbenchConflict):
+                await svc.git_push_session("owner", sess.id, confirmed=True)
+            pushed = await svc.git_push_session("owner", sess.id, confirmed=True, **approval)
             assert pushed["remote"] == "origin"
             # 核实裸仓库确实收到了新分支
             remote_refs = subprocess.run(
@@ -284,6 +307,13 @@ sys.exit(1)
             with pytest.raises(WorkbenchConflict):
                 await svc.git_create_pr_session("owner", sess.id, title="feat: orca hello", confirmed=False)
 
+            other_desk = svc.create_desk(owner_subject="owner", title="Other", kind="general")
+            unrelated = svc.store.create_staging_bundle(owner_subject="owner", desk_id=other_desk.id)
+            with pytest.raises(WorkbenchConflict, match="交付包"):
+                await svc.git_create_pr_session(
+                    "owner", sess.id, title="wrong bundle", staging_bundle_id=unrelated.id, confirmed=True, **approval
+                )
+            assert svc.store.get_staging_bundle("owner", unrelated.id).push_state == "draft"
             pr = await svc.git_create_pr_session(
                 owner_subject="owner",
                 session_id=sess.id,
@@ -291,6 +321,7 @@ sys.exit(1)
                 body="Includes unit tests",
                 staging_bundle_id=bundle.id,
                 confirmed=True,
+                **approval,
             )
             assert pr["url"] == "https://github.com/acme/demo/pull/88"
             assert pr["number"] == 88
@@ -389,3 +420,103 @@ def test_fleet_overview_sorting_and_http_member_isolation(tmp_path: Path, monkey
     assert m_client.post("/api/workbench/sessions/ts_deadbeefdeadbeefdeadbeef/git/push", headers=same_origin, json={"confirmed": True}).status_code == 403
     assert m_client.post("/api/workbench/sessions/ts_deadbeefdeadbeefdeadbeef/git/pr", headers=same_origin, json={"title": "x", "confirmed": True}).status_code == 403
     assert m_client.post("/api/workbench/desks/dk_deadbeefdeadbeefdeadbeef/bootstrap/trust", headers=same_origin, json={"scriptHash": "a", "trusted": True}).status_code == 403
+
+
+async def test_git_preserves_bootstrap_exclusions_after_handover_and_restart(tmp_path):
+    repo, _ = _init_repo_with_remote(tmp_path)
+    (repo / ".gitignore").write_text("node_modules/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "ignore dependencies")
+    (repo / ".gitignore").write_text("node_modules/\n.env.local\n")
+    (repo / ".env.local").write_text("LOCAL_ONLY=1\n")
+    (repo / ".worktreeinclude").write_text(".env.local\n")
+    (repo / "node_modules").mkdir()
+    (repo / "vorto.yaml").write_text("worktree:\n  sharedDirectories: [node_modules]\n")
+    svc = WorkbenchService(tmp_path / "state")
+    desk = svc.create_desk(owner_subject="owner", title="Local", kind="code", repo_root=str(repo))
+    session = await svc.create_session(owner_subject="owner", desk_id=desk.id, tool_id="builtin")
+    successor = await svc.handover_session(owner_subject="owner", session_id=session.id, target_tool_id="builtin")
+    await svc.delete_session("owner", session.id)
+    await svc.shutdown()
+    svc = WorkbenchService(tmp_path / "state")
+    wt = Path(successor.worktree_path)
+    assert (wt / "node_modules").is_symlink() and (wt / ".env.local").is_file()
+    (repo / "vorto.yaml").write_text("{}\n")
+    (repo / ".worktreeinclude").write_text("")
+    (wt / "draft.txt").write_text("tracked change")
+    status = await svc.git_status_session("owner", successor.id, include_pr=False)
+    assert set(status["excludedPaths"]) == {".env.local", "node_modules"}
+    assert status["untrackedFiles"] == ["draft.txt"]
+    result = await svc.git_commit_session("owner", successor.id, message="only code", expected_paths=["draft.txt"])
+    assert result["committedFiles"] == ["draft.txt"]
+    assert _git(wt, "diff", "--name-only", "HEAD~1", "HEAD") == "draft.txt"
+    assert (wt / ".env.local").read_text() == "LOCAL_ONLY=1\n"
+    assert (wt / "node_modules").is_symlink()
+    await svc.shutdown()
+
+
+async def test_git_rejects_missing_or_moved_managed_worktree(tmp_path):
+    repo, _ = _init_repo_with_remote(tmp_path)
+    _git(repo, "switch", "-c", "feature")
+    original = _git(repo, "rev-parse", "HEAD")
+    svc = WorkbenchService(tmp_path / "state")
+    desk = svc.create_desk(owner_subject="owner", title="Code", kind="code", repo_root=str(repo))
+    session = await svc.create_session(owner_subject="owner", desk_id=desk.id, tool_id="builtin")
+    wt = Path(session.worktree_path)
+    _git(wt, "switch", "-c", "unrelated")
+    with pytest.raises(WorkbenchConflict):
+        await svc.git_commit_session("owner", session.id, message="wrong branch")
+    _git(repo, "worktree", "remove", str(wt))
+    wt.mkdir()
+    (repo / "main-draft").write_text("leave me alone")
+    with pytest.raises(WorkbenchConflict):
+        await svc.git_commit_session("owner", session.id, message="wrong repo")
+    assert _git(repo, "rev-parse", "HEAD") == original
+    assert _git(repo, "diff", "--cached", "--name-only") == ""
+    await svc.shutdown()
+
+
+def test_worktree_updates_and_next_turn_share_one_socket(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
+    monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: True)
+    monkeypatch.setenv("VORTOONE_SANDBOX", "off")
+    owner = app_views.owner_id(str(tmp_path))
+    repo, _ = _init_repo_with_remote(tmp_path)
+
+    async def reply(ctx):
+        return {"text": "done"}
+
+    svc = WorkbenchService(tmp_path, builtin_runner=reply)
+    monkeypatch.setattr(app.state, "workbench_services", {str(tmp_path.resolve()): svc}, raising=False)
+    desk = svc.create_desk(owner_subject=owner, title="Stream", kind="code", repo_root=str(repo))
+    session = asyncio.run(svc.create_session(owner_subject=owner, desk_id=desk.id, tool_id="builtin"))
+    base = f"/api/workbench/sessions/{session.id}"
+    subscribe = {"op": "subscribe", "deskId": desk.id}
+    try:
+        with TestClient(app) as client, client.websocket_connect("/ws/workbench") as ws:
+            ws.send_json(subscribe)
+            assert ws.receive_json()["event"] == "subscribed"
+            assert client.post(f"{base}/bootstrap/run").status_code == 200
+            (Path(session.worktree_path) / "test.txt").write_text("draft")
+            payload = {"message": "update"}
+            assert client.post(f"{base}/git/commit", json=payload).status_code == 409
+            payload["expectedPaths"] = ["test.txt"]
+            assert client.post(f"{base}/git/commit", json=payload).status_code == 200
+            ws.send_json({"op": "session.prompt", "sessionId": session.id, "text": "hello"})
+            frames = []
+            deadline = time.monotonic() + 5
+            while not any(frame.get("state") == "finished" for frame in frames):
+                assert time.monotonic() < deadline, frames
+                ws.send_json(subscribe)
+                while True:
+                    frame = ws.receive_json()
+                    if frame["event"] == "subscribed":
+                        break
+                    assert frame["event"] != "error", frame
+                    frames.append(frame)
+                time.sleep(0.005)
+            updates = [f for f in frames if f["event"] == "diff.dirty"]
+            assert updates == [{"event": "diff.dirty", "deskId": desk.id, "sessionId": session.id}] * 2
+    finally:
+        asyncio.run(svc.shutdown())

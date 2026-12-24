@@ -40,6 +40,7 @@ function isIsolatedPair(desk: WorkbenchDesk, pair: Pair) {
 
 export interface DeskWorkspaceProps {
   desk: WorkbenchDesk;
+  initialSessionId?: string;
   /** Extension slots wired in PR-5 (Diff annotations, Browser preview, Context/Staging drawer). */
   renderDiff?: (session: WorkbenchSession | null, onSwitchToSession: (sessionId: string) => void) => React.ReactNode;
   renderBrowser?: (session: WorkbenchSession) => React.ReactNode;
@@ -50,7 +51,7 @@ export interface DeskWorkspaceProps {
   ) => React.ReactNode;
 }
 
-export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
+export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
   const {
     client, socket, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
@@ -66,7 +67,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
 
   const sessions = desk.sessions ?? [];
   const [primary, setPrimaryTab] = useReducer(selectPrimaryTab, {
-    sessionId: sessions[0]?.id ?? null,
+    sessionId: initialSessionId ?? sessions[0]?.id ?? null,
     showDiff: false,
   });
   const [secondaryTab, setSecondaryTab] = useState<WorkbenchTabId | null>("diff");

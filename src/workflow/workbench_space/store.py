@@ -134,6 +134,11 @@ CREATE TABLE IF NOT EXISTS managed_worktrees (
     branch          TEXT NOT NULL,
     directory_id    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS worktree_local_paths (
+    worktree_path TEXT NOT NULL REFERENCES managed_worktrees(path) ON DELETE CASCADE,
+    relative_path TEXT NOT NULL,
+    PRIMARY KEY (worktree_path, relative_path)
+);
 CREATE INDEX IF NOT EXISTS idx_sessions_worktree ON tool_sessions(worktree_path);
 
 CREATE TABLE IF NOT EXISTS session_events (
@@ -623,6 +628,38 @@ class WorkbenchStore:
         except (OSError, RuntimeError):
             return None
 
+    @staticmethod
+    def _record_local_paths(conn: sqlite3.Connection, path: str, local_paths: Sequence[str]) -> None:
+        conn.executemany(
+            "INSERT OR IGNORE INTO worktree_local_paths (worktree_path, relative_path) VALUES (?, ?)",
+            [(path, item) for item in local_paths],
+        )
+
+    def worktree_local_paths(
+        self, owner_subject: str, session: ToolSessionRecord, repo_root: str, *, add: Sequence[str] = ()
+    ) -> tuple[str, ...]:
+        """按工作树而非会话记录本机产物。交接、重启或配置删除后仍须排除。"""
+        with (self._tx() if add else self._read()) as conn:
+            row = conn.execute(
+                """
+                SELECT w.directory_id FROM managed_worktrees w
+                JOIN tool_sessions s ON s.worktree_path = w.path
+                JOIN desks d ON s.desk_id = d.id AND d.owner_subject = w.owner_subject
+                WHERE w.owner_subject = ? AND w.repo_root = ? AND w.path = ? AND w.branch = ?
+                  AND s.id = ? AND s.worktree_branch = w.branch AND d.repo_root = w.repo_root
+                """,
+                (owner_subject, repo_root, session.worktree_path, session.worktree_branch, session.id),
+            ).fetchone()
+            path = session.worktree_path
+            if not path or row is None or self._directory_id(path) != row["directory_id"]:
+                raise WorkbenchConflict("工作树归属或目录身份已变化，已停止操作")
+            if add:
+                self._record_local_paths(conn, path, add)
+            return tuple(r["relative_path"] for r in conn.execute(
+                "SELECT relative_path FROM worktree_local_paths WHERE worktree_path = ? ORDER BY relative_path",
+                (path,),
+            ))
+
     def released_worktrees(self, owner_subject: str, repo_root: str) -> dict[str, str]:
         """只返回本库、本主体创建且所有会话均已解绑的原始目录。"""
         with self._read() as conn:
@@ -672,6 +709,7 @@ class WorkbenchStore:
         view_mode: ViewMode = "structured",
         source_session_id: Optional[str] = None,
         created_worktree: bool = False,
+        local_paths: Sequence[str] = (),
     ) -> ToolSessionRecord:
         clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
         if tool_kind not in TOOL_KINDS:
@@ -696,6 +734,7 @@ class WorkbenchStore:
                            VALUES (?, ?, ?, ?, ?)""",
                         (worktree_path, owner_subject, desk["repo_root"], worktree_branch, identity),
                     )
+                    self._record_local_paths(conn, worktree_path, local_paths)
             conn.execute(
                 """
                 INSERT INTO tool_sessions (
@@ -1130,6 +1169,7 @@ class WorkbenchStore:
         selected_items: Optional[Sequence[str]] = None,
         push_state: Optional[StagingPushState] = None,
         pushed_ref: Optional[str] = None,
+        expected_bundle: Optional[StagingBundleRecord] = None,
     ) -> StagingBundleRecord:
         updates: dict[str, Any] = {}
         if summary is not None:
@@ -1153,6 +1193,8 @@ class WorkbenchStore:
             ).fetchone()
             if row is None:
                 raise WorkbenchNotFound(f"暂存交付包不存在或无权访问：{bundle_id}")
+            if expected_bundle is not None and self._staging(row) != expected_bundle:
+                raise WorkbenchConflict("交付包在创建 PR 时发生变化，未覆盖最新记录")
             if not updates:
                 return self._staging(row)
             updates["updated_at"] = time.time()

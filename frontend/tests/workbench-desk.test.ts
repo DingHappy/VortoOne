@@ -9,12 +9,15 @@ import { I18nextProvider } from "react-i18next";
 import { en } from "../packages/i18n/src/en.ts";
 
 const window = new Window({ url: "http://localhost:4321/" });
+// Use TanStack Router's client-side transitions inside this test's isolated DOM.
+process.env.NODE_ENV = "test";
 Object.assign(globalThis, {
   React,
   window,
   document: window.document,
   self: window,
   location: window.location,
+  scrollTo: window.scrollTo.bind(window),
   Node: window.Node,
   Element: window.Element,
   HTMLElement: window.HTMLElement,
@@ -38,13 +41,15 @@ after(async () => {
 });
 
 const { render, cleanup, fireEvent, act, waitFor } = await import("@testing-library/react");
-const { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } =
+const { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider, RouterProvider } =
   await import("@tanstack/react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { ApiProvider, keys } = await import("@vortoone/client");
 const { WorkbenchProvider, useWorkbench } = await import("../apps/web/src/components/workbench/WorkbenchProvider");
 const { WorkbenchRail } = await import("../apps/web/src/components/workbench/WorkbenchRail");
 const { DeskWorkspace } = await import("../apps/web/src/components/workbench/DeskWorkspace");
+const { WorkbenchFleetBoard } = await import("../apps/web/src/components/workbench/WorkbenchFleetBoard");
+const { Route: deskRoute } = await import("../apps/web/src/routes/workbench.$deskId");
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: en } } });
 
@@ -73,14 +78,18 @@ function Workspace() {
   );
 }
 
-function renderWorkspace(t: TestContext, fetch: typeof globalThis.fetch) {
+function renderWorkspace(t: TestContext, fetch: typeof globalThis.fetch, initialUrl?: string) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = fetch;
   const qc = new QueryClient();
   qc.setQueryData(keys.me, { user: { name: "Owner" }, organizations: [{ id: "team", role: "owner" }] });
+  const root = createRootRoute();
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: [initialUrl ?? "/"] }),
+    routeTree: initialUrl ? root.addChildren([
+      createRoute({ path: "/workbench", getParentRoute: () => root, component: WorkbenchFleetBoard }),
+      deskRoute.update({ path: "/workbench/$deskId", getParentRoute: () => root }),
+    ]) : root,
   });
   t.after(() => {
     cleanup();
@@ -94,7 +103,9 @@ function renderWorkspace(t: TestContext, fetch: typeof globalThis.fetch) {
       h(
         QueryClientProvider,
         { client: qc },
-        h(ApiProvider, { client: {} }, h(WorkbenchProvider, null, h(RouterContextProvider, { router }, h(Workspace)))),
+        h(ApiProvider, { client: {} }, h(WorkbenchProvider, null,
+          initialUrl ? h(RouterProvider, { router }) : h(RouterContextProvider, { router }, h(Workspace)),
+        )),
       ),
     ),
   );
@@ -168,7 +179,7 @@ function agentServer(sessions: Agent[], options: {
     if (id) return Response.json({ session: sessions.find((s) => s.id === id), annotations: [], events: [] });
     return Response.json({
       desks: [{ ...desk, kind: options.kind ?? "code", repo_root: "/project", sessions }],
-      tools, items: [], diff: { files: [] },
+      tools, items: [], links: [], bundles: [], worktrees: [], ides: [], diff: { files: [] },
     });
   };
 }
@@ -373,4 +384,164 @@ test("repeated subscription recovers both panes and a stream-accepted turn is ne
   await act(async () => loseAck(new Error("Lost response")));
   fireEvent.click(await view.findByText("Retry failed sends only"));
   assert.deepEqual(attempts, ["A", "B", "B"]);
+});
+
+function gitStatus(id = "A") {
+  return {
+    branch: "feature-" + id, headCommit: "sha-" + id, remote: "origin", remoteUrl: "https://example.com/acme/repo",
+    stagedFiles: ["both.ts", "one.ts"], stagedCount: 2,
+    unstagedFiles: ["both.ts", "two.ts"], unstagedCount: 2,
+    untrackedFiles: ["new.ts"], untrackedCount: 1, excludedPaths: [".env.local"],
+    dirty: true, protectedBranch: false, ghAvailable: true, pullRequest: null,
+  };
+}
+
+test("Fleet opens the clicked session's Git worktree and refuses sessions outside the desk", async (t) => {
+  const reads: string[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex"), agent("B", "claude-code")], {
+    request(path) {
+      if (path.endsWith("/fleet")) return Response.json({
+        sessions: ["other", "B"].map((sessionId) => ({
+          sessionId, sessionTitle: sessionId, deskId: "desk", deskTitle: "Project", lane: "idle", toolId: "codex",
+        })),
+      });
+      if (path.endsWith("/git/status")) {
+        reads.push(path);
+        return Response.json({ git: gitStatus("B") });
+      }
+    },
+  }), "/workbench");
+  const buttons = await view.findAllByText("Open");
+  fireEvent.click(buttons[0]!);
+  await view.findByText(/That session is no longer available/);
+  assert.deepEqual(reads, []);
+  fireEvent.click(view.getAllByText("Open")[1]!);
+  await view.findByText("Push branch");
+  assert.deepEqual(reads, ["/api/workbench/sessions/B/git/status"]);
+  assert.equal(view.getAllByText("Session B").length, 2);
+});
+
+test("Ship previews the exact unique paths, refreshes on conflicts and does not commit a truncated list", async (t) => {
+  const git = gitStatus();
+  const attempts: unknown[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")], {
+    request(path, body) {
+      if (path.endsWith("/git/status")) return Response.json({ git });
+      if (path.endsWith("/git/commit")) {
+        attempts.push(body);
+        git.untrackedFiles.push("late.ts");
+        git.untrackedCount++;
+        return Response.json({ detail: "Files changed" }, { status: 409 });
+      }
+    },
+  }), "/workbench/desk");
+  await view.findByText("Files to commit (4)");
+  assert.ok(view.getByText(".env.local"));
+  assert.ok(view.getByText("both.ts new.ts one.ts two.ts"));
+  fireEvent.change(view.getByPlaceholderText(/feat: describe/), { target: { value: "ship" } });
+  const commit = () => view.getByText("Commit").closest("button")!;
+  fireEvent.click(commit());
+  await view.findByText(/Files changed.*confirm again/);
+  await view.findByText("Files to commit (5)");
+  fireEvent.click(view.getByText("Stage all changes in worktree"));
+  assert.ok(view.getByText("both.ts one.ts"));
+  fireEvent.click(commit());
+  await waitFor(() => assert.equal(commit().disabled, false));
+  assert.deepEqual(attempts, [
+    { message: "ship", stageAll: true, expectedPaths: ["both.ts", "new.ts", "one.ts", "two.ts"] },
+    { message: "ship", stageAll: false, expectedPaths: ["both.ts", "one.ts"] },
+  ]);
+  git.stagedCount = 201;
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await view.findByText(/The full list does not fit/);
+  assert.equal(commit().disabled, true);
+});
+
+test("Ship invalidates stale push and PR confirmations and never publishes from stale staging evidence", async (t) => {
+  const git = gitStatus();
+  const writes: Array<Record<string, unknown> | undefined> = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")], {
+    request(path, body) {
+      if (path.endsWith("/git/status")) return Response.json({ git });
+      if (path.endsWith("/staging")) return Response.json({ bundles: [{
+        id: "old", desk_id: "desk", source_session_id: "A", summary: "old evidence", evidence: [],
+        branch_name: git.branch, head_commit: "sha-old", push_state: "draft",
+      }] });
+      if (path.endsWith("/git/push") || path.endsWith("/git/pr")) {
+        writes.push(body);
+        return Response.json({ detail: "Target changed" }, { status: 409 });
+      }
+    },
+  }), "/workbench/desk");
+  fireEvent.click(await view.findByText("Push branch"));
+  assert.ok(view.getByText("sha-A → https://example.com/acme/repo"));
+  git.headCommit = "sha-next";
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await view.findByText(/Review the latest Git status/);
+  assert.equal(view.queryByText("Confirm push"), null);
+  fireEvent.click(view.getByText("Push branch"));
+  fireEvent.click(view.getByText("Confirm push"));
+  await view.findByText(/Target changed.*confirm again/);
+  assert.equal(view.queryByText("Confirm push"), null);
+  fireEvent.click(view.getByText("Create Pull Request"));
+  assert.equal((view.getByPlaceholderText(/What changed/) as HTMLTextAreaElement).value, "");
+  const confirm = () => fireEvent.click(view.getByText(/I confirm publishing/));
+  const publish = () => view.getByText("Create PR").closest("button")!;
+  confirm();
+  assert.equal(publish().disabled, false);
+  git.remoteUrl = "https://example.com/acme/other";
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await view.findByText(/sha-next → https:\/\/example.com\/acme\/other/);
+  assert.equal(publish().disabled, true);
+  confirm();
+  fireEvent.click(publish());
+  await view.findByText(/Target changed.*confirm again/);
+  assert.equal(publish().disabled, true);
+  assert.deepEqual(writes, [
+    { remote: "origin", confirmed: true, expectedBranch: "feature-A", expectedHead: "sha-next",
+      expectedRemoteUrl: "https://example.com/acme/repo" },
+    { title: "Project", body: "", draft: false, confirmed: true, expectedBranch: "feature-A",
+      expectedHead: "sha-next", expectedRemoteUrl: git.remoteUrl },
+  ]);
+});
+
+test("Ship only uses matching draft bundles and reports a successful PR with a bundle warning", async (t) => {
+  const writes: unknown[] = [];
+  const git = gitStatus();
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")], {
+    request(path, body) {
+      if (path.endsWith("/git/status")) return Response.json({ git });
+      if (path.endsWith("/staging")) return Response.json({ bundles: [{
+        id: "current", desk_id: "desk", source_session_id: "A", summary: "tested", evidence: [],
+        branch_name: git.branch, head_commit: git.headCommit, push_state: "draft",
+      }] });
+      if (path.endsWith("/git/pr")) {
+        writes.push(body);
+        return Response.json({ url: "https://example.com/pull/1", bundleWarning: "Bundle already updated" });
+      }
+    },
+  }), "/workbench/desk");
+  fireEvent.click(await view.findByText("Create Pull Request"));
+  fireEvent.click(view.getByText(/I confirm publishing/));
+  fireEvent.click(view.getByText("Create PR"));
+  await view.findByText("Bundle already updated");
+  assert.ok(view.getByText(/Pull Request created/));
+  assert.equal(view.queryByText("Create Pull Request"), null);
+  assert.deepEqual(writes, [{
+    title: "Project", body: "tested", draft: false, confirmed: true, stagingBundleId: "current",
+    expectedBranch: git.branch, expectedHead: git.headCommit, expectedRemoteUrl: git.remoteUrl,
+  }]);
+});
+
+test("a trusted setup script still needs an isolated worktree", async (t) => {
+  const view = renderWorkspace(t, agentServer([agent("A", "codex", null)], {
+    request(path) {
+      if (path.endsWith("/bootstrap")) return Response.json({ bootstrap: {
+        hasConfig: true, hasSetupScript: true, trusted: true, setupScript: "setup",
+        includedFiles: [], sharedDirectories: [],
+      } });
+    },
+  }), "/workbench/desk");
+  await view.findByText(/Select a session with an isolated Git worktree/);
+  assert.equal(view.queryByText("Run setup script"), null);
 });

@@ -1,7 +1,7 @@
 import type { WorkbenchFleetLane, WorkbenchFleetOverview, WorkbenchFleetSessionCard } from "@vortoone/client";
-import { Button, Chip, Icon } from "@vortoone/ui";
+import { Alert, Button, Chip, Icon } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
@@ -22,22 +22,38 @@ export function WorkbenchFleetBoard() {
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<FilterLane>("all");
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const loadFleet = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const data = await client.getFleet();
-      setFleet(data);
+      if (id === requestId.current) setFleet(data);
     } catch {
       // Non-fatal: keep previous snapshot on transient failure.
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [client]);
 
   useEffect(() => {
     void loadFleet();
   }, [loadFleet, desks]);
+
+  // Opening Fleet directly does not subscribe the socket to every desk.
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) void loadFleet();
+    };
+    const timer = setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [loadFleet]);
 
   const filteredSessions = useMemo(() => {
     if (!fleet) return [];
@@ -46,13 +62,33 @@ export function WorkbenchFleetBoard() {
   }, [fleet, filter]);
 
   const handleStop = async (card: WorkbenchFleetSessionCard) => {
+    setActionError(null);
     setStoppingId(card.sessionId);
     try {
       await client.stopSession(card.sessionId, false);
-      await Promise.all([refreshDesks(), loadFleet()]);
+      await refreshDesks();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setStoppingId(null);
     }
+  };
+
+  const openSession = async (card: WorkbenchFleetSessionCard) => {
+    setActionError(null);
+    const belongsToDesk = (list: typeof desks) => list.some((desk) =>
+      desk.id === card.deskId && desk.sessions?.some((s) => s.id === card.sessionId && s.desk_id === desk.id),
+    );
+    if (!belongsToDesk(desks) && !belongsToDesk(await refreshDesks())) {
+      setActionError(t("workbench.fleet.sessionUnavailable"));
+      void loadFleet();
+      return;
+    }
+    await navigate({
+      to: "/workbench/$deskId",
+      params: { deskId: card.deskId },
+      search: { sessionId: card.sessionId },
+    });
   };
 
   const laneLabel = (lane: WorkbenchFleetLane) => {
@@ -89,6 +125,7 @@ export function WorkbenchFleetBoard() {
         </Button>
       </div>
 
+      {actionError && <Alert tone="danger">{actionError}</Alert>}
       {summary && (
         <div className="wb-fleet__kpis">
           <div className="wb-fleet__kpi" data-tone={summary.attentionCount > 0 ? "attention" : undefined}>
@@ -202,9 +239,7 @@ export function WorkbenchFleetBoard() {
                     variant="default"
                     size="sm"
                     icon="arrowRight"
-                    onClick={() =>
-                      void navigate({ to: "/workbench/$deskId", params: { deskId: card.deskId } })
-                    }
+                    onClick={() => void openSession(card)}
                   >
                     {t("workbench.fleet.openDesk")}
                   </Button>

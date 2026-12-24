@@ -19830,6 +19830,7 @@
       "laneReview": "待 Review",
       "laneIdle": "空闲",
       "emptyFiltered": "该分组下暂无会话。",
+      "sessionUnavailable": "此工作桌中已找不到该会话。请返回舰队总览重新选择。",
       "emptySessions": "暂无活跃 Agent 会话——打开已有工作桌或在下方快速新建。",
       "openDesk": "进入现场",
       "stopSession": "停止",
@@ -19855,6 +19856,7 @@
       "runSetup": "执行引导脚本",
       "runningSetup": "执行中…",
       "runSucceeded": "引导脚本执行完成（退出码 0，{{ms}}ms）",
+      "worktreeRequired": "请先选择使用独立 Git 工作树的会话，再运行引导脚本。",
       "runFailed": "引导脚本执行失败（退出码 {{code}}）"
     },
     "ship": {
@@ -19872,6 +19874,11 @@
       "committedNotice": "已提交 {{count}} 个文件（{{sha}}）",
       "pushAction": "推送分支",
       "pushConfirmText": "确认将 {{branch}} 推送到远端 {{remote}}？（PolicyGuard git_push 确认门）",
+      "commitFiles": "本次将提交的文件（{{count}}）",
+      "excludedFiles": "已排除本机引导文件（{{count}}）",
+      "previewTruncated": "文件过多，无法完整预览。请先手动暂存较少文件并关闭自动暂存。",
+      "missingTarget": "请刷新 Git 状态，在发布前核对分支、提交和推送地址。",
+      "reviewAgain": "请核对最新的 Git 状态并重新确认。",
       "confirmPush": "确认推送",
       "pushing": "推送中…",
       "pushedNotice": "已推送 {{branch}} → {{remote}}",

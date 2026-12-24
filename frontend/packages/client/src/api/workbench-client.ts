@@ -30,6 +30,7 @@ import type {
   WorkbenchExternalIde,
   WorkbenchFleetOverview,
   WorkbenchGitCommitResult,
+  WorkbenchGitConfirmation,
   WorkbenchGitPrCreateResult,
   WorkbenchGitPushResult,
   WorkbenchGitStatus,
@@ -654,7 +655,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     commitSessionGit(
       sessionId: string,
-      input: { message: string; paths?: string[]; stageAll?: boolean },
+      input: { message: string; expectedPaths: string[]; paths?: string[]; stageAll?: boolean },
     ) {
       return request<WorkbenchGitCommitResult>(
         "POST",
@@ -665,7 +666,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     pushSessionGit(
       sessionId: string,
-      input: { remote?: string; confirmed: boolean; tainted?: boolean },
+      input: WorkbenchGitConfirmation & { remote?: string; confirmed: boolean; tainted?: boolean },
     ) {
       return request<WorkbenchGitPushResult>(
         "POST",
@@ -676,7 +677,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     createSessionPr(
       sessionId: string,
-      input: {
+      input: WorkbenchGitConfirmation & {
         title: string;
         body?: string;
         baseBranch?: string;

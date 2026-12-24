@@ -10,22 +10,26 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
-from typing import Any, Mapping, Optional, Sequence
+import tempfile
+from typing import Any, Iterator, Mapping, Optional, Sequence
 
 import yaml
 
-from src.agents.worktree import local_includes
+from src.agents.worktree import WORKTREE_INCLUDE, _INCLUDE_MAX_BYTES, _INCLUDE_MAX_FILES, personal_git
+from src.sandbox import policy as sandbox_policy
 from src.utils.state_dir import STATE_DIRNAMES
 from src.workflow.workbench_space.models import WorkbenchError, WorkbenchSecurityError
-from src.workflow.workbench_space.worktree_pool import resolve_git_repo_root, resolve_within_worktree
+from src.workflow.workbench_space.worktree_pool import resolve_git_repo_root
 
 CONFIG_FILENAMES: tuple[str, ...] = ("vorto.yaml", "orca.yaml")
 _MAX_CONFIG_BYTES = 64 * 1024
@@ -47,6 +51,7 @@ class RepoBootstrapSpec:
     included_files: tuple[str, ...]
     default_tabs: tuple[dict[str, str], ...]
     warnings: tuple[str, ...] = ()
+    invalid_scripts: bool = False
 
     def to_dict(self, *, trusted: bool = False, trusted_by: str = "", trusted_at: Optional[float] = None) -> dict[str, Any]:
         return {
@@ -73,7 +78,7 @@ def compute_script_hash(setup_script: str, archive_script: str) -> str:
     if not setup_script.strip() and not archive_script.strip():
         return ""
     payload = json.dumps(
-        {"setup": setup_script.strip(), "archive": archive_script.strip()},
+        {"setup": setup_script, "archive": archive_script},
         ensure_ascii=False,
         sort_keys=True,
     ).encode("utf-8")
@@ -81,15 +86,136 @@ def compute_script_hash(setup_script: str, archive_script: str) -> str:
 
 
 def _validate_relative_dir(raw: str) -> Optional[str]:
-    clean = str(raw or "").strip().replace("\\", "/").strip("/")
-    if not clean or "\x00" in clean or clean.startswith("/"):
+    if not isinstance(raw, str):
         return None
-    parts = Path(clean).parts
-    if not parts or any(p in ("..", ".", "") for p in parts):
+    # Preserve leading separators and reject drive letters even on Unix hosts.
+    clean = raw.strip().replace("\\", "/").rstrip("/")
+    if not clean or clean.startswith("/") or ":" in clean or "\x00" in clean:
         return None
-    if parts[0] == ".git" or parts[0] in STATE_DIRNAMES:
-        return None
+    for part in clean.split("/"):
+        if not part or part.endswith((".", " ")) or part.casefold() in {".git", *STATE_DIRNAMES}:
+            return None
     return clean
+
+
+def _plain(info: os.stat_result, kind: int) -> bool:
+    return stat.S_IFMT(info.st_mode) == kind and not (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+@contextmanager
+def _entry(root: Path, relative: str, *, create_parents: bool = False) -> Iterator[tuple[str, Optional[int]]]:
+    """Walk validated components without following links, including links inside the root."""
+    path = Path(relative)
+    if os.open not in os.supports_dir_fd:
+        parent = root
+        for part in path.parts[:-1]:
+            parent /= part
+            if create_parents:
+                parent.mkdir(exist_ok=True)
+            if not _plain(parent.lstat(), stat.S_IFDIR):
+                raise NotADirectoryError(str(parent))
+        yield str(parent / path.name), None
+        return
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    try:
+        for part in path.parts[:-1]:
+            if create_parents:
+                try:
+                    os.mkdir(part, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield path.name, fd
+    finally:
+        os.close(fd)
+
+
+def _read_file(root: Path, rel: str, limit: int) -> tuple[bytes, int]:
+    with _entry(root, rel) as (leaf, parent):
+        if not _plain(os.stat(leaf, dir_fd=parent, follow_symlinks=False), stat.S_IFREG):
+            raise ValueError("不是普通文件")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(leaf, flags, dir_fd=parent), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not _plain(info, stat.S_IFREG):
+                raise ValueError("不是普通文件")
+            if info.st_size > limit:
+                raise ValueError(f"文件过大（>{limit} 字节）")
+            data = stream.read(info.st_size + 1)
+            if len(data) != info.st_size:
+                raise ValueError("读取期间文件大小发生变化")
+            return data, info.st_mode & 0o777
+
+
+def _selected_includes(top: Path) -> list[str]:
+    """Use the same Git ignore rules and limits as local_includes, with isolated personal Git."""
+    try:
+        rules, _ = _read_file(top, WORKTREE_INCLUDE, _MAX_CONFIG_BYTES)
+    except (FileNotFoundError, ValueError):
+        return []
+    # Git reopens --exclude-from by name. Give it the checked bytes rather than a mutable repo path.
+    with tempfile.TemporaryDirectory() as directory:
+        snapshot = Path(directory) / WORKTREE_INCLUDE
+        snapshot.write_bytes(rules)
+        listed = personal_git(
+            top, "ls-files", "-z", "--others", "--ignored", f"--exclude-from={snapshot}", binary=True
+        )
+    names = [name for name in listed.stdout.decode().split("\0") if name and _validate_relative_dir(name) == name]
+    if not names:
+        return []
+    checked = personal_git(
+        top, "check-ignore", "-z", "--stdin", stdin="\0".join(names) + "\0", binary=True, check=False
+    )
+    if checked.returncode != 0:
+        return []
+    ignored = set(checked.stdout.decode().split("\0"))
+    selected: list[str] = []
+    size = 0
+    for rel in names:
+        if rel not in ignored:
+            continue
+        try:
+            with _entry(top, rel) as (leaf, parent):
+                info = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        except OSError:
+            continue
+        if not _plain(info, stat.S_IFREG):
+            continue
+        size += info.st_size
+        if size > _INCLUDE_MAX_BYTES or len(selected) >= _INCLUDE_MAX_FILES:
+            break
+        selected.append(rel)
+    return selected
+
+
+def copy_worktree_includes(repo_root: str | Path, worktree_path: str | Path) -> list[str]:
+    """Copy selected files once at checkout and report only newly created paths."""
+    top, wt = Path(repo_root), Path(worktree_path)
+    if not _plain(top.lstat(), stat.S_IFDIR) or not _plain(wt.lstat(), stat.S_IFDIR):
+        raise WorkbenchSecurityError("仓库或工作树目录不能是链接")
+    copied: list[str] = []
+    remaining = _INCLUDE_MAX_BYTES
+    for rel in _selected_includes(top):
+        try:
+            data, mode = _read_file(top, rel, remaining)
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            continue
+        try:
+            with _entry(wt, rel, create_parents=True) as (leaf, parent):
+                fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode, dir_fd=parent)
+        except (FileExistsError, NotADirectoryError):
+            continue
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        copied.append(rel)
+        remaining -= len(data)
+    return copied
 
 
 def _parse_tabs(raw: Any) -> tuple[dict[str, str], ...]:
@@ -110,42 +236,51 @@ def _parse_tabs(raw: Any) -> tuple[dict[str, str], ...]:
     return tuple(tabs)
 
 
-def inspect_repo_bootstrap(repo_root: str | Path) -> RepoBootstrapSpec:
+def inspect_repo_bootstrap(repo_root: str | Path, *, scan_includes: bool = True) -> RepoBootstrapSpec:
     """只读解析仓库根目录的 ``vorto.yaml`` / ``orca.yaml`` 与 ``.worktreeinclude``。"""
     top = resolve_git_repo_root(repo_root)
     config_name: Optional[str] = None
     parsed: Mapping[str, Any] = {}
     warnings: list[str] = []
 
+    invalid_scripts = False
     for candidate in CONFIG_FILENAMES:
-        path = top / candidate
-        if not path.exists():
-            continue
-        if path.is_symlink() or not path.is_file():
-            warnings.append(f"已忽略非普通配置文件：{candidate}")
-            continue
-        size = path.stat().st_size
-        if size > _MAX_CONFIG_BYTES:
-            warnings.append(f"配置文件过大（>{_MAX_CONFIG_BYTES} 字节），已忽略：{candidate}")
-            continue
         try:
-            raw_obj = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except Exception as err:
-            warnings.append(f"解析 {candidate} 失败：{str(err)[:160]}")
+            data, _ = _read_file(top, candidate, _MAX_CONFIG_BYTES)
+        except FileNotFoundError:
+            continue
+        except (ValueError, OSError) as err:
+            warnings.append(f"已忽略配置文件 {candidate}：{err}")
+            invalid_scripts = True
             config_name = candidate
             break
         config_name = candidate
+        try:
+            raw_obj = yaml.safe_load(data.decode("utf-8"))
+        except (ValueError, yaml.YAMLError, RecursionError):
+            warnings.append(f"解析 {candidate} 失败")
+            invalid_scripts = True
+            break
         if isinstance(raw_obj, Mapping):
             parsed = raw_obj
         elif raw_obj is not None:
             warnings.append(f"{candidate} 顶层必须是 YAML 映射对象")
+            invalid_scripts = True
         break
 
-    scripts = parsed.get("scripts") if isinstance(parsed.get("scripts"), Mapping) else {}
-    setup_raw = scripts.get("setup") if isinstance(scripts, Mapping) else ""
-    archive_raw = scripts.get("archive") if isinstance(scripts, Mapping) else ""
-    setup_script = str(setup_raw or "").strip()[:_MAX_SCRIPT_CHARS] if isinstance(setup_raw, str) else ""
-    archive_script = str(archive_raw or "").strip()[:_MAX_SCRIPT_CHARS] if isinstance(archive_raw, str) else ""
+    scripts = parsed.get("scripts", {})
+    if not isinstance(scripts, Mapping):
+        warnings.append("scripts 必须是 YAML 映射对象")
+        invalid_scripts = True
+        scripts = {}
+    for key in ("setup", "archive"):
+        value = scripts.get(key, "")
+        if not isinstance(value, str) or "\x00" in value or len(value) > _MAX_SCRIPT_CHARS:
+            warnings.append(f"scripts.{key} 必须是不含空字符且不超过 {_MAX_SCRIPT_CHARS} 字符的文本，已禁用脚本")
+            invalid_scripts = True
+    # The displayed, hashed and executed strings must be identical. Never approve a truncated command.
+    setup_script = "" if invalid_scripts else scripts.get("setup", "")
+    archive_script = "" if invalid_scripts else scripts.get("archive", "")
 
     policy_raw = str(parsed.get("setupAgentStartupPolicy") or "manual").strip()
     startup_policy = policy_raw if policy_raw in _STARTUP_POLICIES else "manual"
@@ -155,9 +290,9 @@ def inspect_repo_bootstrap(repo_root: str | Path) -> RepoBootstrapSpec:
     shared_dirs: list[str] = []
     if isinstance(raw_shared, Sequence) and not isinstance(raw_shared, (str, bytes)):
         for item in raw_shared[:_MAX_SHARED_DIRS]:
-            valid = _validate_relative_dir(str(item))
+            valid = _validate_relative_dir(item)
             if valid is None:
-                warnings.append(f"已跳过不安全的 sharedDirectories 项：{item!r}")
+                warnings.append("已跳过不安全的 sharedDirectories 项")
                 continue
             if valid not in shared_dirs:
                 shared_dirs.append(valid)
@@ -165,8 +300,9 @@ def inspect_repo_bootstrap(repo_root: str | Path) -> RepoBootstrapSpec:
     default_tabs = _parse_tabs(parsed.get("defaultTabs"))
 
     try:
-        included = tuple(local_includes(top))
-    except Exception:
+        included = tuple(_selected_includes(top)) if scan_includes else ()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        warnings.append("未能读取 .worktreeinclude")
         included = ()
 
     return RepoBootstrapSpec(
@@ -180,46 +316,34 @@ def inspect_repo_bootstrap(repo_root: str | Path) -> RepoBootstrapSpec:
         included_files=included,
         default_tabs=default_tabs,
         warnings=tuple(warnings),
+        invalid_scripts=invalid_scripts,
     )
 
 
 def apply_safe_worktree_bootstrap(
     repo_root: str | Path,
     worktree_path: str | Path,
+    *,
+    included_files: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """应用无需执行命令的安全引导项：按 ``vorto.yaml`` / ``orca.yaml`` 软链共享目录。
-
-    注：``.worktreeinclude`` 拷贝已由 ``create_managed_worktree`` 内部的 ``include_local_files`` 完成。
-    """
-    spec = inspect_repo_bootstrap(repo_root)
-    top = Path(spec.repo_root).resolve()
-    wt = Path(worktree_path).resolve()
+    """Only report files actually copied at checkout, independent of subsequent rule changes."""
+    spec = inspect_repo_bootstrap(repo_root, scan_includes=False)
+    top, wt = Path(spec.repo_root), Path(worktree_path)
     if not wt.is_dir():
         raise WorkbenchError(f"工作树目录不存在：{wt}")
+    if not _plain(wt.lstat(), stat.S_IFDIR):
+        raise WorkbenchSecurityError("工作树目录不能是链接")
 
     linked: list[str] = []
     skipped: list[str] = []
     for rel in spec.shared_directories:
-        source = (top / rel).resolve()
         try:
-            source.relative_to(top)
-        except ValueError:
-            skipped.append(rel)
-            continue
-        if not source.is_dir() or source.is_symlink():
-            skipped.append(rel)
-            continue
-        try:
-            target = resolve_within_worktree(wt, rel)
-        except (WorkbenchError, WorkbenchSecurityError):
-            skipped.append(rel)
-            continue
-        if target.exists() or target.is_symlink():
-            skipped.append(rel)
-            continue
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(source, target, target_is_directory=True)
+            with _entry(top, rel) as (leaf, parent):
+                if not _plain(os.stat(leaf, dir_fd=parent, follow_symlinks=False), stat.S_IFDIR):
+                    skipped.append(rel)
+                    continue
+            with _entry(wt, rel, create_parents=True) as (leaf, parent):
+                os.symlink(top / rel, leaf, target_is_directory=True, dir_fd=parent)
             linked.append(rel)
         except OSError:
             skipped.append(rel)
@@ -228,7 +352,7 @@ def apply_safe_worktree_bootstrap(
         "configFile": spec.config_file,
         "linkedSharedDirs": linked,
         "skippedSharedDirs": skipped,
-        "includedFiles": list(spec.included_files),
+        "includedFiles": list(included_files),
         "hasSetupScript": bool(spec.setup_script.strip()),
         "scriptHash": spec.script_hash,
     }
@@ -298,22 +422,43 @@ def list_external_ides() -> list[dict[str, Any]]:
     return results
 
 
+# Allow only paths, locale and desktop session variables from the sanitized child environment.
+_IDE_ENV = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE",
+    "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR",
+    "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS",
+    "XDG_CACHE_HOME", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA",
+    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH",
+})
+
+
 def launch_external_ide(ide_id: str, target_dir: str | Path) -> dict[str, Any]:
     """在白名单外部 IDE 中打开指定本地目录（shell=False，严格拒绝未知目标或不存在目录）。"""
     clean_id = str(ide_id or "").strip().lower()
     spec = _IDE_BY_ID.get(clean_id)
     if spec is None:
         raise WorkbenchSecurityError(f"不支持的外部 IDE 目标：{ide_id!r}")
-    resolved = Path(target_dir).expanduser().resolve()
-    if not resolved.is_dir():
-        raise WorkbenchError(f"目标工作目录不存在：{resolved}")
+    target = Path(target_dir).expanduser()
+    if not target.is_dir():
+        raise WorkbenchError(f"目标工作目录不存在：{target}")
+    if not _plain(target.lstat(), stat.S_IFDIR):
+        raise WorkbenchSecurityError("IDE 目标工作目录不能是链接")
+    resolved = target.resolve()
     argv = _resolve_ide_argv(spec, str(resolved))
     if argv is None:
         raise WorkbenchError(f"本机未检测到 {spec.name}，请确认已安装并将其 CLI 加入 PATH")
+    if not os.path.isabs(argv[0]):
+        raise WorkbenchSecurityError("IDE 启动程序必须使用绝对路径")
     try:
         subprocess.Popen(
             argv,
             cwd=str(resolved),
+            env={
+                key: value
+                for key, value in sandbox_policy.child_env().items()
+                if key.upper() in _IDE_ENV or key.startswith("LC_")
+            },
+            shell=False,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
