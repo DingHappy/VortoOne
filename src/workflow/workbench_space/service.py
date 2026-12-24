@@ -31,6 +31,12 @@ from src.agents.backends.tool_adapters import (
     build_custom_adapter,
     default_tool_registry,
 )
+from src.workflow.workbench_space.bootstrap import (
+    apply_safe_worktree_bootstrap,
+    inspect_repo_bootstrap,
+    launch_external_ide,
+    list_external_ides,
+)
 from src.workflow.workbench_space.bridge_mcp import (
     BridgeMcpHandler,
     BridgeMcpLoopbackServer,
@@ -46,6 +52,12 @@ from src.workflow.workbench_space.enterprise_bridge import (
     list_enterprise_work,
     pull_enterprise_work,
     push_staging_bundle_to_work,
+)
+from src.workflow.workbench_space.gitops import (
+    commit_worktree_changes,
+    create_worktree_pr,
+    inspect_worktree_git,
+    push_worktree_branch,
 )
 from src.workflow.workbench_space.models import (
     ACTIVE_SESSION_STATES,
@@ -861,6 +873,7 @@ class WorkbenchService:
         wt_path: Optional[str] = None
         wt_branch: Optional[str] = None
         base_commit: Optional[str] = None
+        bootstrap_report: Optional[dict[str, Any]] = None
         if desk.kind == "code" and desk.repo_root and create_worktree and adapter.tool_kind != "interactive":
             managed = await asyncio.to_thread(
                 create_managed_worktree,
@@ -871,6 +884,13 @@ class WorkbenchService:
             wt_path = managed.worktree_path
             wt_branch = managed.branch_name
             base_commit = managed.base_commit
+            if desk.execution_host == "local_sidecar":
+                try:
+                    bootstrap_report = await asyncio.to_thread(
+                        apply_safe_worktree_bootstrap, desk.repo_root, wt_path
+                    )
+                except Exception:
+                    bootstrap_report = None
 
         default_view: ViewMode = (
             "browser"
@@ -888,6 +908,21 @@ class WorkbenchService:
             base_commit=base_commit,
             view_mode=default_view,
         )
+        if bootstrap_report and (
+            bootstrap_report.get("linkedSharedDirs") or bootstrap_report.get("includedFiles")
+        ):
+            self.store.append_event(
+                owner_subject=owner_subject,
+                session_id=session.id,
+                event_type="system",
+                payload={
+                    "kind": "bootstrap",
+                    "configFile": bootstrap_report.get("configFile") or ".worktreeinclude",
+                    "linkedSharedDirs": bootstrap_report.get("linkedSharedDirs") or [],
+                    "includedFiles": bootstrap_report.get("includedFiles") or [],
+                    "hasSetupScript": bool(bootstrap_report.get("hasSetupScript")),
+                },
+            )
         if start_pty:
             await self._ensure_pty(owner_subject, session, cols=cols, rows=rows)
             session = self.store.get_session(owner_subject, session.id)
@@ -1560,6 +1595,434 @@ class WorkbenchService:
             evidence=evidence,
             selected_items=selected_items,
         )
+
+    # ── Phase 8: Worktree 引导（vorto.yaml / orca.yaml）、外部 IDE、GitOps 与 Fleet 看板 ──
+
+    def list_external_ides(self) -> list[dict[str, Any]]:
+        return list_external_ides()
+
+    async def get_desk_bootstrap(self, owner_subject: str, desk_id: str) -> dict[str, Any]:
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            return {
+                "repoRoot": "",
+                "configFile": None,
+                "hasConfig": False,
+                "setupScript": "",
+                "archiveScript": "",
+                "hasSetupScript": False,
+                "hasArchiveScript": False,
+                "scriptHash": "",
+                "startupPolicy": "manual",
+                "sharedDirectories": [],
+                "includedFiles": [],
+                "defaultTabs": [],
+                "warnings": [],
+                "trusted": False,
+                "trustedBy": "",
+                "trustedAt": None,
+            }
+        spec = await asyncio.to_thread(inspect_repo_bootstrap, desk.repo_root)
+        trust = self.store.get_repo_bootstrap_trust(spec.repo_root)
+        is_trusted = bool(
+            spec.script_hash
+            and trust is not None
+            and trust.get("scriptHash") == spec.script_hash
+        )
+        return spec.to_dict(
+            trusted=is_trusted,
+            trusted_by=str(trust.get("trustedBy") or "") if is_trusted and trust else "",
+            trusted_at=trust.get("trustedAt") if is_trusted and trust else None,
+        )
+
+    async def set_desk_bootstrap_trust(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        script_hash: str,
+        trusted: bool,
+        actor_id: str,
+    ) -> dict[str, Any]:
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            raise WorkbenchSecurityError("仅本机代码工作桌支持仓库引导脚本信任管理")
+        spec = await asyncio.to_thread(inspect_repo_bootstrap, desk.repo_root)
+        if trusted:
+            if not spec.script_hash:
+                raise WorkbenchError("当前仓库没有需要信任的引导脚本")
+            if script_hash.strip() != spec.script_hash:
+                raise WorkbenchConflict("仓库引导脚本已发生变化，请刷新后重新核对脚本内容再授权")
+            saved = self.store.set_repo_bootstrap_trust(
+                spec.repo_root, script_hash=spec.script_hash, trusted_by=actor_id
+            )
+            self.store.append_audit(
+                owner_subject=owner_subject,
+                org_id=desk.org_id or "local",
+                action="repo_bootstrap_trusted",
+                desk_id=desk.id,
+                resource_ref=f"bootstrap:{spec.config_file or 'yaml'}",
+                metadata={"script_hash": spec.script_hash[:16]},
+            )
+            return spec.to_dict(
+                trusted=True,
+                trusted_by=saved["trustedBy"],
+                trusted_at=saved["trustedAt"],
+            )
+        self.store.revoke_repo_bootstrap_trust(spec.repo_root)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="repo_bootstrap_revoked",
+            desk_id=desk.id,
+            resource_ref=f"bootstrap:{spec.config_file or 'yaml'}",
+            metadata={},
+        )
+        return spec.to_dict(trusted=False)
+
+    async def run_session_bootstrap(self, owner_subject: str, session_id: str) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            raise WorkbenchSecurityError("服务器轻量托管模式不支持执行本地仓库引导脚本")
+        target_dir = session.worktree_path or desk.working_dir
+        self._require_tool("terminal", "terminal", desk)
+
+        spec = await asyncio.to_thread(inspect_repo_bootstrap, desk.repo_root)
+        safe_res = await asyncio.to_thread(apply_safe_worktree_bootstrap, desk.repo_root, target_dir)
+        if not spec.setup_script.strip():
+            return {
+                "ranScript": False,
+                "exitCode": 0,
+                "output": "",
+                "durationMs": 0,
+                **safe_res,
+            }
+        trust = self.store.get_repo_bootstrap_trust(spec.repo_root)
+        if trust is None or trust.get("scriptHash") != spec.script_hash:
+            raise WorkbenchSecurityError(
+                "该仓库引导脚本尚未获批或内容已变更，请先核对脚本内容并信任后再执行"
+            )
+
+        started = time.time()
+        runner = PtyTerminalAdapter()
+        outcome = await runner.run_prompt_turn(
+            ToolPromptContext(
+                session_id=session.id,
+                cwd=target_dir,
+                prompt=spec.setup_script,
+                require_isolation=self.guard.policy.sandbox_required,
+            )
+        )
+        duration_ms = int((time.time() - started) * 1000)
+        redacted_output = self.guard.redact_for_audit(outcome.text[-4000:])
+        self.store.append_event(
+            owner_subject=owner_subject,
+            session_id=session.id,
+            event_type="system",
+            payload={
+                "kind": "bootstrap_script",
+                "configFile": spec.config_file or "vorto.yaml",
+                "exitCode": outcome.exit_code,
+                "durationMs": duration_ms,
+                "output": redacted_output[-1000:],
+            },
+        )
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="repo_bootstrap_ran",
+            desk_id=desk.id,
+            resource_ref=f"session:{session.id}",
+            metadata={"exit_code": outcome.exit_code, "duration_ms": duration_ms},
+        )
+        self._broadcast(desk.id, {"event": "diff.dirty", "sessionId": session.id})
+        return {
+            "ranScript": True,
+            "exitCode": outcome.exit_code,
+            "output": redacted_output,
+            "durationMs": duration_ms,
+            **safe_res,
+        }
+
+    async def open_session_in_ide(
+        self, owner_subject: str, session_id: str, *, ide_id: str
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不支持唤起本机外部 IDE")
+        target_dir = session.worktree_path or desk.working_dir
+        res = await asyncio.to_thread(launch_external_ide, ide_id, target_dir)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="ide_opened",
+            desk_id=desk.id,
+            resource_ref=f"ide:{res['ideId']}",
+            metadata={"session_id": session.id},
+        )
+        return res
+
+    async def git_status_session(
+        self, owner_subject: str, session_id: str, *, include_pr: bool = True
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 Git 仓库操作")
+        target_dir = session.worktree_path or (desk.working_dir if desk.repo_root else None)
+        if not target_dir:
+            raise WorkbenchError("当前会话未关联本地 Git 工作树")
+        return await asyncio.to_thread(
+            inspect_worktree_git,
+            target_dir,
+            base_commit=session.base_commit,
+            include_pr=include_pr,
+        )
+
+    async def git_commit_session(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        message: str,
+        paths: Sequence[str] = (),
+        stage_all: bool = True,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 Git 提交")
+        target_dir = session.worktree_path
+        if not target_dir:
+            raise WorkbenchError("仅受管隔离 Worktree 会话支持工作台内直接提交（保护主工作区）")
+        res = await asyncio.to_thread(
+            commit_worktree_changes,
+            target_dir,
+            message=message,
+            paths=paths,
+            stage_all=stage_all,
+        )
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="git_committed",
+            desk_id=desk.id,
+            resource_ref=f"commit:{res['headCommit'][:12]}",
+            metadata={"branch": res["branch"], "files": res["committedCount"]},
+        )
+        self._broadcast(desk.id, {"event": "diff.dirty", "sessionId": session.id})
+        return res
+
+    async def git_push_session(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        remote: str = "origin",
+        confirmed: bool = False,
+        tainted: bool = False,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 Git 推送")
+        target_dir = session.worktree_path
+        if not target_dir:
+            raise WorkbenchError("仅受管隔离 Worktree 会话支持工作台内推送分支")
+        self._require_tool("terminal", "terminal", desk)
+        gate = self.guard.check_action("git_push", tainted=tainted, pre_authorized=False)
+        if not gate.allowed:
+            raise WorkbenchSecurityError(gate.reason)
+        if gate.requires_confirm and not confirmed:
+            raise WorkbenchConflict("高危动作需要人工显式确认后才能执行 git push（confirmed=true）")
+
+        res = await asyncio.to_thread(push_worktree_branch, target_dir, remote=remote)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="git_pushed",
+            desk_id=desk.id,
+            resource_ref=f"branch:{res['branch']}",
+            metadata={"remote": res["remote"], "head": res["headCommit"][:12]},
+        )
+        return res
+
+    async def git_create_pr_session(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        title: str,
+        body: str = "",
+        base_branch: Optional[str] = None,
+        draft: bool = False,
+        staging_bundle_id: Optional[str] = None,
+        confirmed: bool = False,
+        tainted: bool = False,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 PR 创建")
+        target_dir = session.worktree_path
+        if not target_dir:
+            raise WorkbenchError("仅受管隔离 Worktree 会话支持工作台内发起 PR")
+        self._require_tool("terminal", "terminal", desk)
+        gate = self.guard.check_action("external_http_write", tainted=tainted, pre_authorized=False)
+        if not gate.allowed:
+            raise WorkbenchSecurityError(gate.reason)
+        if gate.requires_confirm and not confirmed:
+            raise WorkbenchConflict("创建远端 Pull Request 需要人工显式确认（confirmed=true）")
+
+        res = await asyncio.to_thread(
+            create_worktree_pr,
+            target_dir,
+            title=title,
+            body=body,
+            base_branch=base_branch or desk.base_branch,
+            draft=draft,
+        )
+        updated_bundle: Optional[dict[str, Any]] = None
+        if staging_bundle_id and res.get("url"):
+            try:
+                bundle = self.store.update_staging_bundle(
+                    owner_subject,
+                    staging_bundle_id,
+                    push_state="pushed_pr",
+                    pushed_ref=res["url"],
+                )
+                updated_bundle = bundle.to_dict()
+            except WorkbenchError:
+                updated_bundle = None
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="pr_created",
+            desk_id=desk.id,
+            resource_ref=res.get("url") or f"branch:{res['branch']}",
+            metadata={"draft": draft, "number": res.get("number")},
+        )
+        return {**res, "bundle": updated_bundle}
+
+    async def get_fleet_overview(
+        self,
+        owner_subject: str,
+        *,
+        execution_host: Optional[ExecutionHost] = None,
+    ) -> dict[str, Any]:
+        """个人工作台 Fleet 舰队总览（聚合全部活跃工作桌/会话的状态、等待确认、改动与用量）。"""
+        desks = self.store.list_desks(owner_subject, status="active")
+        if execution_host is not None:
+            desks = [d for d in desks if d.execution_host == execution_host]
+
+        lane_order = {"attention": 0, "running": 1, "review": 2, "idle": 3}
+        counts = {"attention": 0, "running": 0, "review": 0, "idle": 0}
+        total_in = 0
+        total_out = 0
+        total_cost = 0.0
+        cards: list[dict[str, Any]] = []
+
+        for desk in desks:
+            sessions = self.store.list_sessions(owner_subject, desk.id)
+            for sess in sessions:
+                anns = self.store.list_annotations(owner_subject, sess.id)
+                open_anns = sum(1 for a in anns if a.status == "open")
+
+                wt_dirty = False
+                changed_files = 0
+                if (
+                    desk.execution_host == "local_sidecar"
+                    and sess.worktree_path
+                    and Path(sess.worktree_path).is_dir()
+                ):
+                    try:
+                        st = await asyncio.to_thread(worktree_status, sess.worktree_path)
+                        wt_dirty = bool(st.get("dirty"))
+                        changed_files = int(st.get("staged", 0)) + int(st.get("unstaged", 0)) + int(st.get("untracked", 0))
+                    except Exception:
+                        pass
+
+                usage = sess.usage or {}
+                in_tok = usage.get("input_tokens")
+                out_tok = usage.get("output_tokens")
+                cost_val = usage.get("cost_usd")
+                if isinstance(in_tok, int):
+                    total_in += in_tok
+                if isinstance(out_tok, int):
+                    total_out += out_tok
+                if isinstance(cost_val, (int, float)) and not isinstance(cost_val, bool):
+                    total_cost += float(cost_val)
+
+                if sess.execution_state in ("waiting_user", "quota_limited", "failed"):
+                    lane = "attention"
+                elif sess.execution_state in ("running", "queued"):
+                    lane = "running"
+                elif sess.execution_state == "finished" and (
+                    open_anns > 0 or wt_dirty or bool(sess.native_session_id)
+                ):
+                    lane = "review"
+                else:
+                    lane = "idle"
+                counts[lane] += 1
+
+                latest_snippet = ""
+                try:
+                    recent = self.store.list_recent_events(owner_subject, sess.id, limit=6)
+                    for ev in reversed(recent):
+                        if ev.event_type in ("quota", "assistant_text", "system", "tool_result"):
+                            txt = str(
+                                ev.payload.get("error")
+                                or ev.payload.get("message")
+                                or ev.payload.get("text")
+                                or ev.payload.get("summary")
+                                or ""
+                            ).strip()
+                            if txt:
+                                latest_snippet = self.guard.redact_for_audit(txt)[:160]
+                                break
+                except Exception:
+                    pass
+
+                cards.append(
+                    {
+                        "deskId": desk.id,
+                        "deskTitle": desk.title,
+                        "deskKind": desk.kind,
+                        "executionHost": desk.execution_host,
+                        "linkedWorkId": desk.linked_work_id,
+                        "sessionId": sess.id,
+                        "sessionTitle": sess.title,
+                        "toolId": sess.tool_id,
+                        "toolKind": sess.tool_kind,
+                        "executionState": sess.execution_state,
+                        "lane": lane,
+                        "branch": sess.worktree_branch or desk.base_branch or "",
+                        "openAnnotations": open_anns,
+                        "worktreeDirty": wt_dirty,
+                        "changedFiles": changed_files,
+                        "usage": usage,
+                        "latestSnippet": latest_snippet,
+                        "updatedAt": sess.updated_at,
+                    }
+                )
+
+        cards.sort(key=lambda c: (lane_order.get(c["lane"], 9), -float(c["updatedAt"])))
+        return {
+            "summary": {
+                "activeDesks": len(desks),
+                "totalSessions": len(cards),
+                "attentionCount": counts["attention"],
+                "runningCount": counts["running"],
+                "reviewCount": counts["review"],
+                "idleCount": counts["idle"],
+                "totalInputTokens": total_in,
+                "totalOutputTokens": total_out,
+                "totalCostUsd": round(total_cost, 6),
+            },
+            "sessions": cards,
+        }
 
     async def shutdown(self) -> None:
         """服务关闭时确定性终止所有活动 PTY、回合任务与临时回环 BridgeMcp 服务。"""

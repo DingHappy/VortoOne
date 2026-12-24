@@ -5082,6 +5082,18 @@
     ]
   },
   {
+    "path": "/api/workbench/desks/{desk_id}/bootstrap",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/bootstrap/trust",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/workbench/desks/{desk_id}/links",
     "methods": [
       "GET"
@@ -5136,6 +5148,18 @@
     ]
   },
   {
+    "path": "/api/workbench/fleet",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/ides",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/workbench/policy",
     "methods": [
       "GET"
@@ -5178,13 +5202,49 @@
     ]
   },
   {
+    "path": "/api/workbench/sessions/{session_id}/bootstrap/run",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/workbench/sessions/{session_id}/diff",
     "methods": [
       "GET"
     ]
   },
   {
+    "path": "/api/workbench/sessions/{session_id}/git/commit",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/git/pr",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/git/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/git/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/workbench/sessions/{session_id}/handover",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/open-ide",
     "methods": [
       "POST"
     ]

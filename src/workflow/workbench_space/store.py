@@ -55,7 +55,7 @@ from src.workflow.workbench_space.models import (
     WorkbenchNotFound,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_PTY_TAIL_BYTES = 128 * 1024
 _SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
@@ -219,6 +219,13 @@ CREATE TABLE IF NOT EXISTS custom_tools (
     created_at      REAL NOT NULL,
     updated_at      REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS repo_bootstrap_trust (
+    repo_root       TEXT PRIMARY KEY,
+    script_hash     TEXT NOT NULL,
+    trusted_by      TEXT NOT NULL,
+    trusted_at      REAL NOT NULL
+);
 """
 
 
@@ -311,7 +318,7 @@ class WorkbenchStore:
                 )
             else:
                 found = int(row["value"])
-                if found in (1, 2):
+                if found in (1, 2, 3):
                     conn.execute(
                         "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
                         (str(SCHEMA_VERSION),),
@@ -1591,6 +1598,58 @@ class WorkbenchStore:
             cur = conn.execute("DELETE FROM custom_tools WHERE tool_id = ?", (tool_id,))
             if cur.rowcount == 0:
                 raise WorkbenchNotFound(f"自定义引擎不存在：{tool_id}")
+
+    # ── 仓库引导脚本信任表（vorto.yaml / orca.yaml，按精确内容 SHA-256 授权） ──
+
+    def get_repo_bootstrap_trust(self, repo_root: str) -> Optional[dict[str, Any]]:
+        clean = str(Path(repo_root).expanduser().resolve())
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT repo_root, script_hash, trusted_by, trusted_at FROM repo_bootstrap_trust WHERE repo_root = ?",
+                (clean,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "repoRoot": str(row["repo_root"]),
+                "scriptHash": str(row["script_hash"]),
+                "trustedBy": str(row["trusted_by"]),
+                "trustedAt": float(row["trusted_at"]),
+            }
+
+    def set_repo_bootstrap_trust(
+        self, repo_root: str, *, script_hash: str, trusted_by: str
+    ) -> dict[str, Any]:
+        clean = str(Path(repo_root).expanduser().resolve())
+        clean_hash = _nonempty(script_hash, "script_hash", max_len=128)
+        now = time.time()
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO repo_bootstrap_trust (repo_root, script_hash, trusted_by, trusted_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(repo_root) DO UPDATE SET
+                    script_hash = excluded.script_hash,
+                    trusted_by = excluded.trusted_by,
+                    trusted_at = excluded.trusted_at
+                """,
+                (clean, clean_hash, str(trusted_by or "owner")[:128], now),
+            )
+        return {
+            "repoRoot": clean,
+            "scriptHash": clean_hash,
+            "trustedBy": str(trusted_by or "owner")[:128],
+            "trustedAt": now,
+        }
+
+    def revoke_repo_bootstrap_trust(self, repo_root: str) -> bool:
+        clean = str(Path(repo_root).expanduser().resolve())
+        with self._tx() as conn:
+            cur = conn.execute(
+                "DELETE FROM repo_bootstrap_trust WHERE repo_root = ?",
+                (clean,),
+            )
+            return cur.rowcount > 0
 
     # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
 

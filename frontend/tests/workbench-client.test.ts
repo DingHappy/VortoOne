@@ -626,5 +626,64 @@ describe("createWorkbenchClient HTTP methods", () => {
       "GET http://127.0.0.1:4321/api/workbench/custom-tools",
       "DELETE http://127.0.0.1:4321/api/workbench/custom-tools/my-agy",
     ]);
+
+    // Phase 8: Fleet overview, Worktree Bootstrap, External IDEs & GitOps
+    const p8Calls: Array<{ req: string; body?: unknown }> = [];
+    const p8Client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        p8Calls.push({ req: `${init?.method ?? "GET"} ${String(input)}`, body });
+        return Response.json({
+          summary: { activeDesks: 1, totalSessions: 1, attentionCount: 0, runningCount: 1, reviewCount: 0, idleCount: 0, totalInputTokens: 0, totalOutputTokens: 0, totalCostUsd: 0 },
+          sessions: [],
+          ides: [{ id: "antigravity", name: "Antigravity", available: true }],
+          bootstrap: { configFile: "orca.yaml", trusted: true, scriptHash: "abc" },
+          git: { branch: "vorto/wb-1", dirty: false, pullRequest: null },
+          launched: true,
+          headCommit: "abc1234",
+          url: "https://github.com/acme/repo/pull/9",
+        });
+      },
+    });
+    await p8Client.getFleet();
+    await p8Client.listExternalIdes();
+    await p8Client.getDeskBootstrap("desk_1");
+    await p8Client.trustDeskBootstrap("desk_1", { scriptHash: "abc", trusted: true });
+    await p8Client.runSessionBootstrap("sess_1");
+    await p8Client.openSessionInIde("sess_1", "antigravity");
+    await p8Client.getSessionGitStatus("sess_1");
+    await p8Client.commitSessionGit("sess_1", { message: "feat: ship", stageAll: true });
+    await p8Client.pushSessionGit("sess_1", { remote: "origin", confirmed: true });
+    await p8Client.createSessionPr("sess_1", { title: "feat: ship", confirmed: true, draft: false });
+
+    assert.deepEqual(
+      p8Calls.map((c) => c.req),
+      [
+        "GET http://127.0.0.1:4321/api/workbench/fleet",
+        "GET http://127.0.0.1:4321/api/workbench/ides",
+        "GET http://127.0.0.1:4321/api/workbench/desks/desk_1/bootstrap",
+        "POST http://127.0.0.1:4321/api/workbench/desks/desk_1/bootstrap/trust",
+        "POST http://127.0.0.1:4321/api/workbench/sessions/sess_1/bootstrap/run",
+        "POST http://127.0.0.1:4321/api/workbench/sessions/sess_1/open-ide",
+        "GET http://127.0.0.1:4321/api/workbench/sessions/sess_1/git/status",
+        "POST http://127.0.0.1:4321/api/workbench/sessions/sess_1/git/commit",
+        "POST http://127.0.0.1:4321/api/workbench/sessions/sess_1/git/push",
+        "POST http://127.0.0.1:4321/api/workbench/sessions/sess_1/git/pr",
+      ],
+    );
+
+    // Remote hosted-only client always scopes getFleet() to server_hosted
+    const remoteFleetUrls: string[] = [];
+    const remoteFleetClient = createWorkbenchClient({
+      baseOrigin: "https://workspace.example",
+      fetch: async (input) => {
+        remoteFleetUrls.push(String(input));
+        return Response.json({ summary: {}, sessions: [] });
+      },
+    });
+    await remoteFleetClient.getFleet("local_sidecar");
+    assert.deepEqual(remoteFleetUrls, ["https://workspace.example/api/workbench/fleet?executionHost=server_hosted"]);
   });
 });
