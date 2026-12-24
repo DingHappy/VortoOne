@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RawTerminalView } from "./RawTerminalView";
 import { sessionStateKey, sessionStateTone, toolIcon } from "./tool-meta";
-import { useWorkbench } from "./WorkbenchProvider";
+import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface AgentStructuredViewProps {
   session: WorkbenchSession;
@@ -33,7 +33,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
     sessionAnnotations,
     quotaAlertBySession,
     loadSessionDetail,
-    bumpDiffRevision,
+    launchPrompt,
     updateSessionInState,
   } = useWorkbench();
 
@@ -59,15 +59,31 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
   const events = sessionEvents[session.id] ?? [];
   const openAnnotations = (sessionAnnotations[session.id] ?? []).filter((a) => a.status === "open");
   const rateLimited = session.execution_state === "quota_limited" || Boolean(quotaAlertBySession[session.id]);
-  const isRunning = session.execution_state === "running" || session.execution_state === "queued";
+  const isRunning = sessionBusy(session);
   const usagePill = useMemo(() => formatUsagePill(session.usage), [session.usage]);
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [events.length]);
 
+  // A disconnected or unavailable socket must not leave the composer locked forever.
+  useEffect(() => {
+    if (!isRunning || session.tool_kind !== "agent_cli") return;
+    let stopped = false;
+    const check = async () => {
+      await loadSessionDetail(session.id);
+      if (!stopped) timer = setTimeout(check, 5000);
+    };
+    let timer = setTimeout(check, 5000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [isRunning, loadSessionDetail, session.id, session.tool_kind]);
+
   const handleSend = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (isRunning || sending) return;
     const text = prompt.trim();
     const annIds = includeAnnotations ? openAnnotations.map((a) => a.id) : [];
     if (!text && annIds.length === 0) return;
@@ -75,19 +91,8 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
     setSending(true);
     setError(null);
     try {
-      // Non-blocking stream launch: live tool calls, reasoning, and text arrive via /ws/workbench.
-      const res = await client.sendPrompt(session.id, {
-        text: text || t("workbench.diff.defaultFixPrompt"),
-        annotationIds: annIds,
-        wait: false,
-      });
-      if (res.session) {
-        updateSessionInState(res.session);
-      } else {
-        updateSessionInState({ ...session, execution_state: "running" });
-      }
-      setPrompt("");
-      bumpDiffRevision(session.id);
+      await launchPrompt(session, text || t("workbench.diff.defaultFixPrompt"), annIds);
+      setPrompt((current) => current === prompt ? "" : current);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

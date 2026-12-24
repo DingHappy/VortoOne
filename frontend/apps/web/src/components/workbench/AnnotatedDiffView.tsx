@@ -9,7 +9,7 @@ import { Alert, Button, Chip, type ChipTone, Icon, Textarea } from "@vortoone/ui
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { countAnnotationsByFile, type LineSelection, selectDiffLine } from "./review-helpers";
-import { useWorkbench } from "./WorkbenchProvider";
+import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface AnnotatedDiffViewProps {
   session: WorkbenchSession | null;
@@ -64,8 +64,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession }: AnnotatedDiffV
     sessionAnnotations,
     diffRevision,
     setSessionAnnotations,
-    loadSessionDetail,
-    updateSessionInState,
+    launchPrompt,
   } = useWorkbench();
 
   const [snapshot, setSnapshot] = useState<WorkbenchDiffSnapshot | null>(null);
@@ -174,17 +173,11 @@ export function AnnotatedDiffView({ session, onSwitchToSession }: AnnotatedDiffV
   };
 
   const handleSendAnnotationsToTool = async () => {
-    if (!sessionId || openAnnotations.length === 0) return;
+    if (!session || !sessionId || sessionBusy(session) || sendingBack || openAnnotations.length === 0) return;
     setSendingBack(true);
     setError(null);
     try {
-      const res = await client.sendPrompt(sessionId, {
-        text: t("workbench.diff.defaultFixPrompt"),
-        annotationIds: openAnnotations.map((a) => a.id),
-        wait: true,
-      });
-      if (res.session) updateSessionInState(res.session);
-      await Promise.all([loadSessionDetail(sessionId), loadDiffAndAnnotations()]);
+      await launchPrompt(session, t("workbench.diff.defaultFixPrompt"), openAnnotations.map((a) => a.id));
       onSwitchToSession(sessionId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -233,7 +226,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession }: AnnotatedDiffV
               variant="primary"
               size="sm"
               icon="send"
-              disabled={sendingBack}
+              disabled={sendingBack || sessionBusy(session)}
               onClick={() => void handleSendAnnotationsToTool()}
             >
               {sendingBack

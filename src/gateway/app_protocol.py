@@ -112,9 +112,9 @@ WORKBENCH_OUTBOUND: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "error": (("detail",), ("status",)),
     "prompt.accepted": (("sessionId", "turnId", "state"), ()),
     "pty.output": (("sessionId", "dataB64"), ()),
-    "session.state": (("sessionId", "state"), ("exitCode",)),
-    "session.event": (("sessionId", "seq", "eventType", "payload"), ()),
-    "diff.dirty": (("sessionId", "deskId", "changedFiles", "additions", "deletions"), ()),
+    "session.state": (("sessionId", "state"), ("turnId", "exitCode", "usage")),
+    "session.event": (("sessionId", "seq", "eventType", "payload"), ("turnId",)),
+    "diff.dirty": (("sessionId", "deskId"), ("changedFiles", "additions", "deletions")),
 }
 
 
@@ -125,4 +125,8 @@ def make_workbench_frame(event: str, **fields: Any) -> Dict[str, Any]:
     required, optional = spec
     if any(fields.get(k) is None for k in required) or fields.keys() - set(required) - set(optional):
         raise ProtocolError(f"工作台事件 {event} 字段不符合协议")
+    # 工具刚写入时仅通知缓存失效，回合结束拿到完整 Diff 后再发送统计。
+    if event == "diff.dirty" and fields.keys() & set(optional):
+        if any(fields.get(k) is None for k in optional):
+            raise ProtocolError("工作树 Diff 统计字段必须成组发送")
     return {"event": event, **fields}

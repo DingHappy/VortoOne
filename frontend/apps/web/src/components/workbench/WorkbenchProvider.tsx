@@ -17,11 +17,32 @@ import {
   type WorkbenchToolInfo,
   type WorkbenchWsServerFrame,
 } from "@vortoone/client";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { resolveEnterpriseOrgId } from "@/lib/space-mode";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
 const MAX_PTY_CHARS = 180_000;
+const EVENT_PAGE_SIZE = 300;
+
+interface SessionSync {
+  // Only HTTP pages advance the cursor. A live frame can jump over a gap during reconnect.
+  cursor: number;
+  revision: number;
+  pending: boolean;
+  refreshAfterAck?: boolean;
+  turnId?: string;
+  previousTurnId?: string;
+}
+
+function mergeEvents(current: WorkbenchSessionEvent[], incoming: WorkbenchSessionEvent[]) {
+  const events = new Map(current.map((ev) => [ev.seq, ev]));
+  for (const ev of incoming) events.set(ev.seq, ev);
+  return [...events.values()].sort((a, b) => a.seq - b.seq);
+}
+
+export function sessionBusy(session: WorkbenchSession) {
+  return session.execution_state === "running" || session.execution_state === "queued";
+}
 
 export interface WorkbenchContextValue {
   client: WorkbenchClient;
@@ -48,6 +69,7 @@ export interface WorkbenchContextValue {
   refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
   savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
+  launchPrompt: (session: WorkbenchSession, text: string, annotationIds?: string[]) => Promise<void>;
   loadPtyTail: (sessionId: string) => Promise<void>;
   clearPtyOutput: (sessionId: string) => void;
   setSessionAnnotations: (sessionId: string, annotations: WorkbenchAnnotation[]) => void;
@@ -103,8 +125,15 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const hostedOnly = me?.organizations.find((org) => org.id === defaultOrgId)?.role === "member";
   const client = useMemo(() => createWorkbenchClient({ hostedOnly }), [hostedOnly]);
   const [socket] = useState(() => new WorkbenchSocket());
+  const syncById = useRef(new Map<string, SessionSync>());
+  const sessionSync = useCallback((id: string): SessionSync => {
+    const entry = syncById.current.get(id) ?? { cursor: 0, revision: 0, pending: false };
+    syncById.current.set(id, entry);
+    return entry;
+  }, []);
 
   const updateSessionInState = useCallback((updated: WorkbenchSession) => {
+    sessionSync(updated.id).revision++;
     setDesks((prev) =>
       prev.map((desk) => {
         if (desk.id !== updated.desk_id) return desk;
@@ -116,15 +145,27 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         };
       }),
     );
-  }, []);
+  }, [sessionSync]);
 
   const refreshDesks = useCallback(async () => {
     try {
       setDesksError(null);
+      const revisions = new Map([...syncById.current].map(([id, sync]) => [id, sync.revision]));
       const res = await client.listDesks();
       // Never attach the remote UI to an existing shell on the enterprise server.
       const desks = res.desks.filter((desk) => client.localAvailable || desk.execution_host === "server_hosted");
-      setDesks(desks);
+      // A desk refresh may have started before a prompt or its terminal frame.
+      const changed = new Set([...syncById.current].filter(([id, sync]) =>
+        sync.pending || sync.revision !== (revisions.get(id) ?? 0),
+      ).map(([id]) => id));
+      setDesks((previous) => {
+        if (!changed.size) return desks;
+        const sessions = new Map(previous.flatMap((d) => d.sessions ?? []).map((s) => [s.id, s]));
+        return desks.map((desk) => ({
+          ...desk,
+          sessions: desk.sessions?.map((s) => (changed.has(s.id) ? sessions.get(s.id) ?? s : s)),
+        }));
+      });
       return desks;
     } catch (err) {
       setDesksError(err instanceof Error ? err.message : String(err));
@@ -178,18 +219,55 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     [client, refreshTools],
   );
 
+  const setAnnotationsForSession = useCallback((sessionId: string, annotations: WorkbenchAnnotation[]) => {
+    setSessionAnnotations((prev) => {
+      const prior = new Map((prev[sessionId] ?? []).map((a) => [a.id, a]));
+      return {
+        ...prev,
+        [sessionId]: annotations.map((a) => {
+          // An older diff request can finish after the prompt acknowledging these annotations.
+          const last = prior.get(a.id);
+          return last && last.status === "sent" && a.status === "open" && last.updated_at >= a.updated_at ? last : a;
+        }),
+      };
+    });
+  }, []);
+
   const loadSessionDetail = useCallback(
     async (sessionId: string) => {
+      const sync = sessionSync(sessionId);
+      if (sync.pending) {
+        // The server may not have accepted the prompt yet. Read after the ACK instead.
+        sync.refreshAfterAck = true;
+        return;
+      }
+      const revision = ++sync.revision;
+      let afterSeq = sync.cursor;
       try {
-        const res = await client.getSession(sessionId, { limit: 300 });
-        updateSessionInState(res.session);
-        setSessionEvents((prev) => ({ ...prev, [sessionId]: res.events }));
-        setSessionAnnotations((prev) => ({ ...prev, [sessionId]: res.annotations }));
+        for (;;) {
+          const res = await client.getSession(sessionId, { afterSeq, limit: EVENT_PAGE_SIZE });
+          const lastSeq = res.events.at(-1)?.seq ?? afterSeq;
+          if (res.events.length) {
+            sync.cursor = Math.max(sync.cursor, lastSeq);
+            setSessionEvents((prev) => ({
+              ...prev,
+              [sessionId]: mergeEvents(prev[sessionId] ?? [], res.events),
+            }));
+          }
+          if (res.events.length < EVENT_PAGE_SIZE || lastSeq <= afterSeq) {
+            if (sync.revision === revision && !sync.pending) {
+              updateSessionInState(res.session);
+              setAnnotationsForSession(sessionId, res.annotations);
+            }
+            break;
+          }
+          afterSeq = lastSeq;
+        }
       } catch {
         // Ignore transient session load failures.
       }
     },
-    [client, updateSessionInState],
+    [client, sessionSync, setAnnotationsForSession, updateSessionInState],
   );
 
   const loadPtyTail = useCallback(
@@ -211,13 +289,51 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setPtyOutput((prev) => ({ ...prev, [sessionId]: "" }));
   }, []);
 
-  const setAnnotationsForSession = useCallback((sessionId: string, annotations: WorkbenchAnnotation[]) => {
-    setSessionAnnotations((prev) => ({ ...prev, [sessionId]: annotations }));
-  }, []);
-
   const bumpDiffRevision = useCallback((sessionId: string) => {
     setDiffRevision((prev) => ({ ...prev, [sessionId]: (prev[sessionId] ?? 0) + 1 }));
   }, []);
+
+  const markAnnotationsSent = useCallback((sessionId: string, ids: string[], turnId: string) => {
+    if (!ids.length) return;
+    setSessionAnnotations((prev) => ({
+      ...prev,
+      [sessionId]: (prev[sessionId] ?? []).map((a) =>
+        a.status === "open" && ids.includes(a.id) ? { ...a, status: "sent", sent_turn_id: turnId } : a,
+      ),
+    }));
+  }, []);
+
+  const launchPrompt = useCallback(async (session: WorkbenchSession, text: string, annotationIds: string[] = []) => {
+    const sync = sessionSync(session.id);
+    if (sync.pending || sessionBusy(session)) throw new Error("This session is already running.");
+    sync.pending = true;
+    const lastTurn = session.execution_ref?.turn_id;
+    sync.previousTurnId = sync.turnId ?? (typeof lastTurn === "string" ? lastTurn : undefined);
+    sync.turnId = undefined;
+    // Render the pending state before POST. The ACK can arrive after the final socket frame.
+    updateSessionInState({ ...session, execution_state: "running" });
+    try {
+      const ack = await client.sendPrompt(session.id, { text, annotationIds, wait: false });
+      sync.turnId ??= ack.turnId;
+      markAnnotationsSent(session.id, annotationIds, ack.turnId);
+    } catch (err) {
+      // A lost HTTP response does not mean rejection. The stream can prove acceptance first.
+      if (sync.turnId) {
+        markAnnotationsSent(session.id, annotationIds, sync.turnId);
+        return;
+      }
+      sync.turnId = sync.previousTurnId;
+      updateSessionInState(session);
+      sync.refreshAfterAck = true;
+      throw err;
+    } finally {
+      sync.pending = false;
+      if (sync.refreshAfterAck) {
+        sync.refreshAfterAck = false;
+        void loadSessionDetail(session.id);
+      }
+    }
+  }, [client, loadSessionDetail, markAnnotationsSent, sessionSync, updateSessionInState]);
 
   const refreshSidecarHealth = useCallback(async () => {
     if (!client.localAvailable) {
@@ -250,10 +366,17 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
           [frame.sessionId]: appendPtyChunk(prev[frame.sessionId] ?? "", decoded),
         }));
       } else if (frame.event === "session.event") {
+        if (frame.eventType === "user_prompt" && frame.turnId) {
+          const sync = sessionSync(frame.sessionId);
+          if (frame.turnId !== sync.previousTurnId) sync.turnId = frame.turnId;
+          if (Array.isArray(frame.payload.annotationIds)) {
+            markAnnotationsSent(frame.sessionId, frame.payload.annotationIds, frame.turnId);
+          }
+        }
         const synthesized: WorkbenchSessionEvent = {
           seq: frame.seq,
           session_id: frame.sessionId,
-          turn_id: null,
+          turn_id: frame.turnId ?? null,
           event_type: frame.eventType,
           payload: frame.payload,
           tainted: false,
@@ -262,7 +385,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         setSessionEvents((prev) => {
           const existing = prev[frame.sessionId] ?? [];
           if (existing.some((e) => e.seq === synthesized.seq)) return prev;
-          return { ...prev, [frame.sessionId]: [...existing, synthesized] };
+          return { ...prev, [frame.sessionId]: (existing.at(-1)?.seq ?? 0) < frame.seq
+            ? [...existing, synthesized] : mergeEvents(existing, [synthesized]) };
         });
         if (frame.eventType === "quota") {
           const msg = typeof frame.payload.message === "string" ? frame.payload.message : "";
@@ -271,6 +395,13 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
           }
         }
       } else if (frame.event === "session.state") {
+        const sync = sessionSync(frame.sessionId);
+        const live = frame.state === "running" || frame.state === "queued";
+        if (frame.turnId && frame.turnId === sync.previousTurnId) return;
+        if (!live && frame.turnId && sync.turnId && sync.turnId !== frame.turnId) return;
+        sync.revision++;
+        if (frame.turnId) sync.turnId = frame.turnId;
+        if (!live) bumpDiffRevision(frame.sessionId);
         setDesks((prev) =>
           prev.map((desk) => ({
             ...desk,
@@ -279,7 +410,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
                 ? {
                     ...s,
                     execution_state: frame.state,
-                    last_exit_code: frame.exitCode ?? s.last_exit_code,
+                    last_exit_code: frame.exitCode === undefined ? s.last_exit_code : frame.exitCode,
                     usage: frame.usage ? { ...(s.usage ?? {}), ...frame.usage } : s.usage,
                   }
                 : s,
@@ -297,7 +428,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       unsub();
       socket.close();
     };
-  }, [socket]);
+  }, [socket, bumpDiffRevision, markAnnotationsSent, sessionSync]);
 
   const value = useMemo<WorkbenchContextValue>(
     () => ({
@@ -325,6 +456,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       refreshEnterpriseWork,
       savePolicy,
       loadSessionDetail,
+      launchPrompt,
       loadPtyTail,
       clearPtyOutput,
       setSessionAnnotations: setAnnotationsForSession,
@@ -356,6 +488,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       refreshEnterpriseWork,
       savePolicy,
       loadSessionDetail,
+      launchPrompt,
       loadPtyTail,
       clearPtyOutput,
       setAnnotationsForSession,

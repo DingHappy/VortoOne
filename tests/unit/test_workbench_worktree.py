@@ -137,3 +137,59 @@ def test_delete_desk_preflights_all_worktrees_before_removing_any(tmp_path):
     asyncio.run(svc.delete_desk("owner", desk.id, cleanup_worktrees=False))
     assert not svc.list_desks("owner")
     assert all(path.is_dir() for path in paths)
+
+
+async def test_prune_only_owns_released_directories_across_restarts(tmp_path):
+    repo = _init_repo(tmp_path / "repo")
+    a = WorkbenchService(tmp_path / "a")
+    b = WorkbenchService(tmp_path / "b")
+
+    async def create(svc, owner):
+        desk = svc.create_desk(owner_subject=owner, title="Code", kind="code", repo_root=str(repo))
+        return await svc.create_session(owner_subject=owner, desk_id=desk.id, tool_id="builtin")
+
+    own = await create(a, "owner")
+    foreign = await create(b, "owner")
+    other = await create(a, "other")
+    unknown = create_managed_worktree(repo, session_hint="unknown")
+    await a.delete_session("other", other.id)
+    successor = await a.handover_session(owner_subject="owner", session_id=own.id, target_tool_id="builtin")
+    await a.delete_session("owner", own.id)
+    listed = await a.list_desk_worktrees("owner", own.desk_id)
+    assert [item["worktree_path"] for item in listed] == [own.worktree_path]
+    assert not listed[0]["orphaned"]
+
+    await a.delete_session("owner", successor.id, cleanup_worktree=False)
+    await a.shutdown()
+    a = WorkbenchService(tmp_path / "a")
+    result = await a.prune_orphan_worktrees("owner", own.desk_id, delete_branches=True)
+    assert result["removed"] == [Path(own.worktree_path).name]
+    assert not Path(own.worktree_path).exists()
+    assert all(Path(w.worktree_path).is_dir() for w in (other, foreign, unknown))
+    assert not await a.list_desk_worktrees("owner", own.desk_id)
+
+
+async def test_prune_rechecks_references_and_branch_after_listing(tmp_path, monkeypatch):
+    repo = _init_repo(tmp_path / "repo")
+    svc = WorkbenchService(tmp_path)
+    desk = svc.create_desk(owner_subject="owner", title="Code", kind="code", repo_root=str(repo))
+    session = await svc.create_session(owner_subject="owner", desk_id=desk.id, tool_id="builtin")
+    path = Path(session.worktree_path)
+    await svc.delete_session("owner", session.id)
+    stale = await svc.list_desk_worktrees("owner", desk.id)
+    assert stale[0]["orphaned"]
+
+    async def stale_list(*args):
+        return stale
+
+    monkeypatch.setattr(svc, "list_desk_worktrees", stale_list)
+    attached = svc.store.create_session(
+        owner_subject="owner", desk_id=desk.id, tool_id="builtin", tool_kind="agent_cli",
+        title="restored", worktree_path=str(path), worktree_branch=session.worktree_branch,
+    )
+    assert not (await svc.prune_orphan_worktrees("owner", desk.id, force=True))["removed"]
+    assert path.is_dir()
+    await svc.delete_session("owner", attached.id)
+    subprocess.run(["git", "-C", str(path), "switch", "-c", "vorto/wb-different"], check=True)
+    assert not (await svc.prune_orphan_worktrees("owner", desk.id, force=True))["removed"]
+    assert path.is_dir()

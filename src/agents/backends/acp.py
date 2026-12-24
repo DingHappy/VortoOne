@@ -3,7 +3,7 @@
 一个适配器覆盖所有说 ACP 的框架：DeepSeek Harness（``dsh --profile acp``）、OpenCode（``opencode acp``），
 以及 Gemini CLI、Qwen Code 等。协议是 stdio 上逐行的 JSON-RPC 2.0：
 
-    initialize → session/new → session/prompt（期间框架发 session/update 通知、向我们请求权限 / 读写文件）
+    initialize → session/new、session/load 或 session/resume → session/prompt
 
 我们这边的规则（不靠框架自觉）：
 
@@ -26,7 +26,6 @@ import inspect
 import json
 import logging
 import os
-import signal
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -36,6 +35,7 @@ from src.agents.backends.execution import (
     ExecutionFailure, ExecutionProgress, ExecutionRef, ExecutionResult, ExecutionSnapshot,
     ExecutionState, new_run_id, process_instance,
 )
+from src.agents.backends.pty_runner import terminate_piped_process
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,10 @@ class AcpError(RuntimeError):
     """框架没按协议走（版本不符、请求报错、进程提前退出）。"""
 
 
+class _RequestRejected(AcpError):
+    """框架明确拒绝了一次 RPC，连接仍然可以使用。"""
+
+
 @dataclass
 class PermissionAsk:
     """框架提出的一次权限请求，或我们替写文件合成的请求。"""
@@ -100,6 +104,7 @@ class AcpResult:
     permissions: List[Dict[str, Any]] = field(default_factory=list)
     followed_up: bool = False
     rate_limited: bool = False       # 订阅额度用完（CLI 包装器识别出的限流），供调用方记账与换引擎
+    history_fallback: bool = False   # 框架无法恢复会话，已改用调用方提供的有限上下文
 
 
 def _deny(_ask: PermissionAsk) -> bool:
@@ -114,13 +119,14 @@ class AcpSession:
                  execution_ref: ExecutionRef | None = None,
                  on_snapshot: Callable[[ExecutionSnapshot], None] | None = None,
                  on_text_chunk: Callable[[str], None] | None = None,
-                 mcp_servers: Optional[List[Dict[str, Any]]] = None):
+                 mcp_servers: Optional[List[Dict[str, Any]]] = None, authorize_reads: bool = False):
         if not argv:
             raise ValueError("缺少启动命令")
         self.argv = list(argv)
         self.cwd = str(Path(cwd).resolve())
         self.env = env if env is not None else framework_env(None)
         self.decide = decide
+        self.authorize_reads = authorize_reads
         self.read_root = str(Path(read_root).resolve()) if read_root else None
         self.write_root = str(Path(write_root).resolve()) if write_root else None
         self.result = AcpResult()
@@ -133,6 +139,8 @@ class AcpSession:
         self._pending: Dict[int, asyncio.Future] = {}
         self._next_id = 0
         self._session_id = ""
+        self._resume_session_id = ""
+        self._allow_fallback = False
         self._stderr = b""
         self._calls: Dict[str, Dict[str, str]] = {}
         self._tasks: List[asyncio.Task] = []
@@ -181,7 +189,8 @@ class AcpSession:
         self._report_closed = True
 
     # ── 对外 ──────────────────────────────────────────────────────────
-    async def run(self, prompt: str, *, timeout: float, followup: Optional[str] = None) -> AcpResult:
+    async def run(self, prompt: str, *, timeout: float, followup: Optional[str] = None,
+                  resume_session_id: str = "", fallback_prompt: str = "") -> AcpResult:
         """``followup``：第一条提示做完却没交回任何文字时，在同一个会话里再发这一条（只发一次，共用时限）。
         真机 2026-11-04：OpenCode 某个动作被拒后直接结束本轮，什么都没交回。"""
         loop = asyncio.get_running_loop()
@@ -193,7 +202,11 @@ class AcpSession:
         try:
             await self._start()
             self._publish(ExecutionState.RUNNING, native_state='initializing')
+            self._resume_session_id = resume_session_id
+            self._allow_fallback = bool(fallback_prompt)
             await asyncio.wait_for(self._handshake(), timeout=min(timeout, 60))
+            if self.result.history_fallback:
+                prompt = fallback_prompt
             self._publish(ExecutionState.RUNNING, native_state='session_ready')
             try:
                 for index, text in enumerate([prompt, followup]):
@@ -236,36 +249,26 @@ class AcpSession:
     # ── 进程 ──────────────────────────────────────────────────────────
     async def _start(self) -> None:
         self._proc = await asyncio.create_subprocess_exec(
-            *self.argv, cwd=self.cwd, env=self.env, limit=_LINE_LIMIT, start_new_session=True,
+            *self.argv, cwd=self.cwd, env=self.env, limit=_LINE_LIMIT, start_new_session=(os.name == "posix"),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         self._tasks = [asyncio.create_task(self._read_stdout()), asyncio.create_task(self._read_stderr())]
 
     async def _close(self) -> None:
         proc = self._proc
-        if proc is not None and proc.returncode is None:
-            try:
+        try:
+            if proc is not None and proc.returncode is None:
                 if proc.stdin is not None:
                     proc.stdin.close()
                 await asyncio.wait_for(proc.wait(), timeout=2)
-            except (asyncio.TimeoutError, OSError, RuntimeError):
-                self._kill_group(signal.SIGTERM)
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    self._kill_group(signal.SIGKILL)
-                    await proc.wait()
-        for task in self._tasks:
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
-        self._fail_pending(AcpError("框架进程已结束"))
-
-    def _kill_group(self, sig: int) -> None:
-        if self._proc is None or self._proc.returncode is not None:
-            return
-        try:
-            os.killpg(self._proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
+        except (asyncio.TimeoutError, OSError, RuntimeError):
             pass
+        finally:
+            for task in self._tasks:
+                task.cancel()
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+            self._fail_pending(AcpError("框架进程已结束"))
+            if proc is not None:
+                await terminate_piped_process(proc, grace_seconds=3)
 
     async def _cancel_turn(self) -> None:
         if self._session_id:
@@ -337,7 +340,7 @@ class AcpSession:
                 return
             if "error" in message:
                 error = message["error"] if isinstance(message["error"], dict) else {}
-                future.set_exception(AcpError(f"框架报错：{str(error.get('message') or error)[:300]}"))
+                future.set_exception(_RequestRejected(f"框架报错：{str(error.get('message') or error)[:300]}"))
             else:
                 future.set_result(message.get("result"))
             return
@@ -345,6 +348,12 @@ class AcpSession:
         if "id" not in message:
             if method == "session/update" and self._session_id and params.get('sessionId') == self._session_id:
                 self._on_update(params.get("update") or {})
+            return
+        if method in ("session/request_permission", "fs/read_text_file", "fs/write_text_file") and (
+            not self._session_id or params.get("sessionId") != self._session_id
+        ):
+            await self._send({"jsonrpc": "2.0", "id": message["id"],
+                              "error": {"code": -32000, "message": "当前 ACP 会话未绑定或身份不符"}})
             return
         # 框架向我们发的请求：放到单独任务里处理，判定慢也不堵住读循环
         self._tasks.append(asyncio.create_task(self._answer(message["id"], method, params)))
@@ -354,6 +363,8 @@ class AcpSession:
             if method == "session/request_permission":
                 result: Any = await self._permission(params)
             elif method == "fs/read_text_file":
+                if self.authorize_reads and not await self._judge(PermissionAsk(title="读取文件", kind="read")):
+                    raise _Refused("读文件没有获准")
                 result = self._read_file(params)
             elif method == "fs/write_text_file":
                 await self._write_file(params)
@@ -392,10 +403,32 @@ class AcpSession:
     async def _handshake(self) -> None:
         self._init_reply = await self._initialize()
         init = self._init_reply
-        session = await self._request("session/new", {"cwd": self.cwd, "mcpServers": self._mcp_servers(init)})
-        self._session_id = str((session or {}).get("sessionId") or "")
+        params = {"cwd": self.cwd, "mcpServers": self._mcp_servers(init)}
+        resume_session_id = self._resume_session_id
+        if resume_session_id:
+            caps = init.get("agentCapabilities") or {}
+            sessions = caps.get("sessionCapabilities") or {}
+            method = ("session/load" if caps.get("loadSession") is True
+                      else "session/resume" if isinstance(sessions.get("resume"), dict) else "")
+            if method:
+                # load 会先重播历史。响应成功前保持未绑定，避免旧文本或工具记录进入本轮。
+                try:
+                    response = await self._request(method, {**params, "sessionId": resume_session_id})
+                except _RequestRejected:
+                    response = None
+                if isinstance(response, dict):
+                    if response.get("sessionId", resume_session_id) != resume_session_id:
+                        raise AcpError("框架返回了不同的 ACP 会话 ID")
+                    self._session_id = resume_session_id
+            if not self._session_id and not self._allow_fallback:
+                raise AcpError("无法恢复原 ACP 会话，且没有可用的上下文，请新建会话")
         if not self._session_id:
-            raise AcpError("框架没有返回会话 ID")
+            session = await self._request("session/new", params)
+            sid = session.get("sessionId") if isinstance(session, dict) else None
+            if not isinstance(sid, str) or not sid.strip():
+                raise AcpError("框架没有返回会话 ID")
+            self._session_id = sid
+            self.result.history_fallback = bool(resume_session_id)
         if self._ref.session_id and self._ref.session_id != self._session_id:
             raise AcpError('ACP execution session identity changed')
         self._ref = replace(self._ref, session_id=self._session_id)
