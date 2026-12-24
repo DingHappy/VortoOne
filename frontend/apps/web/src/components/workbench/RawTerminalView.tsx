@@ -88,21 +88,36 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
   const raw = ptyOutput[session.id] ?? "";
   const spans = useMemo(() => parseAnsi(raw), [raw]);
 
-  const normalizedQuery = searchOpen ? searchQuery.trim().toLowerCase() : "";
-
-  const totalMatches = useMemo(() => {
-    if (!normalizedQuery) return 0;
-    let total = 0;
-    for (const span of spans) {
-      const lower = span.text.toLowerCase();
-      let pos = 0;
-      while ((pos = lower.indexOf(normalizedQuery, pos)) !== -1) {
-        total += 1;
-        pos += normalizedQuery.length;
+  const normalizedQuery = searchOpen ? searchQuery.trim() : "";
+  const search = useMemo(() => {
+    if (!normalizedQuery) return null;
+    // Search the visible text once. A match can cover several ANSI styles.
+    const text = spans.map((span) => span.text).join("");
+    const escaped = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hits = [...text.matchAll(new RegExp(escaped, "giu"))];
+    let offset = 0;
+    let hitIndex = 0;
+    const parts = spans.map((span) => {
+      const end = offset + span.text.length;
+      const segments: Array<{ text: string; hitIdx: number | null }> = [];
+      while (offset < end) {
+        const hit = hits[hitIndex];
+        if (!hit || hit.index >= end) {
+          segments.push({ text: text.slice(offset, end), hitIdx: null });
+          offset = end;
+          break;
+        }
+        if (hit.index > offset) segments.push({ text: text.slice(offset, hit.index), hitIdx: null });
+        const until = hit.index + hit[0].length;
+        segments.push({ text: text.slice(Math.max(offset, hit.index), Math.min(end, until)), hitIdx: hitIndex });
+        offset = Math.min(until, end);
+        if (until <= end) hitIndex++;
       }
-    }
-    return total;
+      return segments;
+    });
+    return { parts, total: hits.length };
   }, [spans, normalizedQuery]);
+  const totalMatches = search?.total ?? 0;
 
   const activeMatchIndex = totalMatches > 0 ? ((matchCursor % totalMatches) + totalMatches) % totalMatches : 0;
 
@@ -185,8 +200,6 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
       // Clipboard unavailable.
     }
   };
-
-  let runningMatchIdx = 0;
 
   return (
     <div className="wb-term">
@@ -293,33 +306,14 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
           if (span.fg) classes.push(`wb-ansi-fg-${span.fg}`);
           const cls = classes.length ? classes.join(" ") : undefined;
 
-          if (!normalizedQuery) {
+          const parts = search?.parts[idx];
+          if (!parts) {
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: ordered terminal output chunks
               <span key={idx} className={cls}>
                 {span.text}
               </span>
             );
-          }
-
-          const lower = span.text.toLowerCase();
-          const parts: Array<{ text: string; hitIdx: number | null }> = [];
-          let cursor = 0;
-          let found = lower.indexOf(normalizedQuery, cursor);
-          while (found !== -1) {
-            if (found > cursor) {
-              parts.push({ text: span.text.slice(cursor, found), hitIdx: null });
-            }
-            parts.push({
-              text: span.text.slice(found, found + normalizedQuery.length),
-              hitIdx: runningMatchIdx,
-            });
-            runningMatchIdx += 1;
-            cursor = found + normalizedQuery.length;
-            found = lower.indexOf(normalizedQuery, cursor);
-          }
-          if (cursor < span.text.length) {
-            parts.push({ text: span.text.slice(cursor), hitIdx: null });
           }
 
           return (

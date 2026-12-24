@@ -1,4 +1,4 @@
-import type { WorkbenchDesk, WorkbenchSession } from "@vortoone/client";
+import { WorkbenchApiError, type WorkbenchDesk, type WorkbenchFanoutRequest, type WorkbenchSession } from "@vortoone/client";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Select, Textarea } from "@vortoone/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { selectPrimaryTab } from "./review-helpers";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
 import { toolIcon } from "./tool-meta";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
+import { useWorktreeFiles } from "./use-worktree-files";
 import { WorktreeFilesView } from "./WorktreeFilesView";
 
 function errorMessage(err: unknown) {
@@ -105,7 +106,8 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   }), [desk.id, socket, sessions, loadSessionDetail, bumpDiffRevision]);
 
   // Phase 9: Worktree Files quick-jump target & Coordinator Fan-out dialog state
-  const [editFilePath, setEditFilePath] = useState<string | null>(null);
+  const files = useWorktreeFiles();
+  const [editTarget, setEditTarget] = useState<{ sessionId: string; path: string } | null>(null);
   const [fanoutOpen, setFanoutOpen] = useState(false);
   const [fanoutRows, setFanoutRows] = useState<Array<{ toolId: string; title: string; prompt: string }>>([
     { toolId: "", title: "", prompt: "" },
@@ -113,6 +115,8 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   ]);
   const [launchingFanout, setLaunchingFanout] = useState(false);
   const [fanoutErr, setFanoutErr] = useState<string | null>(null);
+  const [uncertainRequest, setUncertainRequest] = useState<WorkbenchFanoutRequest | null>(null);
+  const [spawnedIds, setSpawnedIds] = useState<string[]>([]);
 
   const showFilesTab = desk.kind === "code" && desk.execution_host === "local_sidecar" && client.localAvailable;
   const agentSessions = useMemo(() => sessions.filter((s) => s.tool_kind === "agent_cli"), [sessions]);
@@ -220,10 +224,11 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   }, [activeSession, sessionAnnotations]);
 
   const handleAddTool = useCallback(
-    async (toolId: string, createWorktree: boolean) => {
+    async (toolId: string, createWorktree: boolean, coordinator = false) => {
       const res = await client.createSession(desk.id, {
         toolId,
         createWorktree,
+        coordinator,
         startPty: toolId === "terminal",
       });
       updateSessionInState(res.session);
@@ -235,7 +240,9 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
 
   const handleCloseSession = useCallback(
     async (sessionId: string) => {
+      if (files.drafts.some((file) => file.sessionId === sessionId) && !window.confirm(t("workbench.files.discardAll"))) return;
       await client.deleteSession(sessionId, { cleanupWorktree: false });
+      files.release(sessionId);
       await refreshDesks();
       if (activeSession?.id === sessionId) {
         const next = sessions.find((s) => s.id !== sessionId);
@@ -245,7 +252,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         setSecondaryTab("diff");
       }
     },
-    [client, sessions, activeSession?.id, secondaryTab, refreshDesks],
+    [client, sessions, activeSession?.id, secondaryTab, refreshDesks, files.drafts, files.release, t],
   );
 
   const handleHandoverCreated = useCallback(
@@ -289,47 +296,72 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     setCompareOpen(true);
   };
 
+  const canFanout = client.localAvailable && compareAiTools.length > 0;
   const openFanoutDialog = () => {
-    const readyFirst = [...compareAiTools].sort((a, b) => (a.status === "ready" ? -1 : 1) - (b.status === "ready" ? -1 : 1));
-    const first = readyFirst[0]?.tool_id ?? "";
-    const second = readyFirst[1]?.tool_id ?? first;
-    setFanoutRows([
-      { toolId: first, title: "", prompt: "" },
-      { toolId: second, title: "", prompt: "" },
-    ]);
-    setFanoutErr(null);
+    if (!canFanout) return;
+    if (!uncertainRequest) {
+      const first = compareAiTools[0]?.tool_id ?? "";
+      setFanoutRows([
+        { toolId: first, title: "", prompt: "" },
+        { toolId: compareAiTools[1]?.tool_id ?? first, title: "", prompt: "" },
+      ]);
+      setSpawnedIds([]);
+      setFanoutErr(null);
+    }
     setFanoutOpen(true);
   };
 
+  const rowsReady = fanoutRows.length > 0 && fanoutRows.every((row) =>
+    row.prompt.trim() && compareAiTools.some((tool) => tool.tool_id === row.toolId),
+  );
+  const lockFanout = launchingFanout || !!uncertainRequest;
+
   const handleLaunchFanout = async (e: FormEvent) => {
     e.preventDefault();
-    const validTasks = fanoutRows
-      .filter((row) => row.toolId && row.prompt.trim())
-      .map((row) => ({
+    if (!canFanout || launchingFanout || (!uncertainRequest && !rowsReady)) return;
+    const request: WorkbenchFanoutRequest = uncertainRequest ?? {
+      requestId: crypto.randomUUID(),
+      tasks: fanoutRows.map((row) => ({
         toolId: row.toolId,
         title: row.title.trim() || undefined,
         prompt: row.prompt.trim(),
-        createWorktree: desk.kind === "code",
-      }));
-    if (validTasks.length === 0) return;
+        createWorktree: true,
+      })),
+    };
     setLaunchingFanout(true);
     setFanoutErr(null);
     try {
-      const res = await client.fanoutDeskWorkers(desk.id, validTasks);
-      for (const item of res.spawned) {
-        updateSessionInState(item.session);
-      }
+      const res = await client.fanoutDeskWorkers(desk.id, request);
+      if (res.requestId !== request.requestId) throw new Error(t("workbench.fanout.unknownResult"));
+      setUncertainRequest(null);
+      // Replayed requests may reference sessions that the user has since deleted.
+      const live = res.spawned.filter((item) => "session" in item);
+      for (const item of live) updateSessionInState(item.session);
+      const ids = [...new Set([...spawnedIds, ...live.map((item) => item.sessionId)])];
+      setSpawnedIds(ids);
       await refreshDesks();
-      if (res.spawned[0]) {
-        setPrimaryTab(res.spawned[0].sessionId);
-      }
-      if (res.spawned[1]) {
-        setSecondaryTab(res.spawned[1].sessionId);
+      if (ids[0]) setPrimaryTab(ids[0]);
+      if (ids[1]) {
+        setSecondaryTab(ids[1]);
         setSplitMode(true);
       }
-      setFanoutOpen(false);
+      if (res.failed.length) {
+        setFanoutErr(res.failed.map((failure) => {
+          const row = fanoutRows[failure.taskIndex];
+          return [row?.title || row?.toolId, failure.sessionId, failure.detail].filter(Boolean).join(" · ");
+        }).join("\n"));
+        // Acknowledged partial failures get a new request containing only safe retries.
+        const retry = new Set(res.failed.filter((item) => item.retryable).map((item) => item.taskIndex));
+        setFanoutRows(fanoutRows.filter((_, index) => retry.has(index)));
+      } else {
+        setFanoutOpen(false);
+      }
     } catch (err) {
-      setFanoutErr(err instanceof Error ? err.message : String(err));
+      // An ambiguous transport failure may have launched all workers already.
+      const rejected = err instanceof WorkbenchApiError && [400, 401, 403, 404, 409, 422].includes(err.status);
+      setUncertainRequest(rejected ? null : request);
+      setFanoutErr(rejected ? errorMessage(err) : t("workbench.fanout.unknownResult"));
+      await refreshDesks();
     } finally {
       setLaunchingFanout(false);
     }
@@ -337,14 +369,15 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
 
   const handleEditFileFromDiff = useCallback(
     (filePath: string) => {
-      setEditFilePath(filePath);
+      if (!activeSession) return;
+      setEditTarget({ sessionId: activeSession.id, path: filePath });
       if (splitMode) {
         setSecondaryTab("files");
       } else {
         setPrimaryTab("files");
       }
     },
-    [splitMode],
+    [splitMode, activeSession],
   );
 
   const canLaunch = leftToolId !== rightToolId &&
@@ -455,7 +488,8 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         <WorktreeFilesView
           key={activeSession?.id}
           session={activeSession}
-          initialFilePath={editFilePath}
+          files={files}
+          initialFilePath={editTarget?.sessionId === activeSession?.id ? editTarget?.path : undefined}
           onSwitchToSession={(sessionId) => setPrimaryTab(sessionId)}
         />
       );
@@ -491,7 +525,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         }}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onOpenCompare={compareAiTools.length >= 2 ? openCompareDialog : undefined}
-        onOpenFanout={compareAiTools.length && client.localAvailable ? openFanoutDialog : undefined}
+        onOpenFanout={canFanout ? openFanoutDialog : undefined}
         onAddTool={handleAddTool}
         onCloseSession={handleCloseSession}
       />
@@ -614,7 +648,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
 
       <Dialog
         open={fanoutOpen}
-        onOpenChange={setFanoutOpen}
+        onOpenChange={(open) => { if (!launchingFanout) setFanoutOpen(open); }}
         title={t("workbench.fanout.dialogTitle")}
         description={t("workbench.fanout.dialogDesc")}
         closeLabel={t("workbench.newDesk.cancel")}
@@ -642,6 +676,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
                     <Field label={t("workbench.fanout.engineLabel")}>
                       <Select
                         value={row.toolId}
+                        disabled={lockFanout}
                         onValueChange={(val) =>
                           setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, toolId: val } : r)))
                         }
@@ -655,6 +690,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
                     <Field label={t("workbench.fanout.titleLabel")}>
                       <Input
                         value={row.title}
+                        disabled={lockFanout}
                         onChange={(e) =>
                           setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, title: e.target.value } : r)))
                         }
@@ -662,7 +698,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
                       />
                     </Field>
                   </div>
-                  {fanoutRows.length > 1 && (
+                  {!lockFanout && fanoutRows.length > 1 && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -677,6 +713,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
                   <Textarea
                     rows={2}
                     value={row.prompt}
+                    disabled={lockFanout}
                     onChange={(e) =>
                       setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, prompt: e.target.value } : r)))
                     }
@@ -686,7 +723,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
                 </Field>
               </div>
             ))}
-            {fanoutRows.length < 4 && (
+            {!lockFanout && fanoutRows.length > 0 && fanoutRows.length < 4 && (
               <Button
                 type="button"
                 variant="ghost"
@@ -704,22 +741,22 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setFanoutOpen(false)}>
+            <Button type="button" variant="ghost" size="sm" disabled={launchingFanout} onClick={() => setFanoutOpen(false)}>
               {t("workbench.newDesk.cancel")}
             </Button>
-            <Button
+            {fanoutRows.length > 0 && <Button
               type="submit"
               variant="primary"
               size="sm"
               icon="layers"
-              disabled={launchingFanout || !fanoutRows.some((r) => r.toolId && r.prompt.trim())}
+              disabled={launchingFanout || !canFanout || (!uncertainRequest && !rowsReady)}
             >
               {launchingFanout
                 ? t("workbench.fanout.launchingAction")
-                : t("workbench.fanout.launchAction", {
-                    count: fanoutRows.filter((r) => r.toolId && r.prompt.trim()).length || fanoutRows.length,
-                  })}
-            </Button>
+                : uncertainRequest ? t("workbench.fanout.resume")
+                : fanoutErr && fanoutRows.length ? t("workbench.fanout.retry")
+                : t("workbench.fanout.launchAction", { count: fanoutRows.length })}
+            </Button>}
           </DialogFooter>
         </form>
       </Dialog>

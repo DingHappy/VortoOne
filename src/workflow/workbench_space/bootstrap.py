@@ -28,7 +28,7 @@ import yaml
 from src.agents.worktree import WORKTREE_INCLUDE, _INCLUDE_MAX_BYTES, _INCLUDE_MAX_FILES, personal_git
 from src.sandbox import policy as sandbox_policy
 from src.utils.state_dir import STATE_DIRNAMES
-from src.workflow.workbench_space.models import WorkbenchError, WorkbenchSecurityError
+from src.workflow.workbench_space.models import WorkbenchConflict, WorkbenchError, WorkbenchSecurityError
 from src.workflow.workbench_space.worktree_pool import resolve_git_repo_root
 
 CONFIG_FILENAMES: tuple[str, ...] = ("vorto.yaml", "orca.yaml")
@@ -192,6 +192,21 @@ def _selected_includes(top: Path) -> list[str]:
             break
         selected.append(rel)
     return selected
+
+
+def detach_unused_bootstrap_links(top: Path, wt: Path, paths: Sequence[str]) -> None:
+    """回收未启动的工作树时，只解除本次创建且仍指向原共享目录的链接。"""
+    for rel in paths:
+        if _validate_relative_dir(rel) != rel:
+            raise WorkbenchConflict("本地引导路径已变化，已保留工作树")
+        with _entry(wt, rel) as (leaf, parent):
+            info = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                if os.readlink(leaf, dir_fd=parent) != str(top / rel):
+                    raise WorkbenchConflict("共享目录链接已变化，已保留工作树")
+                os.unlink(leaf, dir_fd=parent)
+            elif _read_file(top, rel, _INCLUDE_MAX_BYTES)[0] != _read_file(wt, rel, _INCLUDE_MAX_BYTES)[0]:
+                raise WorkbenchConflict("引导文件已编辑，已保留工作树")
 
 
 def copy_worktree_includes(repo_root: str | Path, worktree_path: str | Path) -> list[str]:

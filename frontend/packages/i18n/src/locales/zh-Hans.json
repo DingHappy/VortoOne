@@ -19903,6 +19903,9 @@
       "emptyDir": "该工作树下暂无匹配文件。",
       "selectPrompt": "从左侧文件树选择文件即可查看或快速微调代码。",
       "unsavedChip": "未保存",
+      "discardAll": "确认丢弃未保存的文件改动并离开吗？",
+      "discardFile": "确认重新加载 {{path}} 并丢弃未保存的改动吗？",
+      "saveBeforeAsk": "请先保存文件，再请 Agent 检查。",
       "savedNotice": "已保存（{{lines}} 行）",
       "saveAction": "保存 (⌘S)",
       "savingAction": "保存中…",
@@ -19926,6 +19929,10 @@
       "promptLabel": "子任务指令",
       "promptPlaceholder": "清晰描述这个隔离 Worker 需要实现或验证的内容…",
       "launchAction": "启动 {{count}} 个并行 Worker",
+      "coordinatorGrant": "允许支持 MCP 的外部 Agent 读取同桌会话摘要并派发任务。",
+      "unknownResult": "暂时无法确认派发结果。请恢复同一次请求，以免重复启动任务。",
+      "resume": "恢复派发请求",
+      "retry": "仅重试失败的任务",
       "launchingAction": "派发中…"
     },
     "designMode": {

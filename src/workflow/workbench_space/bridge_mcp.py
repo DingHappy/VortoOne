@@ -2,24 +2,28 @@
 
 设计约束：
 - 外部 CLI（Claude Code / Codex / OpenCode 等）绝不接触企业登录 Token，也绝不可直接向企业频道发言或写库。
-- 仅向指定 ``(owner_subject, desk_id)`` 暴露 3 个最小权限工具：
+- 普通桥向指定 ``(owner_subject, desk_id)`` 暴露 3 个工具：
   1. ``workbench_list_pulled_context``：只读已 Pull 到当前工作桌的企业上下文清单；
   2. ``workbench_get_pulled_context``：只读某条已 Pull 资源的脱敏快照；
   3. ``workbench_append_staging_note``：仅写入本机暂存草稿笔记（不直接推送企业空间）。
+- 协调员使用与来源会话绑定的独立桥，每次请求复核同桌授权后才开放编排工具。
 - 当以 HTTP 运行时，严格绑定 ``127.0.0.1`` 且校验每次启动随机生成的 Bearer Nonce。
 """
 
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import secrets
 import threading
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Coroutine, Mapping, Optional
 
-from src.workflow.workbench_space.models import WorkbenchError, WorkbenchNotFound
+from src.workflow.workbench_space.models import WorkbenchConflict, WorkbenchError, WorkbenchNotFound
 from src.workflow.workbench_space.policy_guard import PolicyGuard
 from src.workflow.workbench_space.store import WorkbenchStore
 
@@ -82,17 +86,27 @@ ORCHESTRATION_BRIDGE_TOOLS: tuple[dict[str, Any], ...] = (
         "inputSchema": {
             "type": "object",
             "properties": {
-                "tool_id": {"type": "string", "description": "Target engine ID (e.g. codex, claude-code, gemini-cli, antigravity)."},
-                "title": {"type": "string", "description": "Short worker task title."},
-                "prompt": {"type": "string", "description": "Clear subtask instruction for the worker."},
+                "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "description": "Unique per task. On timeout or pending, retry with this ID and identical inputs.",
+                },
+                "tool_id": {"type": "string", "maxLength": 64, "description": "Target engine ID."},
+                "title": {"type": "string", "maxLength": 120, "description": "Short worker task title."},
+                "prompt": {"type": "string", "maxLength": 8000, "description": "Worker instruction."},
             },
-            "required": ["tool_id", "prompt"],
+            "required": ["request_id", "tool_id", "prompt"],
             "additionalProperties": False,
         },
     },
 )
 
-FanoutWorkerCallback = Callable[[str, str, str], dict[str, Any]]
+FanoutWorkerCallback = Callable[[str, str, str, str], Coroutine[Any, Any, dict[str, Any]]]
+_FANOUT_WAIT_SECONDS = 30.0
+
+
+class FanoutPending(WorkbenchConflict):
+    """The request is still in progress. The caller can poll with the same request ID."""
 
 
 @dataclass(frozen=True)
@@ -100,14 +114,39 @@ class BridgeMcpScope:
     owner_subject: str
     desk_id: str
     nonce: str
+    source_session_id: Optional[str] = None
 
     @classmethod
-    def create(cls, *, owner_subject: str, desk_id: str) -> "BridgeMcpScope":
+    def create(
+        cls, *, owner_subject: str, desk_id: str, source_session_id: Optional[str] = None
+    ) -> "BridgeMcpScope":
         return cls(
             owner_subject=owner_subject,
             desk_id=desk_id,
             nonce=secrets.token_urlsafe(24),
+            source_session_id=source_session_id,
         )
+
+    def coordinator_is_current(self, store: WorkbenchStore) -> bool:
+        """Worktree, member and desk ownership must still match the bearer granted at creation."""
+        if not self.source_session_id:
+            return False
+        try:
+            desk = store.get_desk(self.owner_subject, self.desk_id)
+            source = store.get_session(self.owner_subject, self.source_session_id)
+            if (
+                desk.execution_host != "local_sidecar"
+                or desk.kind != "code"
+                or not desk.repo_root
+                or source.desk_id != desk.id
+                or source.tool_kind != "agent_cli"
+                or not store.is_coordinator(self.owner_subject, source.id)
+            ):
+                return False
+            store.worktree_local_paths(self.owner_subject, source, desk.repo_root)
+            return True
+        except (WorkbenchNotFound, WorkbenchError, OSError):
+            return False
 
     def verify_bearer(self, authorization_header: Optional[str]) -> bool:
         if not authorization_header:
@@ -116,11 +155,11 @@ class BridgeMcpScope:
         if not authorization_header.startswith(prefix):
             return False
         supplied = authorization_header[len(prefix) :].strip()
-        return bool(supplied) and hmac.compare_digest(supplied, self.nonce)
+        return bool(supplied) and supplied.isascii() and hmac.compare_digest(supplied, self.nonce)
 
 
 class BridgeMcpHandler:
-    """无状态、严格作用域隔离的 JSON-RPC 2.0 MCP 处理器（只读已 Pull 上下文 + 写本机暂存笔记）。"""
+    """JSON-RPC 2.0 MCP 处理器。协调员的来源只由服务端确定。"""
 
     def __init__(
         self,
@@ -128,17 +167,18 @@ class BridgeMcpHandler:
         guard: PolicyGuard,
         scope: BridgeMcpScope,
         *,
-        enable_orchestration: bool = False,
+        refresh_policy: Optional[Callable[[], None]] = None,
         fanout_runner: Optional[FanoutWorkerCallback] = None,
     ) -> None:
         self.store = store
         self.guard = guard
         self.scope = scope
-        self._enable_orchestration = enable_orchestration
+        self._refresh_policy = refresh_policy
         self._fanout_runner = fanout_runner
+        self.dispatch_loop = asyncio.get_running_loop() if fanout_runner is not None else None
 
     def _exposed_tools(self) -> list[dict[str, Any]]:
-        if not self._enable_orchestration:
+        if not self.scope.source_session_id:
             return list(BRIDGE_TOOLS)
         tools = list(BRIDGE_TOOLS)
         for item in ORCHESTRATION_BRIDGE_TOOLS:
@@ -161,7 +201,11 @@ class BridgeMcpHandler:
             }
 
         req_id = request.get("id")
-        if not self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed:
+        if self._refresh_policy is not None:
+            self._refresh_policy()
+        if not self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed or (
+            self.scope.source_session_id and not self.scope.coordinator_is_current(self.store)
+        ):
             return 403, {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -223,7 +267,7 @@ class BridgeMcpHandler:
                         "org_id": lnk.org_id,
                         "resource_type": lnk.resource_type,
                         "resource_id": lnk.resource_id,
-                        "title": lnk.title,
+                        "title": self.guard.redact_for_audit(lnk.title),
                         "pulled_at": lnk.pulled_at,
                     }
                     for lnk in links
@@ -240,16 +284,15 @@ class BridgeMcpHandler:
                     None,
                 )
                 if matched is None:
-                    return self._tool_err(req_id, f"Pulled resource not found in this desk: {target}")
-                raw_json = json.dumps(matched.snapshot, ensure_ascii=False)
-                safe_snapshot = json.loads(self.guard.redact_for_audit(raw_json))
+                    return self._tool_err(req_id, "Pulled resource not found in this desk")
+                safe_snapshot = self._redact_snapshot(matched.snapshot)
                 return self._tool_ok(
                     req_id,
                     {
                         "id": matched.id,
                         "resource_type": matched.resource_type,
                         "resource_id": matched.resource_id,
-                        "title": matched.title,
+                        "title": self.guard.redact_for_audit(matched.title),
                         "snapshot": safe_snapshot,
                     },
                 )
@@ -258,7 +301,7 @@ class BridgeMcpHandler:
                 summary = str(arguments.get("summary") or "").strip()
                 if not summary:
                     return self._tool_err(req_id, "summary is required")
-                safe_summary = self.guard.redact_for_audit(summary[:4000])
+                safe_summary = self.guard.redact_for_audit(summary)[:4000]
                 bundle = self.store.create_staging_bundle(
                     owner_subject=self.scope.owner_subject,
                     desk_id=self.scope.desk_id,
@@ -270,7 +313,7 @@ class BridgeMcpHandler:
                     {"bundle_id": bundle.id, "push_state": bundle.push_state, "summary": bundle.summary},
                 )
 
-            if name == "workbench_list_sessions" and self._enable_orchestration:
+            if name == "workbench_list_sessions" and self.scope.source_session_id:
                 sessions = self.store.list_sessions(self.scope.owner_subject, self.scope.desk_id)
                 out = []
                 for sess in sessions:
@@ -280,8 +323,8 @@ class BridgeMcpHandler:
                             "session_id": sess.id,
                             "tool_id": sess.tool_id,
                             "tool_kind": sess.tool_kind,
-                            "title": sess.title,
-                            "branch": sess.worktree_branch or "",
+                            "title": self.guard.redact_for_audit(sess.title),
+                            "branch": self.guard.redact_for_audit(sess.worktree_branch or ""),
                             "execution_state": sess.execution_state,
                             "open_annotations": sum(1 for a in anns if a.status == "open"),
                             "updated_at": sess.updated_at,
@@ -289,7 +332,7 @@ class BridgeMcpHandler:
                     )
                 return self._tool_ok(req_id, {"sessions": out})
 
-            if name == "workbench_read_session_summary" and self._enable_orchestration:
+            if name == "workbench_read_session_summary" and self.scope.source_session_id:
                 target_sid = str(arguments.get("session_id") or "").strip()
                 if not target_sid:
                     return self._tool_err(req_id, "session_id is required")
@@ -320,29 +363,79 @@ class BridgeMcpHandler:
                     {
                         "session_id": sess.id,
                         "tool_id": sess.tool_id,
-                        "title": sess.title,
-                        "branch": sess.worktree_branch or "",
+                        "title": self.guard.redact_for_audit(sess.title),
+                        "branch": self.guard.redact_for_audit(sess.worktree_branch or ""),
                         "execution_state": sess.execution_state,
                         "recent_excerpts": excerpts[-6:],
                     },
                 )
 
-            if name == "workbench_fanout_worker" and self._enable_orchestration and self._fanout_runner is not None:
-                tool_id = str(arguments.get("tool_id") or "").strip()
-                title = str(arguments.get("title") or "").strip()[:120]
-                prompt = str(arguments.get("prompt") or "").strip()[:8000]
-                if not tool_id or not prompt:
-                    return self._tool_err(req_id, "tool_id and prompt are required")
-                spawned = self._fanout_runner(tool_id, title, prompt)
-                return self._tool_ok(req_id, spawned)
+            if name == "workbench_fanout_worker" and self.scope.source_session_id and self._fanout_runner:
+                return self._fanout(req_id, arguments)
 
             return 200, {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "error": {"code": -32601, "message": f"Unknown bridge tool: {name!r}"},
+                "error": {"code": -32601, "message": "Unknown bridge tool"},
             }
         except (WorkbenchNotFound, WorkbenchError) as err:
-            return self._tool_err(req_id, str(err))
+            return self._tool_err(req_id, self.guard.redact_for_audit(str(err)))
+
+    def _redact_snapshot(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.guard.redact_for_audit(value)
+        if isinstance(value, dict):
+            return {self.guard.redact_for_audit(k): self._redact_snapshot(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._redact_snapshot(item) for item in value]
+        return value
+
+    def _fanout(self, req_id: Any, args: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        if args.keys() - {"request_id", "tool_id", "title", "prompt"} or not all(
+            isinstance(value, str) for value in args.values()
+        ):
+            return self._tool_err(req_id, "Invalid worker arguments")
+        key = args.get("request_id", "")
+        tool, title, prompt = (args.get(k, "").strip() for k in ("tool_id", "title", "prompt"))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key):
+            return self._tool_err(req_id, "A unique request_id is required")
+        if not 1 <= len(tool) <= 64 or not 1 <= len(prompt) <= 8000 or len(title) > 120:
+            return self._tool_err(req_id, "Invalid worker tool, prompt or title")
+        loop = self.dispatch_loop
+        if not self._fanout_runner or not loop or not loop.is_running():
+            return self._tool_err(req_id, "Worker dispatch is unavailable")
+        # The loopback HTTP server runs this synchronous handler on a separate thread.
+        job = self._fanout_runner(tool, title, prompt, key)
+        try:
+            future = asyncio.run_coroutine_threadsafe(job, loop)
+        except RuntimeError:
+            job.close()
+            return self._tool_err(req_id, "Worker dispatch is unavailable")
+        try:
+            response = future.result(timeout=_FANOUT_WAIT_SECONDS)
+        except (FutureTimeout, FanoutPending):
+            # A slow checkout can outlive this HTTP request. Never report that it failed or resubmit
+            # with a new ID. The service owns deduplication and the durable result for this request.
+            return self._tool_ok(req_id, {
+                "requestId": key, "state": "pending",
+                "detail": "Retry with the same request_id and identical arguments to check progress.",
+            })
+        if response["failed"]:
+            failure = response["failed"][0]
+            return self._tool_err(req_id, self.guard.redact_for_audit(failure["detail"]), {
+                "requestId": key, "state": "failed", "retryable": failure["retryable"],
+                "sessionId": failure.get("sessionId"),
+            })
+        worker = response["spawned"][0]
+        # A retry can find a completed receipt after the worker has been deleted.
+        data = {name: worker[name] for name in ("sessionId", "turnId", "state")}
+        if "session" in worker:
+            data.update(
+                toolId=worker["toolId"],
+                title=self.guard.redact_for_audit(worker["title"]),
+                branch=self.guard.redact_for_audit(worker["branch"] or ""),
+            )
+        return self._tool_ok(req_id, {"requestId": key, **data})
 
     @staticmethod
     def _tool_ok(req_id: Any, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -357,12 +450,13 @@ class BridgeMcpHandler:
         }
 
     @staticmethod
-    def _tool_err(req_id: Any, message: str) -> tuple[int, dict[str, Any]]:
+    def _tool_err(req_id: Any, message: str, data: Optional[dict[str, Any]] = None) -> tuple[int, dict[str, Any]]:
         return 200, {
             "jsonrpc": "2.0",
             "id": req_id,
             "result": {
                 "content": [{"type": "text", "text": message}],
+                **({"structuredContent": data} if data else {}),
                 "isError": True,
             },
         }
@@ -374,8 +468,7 @@ _MAX_BRIDGE_BODY_BYTES = 65_536
 class BridgeMcpLoopbackServer:
     """仅监听 ``127.0.0.1:<随机端口>`` 的临时回环 MCP HTTP 服务器（铁律 #3：零企业凭证泄漏）。
 
-    每次启动生成独立 Bearer Nonce，仅暴露当前工作桌作用域的 3 个最小权限工具；
-    工作桌销毁或服务退出时确定性关闭并释放端口。
+    每次启动生成独立 Bearer Nonce，协调员与同桌其他会话不会共享授权。
     """
 
     def __init__(self, handler: BridgeMcpHandler) -> None:

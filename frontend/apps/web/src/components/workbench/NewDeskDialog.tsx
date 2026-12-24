@@ -1,5 +1,5 @@
 import type { WorkbenchDeskKind, WorkbenchExecutionHost } from "@vortoone/client";
-import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Input, Segmented, Select } from "@vortoone/ui";
+import { Alert, Button, Checkbox, Dialog, DialogBody, DialogFooter, Field, Input, Segmented, Select } from "@vortoone/ui";
 import { type FormEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkbench } from "./WorkbenchProvider";
@@ -28,6 +28,7 @@ export function NewDeskDialog({
   const [workingDir, setWorkingDir] = useState("");
   const [baseBranch, setBaseBranch] = useState("");
   const [initialToolId, setInitialToolId] = useState<string>("terminal");
+  const [coordinator, setCoordinator] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +54,8 @@ export function NewDeskDialog({
   const effectiveTool = toolOptions.some((x) => x.value === initialToolId && !x.disabled)
     ? initialToolId
     : defaultTool;
+  const canCoordinate = client.localAvailable && !isHosted && kind === "code" && effectiveTool !== "builtin" &&
+    tools.some((tool) => tool.tool_id === effectiveTool && tool.tool_kind === "agent_cli" && tool.policyAllowed);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -77,7 +80,8 @@ export function NewDeskDialog({
         try {
           await client.createSession(created.desk.id, {
             toolId: effectiveTool,
-            createWorktree: false,
+            createWorktree: canCoordinate && coordinator,
+            coordinator: canCoordinate && coordinator,
             startPty: false,
           });
         } catch {
@@ -88,6 +92,7 @@ export function NewDeskDialog({
       setTitle("");
       setWorkingDir("");
       setBaseBranch("");
+      setCoordinator(false);
       onOpenChange(false);
       onCreated(created.desk.id);
     } catch (err) {
@@ -100,7 +105,7 @@ export function NewDeskDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => { setCoordinator(false); onOpenChange(next); }}
       title={t("workbench.newDesk.title")}
       description={client.localAvailable ? t("workbench.newDesk.description") : t("workbench.host.hostedOnly")}
       closeLabel={t("workbench.newDesk.cancel")}
@@ -123,7 +128,7 @@ export function NewDeskDialog({
             <Field label={t("workbench.newDesk.hostLabel")}>
               <Segmented<WorkbenchExecutionHost>
                 value={executionHost}
-                onValueChange={setSelectedHost}
+                onValueChange={(value) => { setCoordinator(false); setSelectedHost(value); }}
                 label={t("workbench.newDesk.hostLabel")}
                 size="sm"
                 block
@@ -142,7 +147,7 @@ export function NewDeskDialog({
               <Field label={t("workbench.newDesk.kindLabel")}>
                 <Segmented<WorkbenchDeskKind>
                   value={kind}
-                  onValueChange={setKind}
+                  onValueChange={(value) => { setCoordinator(false); setKind(value); }}
                   label={t("workbench.newDesk.kindLabel")}
                   size="sm"
                   block
@@ -177,15 +182,21 @@ export function NewDeskDialog({
             <Field label={t("workbench.newDesk.initialToolLabel")}>
               <Select
                 value={effectiveTool}
-                onValueChange={setInitialToolId}
+                onValueChange={(value) => { setCoordinator(false); setInitialToolId(value); }}
                 options={toolOptions}
                 aria-label={t("workbench.newDesk.initialToolLabel")}
               />
             </Field>
           )}
+          {canCoordinate && (
+            <label className="wb-tool-picker__option" htmlFor="wb-initial-coordinator">
+              <Checkbox id="wb-initial-coordinator" checked={coordinator} onCheckedChange={setCoordinator} />
+              <span>{t("workbench.fanout.coordinatorGrant")}</span>
+            </label>
+          )}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" onClick={() => { setCoordinator(false); onOpenChange(false); }}>
             {t("workbench.newDesk.cancel")}
           </Button>
           <Button type="submit" disabled={submitting}>

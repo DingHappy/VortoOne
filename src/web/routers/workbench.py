@@ -31,6 +31,7 @@ from src.workflow.workbench_space import (
     WorkbenchSecurityError,
     WorkbenchService,
 )
+from src.workflow.workbench_space.bridge_mcp import FanoutPending
 
 router = member_auth.MemberAPIRouter(tags=["workbench"])
 
@@ -72,6 +73,8 @@ def _service(app: Any) -> WorkbenchService:
 def _translate_error(error: Exception) -> HTTPException:
     if isinstance(error, WorkbenchNotFound):
         return HTTPException(status_code=404, detail=str(error))
+    if isinstance(error, FanoutPending):
+        return HTTPException(status_code=425, detail=str(error))
     if isinstance(error, WorkbenchConflict):
         return HTTPException(status_code=409, detail=str(error))
     if isinstance(error, WorkbenchSecurityError):
@@ -104,6 +107,7 @@ class CreateSessionBody(BaseModel):
     toolId: str = Field(min_length=1, max_length=64)
     title: Optional[str] = Field(default=None, max_length=120)
     createWorktree: bool = True
+    coordinator: bool = False
     startPty: bool = False
     cols: int = Field(default=120, ge=20, le=500)
     rows: int = Field(default=36, ge=5, le=200)
@@ -253,6 +257,7 @@ class FanoutTaskItem(BaseModel):
 
 class FanoutWorkersBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    requestId: str = Field(pattern=r"^[A-Za-z0-9_-]{1,96}$")
     tasks: list[FanoutTaskItem] = Field(min_length=1, max_length=4)
 
 
@@ -412,6 +417,8 @@ async def prune_desk_worktrees(request: Request, desk_id: str, body: PruneWorktr
 
 @router.post("/api/workbench/desks/{desk_id}/sessions", member=member_auth.ALLOW)
 async def create_session(request: Request, desk_id: str, body: CreateSessionBody):
+    if body.coordinator and not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可授予协调权限")
     svc = _service(request.app)
     try:
         session = await svc.create_session(
@@ -420,6 +427,7 @@ async def create_session(request: Request, desk_id: str, body: CreateSessionBody
             tool_id=body.toolId,
             title=body.title,
             create_worktree=body.createWorktree,
+            coordinator=body.coordinator,
             start_pty=body.startPty,
             cols=body.cols,
             rows=body.rows,
@@ -989,9 +997,12 @@ async def write_session_file(
 async def fanout_desk_workers(
     request: Request, desk_id: str, body: FanoutWorkersBody
 ):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可派发本地并行任务")
     svc = _service(request.app)
     try:
         return await svc.fanout_desk_workers(
+            request_id=body.requestId,
             owner_subject=_owner_subject(request),
             desk_id=desk_id,
             tasks=[item.model_dump() for item in body.tasks],

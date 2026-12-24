@@ -3,7 +3,7 @@ import { Alert, Button, Field, Icon, Input, Select, Textarea } from "@vortoone/u
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parsePreviewUrl } from "./review-helpers";
-import { useWorkbench } from "./WorkbenchProvider";
+import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface BrowserToolPaneProps {
   session: WorkbenchSession;
@@ -60,7 +60,7 @@ export function BrowserToolPane({
   onSwitchToSession,
 }: BrowserToolPaneProps) {
   const { t } = useTranslation();
-  const { client } = useWorkbench();
+  const { launchPrompt } = useWorkbench();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [urlInput, setUrlInput] = useState("http://127.0.0.1:5173");
   const [activeUrl, setActiveUrl] = useState("http://127.0.0.1:5173");
@@ -91,32 +91,37 @@ export function BrowserToolPane({
       ? targetSessionId
       : (agentSessions[0]?.id ?? "");
 
+  const target = agentSessions.find((s) => s.id === effectiveTargetId);
+
   // Same-origin iframe click capture when Design Mode is active.
   useEffect(() => {
     if (!designMode) return;
     const iframe = iframeRef.current;
     if (!iframe) return;
     let doc: Document | null = null;
-    try {
-      doc = iframe.contentDocument;
-    } catch {
-      return; // Cross-origin port: user can use Copy Helper / paste gracefully.
-    }
-    if (!doc) return;
-
     const onClick = (ev: MouseEvent) => {
-      if (!(ev.target instanceof Element)) return;
+      // The event target comes from the child window, with its own Element constructor.
+      const el = ev.target as Element | null;
+      if (el?.nodeType !== 1 || el.ownerDocument !== doc) return;
       ev.preventDefault();
       ev.stopPropagation();
-      setCapturedContext(describeElement(ev.target));
+      setCapturedContext(describeElement(el));
     };
-    doc.addEventListener("click", onClick, true);
-    return () => {
+    const attach = () => {
+      doc?.removeEventListener("click", onClick, true);
+      doc = null;
       try {
-        doc?.removeEventListener("click", onClick, true);
+        doc = iframe.contentDocument;
+        doc?.addEventListener("click", onClick, true);
       } catch {
-        // Ignore detached iframe.
+        // Cross-origin preview. The user can paste a selector or use the capture helper.
       }
+    };
+    iframe.addEventListener("load", attach);
+    attach();
+    return () => {
+      iframe.removeEventListener("load", attach);
+      doc?.removeEventListener("click", onClick, true);
     };
   }, [designMode, reloadKey, activeUrl]);
 
@@ -128,6 +133,7 @@ export function BrowserToolPane({
       return;
     }
     setError(null);
+    setCapturedContext("");
     setActiveUrl(next.normalized);
     setUrlInput(next.normalized);
     setReloadKey((k) => k + 1);
@@ -145,12 +151,11 @@ export function BrowserToolPane({
 
   const handleSendDesignToAgent = async (e: FormEvent) => {
     e.preventDefault();
-    if (!effectiveTargetId || (!capturedContext.trim() && !fixNote.trim())) return;
+    if (!target || sessionBusy(target) || sendingDesign || (!capturedContext.trim() && !fixNote.trim())) return;
     setSendingDesign(true);
     setError(null);
     setDesignNotice(null);
     try {
-      const target = agentSessions.find((s) => s.id === effectiveTargetId);
       const parts = [
         "[Browser Design Context]",
         `URL: ${activeUrl}`,
@@ -158,10 +163,7 @@ export function BrowserToolPane({
         fixNote.trim() ? `\nRequested change:\n${fixNote.trim()}` : "",
         "[End Browser Design Context]",
       ].filter(Boolean);
-      await client.sendPrompt(effectiveTargetId, {
-        text: parts.join("\n"),
-        wait: false,
-      });
+      await launchPrompt(target, parts.join("\n"), [], true);
       setDesignNotice(t("workbench.designMode.sentNotice", { title: target?.title ?? effectiveTargetId }));
       setFixNote("");
       onSwitchToSession?.(effectiveTargetId);
@@ -263,7 +265,7 @@ export function BrowserToolPane({
                 size="sm"
                 variant="primary"
                 icon="send"
-                disabled={sendingDesign || (!capturedContext.trim() && !fixNote.trim())}
+                disabled={!target || sessionBusy(target) || sendingDesign || (!capturedContext.trim() && !fixNote.trim())}
               >
                 {t("workbench.designMode.sendAction")}
               </Button>

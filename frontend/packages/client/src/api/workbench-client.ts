@@ -29,7 +29,7 @@ import type {
   WorkbenchExecutionHost,
   WorkbenchExternalIde,
   WorkbenchFanoutResult,
-  WorkbenchFanoutTaskInput,
+  WorkbenchFanoutRequest,
   WorkbenchFileContent,
   WorkbenchFileTree,
   WorkbenchFileWriteResult,
@@ -289,6 +289,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
         toolId: string;
         title?: string;
         createWorktree?: boolean;
+        coordinator?: boolean;
         startPty?: boolean;
         cols?: number;
         rows?: number;
@@ -734,11 +735,11 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       );
     },
 
-    fanoutDeskWorkers(deskId: string, tasks: WorkbenchFanoutTaskInput[]) {
+    fanoutDeskWorkers(deskId: string, input: WorkbenchFanoutRequest) {
       return request<WorkbenchFanoutResult>(
         "POST",
         `/api/workbench/desks/${encodeURIComponent(deskId)}/fanout`,
-        { tasks },
+        input,
       );
     },
   };

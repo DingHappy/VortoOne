@@ -1,123 +1,85 @@
 import type { WorkbenchFileEntry, WorkbenchSession } from "@vortoone/client";
-import { WorkbenchApiError } from "@vortoone/client";
+import { isDirty, type useWorktreeFiles } from "./use-worktree-files";
 import { Alert, Button, Chip, Icon, Input } from "@vortoone/ui";
-import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useWorkbench } from "./WorkbenchProvider";
+import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface WorktreeFilesViewProps {
   session: WorkbenchSession | null;
+  files: ReturnType<typeof useWorktreeFiles>;
   initialFilePath?: string | null;
   onSwitchToSession?: (sessionId: string) => void;
 }
 
 export function WorktreeFilesView({
   session,
+  files,
   initialFilePath,
   onSwitchToSession,
 }: WorktreeFilesViewProps) {
   const { t } = useTranslation();
-  const { client, diffRevision, bumpDiffRevision } = useWorkbench();
+  const { client, diffRevision, launchPrompt } = useWorkbench();
 
   const [dir, setDir] = useState("");
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<WorkbenchFileEntry[]>([]);
   const [loadingTree, setLoadingTree] = useState(false);
 
-  const [selectedPath, setSelectedPath] = useState<string | null>(initialFilePath ?? null);
-  const [originalContent, setOriginalContent] = useState("");
-  const [draftContent, setDraftContent] = useState("");
-  const [fileSha, setFileSha] = useState<string>("");
-  const [loadingFile, setLoadingFile] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const sessionId = session?.id ?? null;
+  const drafts = files.drafts.filter((file) => file.sessionId === sessionId);
+  const [selectedPath, setSelectedPath] = useState<string | null>(initialFilePath ?? drafts[0]?.path ?? null);
+  const file = sessionId && selectedPath ? files.get(sessionId, selectedPath) : undefined;
+  const draftContent = file?.content ?? "";
+  const canEdit = Boolean(session?.worktree_path && file?.sha && !file.loading && !file.saving);
+  const dirty = !!file && isDirty(file);
+  const { read, retain, release } = files;
+  const treeRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
 
   const [askOpen, setAskOpen] = useState(false);
   const [askText, setAskText] = useState("");
   const [asking, setAsking] = useState(false);
 
-  const sessionId = session?.id ?? null;
-  const canEdit = Boolean(session?.worktree_path);
-  const dirty = selectedPath !== null && draftContent !== originalContent;
   const rev = sessionId ? (diffRevision[sessionId] ?? 0) : 0;
-
   const loadTree = useCallback(async () => {
-    if (!sessionId) {
-      setEntries([]);
-      return;
-    }
+    if (!sessionId) return;
+    const id = ++treeRequest.current;
     setLoadingTree(true);
+    setError(null);
     try {
       const res = await client.listSessionFiles(sessionId, { dir, query: query.trim() });
-      setEntries(res.entries);
+      if (id === treeRequest.current) setEntries(res.entries);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === treeRequest.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingTree(false);
+      if (id === treeRequest.current) setLoadingTree(false);
     }
   }, [client, sessionId, dir, query]);
-
-  const loadFile = useCallback(
-    async (path: string) => {
-      if (!sessionId) return;
-      setLoadingFile(true);
-      setError(null);
-      setNotice(null);
-      setConflict(false);
-      try {
-        const res = await client.readSessionFile(sessionId, path);
-        setSelectedPath(res.path);
-        setOriginalContent(res.content);
-        setDraftContent(res.content);
-        setFileSha(res.sha256);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoadingFile(false);
-      }
-    },
-    [client, sessionId],
-  );
 
   useEffect(() => {
     void loadTree();
   }, [loadTree, rev]);
 
   useEffect(() => {
-    if (initialFilePath && sessionId) {
-      void loadFile(initialFilePath);
-    }
-  }, [initialFilePath, sessionId, loadFile]);
+    if (initialFilePath) setSelectedPath(initialFilePath);
+  }, [initialFilePath]);
 
-  const handleSave = useCallback(async () => {
-    if (!sessionId || !selectedPath || !canEdit || !dirty) return;
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    setConflict(false);
-    try {
-      const res = await client.writeSessionFile(sessionId, {
-        path: selectedPath,
-        content: draftContent,
-        expectedSha256: fileSha,
-      });
-      setOriginalContent(draftContent);
-      setFileSha(res.sha256);
-      setNotice(t("workbench.files.savedNotice", { lines: res.lineCount }));
-      bumpDiffRevision(sessionId);
-      void loadTree();
-    } catch (err) {
-      if (err instanceof WorkbenchApiError && err.status === 409) {
-        setConflict(true);
-      } else {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      setSaving(false);
-    }
-  }, [sessionId, selectedPath, canEdit, dirty, client, draftContent, fileSha, t, bumpDiffRevision, loadTree]);
+  useEffect(() => {
+    setAskOpen(false);
+    setAskText("");
+    if (!sessionId || !selectedPath) return;
+    retain(sessionId, selectedPath);
+    void read(sessionId, selectedPath);
+    return () => release(sessionId, selectedPath);
+  }, [sessionId, selectedPath, read, retain, release]);
+
+  const handleSave = () => {
+    if (file && canEdit && dirty) void files.save(file);
+  };
+  const reload = () => {
+    if (sessionId && selectedPath) void read(sessionId, selectedPath, true);
+  };
 
   const handleEditorKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
@@ -125,13 +87,13 @@ export function WorktreeFilesView({
       void handleSave();
       return;
     }
-    if (e.key === "Tab") {
+    if (e.key === "Tab" && canEdit && file) {
       e.preventDefault();
       const target = e.currentTarget;
       const start = target.selectionStart;
       const end = target.selectionEnd;
       const next = `${draftContent.slice(0, start)}  ${draftContent.slice(end)}`;
-      setDraftContent(next);
+      files.edit(file, next);
       requestAnimationFrame(() => {
         target.selectionStart = start + 2;
         target.selectionEnd = start + 2;
@@ -141,14 +103,11 @@ export function WorktreeFilesView({
 
   const handleAskAgent = async (e: FormEvent) => {
     e.preventDefault();
-    if (!sessionId || !selectedPath || !askText.trim()) return;
+    if (!session || !sessionId || !selectedPath || !askText.trim() || dirty || asking || sessionBusy(session)) return;
     setAsking(true);
     setError(null);
     try {
-      await client.sendPrompt(sessionId, {
-        text: `[File: ${selectedPath}]\n${askText.trim()}`,
-        wait: false,
-      });
+      await launchPrompt(session, `[File: ${selectedPath}]\n${askText.trim()}`);
       setAskText("");
       setAskOpen(false);
       onSwitchToSession?.(sessionId);
@@ -196,6 +155,12 @@ export function WorktreeFilesView({
         </div>
 
         <div className="wb-files__list">
+          {drafts.map((draft) => (
+            <button key={draft.path} type="button" className="wb-diff__file-btn" onClick={() => setSelectedPath(draft.path)}>
+              <span className="wb-diff__file-name">{draft.path}</span>
+              <Chip tone="waiting">{t("workbench.files.unsavedChip")}</Chip>
+            </button>
+          ))}
           {!query.trim() && dir && (
             <button type="button" className="wb-diff__file-btn" onClick={goParentDir}>
               <span className="wb-diff__file-name">
@@ -218,7 +183,7 @@ export function WorktreeFilesView({
                     setDir(entry.path);
                     setQuery("");
                   } else {
-                    void loadFile(entry.path);
+                    setSelectedPath(entry.path);
                   }
                 }}
               >
@@ -255,6 +220,8 @@ export function WorktreeFilesView({
                     variant="ghost"
                     size="sm"
                     icon="send"
+                    disabled={dirty || !file?.sha || file.loading || sessionBusy(session)}
+                    title={dirty ? t("workbench.files.saveBeforeAsk") : undefined}
                     onClick={() => setAskOpen((v) => !v)}
                   >
                     {t("workbench.files.askAgentAction")}
@@ -264,8 +231,8 @@ export function WorktreeFilesView({
                   variant="ghost"
                   size="sm"
                   icon="refresh"
-                  disabled={loadingFile}
-                  onClick={() => void loadFile(selectedPath)}
+                  disabled={file?.loading || file?.saving}
+                  onClick={reload}
                 >
                   {t("workbench.files.reloadAction")}
                 </Button>
@@ -273,41 +240,41 @@ export function WorktreeFilesView({
                   variant="primary"
                   size="sm"
                   icon="check"
-                  disabled={!canEdit || !dirty || saving}
+                  disabled={!canEdit || !dirty || !!file?.conflict}
                   onClick={() => void handleSave()}
                 >
-                  {saving ? t("workbench.files.savingAction") : t("workbench.files.saveAction")}
+                  {file?.saving ? t("workbench.files.savingAction") : t("workbench.files.saveAction")}
                 </Button>
               </div>
             </div>
 
-            {!canEdit && (
+            {!session.worktree_path && (
               <div style={{ padding: "var(--space-2) var(--space-3)" }}>
                 <Alert tone="neutral">{t("workbench.files.readOnlyNotice")}</Alert>
               </div>
             )}
 
-            {conflict && (
+            {file?.conflict && (
               <div style={{ padding: "var(--space-2) var(--space-3)" }}>
                 <Alert tone="danger">
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <span>{t("workbench.files.conflictHint")}</span>
-                    <Button size="sm" variant="default" onClick={() => void loadFile(selectedPath)}>
+                    <Button size="sm" variant="default" onClick={reload}>
                       {t("workbench.files.reloadAction")}
                     </Button>
-                  </div>
+                  </span>
                 </Alert>
               </div>
             )}
 
-            {notice && (
+            {file?.savedLines !== undefined && (
               <div style={{ padding: "var(--space-2) var(--space-3)" }}>
-                <Alert tone="neutral">{notice}</Alert>
+                <Alert tone="neutral">{t("workbench.files.savedNotice", { lines: file.savedLines })}</Alert>
               </div>
             )}
-            {error && (
+            {(error || file?.error) && (
               <div style={{ padding: "var(--space-2) var(--space-3)" }}>
-                <Alert tone="danger">{error}</Alert>
+                <Alert tone="danger">{error || file?.error}</Alert>
               </div>
             )}
 
@@ -328,21 +295,21 @@ export function WorktreeFilesView({
                   placeholder={t("workbench.files.askAgentPlaceholder", { path: selectedPath })}
                   style={{ flex: 1 }}
                 />
-                <Button type="submit" size="sm" variant="primary" disabled={asking || !askText.trim()}>
+                <Button type="submit" size="sm" variant="primary" disabled={dirty || asking || !askText.trim() || sessionBusy(session)}>
                   {t("workbench.files.askAgentSend")}
                 </Button>
               </form>
             )}
 
-            <textarea
+            {file?.sha && <textarea
               className="wb-files__textarea"
               value={draftContent}
               readOnly={!canEdit}
               spellCheck={false}
-              onChange={(e) => setDraftContent(e.target.value)}
+              onChange={(e) => { if (file && canEdit) files.edit(file, e.target.value); }}
               onKeyDown={handleEditorKeyDown}
               aria-label={selectedPath}
-            />
+            />}
           </>
         )}
       </div>

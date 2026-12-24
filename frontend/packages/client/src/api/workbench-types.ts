@@ -610,10 +610,16 @@ export interface WorkbenchFanoutTaskInput {
   toolId: string;
   title?: string;
   prompt: string;
-  createWorktree?: boolean;
+  createWorktree: true;
+}
+
+export interface WorkbenchFanoutRequest {
+  requestId: string;
+  tasks: WorkbenchFanoutTaskInput[];
 }
 
 export interface WorkbenchFanoutSpawned {
+  taskIndex: number;
   session: WorkbenchSession;
   sessionId: string;
   toolId: string;
@@ -624,7 +630,14 @@ export interface WorkbenchFanoutSpawned {
 }
 
 export interface WorkbenchFanoutResult {
-  spawned: WorkbenchFanoutSpawned[];
+  requestId: string;
+  spawned: Array<WorkbenchFanoutSpawned | {
+    taskIndex: number;
+    sessionId: string;
+    turnId: string;
+    state: "deleted";
+  }>;
+  failed: { taskIndex: number; detail: string; sessionId?: string; retryable: boolean }[];
 }
 
 export type WorkbenchWsServerFrame =

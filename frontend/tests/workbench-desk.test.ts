@@ -279,6 +279,7 @@ test("general desks and shared handover worktrees cannot broadcast", async (t) =
     fireEvent.click(view.getByText("Session B"), { shiftKey: true });
     assert.equal(view.queryByPlaceholderText(/Broadcast prompt to both/), null);
     assert.equal(Boolean(view.queryByText("Compare")), kind === "code");
+    assert.equal(Boolean(view.queryByText("Fan-out")), kind === "code");
     view.unmount();
   }
 });
@@ -544,4 +545,212 @@ test("a trusted setup script still needs an isolated worktree", async (t) => {
   }), "/workbench/desk");
   await view.findByText(/Select a session with an isolated Git worktree/);
   assert.equal(view.queryByText("Run setup script"), null);
+});
+
+function editorFiles(path: string) {
+  if (path.endsWith("/files")) return Response.json({
+    entries: ["one.ts", "two.ts"].map((name) => ({ name, path: name, kind: "file" })),
+  });
+  const match = path.match(/\/sessions\/(\w+)\/files\/content\?path=(.*)/);
+  if (match) return Response.json({ path: match[2], content: match[1] + "-" + match[2], sha256: "sha-" + match[2] });
+}
+
+test("the file editor retains drafts across tabs, session changes and rejected reloads", async (t) => {
+  const requests: string[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex"), agent("B", "claude-code")], {
+    request(path, body) {
+      if (body) requests.push(path);
+      return editorFiles(path);
+    },
+  }));
+  const original = window.confirm;
+  window.confirm = () => false;
+  t.after(() => { window.confirm = original; });
+  fireEvent.click(await view.findByText("Files"));
+  fireEvent.click(await view.findByText("one.ts"));
+  const first = await view.findByLabelText("one.ts");
+  fireEvent.change(first, { target: { value: "unsaved A" } });
+  fireEvent.click(view.getByText("Ask Agent"));
+  assert.equal(view.queryByPlaceholderText(/Instruction for Agent/), null);
+  fireEvent.click(view.getByText("Reload"));
+  assert.equal((first as HTMLTextAreaElement).value, "unsaved A");
+  fireEvent.click(view.getByText("Session B"));
+  fireEvent.click(view.getByText("Files"));
+  fireEvent.click(await view.findByText("one.ts"));
+  assert.equal((await view.findByLabelText("one.ts") as HTMLTextAreaElement).value, "B-one.ts");
+  fireEvent.click(view.getByText("Session A"));
+  fireEvent.click(view.getByText("Files"));
+  assert.equal((await view.findByLabelText("one.ts") as HTMLTextAreaElement).value, "unsaved A");
+  assert.deepEqual(requests, []);
+});
+
+test("late file reads and saves never overwrite a different file or its expected hash", async (t) => {
+  let finishRead!: (r: Response) => void;
+  let finishSave!: (r: Response) => void;
+  const saves: unknown[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")], {
+    request(path, body) {
+      if (path.endsWith("content?path=one.ts") && !saves.length) return new Promise<Response>((r) => { finishRead = r; });
+      if (path.endsWith("/files/content") && body) {
+        saves.push(body);
+        if (saves.length === 1) return new Promise<Response>((r) => { finishSave = r; });
+        return Response.json({ detail: "changed externally" }, { status: 409 });
+      }
+      return editorFiles(path);
+    },
+  }));
+  fireEvent.click(await view.findByText("Files"));
+  fireEvent.click(await view.findByText("one.ts"));
+  fireEvent.click(view.getByText("two.ts"));
+  const second = await view.findByLabelText("two.ts") as HTMLTextAreaElement;
+  fireEvent.change(second, { target: { value: "edit 2" } });
+  await act(async () => finishRead(Response.json({ path: "one.ts", content: "stale", sha256: "old" })));
+  assert.equal(second.isConnected, true);
+  assert.equal(second.value, "edit 2");
+  fireEvent.keyDown(second, { key: "s", ctrlKey: true });
+  fireEvent.keyDown(second, { key: "s", ctrlKey: true });
+  assert.equal(saves.length, 1);
+  fireEvent.click(view.getByText("one.ts"));
+  const first = await view.findByLabelText("one.ts") as HTMLTextAreaElement;
+  fireEvent.change(first, { target: { value: "edit 1" } });
+  await act(async () => finishSave(Response.json({ path: "two.ts", sha256: "new-two", lineCount: 1 })));
+  fireEvent.keyDown(first, { key: "s", metaKey: true });
+  await view.findByText(/File changed on disk/);
+  assert.equal(first.value, "edit 1");
+  assert.deepEqual(saves, [
+    { path: "two.ts", content: "edit 2", expectedSha256: "sha-two.ts" },
+    { path: "one.ts", content: "edit 1", expectedSha256: "sha-one.ts" },
+  ]);
+});
+
+test("terminal search treats adjacent ANSI styles as a single literal match", async (t) => {
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")], {
+    request(path) {
+      if (path.includes("pty-tail")) return Response.json({ dataB64: btoa("ERROR: \x1b[31m[failed]\x1b[0m (2)") });
+    },
+  }));
+  fireEvent.click(await view.findByText("Terminal"));
+  await view.findByText("[failed]");
+  fireEvent.click(view.getByText("Search"));
+  fireEvent.change(view.getByPlaceholderText(/Search scrollback/), { target: { value: "error: [failed]" } });
+  assert.ok(view.getByText("1 / 1"));
+  const marked = view.container.querySelectorAll("mark[data-current=true]");
+  assert.equal(Array.from(marked, (m) => m.textContent).join(""), "ERROR: [failed]");
+});
+
+test("Design Mode rebinds on iframe load and submits page context as tainted", async (t) => {
+  const browser = { ...agent("browser", "browser", null), tool_kind: "interactive" };
+  const sent: Array<Record<string, unknown> | undefined> = [];
+  const view = renderWorkspace(t, agentServer([browser, agent("A", "codex")], {
+    request(path, body) {
+      if (path.endsWith("/prompt")) {
+        sent.push(body);
+        return Response.json({ turnId: "design", state: "running" });
+      }
+      if (path.endsWith("/git/status")) return Response.json({ git: gitStatus() });
+    },
+  }), "/workbench/desk");
+  fireEvent.click(await view.findByText("Design Mode"));
+  const frame = view.container.querySelector("iframe")!;
+  const field = view.getByPlaceholderText(/checkout-btn/) as HTMLTextAreaElement;
+  const loads = ["original", "reloaded"];
+  for (const id of loads) {
+    const child = new Window({ url: "http://localhost:4321/" });
+    t.after(() => child.happyDOM.close());
+    Object.defineProperty(frame, "contentDocument", { configurable: true, value: child.document });
+    fireEvent.load(frame);
+    const button = child.document.createElement("button");
+    button.id = id;
+    child.document.body.appendChild(button);
+    fireEvent.click(button);
+    assert.ok(field.value.includes("button#" + id));
+  }
+  fireEvent.click(view.getByText("Send UI context to Agent"));
+  await waitFor(() => assert.equal(sent.length, 1));
+  assert.match(String(sent[0]?.text), /button#reloaded/);
+  assert.equal(sent[0]?.tainted, true);
+  assert.equal(sent[0]?.wait, false);
+});
+
+test("Fan-out replays a timeout and 425 with one request ID, then retries only eligible failures", async (t) => {
+  // Radix dispatches a native change event when its selected row changes.
+  const originalEvent = globalThis.Event;
+  Object.assign(globalThis, { Event: window.Event });
+  t.after(() => { globalThis.Event = originalEvent; });
+  const calls: Array<{ requestId: string; tasks: Array<{ prompt: string; createWorktree: boolean }> }> = [];
+  const sessions = [agent("A", "codex")];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path, body) {
+      if (!path.endsWith("/fanout")) return;
+      const request = body as typeof calls[number];
+      calls.push(request);
+      if (calls.length === 1) throw new Error("timeout");
+      if (calls.length === 2) return Response.json({ detail: "In progress" }, { status: 425 });
+      if (calls.length === 3) {
+        const session = agent("B", "codex");
+        sessions.push(session);
+        return Response.json({
+          requestId: request.requestId,
+          spawned: [{ taskIndex: 0, session, sessionId: session.id }, { taskIndex: 3, sessionId: "gone", turnId: "old", state: "deleted" }],
+          failed: [
+            { taskIndex: 1, detail: "Try again", retryable: true },
+            { taskIndex: 2, detail: "Check session", sessionId: "C", retryable: false },
+          ],
+        });
+      }
+      if (calls.length === 4) return Response.json({ detail: "Quota exceeded" }, { status: 409 });
+      const session = agent("D", "claude-code");
+      sessions.push(session);
+      return Response.json({ requestId: request.requestId, spawned: [{ taskIndex: 0, session, sessionId: session.id }], failed: [] });
+    },
+  }));
+  fireEvent.click(await view.findByText("Fan-out"));
+  fireEvent.click(view.getByText("Add subtask"));
+  fireEvent.click(view.getByText("Add subtask"));
+  const rows = () => view.getAllByPlaceholderText(/Describe what this isolated worker/) as HTMLTextAreaElement[];
+  rows().forEach((el, i) => fireEvent.change(el, { target: { value: "task " + i } }));
+  fireEvent.click(view.getByText("Launch 4 workers"));
+  fireEvent.click(await view.findByText("Resume dispatch"));
+  fireEvent.click(await view.findByText("Resume dispatch"));
+  await view.findByText(/Check session/);
+  assert.match(calls[0]!.requestId, /^[0-9a-f-]{36}$/);
+  assert.ok(calls[0]!.tasks.every((task) => task.createWorktree === true));
+  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[1], calls[2]);
+  assert.deepEqual(rows().map((el) => el.value), ["task 1"]);
+  fireEvent.click(view.getByText("Retry failed workers only"));
+  await view.findByText("Quota exceeded");
+  assert.equal(rows()[0]!.disabled, false);
+  assert.notEqual(calls[2]!.requestId, calls[3]!.requestId);
+  assert.deepEqual(calls[3]!.tasks, [calls[0]!.tasks[1]]);
+  fireEvent.change(rows()[0]!, { target: { value: "revised" } });
+  fireEvent.click(view.getByText("Retry failed workers only"));
+  await view.findByText("Single pane");
+  assert.notEqual(calls[3]!.requestId, calls[4]!.requestId);
+  assert.equal(calls[4]!.tasks[0]?.prompt, "revised");
+});
+
+test("coordinator privileges require explicit opt-in for each external agent", async (t) => {
+  const creates: Array<Record<string, unknown> | undefined> = [];
+  const sessions = [agent("A", "codex")];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path, body) {
+      if (!path.endsWith("/sessions")) return;
+      creates.push(body);
+      const session = agent("new" + creates.length, String(body?.toolId));
+      sessions.push(session);
+      return Response.json({ session });
+    },
+  }));
+  fireEvent.click(await view.findByText("Add tool"));
+  fireEvent.click(await view.findByText(/Allow an external MCP agent/));
+  fireEvent.click(view.getByText("claude-code"));
+  await waitFor(() => assert.equal(creates.length, 1));
+  await waitFor(() => assert.equal(view.queryByText(/Allow an external MCP agent/), null));
+  fireEvent.click(view.getByText("Add tool"));
+  fireEvent.click(await view.findByText("gemini-cli"));
+  await waitFor(() => assert.equal(creates.length, 2));
+  assert.equal(creates[0]?.coordinator, true);
+  assert.equal(creates[0]?.createWorktree, true);
+  assert.equal(creates[1]?.coordinator, false);
 });

@@ -127,6 +127,21 @@ CREATE TABLE IF NOT EXISTS tool_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_tool_sessions_desk ON tool_sessions(desk_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS coordinator_sessions (
+    session_id TEXT PRIMARY KEY REFERENCES tool_sessions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS fanout_requests (
+    desk_id TEXT NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    reserved INTEGER NOT NULL CHECK (reserved >= 0),
+    expires_at REAL NOT NULL,
+    outcomes_json TEXT NOT NULL DEFAULT '[]',
+    done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (desk_id, request_id)
+);
+
 CREATE TABLE IF NOT EXISTS managed_worktrees (
     path            TEXT PRIMARY KEY,
     owner_subject   TEXT NOT NULL,
@@ -694,6 +709,78 @@ class WorkbenchStore:
             yield
             conn.execute("DELETE FROM managed_worktrees WHERE path = ?", (path,))
 
+    def is_coordinator(self, owner_subject: str, session_id: str) -> bool:
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            return conn.execute(
+                "SELECT 1 FROM coordinator_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone() is not None
+
+    MAX_FANOUT_WORKERS_PER_DESK = 6
+    _RESERVATION_SECONDS = 600
+
+    @staticmethod
+    def _capacity(conn: sqlite3.Connection, desk_id: str) -> tuple[int, int]:
+        active = conn.execute(
+            "SELECT COUNT(*) FROM tool_sessions WHERE desk_id = ? AND tool_kind = 'agent_cli'", (desk_id,)
+        ).fetchone()[0]
+        reserved = conn.execute(
+            "SELECT COALESCE(SUM(reserved), 0) FROM fanout_requests WHERE desk_id = ? AND expires_at > ?",
+            (desk_id, time.time()),
+        ).fetchone()[0]
+        return active, reserved
+
+    def reserve_fanout(
+        self, owner_subject: str, desk_id: str, request_id: str, fingerprint: str, count: int,
+    ) -> Optional[dict[str, Any]]:
+        """BEGIN IMMEDIATE 内同时检查去重键、已建会话与未兑现的预留。返回既有请求或预留成功。"""
+        with self._tx() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            row = conn.execute(
+                "SELECT * FROM fanout_requests WHERE desk_id = ? AND request_id = ?", (desk_id, request_id)
+            ).fetchone()
+            if row:
+                if row["fingerprint"] != fingerprint:
+                    raise WorkbenchConflict("请求编号已用于其他任务，请核对请求内容")
+                return {
+                    "pending": not row["done"] and row["expires_at"] > time.time(),
+                    "outcomes": json.loads(row["outcomes_json"]),
+                }
+            active, reserved = self._capacity(conn, desk_id)
+            if active + reserved + count > self.MAX_FANOUT_WORKERS_PER_DESK:
+                raise WorkbenchConflict(
+                    f"工作桌助手会话及预留不可超过 {self.MAX_FANOUT_WORKERS_PER_DESK} 个，请先清理已完成会话"
+                )
+            conn.execute(
+                """INSERT INTO fanout_requests (desk_id, request_id, fingerprint, reserved, expires_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (desk_id, request_id, fingerprint, count, time.time() + self._RESERVATION_SECONDS),
+            )
+            return None
+
+    def record_fanout(
+        self, owner_subject: str, desk_id: str, request_id: str,
+        outcomes: Sequence[dict[str, Any]], *, done: bool = False,
+    ) -> None:
+        """按项落盘受理回执及审计，保留幂等记录但不存指令或标题。"""
+        with self._tx() as conn:
+            desk = self._require_desk_row(conn, owner_subject, desk_id)
+            conn.execute(
+                """UPDATE fanout_requests SET outcomes_json = ?, done = ?, reserved = 0
+                   WHERE desk_id = ? AND request_id = ?""",
+                (_json_dumps(list(outcomes)), int(done), desk_id, request_id),
+            )
+            if not done:
+                item = outcomes[-1]
+                conn.execute(
+                    """INSERT INTO workbench_audit_log
+                       (id, owner_subject, org_id, action, desk_id, resource_ref, metadata_json, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (_new_id("aud"), owner_subject, desk["org_id"] or "local",
+                     "fanout_spawned" if item.get("turnId") else "fanout_failed", desk_id,
+                     f"fanout:{request_id}:{item['taskIndex']}", _json_dumps(item), time.time()),
+                )
+
     def create_session(
         self,
         *,
@@ -710,6 +797,8 @@ class WorkbenchStore:
         source_session_id: Optional[str] = None,
         created_worktree: bool = False,
         local_paths: Sequence[str] = (),
+        coordinator: bool = False,
+        fanout_id: Optional[str] = None,
     ) -> ToolSessionRecord:
         clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
         if tool_kind not in TOOL_KINDS:
@@ -721,6 +810,18 @@ class WorkbenchStore:
         session_id = _new_id("ts")
         with self._tx() as conn:
             desk = self._require_desk_row(conn, owner_subject, desk_id)
+            if fanout_id:
+                changed = conn.execute(
+                    """UPDATE fanout_requests SET reserved = reserved - 1, expires_at = ?
+                       WHERE desk_id = ? AND request_id = ? AND reserved > 0 AND expires_at > ? AND done = 0""",
+                    (now + self._RESERVATION_SECONDS, desk_id, fanout_id, now),
+                )
+                if not changed.rowcount:
+                    raise WorkbenchConflict("任务预留已失效，请检查工作桌")
+            elif tool_kind == "agent_cli":
+                active, reserved = self._capacity(conn, desk_id)
+                if reserved and active + reserved >= self.MAX_FANOUT_WORKERS_PER_DESK:
+                    raise WorkbenchConflict("工作桌正在为并行任务预留助手名额")
             if source_session_id:
                 source = self._require_session_row(conn, owner_subject, source_session_id)
                 if source["desk_id"] != desk_id or source["worktree_path"] != worktree_path:
@@ -757,6 +858,8 @@ class WorkbenchStore:
                     now,
                 ),
             )
+            if coordinator:
+                conn.execute("INSERT INTO coordinator_sessions (session_id) VALUES (?)", (session_id,))
             conn.execute("UPDATE desks SET updated_at = ? WHERE id = ?", (now, desk_id))
             row = conn.execute("SELECT * FROM tool_sessions WHERE id = ?", (session_id,)).fetchone()
             assert row is not None
