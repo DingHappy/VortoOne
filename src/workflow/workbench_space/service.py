@@ -198,6 +198,109 @@ class WorkbenchService:
     ) -> list[AuditLogRecord]:
         return self.store.list_audit(org_id=org_id, limit=min(limit, 200))
 
+    async def admin_usage_overview(
+        self,
+        *,
+        org_id: Optional[str] = None,
+        days: int = 30,
+        owner_id: str = "",
+    ) -> dict[str, Any]:
+        """企业管理员个人工具台用量与额度治理汇总（仅聚合元数据，绝不读取员工源码/Prompt）。"""
+        overview = self.store.admin_usage_overview(org_id=org_id, days=days)
+
+        # 用成员登记处与账号表补全人类可读姓名与邮箱（只读、失败安全）
+        member_by_email: dict[str, dict[str, str]] = {}
+        member_by_account: dict[str, dict[str, str]] = {}
+        member_by_id: dict[str, dict[str, str]] = {}
+        try:
+            from src.workflow.members.accounts import MemberAccounts
+            from src.workflow.members.registry import MemberRegistry
+
+            snap = MemberRegistry(self.root).snapshot()
+            for mid, rec in (snap.get("members") or {}).items():
+                if not isinstance(rec, dict):
+                    continue
+                email = str(rec.get("email") or "").strip().lower()
+                acc_id = str(rec.get("account") or "").strip()
+                info = {
+                    "memberId": str(mid),
+                    "name": str(rec.get("name") or email or mid),
+                    "email": email,
+                }
+                member_by_id[str(mid)] = info
+                if email:
+                    member_by_email[email] = info
+                if acc_id:
+                    member_by_account[acc_id] = info
+
+            accounts_store = MemberAccounts(self.root)
+            for acc_row in accounts_store.list_external_identities():
+                aid = str(acc_row.get("accountId") or "").strip()
+                if aid and aid not in member_by_account:
+                    member_by_account[aid] = {
+                        "memberId": str(acc_row.get("memberId") or ""),
+                        "name": str(acc_row.get("name") or acc_row.get("email") or aid),
+                        "email": str(acc_row.get("email") or "").strip().lower(),
+                    }
+        except Exception:
+            pass
+
+        enriched_subjects: list[dict[str, Any]] = []
+        for row in overview["bySubject"]:
+            sub = str(row["ownerSubject"])
+            matched: Optional[dict[str, str]] = None
+            is_owner = False
+            if sub.startswith("account:"):
+                aid = sub[len("account:") :].strip()
+                matched = member_by_account.get(aid)
+            elif sub.startswith("member:"):
+                raw_email = sub[len("member:") :].strip().lower()
+                matched = member_by_email.get(raw_email) or {
+                    "memberId": "",
+                    "name": raw_email,
+                    "email": raw_email,
+                }
+            elif sub in member_by_id:
+                matched = member_by_id[sub]
+            elif owner_id and sub == owner_id:
+                is_owner = True
+            else:
+                is_owner = True
+
+            if matched is not None:
+                display_name = matched["name"]
+                email = matched["email"]
+                member_id = matched["memberId"]
+            elif is_owner:
+                display_name = "Workspace Owner"
+                email = ""
+                member_id = ""
+            else:
+                display_name = sub
+                email = ""
+                member_id = ""
+            enriched_subjects.append(
+                {
+                    **row,
+                    "displayName": display_name,
+                    "email": email,
+                    "memberId": member_id,
+                    "isOwner": is_owner,
+                }
+            )
+
+        quotas = await self.get_quotas()
+        overview["bySubject"] = enriched_subjects
+        overview["policy"] = {
+            "revision": self.guard.policy.revision,
+            "modelMode": self.guard.policy.model_mode,
+            "enforceTaintTracking": self.guard.policy.enforce_taint_tracking,
+            "sandboxRequired": self.guard.policy.sandbox_required,
+            "reportMetadataOnly": self.guard.policy.report_metadata_only,
+        }
+        overview["quotas"] = quotas
+        return overview
+
     def export_audit(
         self,
         *,

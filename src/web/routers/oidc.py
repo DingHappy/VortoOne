@@ -204,6 +204,44 @@ async def admin_delete_oidc_provider(request: Request, provider_id: str):
         raise _translate_error(err) from None
 
 
+@router.get("/api/auth/oidc/admin/identities")
+async def admin_list_oidc_identities(request: Request):
+    _require_owner(request)
+    svc = _oidc_service()
+    return JSONResponse(
+        {"identities": svc.list_bound_identities()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/api/auth/oidc/admin/identities/{member_id}")
+async def admin_unbind_oidc_identity(request: Request, member_id: str):
+    _require_owner(request)
+    svc = _oidc_service()
+    try:
+        result = svc.unbind_member_identity(member_id)
+    except Exception as err:
+        raise _translate_error(err) from None
+    try:
+        from src.web import app_views
+        from src.workflow.workbench_space.store import WorkbenchStore
+
+        WorkbenchStore(os.getcwd()).append_audit(
+            owner_subject=app_views.owner_id(os.getcwd()),
+            org_id="",
+            action="oidc_identity_unbound",
+            resource_ref=f"member:{member_id}",
+            metadata={
+                "issuer": result["issuer"],
+                "auth_mode": result["authMode"],
+                "revoked_sessions": result["revokedSessions"],
+            },
+        )
+    except Exception:
+        pass
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/api/auth/oidc/start")
 async def start_oidc_login(request: Request, body: StartOidcBody):
     from src.web.routers.ai_apps import server_url

@@ -306,6 +306,86 @@ export interface OidcStartResult {
   authorizationUrl: string;
 }
 
+export interface OidcBoundIdentity {
+  accountId: string;
+  memberId: string;
+  email: string;
+  name: string;
+  authMode: "external_only" | "hybrid";
+  issuer: string;
+  subject: string;
+  status: "active" | "revoked";
+  activeExternalSessions: number;
+  created: string;
+}
+
+export interface WorkbenchAdminToolRow {
+  toolId: string;
+  toolKind: WorkbenchToolKind;
+  sessionCount: number;
+  activeCount: number;
+}
+
+export interface WorkbenchAdminSubjectRow {
+  ownerSubject: string;
+  displayName: string;
+  email: string;
+  memberId: string;
+  isOwner: boolean;
+  deskCount: number;
+  activeDeskCount: number;
+  localDeskCount: number;
+  hostedDeskCount: number;
+  sessionCount: number;
+  activeSessionCount: number;
+  pushedCount: number;
+  lastActivityAt: number;
+}
+
+export interface WorkbenchAdminOverview {
+  windowDays: number;
+  metadataOnly: boolean;
+  totals: {
+    subjects: number;
+    desks: number;
+    activeDesks: number;
+    localDesks: number;
+    hostedDesks: number;
+    sessions: number;
+    activeSessions: number;
+    stagingBundles: number;
+    pushedBundles: number;
+    pullCount: number;
+    pushCount: number;
+    auditEventsInWindow: number;
+  };
+  byTool: WorkbenchAdminToolRow[];
+  bySubject: WorkbenchAdminSubjectRow[];
+  recentAudit: WorkbenchAuditEntry[];
+  policy: {
+    revision: number;
+    modelMode: WorkbenchModelPolicyMode;
+    enforceTaintTracking: boolean;
+    sandboxRequired: boolean;
+    reportMetadataOnly: boolean;
+  };
+  quotas: {
+    items: Array<Record<string, unknown>>;
+    alerts: Array<Record<string, unknown>>;
+    error?: string;
+  };
+}
+
+export interface WorkbenchSidecarHealth {
+  mode: "local_sidecar" | "same_origin";
+  localOrigin: string;
+  enterpriseOrigin: string;
+  dualConnection: boolean;
+  reachable: boolean;
+  latencyMs: number | null;
+  error?: string;
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

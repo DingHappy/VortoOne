@@ -19486,7 +19486,9 @@
       "sameOrigin": "本机服务",
       "serverHosted": "托管模式",
       "connected": "已连接",
-      "reconnecting": "重连中…"
+      "reconnecting": "重连中…",
+      "sidecarOffline": "Sidecar 离线",
+      "sidecarRetry": "重连"
     },
     "rail": {
       "newDesk": "新建工作台",
@@ -19718,7 +19720,43 @@
       "disabledBadge": "已停用",
       "deleteProvider": "移除",
       "secretSaved": "已加密保存密钥",
-      "autoProvisionBadge": "自动开通"
+      "autoProvisionBadge": "自动开通",
+      "identitiesTitle": "已绑定企业 SSO 的成员",
+      "identitiesDesc": "解绑后将立即作废该成员全部外部 SSO 会话（纯 SSO 账号同步停用，防止离职后继续访问）。",
+      "identitiesEmpty": "尚无成员通过企业 OIDC 单点登录绑定账号。",
+      "ssoOnlyBadge": "仅 SSO",
+      "hybridBadge": "密码+SSO",
+      "revokedBadge": "已解绑停用",
+      "activeSessionsCount": "{{count}} 个在线 SSO 会话",
+      "unbindAction": "解绑并下线",
+      "unbindingAction": "正在下线…",
+      "unbindSuccess": "已解除 {{email}} 的企业 SSO 绑定并下线 {{count}} 个在线会话。"
+    },
+    "governance": {
+      "title": "个人工具台用量与治理看板",
+      "subtitle": "汇总团队成员在本地与托管工作台的元数据活跃度（近 {{days}} 天）。",
+      "privacyNote": "严格遵循纯元数据治理：绝不采集员工本地源码、私密 Prompt 或终端原文。",
+      "refresh": "刷新",
+      "kpiDesks": "活跃工作桌",
+      "kpiDesksSub": "本地 {{local}} · 托管 {{hosted}}",
+      "kpiSessions": "工具会话数",
+      "kpiSessionsSub": "当前运行 {{active}}",
+      "kpiPushes": "企业交付闭环",
+      "kpiPushesSub": "拉取 {{pulls}} · 推送 {{pushes}}",
+      "kpiPolicy": "生效治理策略",
+      "kpiPolicySub": "v{{rev}} · {{mode}}",
+      "toolsHeading": "多工具采用分布",
+      "toolsEmpty": "暂未记录到个人工具台会话。",
+      "membersHeading": "成员工作台活跃明细",
+      "membersEmpty": "暂未记录到成员工作台活动。",
+      "colMember": "成员",
+      "colDesks": "工作桌 (本地/托管)",
+      "colSessions": "会话",
+      "colPushes": "交付推送",
+      "colLastActive": "最近活跃",
+      "quotasHeading": "本机 CLI 订阅额度探针",
+      "quotasEmpty": "当前未上报本机 CLI 订阅额度告警。",
+      "ownerTag": "所有者"
     }
   }
 }

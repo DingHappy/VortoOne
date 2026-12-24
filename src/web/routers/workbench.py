@@ -480,6 +480,25 @@ async def list_audit(
     return {"items": [item.to_dict() for item in items]}
 
 
+@router.get("/api/workbench/admin/overview")
+async def admin_workbench_overview(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    days: int = Query(default=30, ge=1, le=365),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可查看企业工具台治理看板")
+    svc = _service(request.app)
+    from fastapi.responses import JSONResponse
+
+    data = await svc.admin_usage_overview(
+        org_id=orgId,
+        days=days,
+        owner_id=app_views.owner_id(os.getcwd()),
+    )
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/workbench/audit/export")
 async def export_audit(
     request: Request,

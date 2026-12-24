@@ -4222,6 +4222,18 @@
     ]
   },
   {
+    "path": "/api/auth/oidc/admin/identities",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/admin/identities/{member_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
     "path": "/api/auth/oidc/admin/providers",
     "methods": [
       "GET"
@@ -4995,6 +5007,12 @@
     "path": "/api/voice/mcp",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/admin/overview",
+    "methods": [
+      "GET"
     ]
   },
   {

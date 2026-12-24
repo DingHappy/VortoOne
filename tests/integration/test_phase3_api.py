@@ -311,3 +311,53 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
         json={"targetWorkId": public_issue["id"], "moveToReview": False},
     )
     assert push_denied.status_code == 403
+
+    # ── Phase 4：管理员个人工具台治理看板 + OIDC 外部身份列表与一键强制解绑 ──
+    # 普通成员绝不可访问治理看板或 OIDC 外部身份管理接口（403）
+    assert member_client.get("/api/workbench/admin/overview", headers=same_origin).status_code == 403
+    assert member_client.get("/api/auth/oidc/admin/identities", headers=same_origin).status_code == 403
+    assert member_client.delete(f"/api/auth/oidc/admin/identities/{mid}", headers=same_origin).status_code == 403
+
+    # 所有者读取治理看板：包含 owner 与 pm@corp.example 的纯元数据统计（绝不含源码/Prompt 原文）
+    overview_res = owner_client.get("/api/workbench/admin/overview?days=30", headers=owner_headers)
+    assert overview_res.status_code == 200
+    assert overview_res.headers["cache-control"] == "no-store"
+    ov = overview_res.json()
+    assert ov["metadataOnly"] is True
+    assert ov["totals"]["desks"] >= 2
+    assert ov["totals"]["hostedDesks"] >= 1
+    assert ov["totals"]["pushedBundles"] >= 1
+    by_email = {row["email"]: row for row in ov["bySubject"] if row["email"]}
+    assert "pm@corp.example" in by_email
+    assert by_email["pm@corp.example"]["displayName"] == "PM Lin"
+    assert by_email["pm@corp.example"]["hostedDeskCount"] >= 1
+    assert by_email["pm@corp.example"]["pushedCount"] >= 1
+
+    # 所有者查询已绑定企业 SSO 的成员列表
+    ids_res = owner_client.get("/api/auth/oidc/admin/identities", headers=owner_headers)
+    assert ids_res.status_code == 200
+    identities = ids_res.json()["identities"]
+    assert len(identities) == 1
+    assert identities[0]["memberId"] == mid
+    assert identities[0]["email"] == "pm@corp.example"
+    assert identities[0]["authMode"] == "external_only"
+    assert identities[0]["status"] == "active"
+    assert identities[0]["activeExternalSessions"] == 1
+
+    # 所有者一键强制解绑外部 SSO：立即吊销在线会话并写入元数据审计，成员 Cookie 立刻 401 失效！
+    unbind_res = owner_client.delete(f"/api/auth/oidc/admin/identities/{mid}", headers=owner_headers)
+    assert unbind_res.status_code == 200
+    unbind_data = unbind_res.json()
+    assert unbind_data["unbound"] is True
+    assert unbind_data["revokedSessions"] == 1
+
+    # 成员旧会话立刻失效（401）
+    kicked = member_client.get("/api/workbench/desks", headers=same_origin)
+    assert kicked.status_code == 401
+
+    # 解绑后列表显示为 revoked 且在线会话归零，审计流记录 oidc_identity_unbound
+    ids_after = owner_client.get("/api/auth/oidc/admin/identities", headers=owner_headers).json()["identities"]
+    assert ids_after[0]["status"] == "revoked"
+    assert ids_after[0]["activeExternalSessions"] == 0
+    audit_res = owner_client.get("/api/workbench/audit?limit=20", headers=owner_headers)
+    assert any(item["action"] == "oidc_identity_unbound" for item in audit_res.json()["items"])

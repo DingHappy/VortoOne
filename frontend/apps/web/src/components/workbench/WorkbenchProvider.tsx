@@ -12,6 +12,7 @@ import {
   type WorkbenchPolicyEnvelope,
   type WorkbenchSession,
   type WorkbenchSessionEvent,
+  type WorkbenchSidecarHealth,
   WorkbenchSocket,
   type WorkbenchToolInfo,
   type WorkbenchWsServerFrame,
@@ -26,6 +27,7 @@ export interface WorkbenchContextValue {
   client: WorkbenchClient;
   socket: WorkbenchSocket;
   hostInfo: WorkbenchHostAdvertisement | null;
+  sidecarHealth: WorkbenchSidecarHealth | null;
   desks: WorkbenchDesk[];
   loadingDesks: boolean;
   desksError: string | null;
@@ -42,6 +44,7 @@ export interface WorkbenchContextValue {
   quotaAlertBySession: Record<string, string>;
   refreshDesks: () => Promise<WorkbenchDesk[]>;
   refreshTools: () => Promise<void>;
+  refreshSidecarHealth: () => Promise<WorkbenchSidecarHealth | null>;
   refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
   savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
@@ -72,6 +75,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     [me],
   );
   const [hostInfo, setHostInfo] = useState<WorkbenchHostAdvertisement | null>(() => advertisedWorkbenchHost());
+  const [sidecarHealth, setSidecarHealth] = useState<WorkbenchSidecarHealth | null>(null);
   const [desks, setDesks] = useState<WorkbenchDesk[]>([]);
   const [loadingDesks, setLoadingDesks] = useState(true);
   const [desksError, setDesksError] = useState<string | null>(null);
@@ -215,15 +219,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setDiffRevision((prev) => ({ ...prev, [sessionId]: (prev[sessionId] ?? 0) + 1 }));
   }, []);
 
+  const refreshSidecarHealth = useCallback(async () => {
+    if (!client.localAvailable) {
+      setSidecarHealth(null);
+      return null;
+    }
+    const health = await client.probeSidecarHealth(2500);
+    setSidecarHealth(health);
+    return health;
+  }, [client]);
+
   useEffect(() => {
     void refreshDesks();
     void refreshTools();
     void refreshEnterpriseWork();
+    void refreshSidecarHealth();
     void client
       .getQuotas()
       .then((q) => setQuotas(q))
       .catch(() => null);
-  }, [client, refreshDesks, refreshTools, refreshEnterpriseWork]);
+  }, [client, refreshDesks, refreshTools, refreshEnterpriseWork, refreshSidecarHealth]);
 
   useEffect(() => {
     socket.connect();
@@ -288,6 +303,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       client,
       socket,
       hostInfo,
+      sidecarHealth,
       desks,
       loadingDesks,
       desksError,
@@ -304,6 +320,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotaAlertBySession,
       refreshDesks,
       refreshTools,
+      refreshSidecarHealth,
       refreshEnterpriseWork,
       savePolicy,
       loadSessionDetail,
@@ -317,6 +334,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       client,
       socket,
       hostInfo,
+      sidecarHealth,
       desks,
       loadingDesks,
       desksError,
@@ -333,6 +351,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotaAlertBySession,
       refreshDesks,
       refreshTools,
+      refreshSidecarHealth,
       refreshEnterpriseWork,
       savePolicy,
       loadSessionDetail,

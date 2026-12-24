@@ -917,6 +917,38 @@ class OidcService:
             conn.execute("DELETE FROM oidc_desktop_requests WHERE id=?", (row["id"],))
         return MemberAccounts(self.root).redeem_external_handoff(str(row["browser_session_hash"]))
 
+    def list_bound_identities(self) -> list[dict[str, Any]]:
+        """列出当前空间中已绑定/已撤销外部 OIDC 身份的成员清单。"""
+        return MemberAccounts(self.root).list_external_identities()
+
+    def unbind_member_identity(self, member_id: str) -> dict[str, Any]:
+        """强制解绑指定成员的外部 OIDC 身份并立即作废其全部外部 SSO 会话。"""
+        target = str(member_id or "").strip()
+        if not target:
+            raise OidcError("member_id 不能为空")
+        accounts = MemberAccounts(self.root)
+        before = next(
+            (
+                item
+                for item in accounts.list_external_identities()
+                if item["memberId"] == target and item["status"] == "active"
+            ),
+            None,
+        )
+        if before is None:
+            raise OidcNotFound(f"未找到成员 {target} 的有效外部 OIDC 绑定")
+        unbound = accounts.unbind_external_identity(target)
+        if not unbound:
+            raise OidcNotFound(f"未找到成员 {target} 的有效外部 OIDC 绑定")
+        return {
+            "unbound": True,
+            "memberId": target,
+            "email": before["email"],
+            "issuer": before["issuer"],
+            "authMode": before["authMode"],
+            "revokedSessions": before["activeExternalSessions"],
+        }
+
     def start_login(
         self,
         provider_id: str,

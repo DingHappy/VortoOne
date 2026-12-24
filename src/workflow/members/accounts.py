@@ -436,6 +436,58 @@ class MemberAccounts:
                 self._end_sessions(state, account_id)
             return previous is not None
 
+    def list_external_identities(self, *, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        """列出所有绑定或曾撤销外部 OIDC 身份的成员账号（仅返回治理元数据，绝不含密钥/会话令牌）。"""
+        moment = now or _now()
+        stamp = _iso(moment)
+        with _LOCK:
+            state = self._load()
+            sessions = state.get("sessions") or {}
+            rows: List[Dict[str, Any]] = []
+            for account_id, item in (state.get("accounts") or {}).items():
+                if not isinstance(item, dict):
+                    continue
+                active_ext = item.get("external_identity")
+                revoked_ext = item.get("revoked_external_identity")
+                if isinstance(active_ext, dict) and active_ext.get("issuer") and active_ext.get("subject"):
+                    ext = active_ext
+                    status = "active"
+                elif isinstance(revoked_ext, dict) and revoked_ext.get("issuer") and revoked_ext.get("subject"):
+                    ext = revoked_ext
+                    status = "revoked"
+                else:
+                    continue
+                active_ext_sessions = 0
+                if status == "active":
+                    for sess in sessions.values():
+                        if (
+                            isinstance(sess, dict)
+                            and sess.get("account") == account_id
+                            and str(sess.get("expires") or "") > stamp
+                            and sess.get("external_auth") == active_ext
+                        ):
+                            active_ext_sessions += 1
+                rows.append(
+                    {
+                        "accountId": str(account_id),
+                        "memberId": str(item.get("member") or ""),
+                        "email": str(item.get("email") or ""),
+                        "name": str(item.get("name") or ""),
+                        "authMode": (
+                            EXTERNAL_ONLY
+                            if item.get("auth_mode") == EXTERNAL_ONLY
+                            else "hybrid"
+                        ),
+                        "issuer": str(ext.get("issuer") or ""),
+                        "subject": str(ext.get("subject") or ""),
+                        "status": status,
+                        "activeExternalSessions": active_ext_sessions,
+                        "created": str(item.get("created") or ""),
+                    }
+                )
+            rows.sort(key=lambda r: (0 if r["status"] == "active" else 1, r["email"]))
+            return rows
+
     def find_by_external_identity(self, issuer: str, subject: str, *,
                                   include_reserved: bool = False,
                                   candidate_id: Optional[str] = None) -> Optional[Dict[str, Any]]:

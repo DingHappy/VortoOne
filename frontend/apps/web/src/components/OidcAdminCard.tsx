@@ -1,4 +1,9 @@
-import { createWorkbenchClient, type OidcAdminProvider, type OidcProviderPreset } from "@vortoone/client";
+import {
+  createWorkbenchClient,
+  type OidcAdminProvider,
+  type OidcBoundIdentity,
+  type OidcProviderPreset,
+} from "@vortoone/client";
 import { Alert, Button, Card, CardHeader, Checkbox, Chip, Field, Input } from "@vortoone/ui";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +19,9 @@ export function OidcAdminCard() {
 
   const [providers, setProviders] = useState<OidcAdminProvider[]>([]);
   const [presets, setPresets] = useState<OidcProviderPreset[]>([]);
+  const [identities, setIdentities] = useState<OidcBoundIdentity[]>([]);
+  const [unbindingId, setUnbindingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingHasSecret, setEditingHasSecret] = useState(false);
@@ -42,10 +50,14 @@ export function OidcAdminCard() {
 
   const load = useCallback(async () => {
     try {
-      const client = createWorkbenchClient({ baseOrigin: "" });
-      const res = await client.listAdminOidcProviders();
-      setProviders(res.providers ?? []);
-      if (Array.isArray(res.presets)) setPresets(res.presets);
+      const client = createWorkbenchClient({ enterpriseOrigin: "" });
+      const [provRes, idRes] = await Promise.all([
+        client.listAdminOidcProviders(),
+        client.listAdminOidcIdentities().catch(() => ({ identities: [] })),
+      ]);
+      setProviders(provRes.providers ?? []);
+      if (Array.isArray(provRes.presets)) setPresets(provRes.presets);
+      setIdentities(idRes.identities ?? []);
     } catch {
       // Non-owners or unavailable endpoints keep the list empty.
     }
@@ -192,7 +204,7 @@ export function OidcAdminCard() {
   const handleDelete = async (id: string) => {
     setError(null);
     try {
-      const client = createWorkbenchClient({ baseOrigin: "" });
+      const client = createWorkbenchClient({ enterpriseOrigin: "" });
       await client.deleteAdminOidcProvider(id);
       if (editingId === id) {
         resetForm();
@@ -201,6 +213,27 @@ export function OidcAdminCard() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUnbindIdentity = async (identity: OidcBoundIdentity) => {
+    setUnbindingId(identity.memberId);
+    setError(null);
+    setNotice(null);
+    try {
+      const client = createWorkbenchClient({ enterpriseOrigin: "" });
+      const res = await client.unbindAdminOidcIdentity(identity.memberId);
+      setNotice(
+        t("workbench.oidc.unbindSuccess", {
+          email: res.email || identity.email,
+          count: res.revokedSessions,
+        }),
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUnbindingId(null);
     }
   };
 
@@ -248,6 +281,7 @@ export function OidcAdminCard() {
         </div>
 
         {error && <Alert tone="danger">{error}</Alert>}
+        {notice && <Alert tone="neutral">{notice}</Alert>}
 
         {providers.length === 0 && !formOpen && (
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--muted)" }}>
@@ -443,6 +477,84 @@ export function OidcAdminCard() {
             </div>
           </form>
         )}
+
+        {/* Bound Enterprise SSO Member Identities & One-Click Force Unbind */}
+        <div
+          style={{
+            borderTop: "1px solid var(--line)",
+            paddingTop: "var(--space-3)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-2)",
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <strong style={{ fontSize: "var(--text-sm)" }}>{t("workbench.oidc.identitiesTitle")}</strong>
+            <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>
+              {t("workbench.oidc.identitiesDesc")}
+            </span>
+          </div>
+
+          {identities.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--muted)" }}>
+              {t("workbench.oidc.identitiesEmpty")}
+            </p>
+          ) : (
+            identities.map((id) => (
+              <div
+                key={id.accountId}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "var(--space-3)",
+                  flexWrap: "wrap",
+                  padding: "var(--space-2) var(--space-3)",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--line)",
+                  background: "var(--sunken)",
+                  opacity: id.status === "active" ? 1 : 0.68,
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: "var(--text-xs)" }}>{id.name || id.email}</strong>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>{id.email}</span>
+                  </div>
+                  <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)", fontFamily: "var(--font-mono)" }}>
+                    {id.issuer}
+                  </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <Chip tone={id.authMode === "external_only" ? "info" : "neutral"}>
+                      {id.authMode === "external_only"
+                        ? t("workbench.oidc.ssoOnlyBadge")
+                        : t("workbench.oidc.hybridBadge")}
+                    </Chip>
+                    {id.status === "revoked" ? (
+                      <Chip tone="waiting">{t("workbench.oidc.revokedBadge")}</Chip>
+                    ) : (
+                      <Chip tone="done">
+                        {t("workbench.oidc.activeSessionsCount", { count: id.activeExternalSessions })}
+                      </Chip>
+                    )}
+                  </div>
+                </div>
+                {id.status === "active" && id.memberId && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={unbindingId === id.memberId}
+                    onClick={() => void handleUnbindIdentity(id)}
+                  >
+                    {unbindingId === id.memberId
+                      ? t("workbench.oidc.unbindingAction")
+                      : t("workbench.oidc.unbindAction")}
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </Card>
   );

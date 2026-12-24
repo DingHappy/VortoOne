@@ -405,4 +405,116 @@ describe("createWorkbenchClient HTTP methods", () => {
     await client.deleteAdminOidcProvider("oidc_1");
     assert.equal(calls.length, 4);
   });
+
+  it("splits explicit sidecar and enterprise origins, supports admin governance/OIDC unbind, and probes sidecar health (Phase 4)", async () => {
+    g.__vortooneWorkbench = { localOrigin: "http://127.0.0.1:4321", mode: "local_sidecar" };
+    const seen: Array<{ url: string; method: string }> = [];
+
+    const client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        seen.push({ url, method });
+        if (url === "http://127.0.0.1:4321/api/health") {
+          return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+        }
+        if (url === "http://127.0.0.1:4321/api/workbench/desks") {
+          return new Response(JSON.stringify({ desks: [] }), { status: 200 });
+        }
+        if (url === "/api/workbench/admin/overview?orgId=acme&days=30") {
+          return new Response(
+            JSON.stringify({
+              windowDays: 30,
+              metadataOnly: true,
+              totals: {
+                subjects: 1,
+                desks: 1,
+                activeDesks: 1,
+                localDesks: 1,
+                hostedDesks: 0,
+                sessions: 2,
+                activeSessions: 0,
+                stagingBundles: 1,
+                pushedBundles: 1,
+                pullCount: 1,
+                pushCount: 1,
+                auditEventsInWindow: 2,
+              },
+              byTool: [],
+              bySubject: [],
+              recentAudit: [],
+              policy: {
+                revision: 1,
+                modelMode: "local_default",
+                enforceTaintTracking: true,
+                sandboxRequired: false,
+                reportMetadataOnly: true,
+              },
+              quotas: { items: [], alerts: [] },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "/api/auth/oidc/admin/identities") {
+          return new Response(JSON.stringify({ identities: [] }), { status: 200 });
+        }
+        if (url === "/api/auth/oidc/admin/identities/m_123" && method === "DELETE") {
+          return new Response(
+            JSON.stringify({
+              unbound: true,
+              memberId: "m_123",
+              email: "lin@corp.cn",
+              issuer: "https://open.feishu.cn",
+              authMode: "external_only",
+              revokedSessions: 2,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      },
+    });
+
+    // Local personal workbench calls route to the loopback sidecar; enterprise governance stays on current origin ("")
+    await client.listDesks();
+    const overview = await client.getAdminOverview({ orgId: "acme", days: 30 });
+    assert.equal(overview.metadataOnly, true);
+    assert.equal(overview.totals.pushedBundles, 1);
+    await client.listAdminOidcIdentities();
+    const unbound = await client.unbindAdminOidcIdentity("m_123");
+    assert.equal(unbound.revokedSessions, 2);
+    assert.equal(client.exportAuditUrl("jsonl", "acme"), "/api/workbench/audit/export?format=jsonl&orgId=acme");
+
+    const health = await client.probeSidecarHealth(1000);
+    assert.equal(health.mode, "local_sidecar");
+    assert.equal(health.localOrigin, "http://127.0.0.1:4321");
+    assert.equal(health.enterpriseOrigin, "");
+    assert.equal(health.dualConnection, true);
+    assert.equal(health.reachable, true);
+    assert.equal(typeof health.latencyMs, "number");
+
+    assert.deepEqual(
+      seen.map((s) => `${s.method} ${s.url}`),
+      [
+        "GET http://127.0.0.1:4321/api/workbench/desks",
+        "GET /api/workbench/admin/overview?orgId=acme&days=30",
+        "GET /api/auth/oidc/admin/identities",
+        "DELETE /api/auth/oidc/admin/identities/m_123",
+        "GET http://127.0.0.1:4321/api/health",
+      ],
+    );
+
+    // Offline sidecar gracefully reports reachable=false without throwing
+    const offlineClient = createWorkbenchClient({
+      fetch: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    });
+    const down = await offlineClient.probeSidecarHealth(500);
+    assert.equal(down.reachable, false);
+    assert.equal(down.latencyMs, null);
+    assert.match(down.error ?? "", /ECONNREFUSED/);
+  });
 });
