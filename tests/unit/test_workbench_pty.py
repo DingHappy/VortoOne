@@ -149,14 +149,24 @@ async def test_cancel_structured_turn_reaps_child_before_return(tool_id, tmp_pat
     started = asyncio.Event()
     handles = []
 
-    async def capture(config, **kwargs):
+    async def capture_pty(config, **kwargs):
         proc = await spawn_pty(replace(config, argv=(
             sys.executable, "-u", "-c", "import time; print('READY'); time.sleep(15)",
         )), **kwargs)
         handles.append(proc)
         return proc
 
-    monkeypatch.setattr(tool_adapters, "spawn_pty", capture)
+    _real_spawn_structured = tool_adapters.spawn_structured_process
+
+    async def capture_structured(config):
+        proc = await _real_spawn_structured(replace(config, argv=(
+            sys.executable, "-u", "-c", "import time; print('READY'); time.sleep(15)",
+        )))
+        handles.append(proc)
+        return proc
+
+    monkeypatch.setattr(tool_adapters, "spawn_pty", capture_pty)
+    monkeypatch.setattr(tool_adapters, "spawn_structured_process", capture_structured)
     adapter = default_tool_registry().get(tool_id)
     if tool_id == "codex":
         monkeypatch.setattr(adapter, "_resolve_binary", lambda: sys.executable)

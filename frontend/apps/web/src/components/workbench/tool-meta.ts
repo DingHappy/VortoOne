@@ -13,6 +13,7 @@ export function toolIcon(toolId: string): IconName {
       return "bolt";
     case "qwen-code":
       return "brainAgent";
+    case "builtin":
     case "vorto-assistant":
       return "agent";
     case "terminal":

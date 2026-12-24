@@ -349,3 +349,133 @@ async def spawn_pty(
     )
     handle.start_reading()
     return handle
+
+
+StructuredLineCallback = Callable[[str], Awaitable[None] | None]
+
+
+class StructuredProcess:
+    """管道化非交互子进程句柄（专供 CLI JSONL 流式回合，避免 PTY 120 列折行破坏长 JSON 行）。"""
+
+    def __init__(
+        self,
+        *,
+        proc: asyncio.subprocess.Process,
+        argv: tuple[str, ...],
+        cwd: str,
+        isolated: bool,
+    ) -> None:
+        self._proc = proc
+        self.argv = argv
+        self.cwd = cwd
+        self.isolated = isolated
+
+    @property
+    def pid(self) -> int:
+        return int(self._proc.pid or 0)
+
+    @property
+    def returncode(self) -> Optional[int]:
+        return self._proc.returncode
+
+    async def stream_lines(
+        self,
+        *,
+        on_stdout_line: Optional[StructuredLineCallback] = None,
+        on_stderr_line: Optional[StructuredLineCallback] = None,
+        on_raw_chunk: Optional[PtyOutputCallback] = None,
+    ) -> int:
+        async def _emit_line(cb: Optional[StructuredLineCallback], line: str) -> None:
+            if cb is None:
+                return
+            res = cb(line)
+            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                await res
+
+        async def _emit_raw(chunk: bytes) -> None:
+            if not chunk or on_raw_chunk is None:
+                return
+            res = on_raw_chunk(chunk)
+            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                await res
+
+        async def _drain(
+            stream: Optional[asyncio.StreamReader],
+            cb: Optional[StructuredLineCallback],
+        ) -> None:
+            if stream is None:
+                return
+            while True:
+                raw = await stream.readline()
+                if not raw:
+                    break
+                await _emit_raw(raw)
+                text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                await _emit_line(cb, text)
+
+        await asyncio.gather(
+            _drain(self._proc.stdout, on_stdout_line),
+            _drain(self._proc.stderr, on_stderr_line),
+        )
+        return int(await self._proc.wait())
+
+    async def terminate(self, *, grace_seconds: float = 2.0) -> int:
+        if self._proc.returncode is None:
+            if sys.platform != "win32" and self._proc.pid:
+                try:
+                    os.killpg(self._proc.pid, signal.SIGTERM)
+                except OSError:
+                    self._proc.terminate()
+            else:
+                self._proc.terminate()
+            try:
+                await asyncio.wait_for(self._proc.wait(), timeout=max(0.2, grace_seconds))
+            except asyncio.TimeoutError:
+                if sys.platform != "win32" and self._proc.pid:
+                    try:
+                        os.killpg(self._proc.pid, signal.SIGKILL)
+                    except OSError:
+                        self._proc.kill()
+                else:
+                    self._proc.kill()
+                await self._proc.wait()
+        return int(self._proc.returncode if self._proc.returncode is not None else -1)
+
+
+async def spawn_structured_process(config: PtySpawnConfig) -> StructuredProcess:
+    """在统一安全闸与 OS 沙箱约束下启动管道化 CLI 进程（4MB 行缓冲，不折行、不注入控制符）。"""
+    if not sandbox_policy.shell_enabled():
+        raise PtyDisabledError("宿主机命令执行开关未开启（VORTOONE_ENABLE_SHELL=1 后可用）")
+    if not config.argv:
+        raise PtyError("启动命令不能为空")
+    cwd_path = Path(config.cwd).resolve()
+    if not cwd_path.is_dir():
+        raise PtyError(f"工作目录不存在：{cwd_path}")
+
+    decision = sandbox_policy.resolve_sandbox(require_isolation=config.require_isolation)
+    if not decision.allowed:
+        raise PtyDisabledError(decision.reason)
+
+    use_isolated = bool(config.use_sandbox and decision.isolated and decision.backend)
+    final_argv: Sequence[str] = (
+        sandbox_policy.sandboxed_exec_argv(str(cwd_path), config.argv, backend=decision.backend)
+        if use_isolated
+        else config.argv
+    )
+    env = _build_env(config.extra_env)
+    proc = await asyncio.create_subprocess_exec(
+        *final_argv,
+        cwd=str(cwd_path),
+        env=env,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        limit=4 * 1024 * 1024,
+        start_new_session=(sys.platform != "win32"),
+    )
+    return StructuredProcess(
+        proc=proc,
+        argv=tuple(final_argv),
+        cwd=str(cwd_path),
+        isolated=use_isolated,
+    )

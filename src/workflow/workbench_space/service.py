@@ -112,6 +112,48 @@ class WorkbenchService:
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._bridge_servers: dict[str, BridgeMcpLoopbackServer] = {}
 
+    def _build_handover_preamble(
+        self,
+        owner_subject: str,
+        session: ToolSessionRecord,
+    ) -> str:
+        """若当前会话刚从其他引擎交接过来且尚未建立原生续聊 ID，自动拼装脱敏交接上下文。"""
+        if session.native_session_id:
+            return ""
+        prior_events = self.store.list_events(owner_subject, session.id, after_seq=0, limit=30)
+        handover_ev = next(
+            (
+                ev
+                for ev in prior_events
+                if ev.event_type == "system" and ev.payload.get("kind") == "handover"
+            ),
+            None,
+        )
+        if handover_ev is None:
+            return ""
+        # 仅首条用户指令自动注入交接前缀（若之前已发过 user_prompt 则不再重复注入）
+        if any(ev.event_type == "user_prompt" for ev in prior_events):
+            return ""
+        p = handover_ev.payload
+        lines = [
+            "[Cross-Engine Handover Context]",
+            f"- Handed over from: {p.get('fromToolId') or 'previous engine'}",
+        ]
+        if p.get("branch"):
+            lines.append(f"- Shared Git branch: {p['branch']}")
+        if p.get("diffSummary"):
+            lines.append(f"- Current worktree diff: {p['diffSummary']}")
+        if p.get("note"):
+            lines.append(f"- User handover note: {self.guard.redact_for_audit(str(p['note']))}")
+        recent = p.get("recentContext")
+        if isinstance(recent, list) and recent:
+            lines.append("- Recent progress from previous engine:")
+            for item in recent[-4:]:
+                if isinstance(item, str) and item.strip():
+                    lines.append(f"  * {item.strip()}")
+        lines.append("[End Handover Context]\n")
+        return "\n".join(lines)
+
     # ── 实时事件总线（供 /ws/workbench 订阅） ──────────────────────────────
 
     @asynccontextmanager
@@ -903,6 +945,9 @@ class WorkbenchService:
         if not final_prompt:
             raise WorkbenchError("发送的指令不能为空")
 
+        handover_preamble = self._build_handover_preamble(owner_subject, session)
+        model_prompt = f"{handover_preamble}\n{final_prompt}" if handover_preamble else final_prompt
+
         turn_id = f"turn_{uuid.uuid4().hex[:16]}"
         if selected_annotations:
             self.store.mark_annotations_status(
@@ -953,6 +998,38 @@ class WorkbenchService:
                 },
             )
 
+        async def _on_engine_event(raw_ev: dict[str, Any]) -> None:
+            ev_type = str(raw_ev.get("event_type") or "system")
+            payload = raw_ev.get("payload")
+            if not isinstance(payload, dict):
+                return
+            stored_ev = self.store.append_event(
+                owner_subject=owner_subject,
+                session_id=session_id,
+                turn_id=turn_id,
+                event_type=ev_type,
+                payload=payload,
+                tainted=tainted,
+            )
+            self._broadcast(
+                desk.id,
+                {
+                    "event": "session.event",
+                    "sessionId": session_id,
+                    "seq": stored_ev.seq,
+                    "eventType": stored_ev.event_type,
+                    "payload": stored_ev.payload,
+                },
+            )
+            if ev_type == "tool_result" and (
+                payload.get("mutatesFiles")
+                or str(payload.get("tool") or "").lower() in ("edit", "write", "bash", "shell", "file_change")
+            ):
+                self._broadcast(
+                    desk.id,
+                    {"event": "diff.dirty", "sessionId": session_id},
+                )
+
         async def _execute_turn() -> dict[str, Any]:
             try:
                 self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
@@ -963,11 +1040,12 @@ class WorkbenchService:
                     ToolPromptContext(
                         session_id=session_id,
                         cwd=cwd,
-                        prompt=final_prompt,
+                        prompt=model_prompt,
                         owner_subject=owner_subject,
                         native_session_id=session.native_session_id,
                         require_isolation=self.guard.policy.sandbox_required,
                         extra_env=bridge_env,
+                        on_event=_on_engine_event,
                     ),
                     on_output=_on_chunk,
                 )
@@ -1020,6 +1098,7 @@ class WorkbenchService:
                 event_type="quota" if outcome.rate_limited else "assistant_text",
                 payload={
                     "text": outcome.text,
+                    "message": outcome.error or outcome.text,
                     "error": outcome.error,
                     "exitCode": outcome.exit_code,
                     "rateLimited": outcome.rate_limited,
@@ -1064,6 +1143,7 @@ class WorkbenchService:
                     "sessionId": session_id,
                     "state": next_state,
                     "exitCode": outcome.exit_code,
+                    "usage": usage_dict,
                 },
             )
             if updated.worktree_path:
@@ -1098,13 +1178,12 @@ class WorkbenchService:
 
         task: asyncio.Task[Any] = asyncio.get_running_loop().create_task(_execute_turn())
         self._turn_tasks[session_id] = task
+        task.add_done_callback(
+            lambda t: self._turn_tasks.pop(session_id, None) if self._turn_tasks.get(session_id) is t else None
+        )
         if not wait:
             return {"turnId": turn_id, "state": "running", "sessionId": session_id}
-        try:
-            return await task
-        finally:
-            if self._turn_tasks.get(session_id) is task:
-                self._turn_tasks.pop(session_id, None)
+        return await task
 
     async def handover_session(
         self,
@@ -1136,6 +1215,17 @@ class WorkbenchService:
             except Exception:
                 diff_summary = ""
 
+        # 提取原会话最近 4 条用户/助手摘录（经 DLP 脱敏），让接手引擎无缝衔接上下文
+        source_events = self.store.list_events(owner_subject, source.id, after_seq=0, limit=100)
+        recent_context: list[str] = []
+        for ev in source_events:
+            if ev.event_type in ("user_prompt", "assistant_text"):
+                txt = str(ev.payload.get("text") or "").strip()
+                if txt:
+                    role = "User" if ev.event_type == "user_prompt" else source.tool_id
+                    recent_context.append(f"{role}: {self.guard.redact_for_audit(txt[:280])}")
+        recent_context = recent_context[-4:]
+
         next_title = (title or f"{target_adapter.name}（接手 {source.title}）").strip()
         new_session = self.store.create_session(
             owner_subject=owner_subject,
@@ -1159,6 +1249,7 @@ class WorkbenchService:
                 "branch": source.worktree_branch,
                 "diffSummary": diff_summary,
                 "note": note.strip(),
+                "recentContext": recent_context,
             },
         )
         return new_session

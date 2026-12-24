@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import time
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol
@@ -31,10 +32,13 @@ from src.agents.backends.pty_runner import (
     PtyProcess,
     PtySpawnConfig,
     spawn_pty,
+    spawn_structured_process,
 )
 from src.sandbox import policy as sandbox_policy
 
 ToolKindLiteral = Literal["agent_cli", "terminal", "interactive"]
+ToolEventCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,7 @@ class ToolPromptContext:
     extra_env: Mapping[str, str] = field(default_factory=dict)
     # 由服务端鉴权后填充，内置助理只读取该主体名下的当前会话。
     owner_subject: str = ""
+    on_event: Optional[ToolEventCallback] = None
 
 
 @dataclass(frozen=True)
@@ -126,86 +131,332 @@ def _detect_rate_limit(text: str) -> bool:
     )
 
 
-def _extract_stream_json_events(
-    raw_output: str, *, failed: bool = False,
-) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
-    """宽容解析 Claude Code / Codex / ACP CLI 的 JSONL 输出，同时兼容纯文本输出。"""
-    text_parts: list[str] = []
-    parsed_events: list[dict[str, Any]] = []
-    native_sid: Optional[str] = None
-    in_tok: Optional[int] = None
-    out_tok: Optional[int] = None
-    cost: Optional[float] = None
-    rate_limited = False
-    codex_answer = ""
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text or "")
 
-    for raw_line in (raw_output or "").splitlines():
-        line = raw_line.strip()
+
+def _summarize_tool_args(name: str, args: Any) -> str:
+    if isinstance(args, Mapping):
+        for key in ("command", "cmd", "file_path", "path", "pattern", "query", "url"):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()[:240]
+        try:
+            return json.dumps(dict(args), ensure_ascii=False)[:240]
+        except Exception:
+            return ""
+    if isinstance(args, str):
+        return args.strip()[:240]
+    return ""
+
+
+class CliStreamAccumulator:
+    """跨 5 大编码 CLI（Claude Code / Codex / OpenCode / Gemini CLI / Qwen Code）的增量 JSONL 归一化器。"""
+
+    def __init__(self) -> None:
+        self.text_parts: list[str] = []
+        self.parsed_events: list[dict[str, Any]] = []
+        self.native_session_id: Optional[str] = None
+        self.input_tokens: Optional[int] = None
+        self.output_tokens: Optional[int] = None
+        self.cost_usd: Optional[float] = None
+        self.rate_limited: bool = False
+        self._result_text: Optional[str] = None
+        self._codex_answer: str = ""
+
+    def _capture_usage(self, obj: Mapping[str, Any]) -> None:
+        usage = obj.get("usage")
+        if isinstance(usage, Mapping):
+            inp = usage.get("input_tokens")
+            if isinstance(inp, int):
+                self.input_tokens = inp
+            out = usage.get("output_tokens")
+            if isinstance(out, int):
+                self.output_tokens = out
+        stats = obj.get("stats")
+        if isinstance(stats, Mapping):
+            inp = stats.get("input_tokens") or stats.get("prompt_tokens")
+            if isinstance(inp, int):
+                self.input_tokens = inp
+            out = stats.get("output_tokens") or stats.get("completion_tokens")
+            if isinstance(out, int):
+                self.output_tokens = out
+        cost = obj.get("total_cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            self.cost_usd = float(cost)
+
+    def feed_line(self, raw_line: str) -> list[dict[str, Any]]:
+        """解析单行输出，返回应实时推送给 UI 的标准结构化事件列表。"""
+        cleaned_raw = _strip_ansi(raw_line)
+        line = cleaned_raw.strip()
         if not line:
-            continue
+            return []
         if not line.startswith("{"):
-            text_parts.append(raw_line)
-            continue
+            self.text_parts.append(cleaned_raw)
+            return []
         try:
             obj = json.loads(line)
         except ValueError:
-            text_parts.append(raw_line)
-            continue
+            self.text_parts.append(cleaned_raw)
+            return []
         if not isinstance(obj, dict):
-            continue
-        parsed_events.append(obj)
+            return []
+
+        self.parsed_events.append(obj)
+        emitted: list[dict[str, Any]] = []
         ev_type = str(obj.get("type") or "")
-        # Claude 每轮也会发送正常额度通知。只按明确拒绝/错误判断，
+        # Claude 每轮也会发送正常额度通知（allowed / allowed_warning）。只按明确拒绝/限流判断，
         # 避免把讨论 HTTP 429 的正常答复当成限流。
-        if ev_type == "rate_limit_event":
+        if ev_type in ("rate_limit_event", "rate_limit"):
             info = obj.get("rate_limit_info")
-            status = info.get("status") if isinstance(info, dict) else obj.get("status")
-            if str(status).lower() in {"rejected", "throttled"}:
-                rate_limited = True
+            status = info.get("status") if isinstance(info, Mapping) else obj.get("status")
+            if status is None or str(status).lower() in {"rejected", "throttled"}:
+                self.rate_limited = True
+                emitted.append(
+                    {
+                        "event_type": "quota",
+                        "payload": {"message": str(obj.get("message") or "Engine rate limit reached")},
+                    }
+                )
         if ev_type in {"error", "turn.failed"} or obj.get("error") or obj.get("is_error"):
             detail = obj.get("error") or obj.get("message") or obj.get("result") or obj.get("errors")
             if _detect_rate_limit(str(detail)):
-                rate_limited = True
-        item = obj.get("item")
-        if ev_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
-            # 与 external_workers.fold_event 一致，最后一条才是 Codex 结论。
-            if isinstance(item.get("text"), str) and item["text"].strip():
-                codex_answer = item["text"].strip()
-        for key in ("session_id", "thread_id", "conversation_id"):
+                self.rate_limited = True
+
+        for key in ("session_id", "thread_id", "conversation_id", "sessionID"):
             val = obj.get(key)
             if isinstance(val, str) and val.strip():
-                native_sid = val.strip()
+                self.native_session_id = val.strip()
+
+        self._capture_usage(obj)
+
+        # 1. Claude Code / Gemini / Qwen `result` 汇总帧（不覆盖已有不同正文，去重保留）
         result_val = obj.get("result")
         if isinstance(result_val, str) and result_val.strip():
-            # Claude 的 result 通常会原样重发最后一条 assistant 消息。
-            if not text_parts or text_parts[-1].strip() != result_val.strip():
-                text_parts.append(result_val)
-        elif ev_type in ("assistant", "message", "text"):
+            clean_res = result_val.strip()
+            self._result_text = clean_res
+            # Claude 的 result 通常会原样重发最后一条 assistant 消息，相邻去重保留
+            if not self.text_parts or self.text_parts[-1].strip() != clean_res:
+                self.text_parts.append(clean_res)
+
+        # 2. Claude Code `assistant` & `user` 消息内容块（thinking / tool_use / tool_result / text）
+        if ev_type == "assistant" and isinstance(obj.get("message"), Mapping):
+            blocks = obj["message"].get("content")
+            if isinstance(blocks, list):
+                for block in blocks:
+                    if not isinstance(block, Mapping):
+                        continue
+                    btype = str(block.get("type") or "")
+                    if btype == "text" and isinstance(block.get("text"), str) and block["text"].strip():
+                        self.text_parts.append(block["text"])
+                    elif btype == "thinking":
+                        ttext = str(block.get("thinking") or block.get("text") or "").strip()
+                        if ttext:
+                            emitted.append({"event_type": "thinking", "payload": {"text": ttext[:2000]}})
+                    elif btype == "tool_use":
+                        tname = str(block.get("name") or "tool")
+                        tinput = block.get("input") or {}
+                        emitted.append(
+                            {
+                                "event_type": "tool_call",
+                                "payload": {
+                                    "tool": tname,
+                                    "callId": str(block.get("id") or ""),
+                                    "summary": _summarize_tool_args(tname, tinput),
+                                    "input": tinput if isinstance(tinput, Mapping) else {"raw": str(tinput)[:500]},
+                                },
+                            }
+                        )
+        elif ev_type == "user" and isinstance(obj.get("message"), Mapping):
+            blocks = obj["message"].get("content")
+            if isinstance(blocks, list):
+                for block in blocks:
+                    if not isinstance(block, Mapping) or block.get("type") != "tool_result":
+                        continue
+                    content = block.get("content")
+                    out_text = (
+                        content
+                        if isinstance(content, str)
+                        else json.dumps(content, ensure_ascii=False)
+                        if content is not None
+                        else ""
+                    )
+                    emitted.append(
+                        {
+                            "event_type": "tool_result",
+                            "payload": {
+                                "callId": str(block.get("tool_use_id") or ""),
+                                "isError": bool(block.get("is_error")),
+                                "text": out_text[:2000],
+                            },
+                        }
+                    )
+
+        # 3. Codex CLI JSONL 事件（thread.started / item.started / item.completed / turn.completed / turn.failed）
+        elif ev_type in ("item.started", "item.completed") and isinstance(obj.get("item"), Mapping):
+            item = obj["item"]
+            itype = str(item.get("type") or "")
+            if itype == "agent_message" and ev_type == "item.completed":
+                msg = str(item.get("text") or "").strip()
+                if msg:
+                    # 与 external_workers.fold_event 一致，最后一条才是 Codex 结论。
+                    self._codex_answer = msg
+                    self.text_parts.append(msg)
+            elif itype == "reasoning" and ev_type == "item.completed":
+                rtext = str(item.get("text") or "").strip()
+                if rtext:
+                    emitted.append({"event_type": "thinking", "payload": {"text": rtext[:2000]}})
+            elif itype == "command_execution":
+                cmd = str(item.get("command") or "")
+                if ev_type == "item.started":
+                    emitted.append(
+                        {
+                            "event_type": "tool_call",
+                            "payload": {"tool": "shell", "callId": str(item.get("id") or ""), "summary": cmd[:240]},
+                        }
+                    )
+                else:
+                    exit_code = item.get("exit_code")
+                    emitted.append(
+                        {
+                            "event_type": "tool_result",
+                            "payload": {
+                                "tool": "shell",
+                                "callId": str(item.get("id") or ""),
+                                "summary": cmd[:240],
+                                "exitCode": exit_code,
+                                "isError": isinstance(exit_code, int) and exit_code != 0,
+                                "text": str(item.get("aggregated_output") or "")[:2000],
+                                "mutatesFiles": True,
+                            },
+                        }
+                    )
+            elif itype == "file_change" and ev_type == "item.completed":
+                changes = item.get("changes") or []
+                paths = [
+                    str(c.get("path") or "")
+                    for c in changes
+                    if isinstance(c, Mapping) and c.get("path")
+                ]
+                emitted.append(
+                    {
+                        "event_type": "tool_result",
+                        "payload": {
+                            "tool": "file_change",
+                            "summary": ", ".join(paths[:6]) or "files updated",
+                            "paths": paths[:20],
+                            "text": "\n".join(paths[:20]),
+                            "mutatesFiles": True,
+                        },
+                    }
+                )
+            elif itype == "mcp_tool_call":
+                tname = str(item.get("tool") or item.get("name") or "mcp")
+                if ev_type == "item.started":
+                    emitted.append(
+                        {
+                            "event_type": "tool_call",
+                            "payload": {"tool": tname, "summary": _summarize_tool_args(tname, item.get("arguments"))},
+                        }
+                    )
+                else:
+                    emitted.append(
+                        {
+                            "event_type": "tool_result",
+                            "payload": {
+                                "tool": tname,
+                                "isError": bool(item.get("error")),
+                                "text": str(item.get("result") or item.get("error") or "")[:2000],
+                            },
+                        }
+                    )
+        elif ev_type in ("turn.failed", "error"):
+            err_obj = obj.get("error")
+            err_msg = (
+                str(err_obj.get("message") or "")
+                if isinstance(err_obj, Mapping)
+                else str(obj.get("message") or err_obj or "")
+            )
+            if _detect_rate_limit(err_msg):
+                self.rate_limited = True
+            if err_msg:
+                emitted.append({"event_type": "system", "payload": {"error": err_msg[:500]}})
+
+        # 4. Gemini CLI / Qwen Code / OpenCode 标准事件（message / text / tool_use / tool_result）
+        elif ev_type in ("message", "text"):
+            role = str(obj.get("role") or "assistant")
+            part = obj.get("part") if isinstance(obj.get("part"), Mapping) else None
+            content = obj.get("text") or obj.get("content") or (part.get("text") if part else None)
+            if role != "user" and isinstance(content, str) and content:
+                self.text_parts.append(content)
+        elif ev_type == "tool_use":
+            part = obj.get("part") if isinstance(obj.get("part"), Mapping) else None
+            tname = str(
+                obj.get("tool_name")
+                or obj.get("name")
+                or (part.get("tool") if part else None)
+                or "tool"
+            )
+            params = obj.get("parameters") or obj.get("input") or (part.get("state") if part else None) or {}
+            emitted.append(
+                {
+                    "event_type": "tool_call",
+                    "payload": {
+                        "tool": tname,
+                        "callId": str(obj.get("tool_id") or obj.get("id") or ""),
+                        "summary": _summarize_tool_args(tname, params),
+                        "input": params if isinstance(params, Mapping) else {"raw": str(params)[:500]},
+                    },
+                }
+            )
+        elif ev_type == "tool_result":
+            out_text = str(obj.get("output") or obj.get("content") or "")
+            status = str(obj.get("status") or "")
+            emitted.append(
+                {
+                    "event_type": "tool_result",
+                    "payload": {
+                        "tool": str(obj.get("tool_name") or ""),
+                        "callId": str(obj.get("tool_id") or ""),
+                        "isError": status == "error" or bool(obj.get("is_error")),
+                        "text": out_text[:2000],
+                        "mutatesFiles": True,
+                    },
+                }
+            )
+        elif ev_type == "assistant":
             content = obj.get("text") or obj.get("content")
             if isinstance(content, str) and content:
-                text_parts.append(content)
-            elif isinstance(obj.get("message"), dict):
-                msg_content = obj["message"].get("content")
-                if isinstance(msg_content, list):
-                    for block in msg_content:
-                        if isinstance(block, dict) and block.get("type") == "text":
-                            bt = block.get("text")
-                            if isinstance(bt, str) and bt:
-                                text_parts.append(bt)
-        usage = obj.get("usage")
-        if isinstance(usage, dict):
-            if isinstance(usage.get("input_tokens"), int):
-                in_tok = usage["input_tokens"]
-            if isinstance(usage.get("output_tokens"), int):
-                out_tok = usage["output_tokens"]
-        if isinstance(obj.get("total_cost_usd"), (int, float)) and not isinstance(obj.get("total_cost_usd"), bool):
-            cost = float(obj["total_cost_usd"])
+                self.text_parts.append(content)
 
-    combined = codex_answer or "\n".join(part for part in text_parts if part).strip()
-    if failed and _detect_rate_limit(combined):
-        rate_limited = True
-    usage_obj = ExecutionUsage(input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost)
-    return combined, native_sid, usage_obj, parsed_events, rate_limited
+        return emitted
+
+    def finalize(
+        self, *, failed: bool = False
+    ) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
+        combined = (
+            self._codex_answer
+            or "\n".join(part for part in self.text_parts if part).strip()
+            or (self._result_text or "")
+        )
+        if failed and not self.rate_limited and _detect_rate_limit(combined):
+            self.rate_limited = True
+        usage_obj = ExecutionUsage(
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            cost_usd=self.cost_usd,
+        )
+        return combined, self.native_session_id, usage_obj, self.parsed_events, self.rate_limited
+
+
+def _extract_stream_json_events(
+    raw_output: str, *, failed: bool = False
+) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
+    """宽容解析 Claude Code / Codex / OpenCode / Gemini / Qwen CLI 的 JSONL 输出，同时兼容纯文本输出。"""
+    acc = CliStreamAccumulator()
+    for raw_line in (raw_output or "").splitlines():
+        acc.feed_line(raw_line)
+    return acc.finalize(failed=failed)
 
 
 async def _wait_for_turn(proc: PtyProcess) -> int:
@@ -359,8 +610,26 @@ def _codex_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> t
     return (binary, "exec", "--json", prompt)
 
 
-def _generic_acp_prompt_argv(binary: str, prompt: str, _native_sid: Optional[str]) -> tuple[str, ...]:
-    return (binary, "run", prompt)
+def _opencode_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> tuple[str, ...]:
+    argv = [binary, "run", "--format", "json"]
+    if native_sid:
+        argv.extend(["--session", native_sid])
+    argv.append(prompt)
+    return tuple(argv)
+
+
+def _gemini_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> tuple[str, ...]:
+    argv = [binary, "-p", prompt, "--output-format", "stream-json"]
+    if native_sid:
+        argv.extend(["--resume", native_sid])
+    return tuple(argv)
+
+
+def _qwen_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> tuple[str, ...]:
+    argv = [binary, "-p", prompt, "--output-format", "stream-json"]
+    if native_sid:
+        argv.extend(["--resume", native_sid])
+    return tuple(argv)
 
 
 class CliAgentAdapter:
@@ -447,26 +716,36 @@ class CliAgentAdapter:
                 error=f"本机未安装 {self.name} CLI（未找到 `{self.spec.binary_name}`）",
             )
         argv = self.spec.prompt_argv_builder(binary, ctx.prompt, ctx.native_session_id)
-        chunks: list[bytes] = []
+        acc = CliStreamAccumulator()
+        stderr_lines: list[str] = []
 
-        async def _capture(chunk: bytes) -> None:
-            chunks.append(chunk)
-            if on_output is not None:
-                res = on_output(chunk)
-                if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
-                    await res
+        async def _emit_event(ev: dict[str, Any]) -> None:
+            if ctx.on_event is None:
+                return
+            res = ctx.on_event(ev)
+            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                await res
+
+        async def _on_stdout_line(line: str) -> None:
+            for ev in acc.feed_line(line):
+                await _emit_event(ev)
+
+        async def _on_stderr_line(line: str) -> None:
+            clean = _strip_ansi(line).strip()
+            if clean:
+                stderr_lines.append(clean)
+                if _detect_rate_limit(clean):
+                    acc.rate_limited = True
 
         try:
-            proc = await spawn_pty(
+            proc = await spawn_structured_process(
                 PtySpawnConfig(
                     argv=argv,
                     cwd=ctx.cwd,
                     require_isolation=ctx.require_isolation,
                     extra_env=ctx.extra_env,
-                ),
-                on_output=_capture,
+                )
             )
-            exit_code = await _wait_for_turn(proc)
         except PtyDisabledError as err:
             return ToolTurnOutcome(
                 ref=ref,
@@ -475,8 +754,19 @@ class CliAgentAdapter:
                 error=str(err),
             )
 
-        raw = b"".join(chunks).decode("utf-8", errors="replace")
-        text, native_sid, usage, events, rate_limited = _extract_stream_json_events(raw, failed=exit_code != 0)
+        try:
+            exit_code = await proc.stream_lines(
+                on_stdout_line=_on_stdout_line,
+                on_stderr_line=_on_stderr_line,
+                on_raw_chunk=on_output,
+            )
+        except asyncio.CancelledError:
+            await proc.terminate()
+            raise
+
+        text, native_sid, usage, events, rate_limited = acc.finalize(failed=exit_code != 0)
+        if not text and stderr_lines:
+            text = "\n".join(stderr_lines[-20:])
         if exit_code == 0 and not rate_limited:
             state = ExecutionState.FINISHED
             err_msg = ""
@@ -496,7 +786,7 @@ class CliAgentAdapter:
         )
 
 
-BuiltinTurnRunner = Callable[[ToolPromptContext], Awaitable[str]]
+BuiltinTurnRunner = Callable[[ToolPromptContext], Awaitable[str | Mapping[str, Any]]]
 
 
 class BuiltinAssistantAdapter:
@@ -556,15 +846,28 @@ class BuiltinAssistantAdapter:
                 ref=ref,
                 state=ExecutionState.FAILED,
                 text="",
-                error="内置助理模型运行器尚未绑定",
+                error="尚未配置默认模型，请在「设置 › 模型与连接」中绑定一个模型后使用内置助理",
             )
-        text = await self._runner(ctx)
+        raw_result = await self._runner(ctx)
+        usage = ExecutionUsage()
+        if isinstance(raw_result, Mapping):
+            text = str(raw_result.get("text") or raw_result.get("content") or "")
+            raw_usage = raw_result.get("usage")
+            if isinstance(raw_usage, Mapping):
+                usage = ExecutionUsage(
+                    input_tokens=raw_usage.get("input_tokens") or raw_usage.get("prompt_tokens"),
+                    output_tokens=raw_usage.get("output_tokens") or raw_usage.get("completion_tokens"),
+                    cost_usd=raw_usage.get("cost_usd"),
+                )
+        else:
+            text = str(raw_result)
         return ToolTurnOutcome(
             ref=ref,
             state=ExecutionState.FINISHED,
             text=text,
             exit_code=0,
             native_session_id=ctx.native_session_id or ctx.session_id,
+            usage=usage,
             events=({"type": "assistant", "text": text, "at": time.time()},),
         )
 
@@ -657,10 +960,10 @@ STANDARD_CLI_SPECS: tuple[CliAgentSpec, ...] = (
         vendor="OpenCode",
         binary_name="opencode",
         interactive_args=(),
-        prompt_argv_builder=_generic_acp_prompt_argv,
-        capabilities=frozenset({"pty", "acp", "worktree", "mcp_inject"}),
-        summary_zh="开源多模型编码 CLI（支持 ACP 与本机/云端端点）",
-        summary_en="Open-source multi-model coding CLI with ACP support",
+        prompt_argv_builder=_opencode_prompt_argv,
+        capabilities=frozenset({"pty", "structured_stream", "resume", "acp", "worktree", "mcp_inject"}),
+        summary_zh="开源多模型编码 CLI（支持 JSON 流式输出、原生续聊与本机/云端端点）",
+        summary_en="Open-source multi-model coding CLI with JSON streaming, resume, and ACP support",
         install_url="https://opencode.ai/",
         auth_command="opencode auth",
     ),
@@ -670,10 +973,10 @@ STANDARD_CLI_SPECS: tuple[CliAgentSpec, ...] = (
         vendor="Google",
         binary_name="gemini",
         interactive_args=(),
-        prompt_argv_builder=_generic_acp_prompt_argv,
-        capabilities=frozenset({"pty", "acp", "worktree", "mcp_inject"}),
-        summary_zh="Google Gemini CLI 编码与研究引擎",
-        summary_en="Google Gemini CLI coding and research agent",
+        prompt_argv_builder=_gemini_prompt_argv,
+        capabilities=frozenset({"pty", "structured_stream", "resume", "worktree", "mcp_inject"}),
+        summary_zh="Google Gemini CLI 编码与研究引擎（支持 stream-json 与会话续聊）",
+        summary_en="Google Gemini CLI coding and research agent with stream-json and resume",
         install_url="https://github.com/google-gemini/gemini-cli",
         auth_command="gemini auth",
     ),
@@ -683,10 +986,10 @@ STANDARD_CLI_SPECS: tuple[CliAgentSpec, ...] = (
         vendor="Alibaba Cloud",
         binary_name="qwen",
         interactive_args=(),
-        prompt_argv_builder=_generic_acp_prompt_argv,
-        capabilities=frozenset({"pty", "acp", "worktree", "mcp_inject"}),
-        summary_zh="通义千问开源编码 CLI 引擎",
-        summary_en="Qwen Code open-source coding CLI",
+        prompt_argv_builder=_qwen_prompt_argv,
+        capabilities=frozenset({"pty", "structured_stream", "resume", "worktree", "mcp_inject"}),
+        summary_zh="通义千问开源编码 CLI 引擎（支持 stream-json 与会话续聊）",
+        summary_en="Qwen Code open-source coding CLI with stream-json and resume",
         install_url="https://github.com/QwenLM/qwen-code",
         auth_command="qwen auth",
     ),

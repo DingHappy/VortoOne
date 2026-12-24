@@ -19583,7 +19583,14 @@
       "terminalClear": "清屏",
       "terminalCtrlC": "Ctrl+C",
       "splitRightEmpty": "在右侧选择一个标签页（如变更审阅、原生终端或另一个 AI CLI）并排对照。",
-      "selectPane": "窗格 {{which}}"
+      "selectPane": "窗格 {{which}}",
+      "thinkingLabel": "思考过程",
+      "toolCallLabel": "工具调用",
+      "toolResultLabel": "工具输出",
+      "toolFailed": "失败",
+      "toolOk": "完成",
+      "handoverCardTitle": "已从 {{from}} 无损交接上下文",
+      "streamingActive": "引擎正在实时执行…"
     },
     "diff": {
       "title": "代码变更审阅",

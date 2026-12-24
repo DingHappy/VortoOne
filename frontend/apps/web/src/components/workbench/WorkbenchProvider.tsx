@@ -280,6 +280,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
                     ...s,
                     execution_state: frame.state,
                     last_exit_code: frame.exitCode ?? s.last_exit_code,
+                    usage: frame.usage ? { ...(s.usage ?? {}), ...frame.usage } : s.usage,
                   }
                 : s,
             ),

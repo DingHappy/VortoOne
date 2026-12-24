@@ -20309,6 +20309,13 @@ export const en = {
       terminalCtrlC: "Ctrl+C",
       splitRightEmpty: "Choose a second tab (e.g. Diff, Terminal, or another AI CLI) to view side by side.",
       selectPane: "Pane {{which}}",
+      thinkingLabel: "Reasoning",
+      toolCallLabel: "Tool call",
+      toolResultLabel: "Tool output",
+      toolFailed: "Failed",
+      toolOk: "OK",
+      handoverCardTitle: "Handed over from {{from}}",
+      streamingActive: "Engine is working live…",
     },
     diff: {
       title: "Review changes",
