@@ -18,6 +18,8 @@ export * from "./api/outbox";
 export * from "./api/queries";
 export * from "./api/snapshot";
 export * from "./api/types";
+export * from "./api/workbench-client";
+export * from "./api/workbench-types";
 export * from "./browser";
 export * from "./dashboards";
 export * from "./desktop";

@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./api/http-client": "./src/api/http-client.ts",
+    "./api/workbench-client": "./src/api/workbench-client.ts",
+    "./api/workbench-types": "./src/api/workbench-types.ts",
     "./lib/*": "./src/lib/*.ts"
   },
   "scripts": {
