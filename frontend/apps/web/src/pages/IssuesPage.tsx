@@ -394,7 +394,7 @@ export function IssuesPage() {
           )}
         </div>
         {opened && (
-          <IssueDialog issue={opened} focusMessageId={focusParam ?? undefined} onClose={() => setOpenParam(null)} />
+          <IssueDialog key={opened.id} issue={opened} focusMessageId={focusParam ?? undefined} onClose={() => setOpenParam(null)} />
         )}
         <NewIssueDialog
           open={creating !== false}

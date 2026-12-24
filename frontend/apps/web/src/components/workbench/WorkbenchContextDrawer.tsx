@@ -140,15 +140,15 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
 
   const workSelectOptions = useMemo(
     () =>
-      enterpriseWork.map((w) => ({
+      enterpriseWork.filter(w => w.orgId === orgId && w.status !== "done" && w.status !== "canceled").map((w) => ({
         value: w.id,
         label: `#${w.number} ${w.title}`,
         description: w.status,
       })),
-    [enterpriseWork],
+    [enterpriseWork, orgId],
   );
 
-  const effectiveTargetWorkId = targetWorkId || desk.linked_work_id || enterpriseWork[0]?.id || "";
+  const effectiveTargetWorkId = workSelectOptions.find(o => o.value === targetWorkId)?.value ?? "";
 
   const handleHandover = async () => {
     if (!session || !chosenHandoverTool) return;
@@ -239,7 +239,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
       });
       setBundles((prev) => prev.map((b) => (b.id === bundleId ? pushed.bundle : b)));
       setPushNotice(t("workbench.drawer.pushedRef", { ref: pushed.pushedRef }));
-      await Promise.all([refreshEnterpriseWork(orgId), loadDeskArtifacts()]);
+      await Promise.all([refreshEnterpriseWork(), loadDeskArtifacts()]);
     } catch (err) {
       setStagingErr(err instanceof Error ? err.message : String(err));
     } finally {

@@ -1,15 +1,17 @@
-import type { WorkbenchSession, WorkbenchSessionEvent } from "@vortoone/client";
+import type { WorkbenchEnterpriseWorkItem, WorkbenchSession, WorkbenchSessionEvent } from "@vortoone/client";
 import { codeAndBoldParts, parseMarkdown } from "@vortoone/client/lib/markdown";
 import { Button, Icon, Segmented, Textarea, shortcut } from "@vortoone/ui";
 import { type FormEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeBlock } from "@/components/CodeBlock";
 import { RawTerminalView } from "./RawTerminalView";
+import { buildFollowUp, buildTaskPrompt, type TaskIntent } from "./task-prompts";
 import { sessionStateKey, shortPath, toolIcon } from "./tool-meta";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface AgentStructuredViewProps {
   session: WorkbenchSession;
+  task?: WorkbenchEnterpriseWorkItem;
   onRequestHandover: () => void;
 }
 
@@ -27,6 +29,14 @@ function formatUsagePill(usage: WorkbenchSession["usage"]): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+function inlineReply(text: string) {
+  return codeAndBoldParts(text).map((part, index) => {
+    if (part.mark === "code") return <code key={index} className="ac-inlinecode">{part.text}</code>;
+    if (part.mark === "bold") return <strong key={index}>{part.text}</strong>;
+    return part.text;
+  });
+}
+
 // Tool output is plain text. Format prose and fenced code locally without
 // resolving links, attachments or mentions against the enterprise workspace.
 const AssistantReply = memo(function AssistantReply({ text }: { text: string }) {
@@ -36,23 +46,31 @@ const AssistantReply = memo(function AssistantReply({ text }: { text: string }) 
       {parseMarkdown(text, { breaks: true, ranges: true }).map((block) => {
         const [start, end] = block.range;
         if (block.type === "code") return <CodeBlock key={start} lang={block.lang} text={block.text} />;
-        const heading = block.type === "heading";
-        const content = heading ? block.text : lines.slice(start, end).join("\n");
-        return (
-          <p key={start} className={heading ? "wb-reply__heading" : undefined}>
-            {codeAndBoldParts(content).map((part, index) => {
-              if (part.mark === "code") return <code key={index} className="ac-inlinecode">{part.text}</code>;
-              if (part.mark === "bold") return <strong key={index}>{part.text}</strong>;
-              return part.text;
-            })}
-          </p>
-        );
+        if (block.type === "list") {
+          const List = block.ordered ? "ol" : "ul";
+          return <List key={start}>{block.items.map((item, i) => <li key={i}>{inlineReply(item)}</li>)}</List>;
+        }
+        if (block.type === "quote") return <blockquote key={start}>{inlineReply(block.text)}</blockquote>;
+        if (block.type === "heading") return <p key={start} className="wb-reply__heading">{inlineReply(block.text)}</p>;
+        if (block.type === "table") {
+          return (
+            <div key={start} className="wb-reply__table">
+              <table>
+                <thead><tr>{block.header.map((cell, i) => <th key={i}>{inlineReply(cell)}</th>)}</tr></thead>
+                <tbody>{block.rows.map((row, i) => (
+                  <tr key={i}>{row.map((cell, j) => <td key={j}>{inlineReply(cell)}</td>)}</tr>
+                ))}</tbody>
+              </table>
+            </div>
+          );
+        }
+        return <p key={start}>{inlineReply(lines.slice(start, end).join("\n"))}</p>;
       })}
     </div>
   );
 });
 
-export function AgentStructuredView({ session, onRequestHandover }: AgentStructuredViewProps) {
+export function AgentStructuredView({ session, task, onRequestHandover }: AgentStructuredViewProps) {
   const { t } = useTranslation();
   const {
     client,
@@ -89,17 +107,56 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
     session.view_mode === "terminal" ? "terminal" : "structured",
   );
   const showTerminal = canUseTerminal && (isTerminalOnly || viewMode === "terminal");
-  const { prompt, includeAnnotations, pending, error } = useSyncExternalStore(
+  const { prompt, includeAnnotations, pending, source, error } = useSyncExternalStore(
     sessionDrafts.subscribe,
     () => sessionDrafts.get(session.id),
   );
   const sending = Boolean(pending);
+  const draftBusy = Boolean(prompt) || sending;
+  const agent = session.tool_kind === "agent_cli";
+  const [copyResult, setCopyResult] = useState<{ seq: number; ok: boolean } | null>(null);
   const sendLabel = t(sending ? "workbench.session.sending" : "workbench.session.send");
   const loadError = sessionLoadErrors[session.id];
   const [stopError, setStopError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const focusDraft = useRef(false);
+
+  useEffect(() => {
+    if (!copyResult) return;
+    const timer = setTimeout(() => setCopyResult(null), copyResult.ok ? 2000 : 5000);
+    return () => clearTimeout(timer);
+  }, [copyResult]);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!focusDraft.current || !input) return;
+    focusDraft.current = false;
+    input.focus({ preventScroll: true });
+    // Typing a new question replaces only the suggested question, never the quote.
+    input.setSelectionRange(0, source === "reply" ? prompt.split("\n", 1)[0]!.length : 0);
+    input.scrollTop = 0;
+  }, [prompt, source]);
+
+  const fillDraft = (text: string, origin: "task" | "reply") => {
+    if (!agent || draftBusy) return;
+    focusDraft.current = true;
+    if (!sessionDrafts.fill(session.id, text, origin)) focusDraft.current = false;
+  };
+
+  const draftTask = (intent: TaskIntent) => {
+    if (task) fillDraft(buildTaskPrompt(task, intent, t), "task");
+  };
+
+  const copyReply = async (seq: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyResult({ seq, ok: true });
+    } catch {
+      setCopyResult({ seq, ok: false });
+    }
+  };
 
   useEffect(() => {
     void loadSessionDetail(session.id);
@@ -145,7 +202,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
 
     setStopError(null);
     await sessionDrafts.send(session.id, () =>
-      launchPrompt(session, text || t("workbench.diff.defaultFixPrompt"), annIds),
+      launchPrompt(session, text || t("workbench.diff.defaultFixPrompt"), annIds, source ? true : undefined),
     );
   };
 
@@ -224,6 +281,8 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
             : JSON.stringify(payload, null, 2);
     const user = ev.event_type === "user_prompt";
     const assistant = ev.event_type === "assistant_text";
+    const canReply = assistant && typeof payload.text === "string" && payload.text.trim().length > 0;
+    const copied = copyResult?.seq === ev.seq && copyResult.ok;
     return (
       <article key={key} className="wb-event" data-kind={ev.event_type}>
         <header className="wb-event__head">
@@ -232,6 +291,28 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
           <span className="wb-event__seq">#{ev.seq}</span>
         </header>
         {assistant ? <AssistantReply text={body} /> : <pre className="wb-event__body">{body}</pre>}
+        {canReply && (
+          <footer className="wb-reply__actions">
+            <button type="button" onClick={() => void copyReply(ev.seq, body)}>
+              <Icon name={copied ? "check" : "copy"} size={14} />
+              <span aria-live="polite">{t(copied ? "workbench.session.replyCopied" : "workbench.session.copyReply")}</span>
+            </button>
+            {agent && (
+              <button
+                type="button"
+                disabled={draftBusy}
+                title={draftBusy ? t("workbench.session.draftBusy") : undefined}
+                onClick={() => fillDraft(buildFollowUp(body, t), "reply")}
+              >
+                <Icon name="reply" size={14} />
+                {t("workbench.session.followUp")}
+              </button>
+            )}
+            {copyResult?.seq === ev.seq && !copyResult.ok && (
+              <span role="alert">{t("workbench.session.copyFailed")}</span>
+            )}
+          </footer>
+        )}
       </article>
     );
   };
@@ -311,7 +392,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
                 </span>
                 <h2>{desk?.title ?? session.title}</h2>
                 <p>{builtin ? t("workbench.tabs.chatOnly") : codeDesk ? t("workbench.session.codeIntro") : t("workbench.session.noEvents")}</p>
-                <div className="wb-session-welcome__prompts">
+                {!(task && agent) && <div className="wb-session-welcome__prompts">
                   {(codeDesk
                     ? [t("workbench.session.explainProject"), t("workbench.session.reviewChanges"), t("workbench.session.suggestTests")]
                     : [t("workbench.session.makePlan"), t("workbench.session.summarize"), t("workbench.session.makeChecklist")]
@@ -329,7 +410,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
                       {suggestion}
                     </button>
                   ))}
-                </div>
+                </div>}
               </section>
             )}
             {events?.map(renderEvent)}
@@ -352,7 +433,29 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
               </div>
             )}
             {error && <div className="wb-chat__notice" role="alert">{error}</div>}
+            {task && agent && !source && (
+              <div
+                className="wb-task-drafts"
+                role="group"
+                aria-label={t("workbench.taskChat.actions", { number: task.number })}
+                title={draftBusy ? t("workbench.session.draftBusy") : task.title}
+              >
+                <span>#{task.number}</span>
+                {(["plan", "review", "progress"] as const).map((intent) => (
+                  <button type="button" key={intent} disabled={draftBusy} onClick={() => draftTask(intent)}>
+                    <Icon name={intent === "plan" ? "list" : intent === "review" ? "checks" : "note"} size={14} />
+                    {t(`workbench.taskChat.${intent}`)}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="wb-chat__editor">
+              {source && (
+                <div role="status" className="wb-chat__draft-source">
+                  <Icon name={source === "task" ? "document" : "reply"} size={14} />
+                  {t(source === "task" ? "workbench.taskChat.draft" : "workbench.session.replyDraft")}
+                </div>
+              )}
               {openAnnotations.length > 0 && (
                 <button
                   type="button"

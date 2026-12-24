@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { WorkbenchApiError, type WorkbenchDesk, type WorkbenchFanoutRequest, type WorkbenchSession } from "@vortoone/client";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Select, Textarea } from "@vortoone/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -67,9 +68,11 @@ export interface DeskWorkspaceProps {
 export function DeskWorkspace({ desk, selection, onSelectionChange, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
   const {
-    client, socket, toolsByHost, sessionDrafts, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
+    enterpriseWork, orgId, client, socket, toolsByHost, sessionDrafts, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
     launchPrompt, loadSessionDetail, bumpDiffRevision,
   } = useWorkbench();
+  const linkedTask = enterpriseWork.find(item => item.id === desk.linked_work_id &&
+    item.orgId === orgId && (!desk.org_id || desk.org_id === "local" || item.orgId === desk.org_id));
   const deskTools = toolsByHost[desk.execution_host];
   const compareAiTools = useMemo(
     () => desk.kind === "code" && desk.execution_host === "local_sidecar" && desk.repo_root
@@ -620,6 +623,7 @@ export function DeskWorkspace({ desk, selection, onSelectionChange, renderDiff, 
     }
     return (
       <AgentStructuredView
+        task={linkedTask}
         key={session.id}
         session={session}
         onRequestHandover={async () => {
@@ -654,6 +658,11 @@ export function DeskWorkspace({ desk, selection, onSelectionChange, renderDiff, 
         onCloseSession={handleCloseSession}
       />
 
+      {linkedTask && <Link className="wb-task-link" to="/workbench"
+        search={{ orgId: linkedTask.orgId, workId: linkedTask.id }}>
+        <Icon name="issues" size={16} /><span>#{linkedTask.number} · {linkedTask.title}</span>
+        {t("workbench.board.brief")} <Icon name="chevronRight" size={14} />
+      </Link>}
       {toolError && <Alert tone="danger">{toolError}</Alert>}
       {splitPair && (
         <form

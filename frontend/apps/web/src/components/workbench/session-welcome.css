@@ -271,3 +271,86 @@
   .wb-chat .wb-pane__title { flex-wrap: wrap; }
   .wb-chat .wb-pane__title > span:first-of-type { max-width: calc(100% - 95px); }
 }
+
+/* Replies keep list structure, quotes and comparisons readable within a split pane. */
+.wb-reply :is(ul, ol) {
+  margin: 0;
+  padding-inline-start: 1.45em;
+  white-space: pre-wrap;
+}
+.wb-reply li + li { margin-top: var(--space-1); }
+.wb-reply li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.wb-reply blockquote {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--line-strong);
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+.wb-reply__table {
+  overflow-x: auto;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+}
+.wb-reply__table table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.wb-reply__table :is(th, td) {
+  min-width: 7rem;
+  text-align: start;
+  vertical-align: top;
+  padding: 7px var(--space-3);
+}
+.wb-reply__table tr + tr, .wb-reply__table tbody { border-top: 1px solid var(--line); }
+.wb-reply__table th { background: var(--plate-soft); font-weight: 600; }
+
+.wb-reply__actions, .wb-task-drafts, .wb-chat__draft-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.wb-reply__actions { margin-inline-start: -6px; }
+.wb-reply__actions [role="alert"] { color: var(--danger); }
+.wb-task-drafts > span { margin-inline: 3px 5px; font-variant-numeric: tabular-nums; }
+.wb-chat__draft-source { color: var(--agent); gap: 6px; }
+.wb-reply__actions button, .wb-task-drafts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.wb-task-drafts button {
+  padding-inline: 9px;
+  color: var(--ink2);
+  background: var(--raised);
+  border-color: var(--line2);
+  border-radius: var(--radius-item);
+}
+:is(.wb-reply__actions, .wb-task-drafts) button:hover:enabled {
+  color: var(--ink);
+  background: var(--plate);
+}
+:is(.wb-reply__actions, .wb-task-drafts) button:disabled {
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+  opacity: 0.72;
+}
+:is(.wb-reply__actions, .wb-task-drafts) button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+@container session (max-width: 410px) {
+  .wb-task-drafts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .wb-task-drafts > * { flex: none; }
+  .wb-task-drafts button { padding-inline: 7px; }
+}

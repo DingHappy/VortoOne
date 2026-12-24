@@ -1,22 +1,21 @@
-import { useMe, type WorkbenchDesk, type WorkbenchEnterpriseWorkItem, type WorkbenchSession } from "@vortoone/client";
+import { useMe, type WorkbenchDesk, type WorkbenchSession } from "@vortoone/client";
 import { Alert, Button, Chip, Icon, Kbd, OPEN_LAYER, SearchField, shortcut } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SpaceModeSwitcher } from "@/components/SpaceModeSwitcher";
-import { rememberSpace, resolveEnterpriseOrgId } from "@/lib/space-mode";
-import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { NewDeskDialog } from "./NewDeskDialog";
 import { WorkbenchTools } from "./WorkbenchTools";
 import { sessionStateKey, shortPath, toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
 export interface WorkbenchRailProps {
+  sessions?: boolean;
   activeDeskId?: string;
   activeSessionId?: string;
 }
 
-export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailProps) {
+export function WorkbenchRail({ sessions, activeDeskId, activeSessionId }: WorkbenchRailProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe().data;
@@ -26,7 +25,7 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
     desksError,
     hostInfo,
     sidecarHealth,
-    enterpriseWork,
+    orgId: activeOrg,
     toolsByHost,
     client,
     refreshDesks,
@@ -40,7 +39,6 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
   const search = useRef<HTMLInputElement>(null);
   const firstResult = useRef<HTMLAnchorElement>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [pullingId, setPullingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -93,14 +91,14 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
       ).length,
     0,
   );
-  const orgId = resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg));
+  const orgId = me?.organizations.find(o => o.id === activeOrg)?.id;
 
   const toggleArchive = async (desk: WorkbenchDesk) => {
     const nextStatus = desk.status === "archived" ? "active" : "archived";
     setActionError(null);
     try {
       await client.updateDesk(desk.id, { status: nextStatus });
-      await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
+      await Promise.all([refreshDesks(), refreshEnterpriseWork()]);
       if (activeDeskId === desk.id && nextStatus === "archived") void navigate({ to: "/workbench" });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -112,35 +110,10 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
     setActionError(null);
     try {
       await client.deleteDesk(desk.id, { cleanupWorktrees: true, force: false });
-      await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
+      await Promise.all([refreshDesks(), refreshEnterpriseWork()]);
       if (activeDeskId === desk.id) void navigate({ to: "/workbench" });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const linkedDesk = (item: WorkbenchEnterpriseWorkItem) =>
-    desks.find((desk) => desk.id === item.linkedDeskId);
-
-  const handlePullWork = async (item: WorkbenchEnterpriseWorkItem) => {
-    setActionError(null);
-    const existing = linkedDesk(item);
-    if (existing) {
-      void navigate({ to: "/workbench/$deskId", params: { deskId: existing.id } });
-      return;
-    }
-    setPullingId(item.id);
-    try {
-      const pulled = await client.pullEnterpriseWork({
-        workId: item.id,
-        orgId: orgId ?? item.orgId ?? "local",
-      });
-      await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
-      void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPullingId(null);
     }
   };
 
@@ -222,15 +195,23 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
   return (
     <aside className="wb-rail" aria-label={t("workbench.space.personal")}>
       <div className="wb-rail__top">
-        <SpaceModeSwitcher active="workbench" />
-        <Button icon="plus" variant="primary" block onClick={() => setNewDeskOpen(true)}>
-          {t("workbench.rail.newDesk")}
-        </Button>
-        <Link to="/workbench" className="wb-overview-link" data-active={!activeDeskId || undefined}>
+        <SpaceModeSwitcher active="workbench" orgId={orgId} />
+        {orgId && <>
+          <Link to="/org/$orgId/team" params={{ orgId }} search={{ workspace: true }} className="wb-overview-link">
+            <Icon name="members" size={16} /><span>{t("workbench.board.teamView")}</span>
+          </Link>
+          <Link to="/workbench" search={{ orgId }} className="wb-overview-link" data-active={!activeDeskId && !sessions || undefined}>
+            <Icon name="issues" size={16} /><span>{t("workbench.board.myTasks")}</span>
+          </Link>
+        </>}
+        <Link to="/workbench" search={{ orgId, view: "sessions" }} className="wb-overview-link" data-active={!activeDeskId && (!orgId || sessions) || undefined}>
           <Icon name="grid" size={16} />
           <span>{t("workbench.fleet.navButton")}</span>
           {fleetAttention > 0 && <Chip tone="waiting">{t("workbench.rail.attention", { count: fleetAttention })}</Chip>}
         </Link>
+        <Button icon="plus" variant="default" block onClick={() => setNewDeskOpen(true)}>
+          {t("workbench.rail.newDesk")}
+        </Button>
         <SearchField
           ref={search}
           className="wb-rail-search"
@@ -289,61 +270,6 @@ export function WorkbenchRail({ activeDeskId, activeSessionId }: WorkbenchRailPr
           </section>
         )}
 
-        <section className="wb-rail__card" data-empty={!enterpriseWork.length || undefined}>
-          <div className="wb-rail__card-title">
-            <Icon name="issues" size={14} />
-            <span>{t("workbench.rail.assignedTitle")}</span>
-            <span style={{ marginLeft: "auto" }}>{enterpriseWork.length}</span>
-          </div>
-          {enterpriseWork.length > 0 && (
-            <div className="wb-work-list">
-              {enterpriseWork.slice(0, 6).map((item) => (
-                <div key={item.id} className="wb-work-item">
-                  <div className="wb-work-item__head">
-                    <span className="wb-work-item__title" title={item.title}>
-                      #{item.number} {item.title}
-                    </span>
-                    <Chip tone={item.status === "in_review" ? "done" : "neutral"}>
-                      {item.status === "in_progress"
-                        ? t("workbench.drawer.workStatusInProgress")
-                        : item.status === "in_review"
-                          ? t("workbench.drawer.workStatusInReview")
-                          : item.status === "done"
-                            ? t("workbench.drawer.workStatusDone")
-                            : t("workbench.drawer.workStatusTodo")}
-                    </Chip>
-                  </div>
-                  <Button
-                    variant={linkedDesk(item) ? "ghost" : "default"}
-                    size="sm"
-                    icon={linkedDesk(item) ? "arrowRight" : "download"}
-                    disabled={pullingId === item.id}
-                    onClick={() => void handlePullWork(item)}
-                  >
-                    {pullingId === item.id
-                      ? t("workbench.drawer.pulling")
-                      : linkedDesk(item)
-                        ? t("workbench.drawer.openLinkedDesk")
-                        : t("workbench.drawer.pullToDesk")}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-          {orgId && (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="arrowRight"
-              onClick={() => {
-                rememberSpace("enterprise");
-                void navigate({ to: "/org/$orgId/issues", params: { orgId } });
-              }}
-            >
-              {t("workbench.rail.openEnterpriseTasks")}
-            </Button>
-          )}
-        </section>
       </div>
 
       <WorkbenchTools />

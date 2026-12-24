@@ -3,6 +3,7 @@ import {
   createWorkbenchClient,
   decodeBase64Utf8,
   useMe,
+  useIssues,
   type WorkbenchAnnotation,
   type WorkbenchClient,
   type WorkbenchDesk,
@@ -46,6 +47,7 @@ export function sessionBusy(session: WorkbenchSession) {
 }
 
 export interface WorkbenchContextValue {
+  orgId: string | null;
   client: WorkbenchClient;
   socket: WorkbenchSocket;
   hostInfo: WorkbenchHostAdvertisement | null;
@@ -69,7 +71,7 @@ export interface WorkbenchContextValue {
   refreshDesks: () => Promise<WorkbenchDesk[]>;
   refreshTools: () => Promise<void>;
   refreshSidecarHealth: () => Promise<WorkbenchSidecarHealth | null>;
-  refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
+  refreshEnterpriseWork: () => Promise<void>;
   savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
   launchPrompt: (session: WorkbenchSession, text: string, annotationIds?: string[], tainted?: boolean) => Promise<void>;
@@ -93,11 +95,11 @@ function appendPtyChunk(prev: string, chunk: string): string {
   return next.length > MAX_PTY_CHARS ? next.slice(next.length - MAX_PTY_CHARS) : next;
 }
 
-export function WorkbenchProvider({ children }: { children: ReactNode }) {
+export function WorkbenchProvider({ children, orgId }: { children: ReactNode; orgId?: string | null }) {
   const me = useMe().data;
   const defaultOrgId = useMemo(
-    () => resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg)) ?? "local",
-    [me],
+    () => resolveEnterpriseOrgId(me, orgId ?? storage.get(STORAGE_KEYS.lastOrg)) ?? "local",
+    [me, orgId],
   );
   const [hostInfo, setHostInfo] = useState<WorkbenchHostAdvertisement | null>(() => advertisedWorkbenchHost());
   const [sidecarHealth, setSidecarHealth] = useState<WorkbenchSidecarHealth | null>(null);
@@ -111,7 +113,21 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   });
   const [policy, setPolicy] = useState<WorkbenchPolicyEnvelope | null>(null);
   const [canEditPolicy, setCanEditPolicy] = useState(false);
-  const [enterpriseWork, setEnterpriseWork] = useState<WorkbenchEnterpriseWorkItem[]>([]);
+  // Share the board query with the workspace and the team. The legacy bridge's
+  // capped preview drops older assignments and truncates descriptions.
+  const issues = useIssues(defaultOrgId, "", "", !!orgId);
+  const enterpriseWork = useMemo<WorkbenchEnterpriseWorkItem[]>(() => {
+    if (!orgId || issues.isPlaceholderData || issues.isError) return [];
+    const linked = new Map(desks.filter(d => d.status === "active" && d.org_id === orgId)
+      .map(d => [d.linked_work_id, d.id]));
+    return (issues.data ?? []).map(item => ({
+      ...item, orgId, updated: item.updatedAt, linkedDeskId: linked.get(item.id) ?? null,
+    }));
+  }, [orgId, desks, issues.data, issues.isPlaceholderData, issues.isError]);
+  const refetchIssues = issues.refetch;
+  const refreshEnterpriseWork = useCallback(async () => {
+    if (orgId) await refetchIssues();
+  }, [orgId, refetchIssues]);
   const [quotas, setQuotas] = useState<{ items: unknown[]; alerts: unknown[]; error?: string } | null>(null);
   const [ptyOutput, setPtyOutput] = useState<Record<string, string>>({});
   const [sessionEvents, setSessionEvents] = useState<Record<string, WorkbenchSessionEvent[]>>({});
@@ -204,19 +220,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       // Keep previous catalog on transient failure.
     }
   }, [client]);
-
-  const refreshEnterpriseWork = useCallback(
-    async (orgId?: string) => {
-      try {
-        const res = await client.listEnterpriseWork({ orgId: orgId || defaultOrgId || "local", limit: 30 });
-        setEnterpriseWork(res.items);
-        return res.items;
-      } catch {
-        return [];
-      }
-    },
-    [client, defaultOrgId],
-  );
 
   const savePolicy = useCallback(
     async (nextPolicy: WorkbenchPolicyEnvelope, orgId = "") => {
@@ -370,13 +373,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshDesks();
     void refreshTools();
-    void refreshEnterpriseWork();
     void refreshSidecarHealth();
     void client
       .getQuotas()
       .then((q) => setQuotas(q))
       .catch(() => null);
-  }, [client, refreshDesks, refreshTools, refreshEnterpriseWork, refreshSidecarHealth]);
+  }, [client, refreshDesks, refreshTools, refreshSidecarHealth]);
 
   useEffect(() => {
     socket.connect();
@@ -454,6 +456,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<WorkbenchContextValue>(
     () => ({
+      orgId: orgId ?? null,
       client,
       socket,
       hostInfo,
@@ -488,6 +491,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       updateSessionInState,
     }),
     [
+      orgId,
       client,
       socket,
       hostInfo,

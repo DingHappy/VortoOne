@@ -2,6 +2,8 @@ import { type CodeToken, codeLabel, formatJson, highlightCode, isJsonLang } from
 import { Button, Dialog, DialogBody } from "@vortoone/ui";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { parseLayout } from "./workbench/layout";
+import { LayoutProposal } from "./workbench/LayoutProposal";
 import { useGrowFrom } from "@/lib/grow";
 
 /**
@@ -34,7 +36,9 @@ export function CodeBlock({
   const [open, setOpen] = useState(false);
   const [wrap, setWrap] = useState(false);
   const [code, setCode] = useState(false);
-  const drawing = code ? null : preview;
+  const proposal = lang.toLowerCase() === "vorto-workbench" ? parseLayout(text) : null;
+  const diagram = proposal ? <LayoutProposal key={text} layout={proposal} /> : preview;
+  const drawing = code ? null : diagram;
   const card = useRef<HTMLDivElement>(null);
   const remember = useGrowFrom(open, card, ".code-viewer");
   const expand = () => {
@@ -48,7 +52,7 @@ export function CodeBlock({
         <span className="code-card__lang">{label}</span>
         <span className="ac-acts">
           {action}
-          {preview && (
+          {diagram && (
             <Button variant="ghost" size="sm" aria-pressed={code} onClick={() => setCode((c) => !c)}>
               {t("common.code")}
             </Button>

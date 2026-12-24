@@ -57,8 +57,10 @@ export function heldBack(i: Pick<Issue, "channelId">, channels: { id: string; vi
 export function issueEventText(t: TFunction, a: Pick<IssueActivity, "text" | "textCode" | "textParams">) {
   if (!a.textCode) return a.text;
   const p = a.textParams ?? {};
+  // The board stores transitions as {from, to}. Older events carry status directly.
+  const status = p.status || (a.textCode === "status_changed" ? p.to : undefined);
   const extra = {
-    ...(p.status ? { status: t(`issues.status.${p.status}`, { defaultValue: p.status }) } : {}),
+    ...(status ? { status: t(`issues.status.${status}`, { defaultValue: status }) } : {}),
     ...(p.priority ? { priority: t(`issues.priority.${p.priority}`, { defaultValue: p.priority }) } : {}),
   };
   return t(`issues.event.${a.textCode}`, { ...p, ...extra, defaultValue: a.text });

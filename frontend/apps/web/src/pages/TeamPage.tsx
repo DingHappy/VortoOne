@@ -12,6 +12,7 @@ import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { can, makesAgents } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
 import { Button, Card, EmptyState, Icon, PageHeader, Segmented } from "@vortoone/ui";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -29,10 +30,11 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
+import { TaskWorkspace } from "@/components/workbench/TaskWorkspace";
 import "./team.css";
 import { CreateAgentButton } from "@/components/new-agent/NewAgentDialog";
 
-const VIEWS = ["list", "duties", "chart", "map", "sectors", "usage"] as const;
+const VIEWS = ["workspace", "list", "duties", "chart", "map", "sectors", "usage"] as const;
 type TeamView = (typeof VIEWS)[number];
 const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView);
 
@@ -41,10 +43,10 @@ const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView
  * whom), Mapa (one column per channel, as the team works), Setores and Governança e uso. The view is remembered in
  * this browser.
  */
-export function TeamPage() {
+export function TeamPage({ workspace }: { workspace?: boolean }) {
   const { t, i18n } = useTranslation();
   const zh = i18n.language.toLowerCase().startsWith("zh");
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const invite = useInviteDialog();
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
@@ -53,13 +55,18 @@ export function TeamPage() {
   const dir = useDirectory(org.id);
   // Asked with the page, so every view says at once whether an agent can work.
   useAiStatus(org.id);
+  const navigate = useNavigate();
   const [view, setView] = useState<TeamView>(() => {
+    if (workspace !== undefined) return workspace ? "workspace" : "list";
     const saved = storage.get(STORAGE_KEYS.teamView);
-    return isView(saved) ? saved : "list";
+    return isView(saved) ? saved : "workspace";
   });
   const pick = (v: TeamView) => {
     setView(v);
     storage.set(STORAGE_KEYS.teamView, v);
+    if (workspace !== undefined) {
+      void navigate({ to: "/org/$orgId/team", params: { orgId: org.id }, search: {}, replace: true });
+    }
   };
   const data = team.data;
   const agents = data?.agents.filter((a) => !isRightHand(dir.agentById.get(a.id))) ?? [];
@@ -78,8 +85,8 @@ export function TeamPage() {
   // Setores and the map read these two: before they answer, "no setor yet" or "no channel yet" would be a lie.
   const lookups = [sectors, channels];
   const lookupFailed = lookups.find((q) => q.isError && !q.data);
-  const shown = view !== "usage" && data && agents.length > 0 && lookups.every((q) => q.data) ? data : null;
-  const noAgents = view !== "usage" && !!data && agents.length === 0;
+  const shown = view !== "workspace" && view !== "usage" && data && agents.length > 0 && lookups.every((q) => q.data) ? data : null;
+  const noAgents = view !== "workspace" && view !== "usage" && !!data && agents.length === 0;
   const look = useRightHandLook();
   // Its words match its button: one who may not make agents now (a workspace being deleted) reads a viewer's.
   const maker = makesAgents(org);
@@ -118,18 +125,21 @@ export function TeamPage() {
           options={VIEWS.map((v) => ({
             value: v,
             // 分工（ADR-038）还没进翻译表：中文和其它语言各写一份
-            label: v === "duties" ? (zh ? "分工" : "Roles") : t(`team.view.${v}`),
+            label: v === "workspace" ? t("workbench.board.teamView")
+              : v === "list" ? t("workbench.board.members")
+              : v === "duties" ? (zh ? "分工" : "Roles") : t(`team.view.${v}`),
           }))}
         />
       </PageHeader>
-      {view !== "usage" &&
+      {view === "workspace" && <TaskWorkspace org={org} userId={me.user.id} surface="team" />}
+      {view !== "workspace" && view !== "usage" &&
         (team.isLoading || (data && agents.length > 0 && !lookupFailed && lookups.some((q) => q.isPending))) && (
           <LoadingCards count={2} />
         )}
-      {view !== "usage" && team.isError && !data && (
+      {view !== "workspace" && view !== "usage" && team.isError && !data && (
         <ErrorState error={team.error} onRetry={() => void team.refetch()} />
       )}
-      {view !== "usage" && data && agents.length > 0 && lookupFailed && (
+      {view !== "workspace" && view !== "usage" && data && agents.length > 0 && lookupFailed && (
         <ErrorState error={lookupFailed.error} onRetry={() => void lookupFailed.refetch()} />
       )}
       {noAgents && (

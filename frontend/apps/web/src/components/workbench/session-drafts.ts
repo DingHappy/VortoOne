@@ -1,6 +1,7 @@
 interface Draft {
   prompt: string;
   includeAnnotations: boolean;
+  source?: "task" | "reply";
   pending?: symbol;
   error?: string;
 }
@@ -26,8 +27,19 @@ export class SessionDrafts {
     this.listeners.forEach((notify) => notify());
   }
 
+  // A generated draft is always opt-in. Carry its provenance through edits and
+  // retries, including replies received live before their taint metadata arrives.
+  fill(id: string, prompt: string, source: "task" | "reply"): boolean {
+    const current = this.get(id);
+    if (!prompt.trim() || current.prompt || current.pending) return false;
+    this.set(id, { prompt, source, includeAnnotations: false });
+    return true;
+  }
+
   edit(id: string, changes: Partial<Pick<Draft, "prompt" | "includeAnnotations">>) {
-    this.set(id, { ...this.get(id), ...changes, error: undefined });
+    const next = { ...this.get(id), ...changes, error: undefined };
+    if (!next.prompt) delete next.source;
+    this.set(id, next);
   }
 
   async send(id: string, launch: () => Promise<void>) {
@@ -40,7 +52,9 @@ export class SessionDrafts {
       const current = this.get(id);
       if (current.pending !== sent.pending) return;
       // An edit followed by undo is still a new draft, even if the text matches.
-      this.set(id, { ...current, pending: undefined, prompt: current === sent ? "" : current.prompt });
+      this.set(id, current === sent
+        ? { prompt: "", includeAnnotations: current.includeAnnotations }
+        : { ...current, pending: undefined });
     } catch (err) {
       const current = this.get(id);
       if (current.pending !== sent.pending) return;

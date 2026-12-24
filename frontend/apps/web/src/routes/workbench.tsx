@@ -10,7 +10,8 @@ import { WorkbenchRail } from "@/components/workbench/WorkbenchRail";
 import "@/components/workbench/workbench.css";
 import { useServerLocale } from "@/i18n";
 import { inDesktopApp } from "@/lib/desktop";
-import { rememberSpace } from "@/lib/space-mode";
+import { storage, STORAGE_KEYS } from "@/lib/storage";
+import { rememberSpace, resolveEnterpriseOrgId } from "@/lib/space-mode";
 
 /**
  * Top-level Personal Tool Aggregation Space ("My Workbench", ADR-043).
@@ -29,13 +30,17 @@ function WorkbenchLayout() {
   const loaded = Route.useRouteContext();
   const me = useMe().data ?? loaded.me;
 
+  const index = useMatch({ from: "/workbench/", shouldThrow: false });
+  const target = index?.search.orgId;
+  const orgId = resolveEnterpriseOrgId(me, target ?? storage.get(STORAGE_KEYS.lastOrg));
   useServerLocale(me.user);
   useEffect(() => {
     rememberSpace("workbench");
-  }, []);
+    if (orgId && orgId === target) storage.set(STORAGE_KEYS.lastOrg, orgId);
+  }, [target, orgId]);
 
   return (
-    <WorkbenchProvider key={me.user.id}>
+    <WorkbenchProvider key={JSON.stringify([me.user.id, orgId])} orgId={orgId}>
       <NavDrawerProvider>
         <WorkbenchShell />
       </NavDrawerProvider>
@@ -46,12 +51,13 @@ function WorkbenchLayout() {
 function WorkbenchShell() {
   const { t } = useTranslation();
   const drawer = useNavDrawer();
+  const index = useMatch({ from: "/workbench/", shouldThrow: false });
   const match = useMatch({ from: "/workbench/$deskId", shouldThrow: false });
 
   return (
     <div className="wb-shell" data-desktop={inDesktopApp() || undefined}>
       <div className="wb-nav" {...drawer?.navProps}>
-        <WorkbenchRail activeDeskId={match?.params.deskId} activeSessionId={match?.search.sessionId} />
+        <WorkbenchRail sessions={index?.search.view === "sessions"} activeDeskId={match?.params.deskId} activeSessionId={match?.search.sessionId} />
       </div>
       <NavScrim />
       <div className="wb-content">

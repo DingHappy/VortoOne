@@ -1336,3 +1336,324 @@ test("opening Diff directly fetches the patch once and updates the badge from th
   await view.findByRole("tab", { name: /Diff\s*1/ });
   assert.equal(calls, 1);
 });
+
+const chatTask = {
+  id: "private-work-id", number: 42, title: "Improve onboarding", description: "Read the brief.\nConfirm the scope.",
+  status: "in_progress", priority: "high", dueDate: "2027-01-31", labels: [], channelId: "private-channel",
+  assignee: { type: "human", id: "private-assignee" }, orgId: "private-org", linkedDeskId: desk.id, updated: null,
+  criteria: [{ text: "Check empty state", done: true }, { text: "Confirm first login", done: false }],
+};
+
+test("task prompts separate the three intents, quote available evidence and avoid unrelated identifiers", async () => {
+  const { buildTaskPrompt, buildFollowUp } = await import("../apps/web/src/components/workbench/task-prompts");
+  const prompts = (["plan", "review", "progress"] as const).map((intent) => buildTaskPrompt(chatTask, intent, i18n.t));
+  assert.equal(new Set(prompts).size, 3);
+  for (const prompt of prompts) {
+    assert.match(prompt, /> #42 Improve onboarding/);
+    assert.match(prompt, /> In progress · P1 High/);
+    assert.match(prompt, /> Read the brief\.\n> Confirm the scope\./);
+    assert.match(prompt, /1 of 2 checked/);
+    assert.match(prompt, /> - \[x\] Check empty state/);
+    assert.match(prompt, /> - \[ \] Confirm first login/);
+    assert.doesNotMatch(prompt, /private-/);
+  }
+  const empty = buildTaskPrompt({ ...chatTask, description: "", criteria: [] }, "review", i18n.t);
+  assert.match(empty, /No acceptance criteria recorded/);
+  assert.match(empty, /No description provided/);
+  const long = "🔎".repeat(35000);
+  for (const prompt of [buildTaskPrompt({ ...chatTask, description: long }, "progress", i18n.t), buildFollowUp(long, i18n.t)]) {
+    assert.ok(prompt.length < 32000);
+    assert.match(prompt, /Long excerpt shortened/);
+    assert.doesNotThrow(() => encodeURIComponent(prompt));
+  }
+});
+
+test("task drafts require an explicit choice and manual send, preserve edits and keep team context out of ordinary prompts", async (t) => {
+  const { AgentStructuredView } = await import("../apps/web/src/components/workbench/AgentStructuredView");
+  const session = agent("A", "codex");
+  const requests: unknown[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = agentServer([session], {
+    request(path, body) {
+      if (path.includes("/sessions/A?")) return Response.json({
+        session, events: [], annotations: [{ id: "private-note", status: "open" }],
+      });
+      if (path.endsWith("/prompt")) {
+        requests.push(body);
+        return Response.json({ detail: "Tool unavailable" }, { status: 503 });
+      }
+    },
+  });
+  const qc = new QueryClient();
+  qc.setQueryData(keys.me, { user: { name: "Owner" }, organizations: [] });
+  t.after(() => { cleanup(); qc.clear(); globalThis.fetch = original; });
+  function TaskConversation() {
+    const current = useWorkbench().desks[0]?.sessions?.[0];
+    const [open, setOpen] = React.useState(true);
+    return h(React.Fragment, null,
+      h("button", { onClick: () => setOpen(!open) }, "Toggle conversation"),
+      current && open && h(AgentStructuredView, { session: current, task: chatTask, onRequestHandover() {} }),
+    );
+  }
+  const view = render(h(I18nextProvider, { i18n },
+    h(QueryClientProvider, { client: qc },
+      h(ApiProvider, { client: {} }, h(WorkbenchProvider, null, h(TaskConversation))),
+    ),
+  ));
+  const input = () => view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+  const action = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
+  await view.findByText("Include 1 open diff annotations");
+  assert.equal(input().value, "");
+  assert.equal(action("Check criteria").disabled, false);
+  fireEvent.change(input(), { target: { value: "my own words" } });
+  assert.equal(action("Check criteria").disabled, true);
+  fireEvent.click(action("Check criteria"));
+  assert.equal(input().value, "my own words");
+  fireEvent.change(input(), { target: { value: "" } });
+  fireEvent.click(action("Draft update"));
+  const edited = input().value + "\nMention QA separately.";
+  assert.match(edited, /Draft a short update/);
+  assert.match(edited, /Confirm first login/);
+  fireEvent.change(input(), { target: { value: edited } });
+  fireEvent.click(action("Toggle conversation"));
+  fireEvent.click(action("Toggle conversation"));
+  assert.equal(input().value, edited);
+  assert.deepEqual(requests, []);
+  assert.equal(action("Include 1 open diff annotations").getAttribute("aria-pressed"), "false");
+  fireEvent.click(action("Send"));
+  await view.findByText("Tool unavailable");
+  assert.equal(input().value, edited);
+  assert.deepEqual(requests, [{ text: edited, annotationIds: [], tainted: true, wait: false }]);
+  fireEvent.change(input(), { target: { value: "" } });
+  fireEvent.change(input(), { target: { value: "unrelated" } });
+  fireEvent.keyDown(input(), { ctrlKey: true, key: "Enter" });
+  await view.findByText("Tool unavailable");
+  assert.deepEqual(requests[1], { text: "unrelated", annotationIds: [], wait: false });
+});
+
+test("copy keeps raw Markdown and follow-up quotes only the selected reply without sending or replacing a draft", async (t) => {
+  const session = agent("A", "codex");
+  const reply = "**Result**\n\n- First\n- Second\n\n| Input | Output |\n| --- | --- |\n| a | b |";
+  const copied: string[] = [];
+  const prompts: unknown[] = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    clipboard: { writeText: async (text: string) => { copied.push(text); } },
+  } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
+  const view = renderWorkspace(t, agentServer([session], {
+    request(path, body) {
+      if (path.includes("/sessions/A?")) return Response.json({
+        session, annotations: [],
+        events: ["earlier response", reply].map((text, i) => ({
+          seq: i + 1, session_id: session.id, event_type: "assistant_text", payload: { text }, tainted: false,
+        })),
+      });
+      if (path.endsWith("/prompt")) {
+        prompts.push(body);
+        return Response.json({ turnId: "follow-up", state: "running" });
+      }
+    },
+  }));
+  await view.findByText("Result");
+  assert.equal(view.container.querySelectorAll(".wb-reply li").length, 2);
+  assert.equal(view.container.querySelectorAll(".wb-reply th").length, 2);
+  fireEvent.click(view.getAllByRole("button", { name: "Copy reply" })[1]!);
+  await view.findByText("Reply copied");
+  assert.deepEqual(copied, [reply]);
+  const follow = view.getAllByRole("button", { name: "Ask a follow-up" })[1] as HTMLButtonElement;
+  fireEvent.click(follow);
+  const input = view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+  assert.equal(window.document.activeElement, input);
+  assert.ok(input.selectionEnd > input.selectionStart);
+  assert.match(input.value, /> \*\*Result\*\*/);
+  assert.doesNotMatch(input.value, /earlier response/);
+  const next = "What about the second step?" + input.value.slice(input.selectionEnd);
+  fireEvent.change(input, { target: { value: next } });
+  assert.equal(follow.disabled, true);
+  assert.deepEqual(prompts, []);
+  fireEvent.click(view.getByRole("button", { name: "Send" }));
+  await waitFor(() => assert.equal(input.value, ""));
+  assert.deepEqual(prompts, [{ text: next, annotationIds: [], tainted: true, wait: false }]);
+});
+
+test("layout requests include only the preference and a non-applicable JSON example with an explicit reply format", async () => {
+  const { buildLayoutRequest } = await import("../apps/web/src/components/workbench/RequestLayout");
+  const { parseLayout, PANELS } = await import("../apps/web/src/components/workbench/layout");
+  const { parseMarkdown } = await import("@vortoone/client/lib/markdown");
+  const prompt = buildLayoutRequest("Put acceptance first.\nShow review work.", i18n.t);
+  assert.match(prompt, /> Put acceptance first\.\n> Show review work\./);
+  assert.match(prompt, /language tag vorto-workbench/);
+  assert.match(prompt, /optional view is split .*kanban .*agenda .*due date/);
+  assert.doesNotMatch(prompt, /```vorto-workbench/);
+  const blocks = parseMarkdown(prompt).filter((block) => block.type === "code");
+  assert.deepEqual(blocks.map((block) => block.lang), ["json"]);
+  assert.deepEqual(parseLayout(blocks[0]!.text), {
+    version: 1, title: "Delivery progress", scope: "mine", view: "kanban", panels: PANELS,
+  });
+});
+
+test("layout requests send once on explicit click, keep the chosen agent and open that DM at the accepted message", async (t) => {
+  const { RequestLayout, buildLayoutRequest } = await import("../apps/web/src/components/workbench/RequestLayout");
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  t.after(() => { cleanup(); qc.clear(); });
+  const person = { id: "owner", name: "private-name" };
+  const org = { id: "team", name: "private-org", role: "owner", permissions: ["talk_to_agents"] };
+  const candidates = [
+    { id: "first", name: "First", canTalk: true },
+    { id: "selected", name: "Designer", canTalk: true, instructions: "private-instructions" },
+    { id: "denied", name: "Denied", canTalk: false },
+    { id: "former", name: "Former", former: "archived" },
+    { id: "someone", name: "Personal", assistantKind: "personal", ownerUserId: "another" },
+  ];
+  qc.setQueryData(keys.me, { user: person, organizations: [org] });
+  qc.setQueryData(keys.authConfig, { messageMaxLength: 32000 });
+  qc.setQueryData(keys.agents(org.id), candidates);
+  const targets: unknown[] = [];
+  const posts: unknown[] = [];
+  const api = {
+    dms: { open: async (id: string, target: unknown) => { targets.push([id, target]); return { channelId: "existing" }; } },
+    chat: {
+      post: async (id: string, channelId: string, input: { body: string }) => {
+        posts.push([id, channelId, input.body]);
+        if (posts.length === 1) throw new Error("Network unavailable");
+        return {
+          id: "message-1", channelId, threadId: null, author: { type: "person", id: person.id },
+          body: input.body, mentionedAgentIds: [], agentRunId: null, createdAt: "2026-12-01T12:00:00Z",
+        };
+      },
+      messages: async () => [],
+    },
+  };
+  const root = createRootRoute();
+  const history = createMemoryHistory({ initialEntries: ["/workbench"] });
+  const router = createRouter({ history, routeTree: root.addChildren([
+    createRoute({ path: "/workbench", getParentRoute: () => root }),
+    createRoute({ path: "/org/$orgId/dm/agent/$agentId", getParentRoute: () => root }),
+  ]) });
+  const view = render(h(I18nextProvider, { i18n }, h(QueryClientProvider, { client: qc },
+    h(ApiProvider, { client: api }, h(RouterContextProvider, { router }, h(RequestLayout, { orgId: org.id }))),
+  )));
+  const select = view.getByRole("combobox") as HTMLSelectElement;
+  assert.deepEqual(Array.from(select.options, (option) => option.value), ["", "first", "selected"]);
+  const input = view.getByRole("textbox") as HTMLTextAreaElement;
+  const send = view.getByRole("button", { name: "Send to chat" }) as HTMLButtonElement;
+  const preference = "Put progress above the discussion.";
+  fireEvent.change(input, { target: { value: preference } });
+  assert.equal(send.disabled, true);
+  fireEvent.change(select, { target: { value: "selected" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  assert.deepEqual(targets, []);
+  assert.deepEqual(posts, []);
+  assert.equal(send.disabled, false);
+  fireEvent.click(send);
+  await view.findByRole("alert");
+  assert.equal(input.value, preference);
+  assert.equal(history.location.pathname, "/workbench");
+  await act(async () => { qc.setQueryData(keys.agents(org.id), [...candidates].reverse()); });
+  assert.equal(select.value, "selected");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => assert.equal(history.location.pathname, "/org/team/dm/agent/selected"));
+  assert.equal(new URLSearchParams(history.location.search).get("m"), "message-1");
+  const expected = buildLayoutRequest(preference, i18n.t);
+  assert.doesNotMatch(expected, /private-/);
+  assert.deepEqual(targets, Array(2).fill(["team", { agentId: "selected" }]));
+  assert.deepEqual(posts, Array(2).fill(["team", "existing", expected]));
+});
+
+test("layout requests stay copy-only without DM permission, even with a cached assistant", async (t) => {
+  const { RequestLayout, buildLayoutRequest } = await import("../apps/web/src/components/workbench/RequestLayout");
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const copied: string[] = [];
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    clipboard: { writeText: async (body: string) => { copied.push(body); } },
+  } });
+  t.after(() => {
+    cleanup();
+    qc.clear();
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
+  qc.setQueryData(keys.me, { user: { id: "viewer" }, organizations: [{ id: "team", role: "member", permissions: [] }] });
+  qc.setQueryData(keys.authConfig, { messageMaxLength: 32000 });
+  qc.setQueryData(keys.agents("team"), [{ id: "cached", name: "Cached assistant", canTalk: true }]);
+  const router = createRouter({ history: createMemoryHistory(), routeTree: createRootRoute() });
+  const view = render(h(I18nextProvider, { i18n }, h(QueryClientProvider, { client: qc },
+    h(ApiProvider, { client: {} }, h(RouterContextProvider, { router }, h(RequestLayout, { orgId: "team" }))),
+  )));
+  const preference = "Show criteria first.";
+  fireEvent.change(view.getByRole("textbox"), { target: { value: preference } });
+  assert.equal(view.queryAllByRole("combobox").length, 0);
+  assert.equal((view.getByRole("button", { name: "Send to chat" }) as HTMLButtonElement).disabled, true);
+  assert.deepEqual(copied, []);
+  fireEvent.click(view.getByRole("button", { name: "Copy request" }));
+  await view.findByText("Request copied");
+  assert.deepEqual(copied, [buildLayoutRequest(preference, i18n.t)]);
+});
+
+test("kanban uses stage and board rank, opens the original issue and drops filtered tasks", async (t) => {
+  const { TaskOverview } = await import("../apps/web/src/components/workbench/TaskOverview");
+  t.after(cleanup);
+  const sample = { assignee: null, priority: "normal", criteria: [], dueDate: null, boardRank: 0 };
+  const tasks = [
+    { ...sample, id: "a", number: 11, title: "Later", status: "todo", boardRank: 11 },
+    { ...sample, id: "b", number: 12, title: "Review", status: "in_review", assignee: { id: "qa", type: "agent" } },
+    { ...sample, id: "c", number: 13, title: "First", status: "todo", criteria: [{ done: true }, { done: false }] },
+    { ...sample, id: "d", number: 14, title: "Discarded", status: "canceled" },
+  ];
+  const opened: unknown[] = [];
+  const board = (issues: typeof tasks) => h(I18nextProvider, { i18n }, h(TaskOverview, {
+    view: "kanban", issues, who: (a) => a?.id ?? "Nobody", onOpen: (issue) => opened.push(issue),
+  }));
+  const view = render(board(tasks));
+  const columns = view.container.querySelectorAll("[data-column]");
+  assert.deepEqual(Array.from(columns, c => c.getAttribute("data-column")), ["todo", "in_progress", "in_review", "done", "canceled"]);
+  assert.deepEqual(Array.from(columns[0]!.querySelectorAll("strong"), el => el.textContent), ["First", "Later"]);
+  assert.deepEqual(tasks.map(item => item.id), ["a", "b", "c", "d"]);
+  assert.match(columns[0]!.textContent!, /1\/2/);
+  assert.match(columns[2]!.textContent!, /qa/);
+  assert.match(columns[4]!.textContent!, /Discarded/);
+  assert.equal(opened.length, 0);
+  fireEvent.click(view.getByText("First"));
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0], tasks[2]);
+  view.rerender(board([tasks[1]!]));
+  assert.equal(view.queryAllByRole("button").length, 1);
+  assert.equal(view.queryAllByText("First").length, 0);
+});
+
+test("agenda preserves local calendar days, groups equal deadlines and keeps undated tasks last", async (t) => {
+  const { TaskOverview } = await import("../apps/web/src/components/workbench/TaskOverview");
+  const { ymd } = await import("@vortoone/ui");
+  t.after(cleanup);
+  const today = ymd(new Date());
+  const sample = { assignee: null, priority: "normal", criteria: [], status: "todo" };
+  const tasks = [
+    { ...sample, id: "a", number: 1, title: "Unscheduled", dueDate: null },
+    { ...sample, id: "b", number: 2, title: "Current", dueDate: today },
+    { ...sample, id: "c", number: 3, title: "Pending", dueDate: "2000-02-29" },
+    { ...sample, id: "d", number: 4, title: "Closed", dueDate: "2000-02-29", status: "done" },
+    { ...sample, id: "e", number: 5, title: "Canceled", dueDate: "2000-02-28", status: "canceled" },
+    { ...sample, id: "f", number: 6, title: "Unknown day", dueDate: "2001-02-29" },
+  ];
+  const opened: unknown[] = [];
+  const view = render(h(I18nextProvider, { i18n }, h(TaskOverview, {
+    view: "agenda", issues: tasks, who: () => "Nobody", onOpen: (issue) => opened.push(issue),
+  })));
+  const days = view.container.querySelectorAll("[data-day]");
+  assert.deepEqual(Array.from(days, group => group.getAttribute("data-day")), ["2000-02-28", "2000-02-29", today, "none"]);
+  assert.match(days[1]!.querySelector("time")!.textContent!, /Feb 29/);
+  assert.equal(days[1]!.querySelectorAll("button").length, 2);
+  assert.match(days[2]!.textContent!, /Today/);
+  assert.match(days[3]!.textContent!, /No due date/);
+  assert.equal(days[3]!.querySelectorAll("button").length, 2);
+  assert.match(view.getByText("Overdue").closest("button")!.textContent!, /Pending/);
+  assert.equal(view.queryAllByRole("button").length, tasks.length);
+  fireEvent.click(view.getByText("Unscheduled"));
+  assert.equal(opened[0], tasks[0]);
+});
