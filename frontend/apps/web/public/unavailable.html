@@ -59,10 +59,10 @@ html[data-desktop=mac] .strip{display:block}
     if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     html.dataset.theme = theme;
   } catch {}
-  const CODES = ["en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru"];
+  const CODES = ["en", "zh-Hans"];
   const known = (tag) => {
     const base = String(tag || "").toLowerCase().replace(/_/g, "-").split("-")[0];
-    const code = base === "pt" ? "pt-BR" : base === "zh" ? "zh-Hans" : base === "in" ? "id" : base;
+    const code = base === "zh" ? "zh-Hans" : base;
     return CODES.includes(code) ? code : null;
   };
   const lang = () => {
@@ -99,19 +99,7 @@ html[data-desktop=mac] .strip{display:block}
 (() => {
   // title, text, paid, retry. The markup is the English.
   const WORDS = {
-    "pt-BR": ["O VortoOne já volta", "O servidor não está respondendo agora. Esta página abre sozinha assim que ele voltar.", "Se você acabou de pagar, não precisa pagar de novo.", "Tentar agora"],
-    es: ["VortoOne vuelve enseguida", "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.", "Si acabas de pagar, no hace falta pagar de nuevo.", "Intentar ahora"],
-    fr: ["VortoOne revient tout de suite", "Le serveur ne répond pas pour le moment. Cette page s'ouvre d'elle-même dès qu'il revient.", "Si vous venez de payer, inutile de payer à nouveau.", "Réessayer"],
-    de: ["VortoOne ist gleich wieder da", "Der Server antwortet gerade nicht. Diese Seite öffnet sich von selbst, sobald er wieder da ist.", "Wenn du gerade bezahlt hast, musst du nicht noch einmal bezahlen.", "Jetzt versuchen"],
-    it: ["VortoOne torna subito", "Il server non risponde in questo momento. Questa pagina si apre da sola appena torna.", "Se hai appena pagato, non serve pagare di nuovo.", "Riprova ora"],
-    nl: ["VortoOne is zo terug", "De server reageert nu niet. Deze pagina opent vanzelf zodra hij terug is.", "Heb je net betaald? Dan hoef je niet opnieuw te betalen.", "Nu proberen"],
-    ja: ["VortoOne はまもなく戻ります", "サーバーが現在応答していません。復旧するとこのページは自動で開きます。", "お支払いが済んでいれば、もう一度支払う必要はありません。", "今すぐ試す"],
-    ko: ["VortoOne가 곧 돌아와요", "지금 서버가 응답하지 않아요. 서버가 돌아오면 이 페이지가 자동으로 열려요.", "방금 결제했다면 다시 결제할 필요 없어요.", "지금 시도"],
     "zh-Hans": ["VortoOne 马上回来", "服务器暂时没有响应。服务器恢复后，此页面会自动打开。", "如果你刚刚付过款，无需再次付款。", "立即重试"],
-    id: ["VortoOne segera kembali", "Server sedang tidak merespons. Halaman ini akan terbuka sendiri begitu server kembali.", "Kalau kamu baru saja membayar, tidak perlu membayar lagi.", "Coba sekarang"],
-    tr: ["VortoOne birazdan geri dönecek", "Sunucu şu anda yanıt vermiyor. Bu sayfa, sunucu geri döner dönmez kendiliğinden açılır.", "Ödemeyi az önce yaptıysanız tekrar ödemenize gerek yok.", "Şimdi dene"],
-    pl: ["VortoOne zaraz wróci", "Serwer teraz nie odpowiada. Ta strona otworzy się sama, gdy tylko wróci.", "Jeśli płatność właśnie została zrealizowana, nie trzeba płacić ponownie.", "Spróbuj teraz"],
-    ru: ["VortoOne скоро вернётся", "Сервер сейчас не отвечает. Эта страница откроется сама, как только он вернётся.", "Если вы только что оплатили, платить ещё раз не нужно.", "Попробовать сейчас"],
   };
   const MISS = [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530];
   const byId = (id) => document.getElementById(id);

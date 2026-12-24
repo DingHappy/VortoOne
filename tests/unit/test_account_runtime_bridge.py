@@ -217,7 +217,9 @@ def test_internal_bridge_requires_admin_and_live_account_identity(api):
     assert "access_token" not in response.text
     assert response.json()["device"]["scopes"] == ["assistant:read"]
     device = {"Authorization": "Bearer " + proof}
-    assert client.get("/api/mobile/v1/snapshot", headers=device).status_code == 200
+    from src.gateway.mobile_devices import MobileDevices
+
+    assert MobileDevices(str(root)).authenticate(proof) is not None
     assert client.get("/api/assistant/access", headers=device).status_code == 401
     assert (
         client.post(
@@ -240,4 +242,4 @@ def test_internal_bridge_requires_admin_and_live_account_identity(api):
     saved = (root / ".vortoone/mobile-devices/grants.json").read_text()
     assert "a" * 43 not in saved and proof not in saved
     assert client.request("DELETE", path, headers=ROOT, json={"revision": 1}).status_code == 200
-    assert client.get("/api/mobile/v1/bootstrap", headers=device).status_code == 401
+    assert MobileDevices(str(root)).authenticate(proof) is None

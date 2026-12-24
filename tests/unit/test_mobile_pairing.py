@@ -115,67 +115,23 @@ def api(tmp_path, monkeypatch):
     client.close()
 
 
-def test_http_pairing_proof_never_becomes_administrator_or_a_second_device(api):
-    rid, token = uuid.uuid4().hex, proof()
-    body = {"request_id": rid, "device_token": token, "name": "我的手机"}
-    assert api.post("/api/mobile/pairing/start", json=body).status_code == 409
-    assert api.post("/api/mobile/pairing-window", json={"enabled": True}).status_code == 401
-    assert (
-        api.post("/api/mobile/pairing-window", headers=ADMIN, json={"enabled": True}).status_code
-        == 200
-    )
-    start = api.post("/api/mobile/pairing/start", json=body)
-    assert start.status_code == 200
-    pending = start.json()
-    assert token not in start.text
-    assert (
-        api.get(
-            "/api/mobile/v1/bootstrap", headers={"Authorization": f"Bearer {token}"}
-        ).status_code
-        == 401
-    )
-    assert api.get("/api/mobile/pairings").status_code == 401
-    assert api.get("/api/mobile/pairing/status").status_code == 401
-    assert (
-        api.post(
-            "/api/mobile/pairing/status", json={"request_id": rid, "device_token": proof()}
-        ).status_code
-        == 401
-    )
-    decision = {"code": pending["code"], "approve": True}
-    assert api.post(f"/api/mobile/pairings/{rid}/decision", json=decision).status_code == 401
-    assert (
-        api.post(f"/api/mobile/pairings/{rid}/decision", headers=ADMIN, json=decision).status_code
-        == 200
-    )
-    assert (
-        api.post(f"/api/mobile/pairings/{rid}/decision", headers=ADMIN, json=decision).status_code
-        == 200
-    )
-    assert len(api.get("/api/mobile/devices", headers=ADMIN).json()["devices"]) == 1
-    poll = api.post("/api/mobile/pairing/status", json={"request_id": rid, "device_token": token})
-    assert poll.json()["status"] == "approved"
-    device = {"Authorization": f"Bearer {token}"}
-    assert api.get("/api/mobile/v1/snapshot", headers=device).status_code == 200
-    assert api.get("/api/assistant/access", headers=device).status_code == 401
-    assert (
-        api.post(
-            "/api/mobile/pairing/cancel", json={"request_id": rid, "device_token": token}
-        ).status_code
-        == 200
-    )
-    assert api.get("/api/mobile/v1/bootstrap", headers=device).status_code == 401
+def test_retired_legacy_pairing_http_routes_are_not_registered(api):
+    from fastapi.routing import APIRoute
+    from src.web.server import app
 
-
-def test_cross_site_pairing_and_missing_admin_configuration_are_rejected(api, monkeypatch):
-    body = {"request_id": uuid.uuid4().hex, "device_token": proof(), "name": "手机"}
-    api.post("/api/mobile/pairing-window", headers=ADMIN, json={"enabled": True})
-    assert (
-        api.post(
-            "/api/mobile/pairing/start", headers={"Origin": "https://other.test"}, json=body
-        ).status_code
-        == 403
-    )
-    monkeypatch.delenv("VORTOONE_API_TOKEN")
-    monkeypatch.delenv("AUTODEV_API_TOKEN", raising=False)
-    assert api.post("/api/mobile/pairing/start", json=body).status_code == 403
+    registered = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods - {"HEAD", "OPTIONS"})
+    }
+    retired = [
+        ("GET", "/api/mobile/pairings"),
+        ("POST", "/api/mobile/pairing-window"),
+        ("POST", "/api/mobile/pairings/{request_id}/decision"),
+        ("POST", "/api/mobile/pairing/start"),
+        ("POST", "/api/mobile/pairing/status"),
+        ("POST", "/api/mobile/pairing/cancel"),
+    ]
+    for item in retired:
+        assert item not in registered, item

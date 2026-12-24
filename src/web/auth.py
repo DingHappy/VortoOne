@@ -100,15 +100,8 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("POST", "/api/mobile/member/pairing/cancel"), ("GET", "/api/mobile/member/inbox"),
     ("POST", "/api/mobile/member/inbox/read"), ("POST", "/api/mobile/member/push"),
     ("GET", "/api/mobile/member/devices"), ("POST", "/api/mobile/member/logout"),
-    # 已配对设备的只读概览（设备令牌）
-    ("GET", "/api/mobile/v1/bootstrap"), ("GET", "/api/mobile/v1/snapshot"),
-    # 配对：限时窗口 + 每次请求的凭据证明
-    ("POST", "/api/mobile/pairing/start"), ("POST", "/api/mobile/pairing/status"),
-    ("POST", "/api/mobile/pairing/cancel"),
-    # 手机浏览器：账号登录回调与 HttpOnly 会话
-    ("GET", "/api/mobile/browser/status"), ("GET", "/api/mobile/browser/bootstrap"),
-    ("GET", "/api/mobile/browser/snapshot"), ("POST", "/api/mobile/browser/logout"),
-    ("POST", "/api/mobile/account/login"), ("GET", "/api/mobile/account/callback"),
+    # 手机入口就绪探测与原生 OAuth 回调（旧 v1/配对/浏览器 BFF 路由已按 ADR-043 Phase 0 退役）
+    ("GET", "/api/mobile/browser/status"), ("GET", "/api/mobile/account/callback"),
     # 原生 App：PKCE 交接票据与原生会话
     ("GET", "/api/mobile/native/authorize"), ("POST", "/api/mobile/native/exchange"),
     ("GET", "/api/mobile/native/bootstrap"), ("GET", "/api/mobile/native/snapshot"),

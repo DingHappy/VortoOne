@@ -54,75 +54,26 @@ def setup(tmp_path, monkeypatch):
 ORIGIN = {"Origin": "https://gateway.test"}
 
 
-def sign_in(client):
-    assert client.get("/api/mobile/browser/status").json()["ready"]
-    response = client.post("/api/mobile/account/login", headers=ORIGIN)
-    assert response.status_code == 200
-    state = parse_qs(urlsplit(response.json()["authorize_url"]).query)["state"][0]
-    callback = client.get(
-        "/api/mobile/account/callback",
-        params={"state": state, "code": "fake-code"},
-        follow_redirects=False,
-    )
-    assert callback.status_code == 303 and callback.headers["location"] == "/mobile"
-    return state
-
-
-def test_account_cookie_login_reads_without_provider_tokens_in_browser_or_files(setup):
-    client, sessions, now, calls, root, _ = setup
-    state = sign_in(client)
-    cookies = client.cookies
-    assert not any("vortocode_session" == key for key in cookies)
-    response = client.get("/api/mobile/browser/bootstrap")
-    assert response.status_code == 200
-    assert response.json()["capabilities"]["writes"] == []
-    assert set(response.json()) == {"schema_version", "instance_id", "device", "capabilities"}
-    assert not any(
-        session.resource_token in response.text for session in sessions.sessions.values()
-    )
-    assert "a" * 43 not in response.text and "b" * 43 not in response.text
-    snapshot = client.get("/api/mobile/browser/snapshot")
-    assert snapshot.status_code == 200 and snapshot.headers["cache-control"] == "no-store"
-    assert client.get("/api/mobile/account/registration").status_code == 401
-    assert client.get("/api/mobile/v1/snapshot").status_code == 401
-    text = AccountRegistration(root).path.read_text()
-    assert "a" * 43 not in text and "b" * 43 not in text
-    assert (
-        client.get(
-            "/api/mobile/account/callback", params={"state": state, "code": "fake-code"}
-        ).status_code
-        == 400
-    )
-    assert client.get("/api/mobile/browser/status").json()["signed_in"]
-
-
-def test_login_requires_origin_context_and_pending_cookie(setup):
-    client, sessions, *_ = setup
-    assert client.post("/api/mobile/account/login", headers=ORIGIN).status_code == 401
-    client.get("/api/mobile/browser/status")
-    assert (
-        client.post(
-            "/api/mobile/account/login", headers={"Origin": "https://evil.test"}
-        ).status_code
-        == 401
-    )
-    response = client.post("/api/mobile/account/login", headers=ORIGIN)
-    assert "httponly" in response.headers["set-cookie"].lower()
-    state = parse_qs(urlsplit(response.json()["authorize_url"]).query)["state"][0]
+def test_retired_browser_bff_routes_are_not_registered(setup):
+    from fastapi.routing import APIRoute
     from src.web.server import app
 
-    stranger = TestClient(app, base_url="https://gateway.test")
-    assert (
-        stranger.get(
-            "/api/mobile/account/callback", params={"state": state, "code": "x"}
-        ).status_code
-        == 400
-    )
-    assert len(sessions.pending) == 1
-    stranger.close()
+    registered = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods - {"HEAD", "OPTIONS"})
+    }
+    for item in (
+        ("POST", "/api/mobile/account/login"),
+        ("GET", "/api/mobile/browser/bootstrap"),
+        ("GET", "/api/mobile/browser/snapshot"),
+        ("POST", "/api/mobile/browser/logout"),
+    ):
+        assert item not in registered, item
 
 
-def test_wrong_account_never_becomes_session(setup, monkeypatch):
+def test_wrong_account_never_becomes_native_session(setup, monkeypatch):
     client, sessions, *_ = setup
     from src.gateway import mobile_browser
 
@@ -130,39 +81,21 @@ def test_wrong_account_never_becomes_session(setup, monkeypatch):
         return AccountSession(AccountIdentity("https://account.test", "99"), 3)
 
     monkeypatch.setattr(mobile_browser, "verify_account_access", other)
-    client.get("/api/mobile/browser/status")
-    response = client.post("/api/mobile/account/login", headers=ORIGIN)
-    state = parse_qs(urlsplit(response.json()["authorize_url"]).query)["state"][0]
+    verifier, state = "v" * 43, "n" * 43
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    )
+    start = client.get(
+        "/api/mobile/native/authorize",
+        params={"challenge": challenge, "state": state},
+        follow_redirects=False,
+    )
+    oauth_state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
     callback = client.get(
-        "/api/mobile/account/callback", params={"state": state, "code": "x"}, follow_redirects=False
+        "/api/mobile/account/callback", params={"state": oauth_state, "code": "x"}, follow_redirects=False
     )
-    assert callback.headers["location"] == "/mobile?login=failed"
+    assert "error=login_failed" in callback.text
     assert not sessions.sessions
-    assert client.get("/api/mobile/browser/snapshot").status_code == 401
-
-
-def test_logout_revokes_session_and_pending_callback(setup):
-    client, sessions, _, _, root, _ = setup
-    sign_in(client)
-    assert client.get("/api/mobile/browser/snapshot").status_code == 200
-    assert (
-        client.post(
-            "/api/mobile/browser/logout", headers={"Origin": "https://evil.test"}
-        ).status_code
-        == 401
-    )
-    assert client.post("/api/mobile/browser/logout", headers=ORIGIN).status_code == 200
-    assert client.get("/api/mobile/browser/snapshot").status_code == 401
-    assert not sessions.sessions
-    assert AccountRegistration(root).list()["devices"][0]["revoked_at"] is not None
-
-
-def test_unbind_owner_invalidates_browser_read_immediately(setup):
-    client, _, _, _, root, _ = setup
-    sign_in(client)
-    assert client.get("/api/mobile/browser/bootstrap").status_code == 200
-    AccountRegistration(root).unregister(1)
-    assert client.get("/api/mobile/browser/snapshot").status_code == 401
 
 
 @pytest.mark.asyncio
@@ -254,25 +187,6 @@ async def test_logout_while_refreshing_revokes_late_rotated_credentials(setup, m
     assert "c" * 43 in revoked and not sessions.sessions
 
 
-def test_cookie_security_expiry_and_logout_after_owner_unbind(setup):
-    client, sessions, now, _, root, _ = setup
-    sign_in(client)
-    AccountRegistration(root).unregister(1)
-    assert client.post("/api/mobile/browser/logout", headers=ORIGIN).status_code == 200
-    assert not sessions.sessions
-    assert not client.get("/api/mobile/browser/status").json()["ready"]
-
-
-def test_absolute_expiry_drops_session_and_revokes_read_lease(setup):
-    client, sessions, now, _, root, _ = setup
-    sign_in(client)
-    assert client.get("/api/mobile/browser/bootstrap").status_code == 200
-    now[0] += 8 * 3600
-    assert client.get("/api/mobile/browser/snapshot").status_code == 401
-    assert not sessions.sessions
-    assert AccountRegistration(root).list()["devices"][0]["revoked_at"] is not None
-
-
 def test_missing_public_origin_and_wrong_host_do_not_advertise_login(setup, monkeypatch):
     client, *_ = setup
     assert not client.get("/api/mobile/browser/status", headers={"Host": "other.test"}).json()[
@@ -280,7 +194,6 @@ def test_missing_public_origin_and_wrong_host_do_not_advertise_login(setup, monk
     ]
     monkeypatch.delenv("VORTOONE_MOBILE_PUBLIC_ORIGIN")
     assert not client.get("/api/mobile/browser/status").json()["ready"]
-    assert client.post("/api/mobile/account/login", headers=ORIGIN).status_code == 503
 
 
 def test_mobile_account_login_requires_configured_admin_identity(setup, monkeypatch):
@@ -338,7 +251,6 @@ def test_native_handoff_is_pkce_bound_one_time_and_read_only(setup):
     assert token not in boot.text and "vcm_" not in boot.text
     assert client.get("/api/mobile/native/snapshot", headers=headers).status_code == 200
     assert client.get("/api/mobile/account/registration", headers=headers).status_code == 401
-    assert client.get("/api/mobile/v1/snapshot", headers=headers).status_code == 401
     assert client.get("/api/mobile/native/snapshot").status_code == 401
     assert client.post("/api/mobile/native/logout", headers=headers).status_code == 200
     assert client.get("/api/mobile/native/snapshot", headers=headers).status_code == 401

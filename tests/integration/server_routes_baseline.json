@@ -4360,12 +4360,6 @@
     ]
   },
   {
-    "path": "/api/mobile/account/login",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/mobile/account/registration",
     "methods": [
       "DELETE"
@@ -4384,45 +4378,9 @@
     ]
   },
   {
-    "path": "/api/mobile/browser/bootstrap",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/browser/logout",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/browser/snapshot",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/mobile/browser/status",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/devices",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/devices",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/devices/{device_id}",
-    "methods": [
-      "DELETE"
     ]
   },
   {
@@ -4553,54 +4511,6 @@
   },
   {
     "path": "/api/mobile/native/staff/actions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairing-window",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairing/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairing/start",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairing/status",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairings",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/pairings/{request_id}/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/v1/bootstrap",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/v1/snapshot",
     "methods": [
       "GET"
     ]

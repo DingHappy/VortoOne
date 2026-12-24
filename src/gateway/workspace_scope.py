@@ -78,14 +78,13 @@ _GENERAL_HTTP_ROUTES = frozenset({
 # 只放行精确形状（不是 /api/cron 前缀）：助理「定时」页的启停与执行历史。启停只认已有作业名+版本、
 # 不收命令/提示词；手动触发 /run 与作业表全景仍需工作区（真机 2026-10-13：常驻助理上点历史 409）。
 _GENERAL_HTTP_PATTERNS = (
-    # 手机端：只读常驻助理已有资料，外加配对/设备/账号登记；不碰项目文件、Shell 或 Git。
-    re.compile(r"/api/mobile/(v1/(bootstrap|snapshot)"
-               r"|pairing/(start|status|cancel)|pairing-window|pairings(?:/[a-f0-9]{32}/decision)?"
-               r"|devices(?:/[a-f0-9]{32})?"
+    # 手机端：成员手机收件箱、就绪探测、账号登记与原生/v2 网关；不碰项目文件、Shell 或 Git。
+    # 旧 v1、旧配对、旧设备与浏览器 BFF 路由已按 ADR-043 Phase 0 退役。
+    re.compile(r"/api/mobile/("
                # 成员的手机（ADR-033）：配对、读写他自己的收件箱和手机登记，不碰项目文件、Shell 或 Git
-               r"|member/(pairing/(start|status|cancel)|inbox|inbox/read|push|devices|logout)"
-               r"|browser/(status|bootstrap|snapshot|logout)"
-               r"|account/(login|callback|registration|connect)"
+               r"member/(pairing/(start|status|cancel)|inbox|inbox/read|push|devices|logout)"
+               r"|browser/status"
+               r"|account/(callback|registration|connect)"
                r"|native/(authorize|exchange|bootstrap|snapshot|logout"
                # 主人终端写入：只动手机登记（钥匙、推送），不碰项目文件、Shell 或 Git
                r"|keys|push"

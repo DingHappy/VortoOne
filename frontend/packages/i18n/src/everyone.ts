@@ -7,19 +7,7 @@ import type { AppLocale } from "./locale";
  */
 export const EVERYONE_WORD: Record<AppLocale, string> = {
   en: "everyone",
-  "pt-BR": "todos",
-  es: "todos",
-  fr: "tous",
-  de: "alle",
-  it: "tutti",
-  nl: "iedereen",
-  ja: "全員",
-  ko: "모두",
   "zh-Hans": "所有人",
-  id: "semua",
-  tr: "herkes",
-  pl: "wszyscy",
-  ru: "все",
 };
 
 export const EVERYONE_WORDS: readonly string[] = [...new Set(Object.values(EVERYONE_WORD))];

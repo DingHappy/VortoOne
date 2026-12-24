@@ -129,18 +129,26 @@ def test_the_screen_language_is_kept_per_account(home):  # noqa: F811
     owner = home["owner"]
     member = _join(home)
     assert owner.patch("/api/app/me", json={"locale": "en", "auto": True}).status_code == 204
-    assert member.patch("/api/app/me", json={"locale": "ja"}).status_code == 204
+    assert member.patch("/api/app/me", json={"locale": "zh-Hans"}).status_code == 204
     theirs = owner.get("/api/app/me").json()["user"]
     assert (theirs["locale"], theirs["localeAuto"]) == ("en", True)
     mine = member.get("/api/app/me").json()["user"]
-    assert (mine["locale"], mine["localeAuto"]) == ("ja", False)
+    assert (mine["locale"], mine["localeAuto"]) == ("zh-Hans", False)
 
 
-@pytest.mark.parametrize("body", [{"locale": "xx"}, {"locale": "en", "auto": "yes"}, {"name": "改名"},
+@pytest.mark.parametrize("body", [{"locale": "xx"}, {"locale": "ja"}, {"locale": "en", "auto": "yes"}, {"name": "改名"},
                                   {"locale": "en", "email": "a@b.c"}])
 def test_only_a_known_language_can_be_set(local, body):
     assert local["client"].patch("/api/app/me", json=body).status_code == 400
     assert local["client"].get("/api/app/me").json()["user"]["locale"] == "zh-Hans"
+
+
+def test_retired_stored_locale_falls_back_to_english(local):
+    from src.web import app_views
+    from src.web.app_prefs import set_person_value
+
+    set_person_value(str(local["root"]), app_views.owner_id(str(local["root"])), "locale", "pt-BR")
+    assert local["client"].get("/api/app/me").json()["user"]["locale"] == "en"
 
 
 # ── 引导中的个人工作领域 ────────────────────────────────────────────────
@@ -158,7 +166,7 @@ def test_work_area_is_only_read_back_by_its_account(home):
     assert first.put(_AREA_URL, json={"area": "dev"}).status_code == 204
     assert second.put(_AREA_URL, json={"area": "skipped"}).status_code == 204
 
-    assert first.patch("/api/app/me", json={"locale": "ja"}).status_code == 204
+    assert first.patch("/api/app/me", json={"locale": "en"}).status_code == 204
     for browser, area in ((first, "dev"), (second, "skipped"), (owner, "ops")):
         response = browser.get("/api/app/me")
         assert response.headers["cache-control"] == "no-store"
@@ -185,14 +193,14 @@ def test_work_area_rejects_untrusted_writes(local):
 
 def test_unauthenticated_me_does_not_reveal_an_existing_work_area(home, monkeypatch):
     owner = home["owner"]
-    assert owner.patch("/api/app/me", json={"locale": "ja"}).status_code == 204
+    assert owner.patch("/api/app/me", json={"locale": "en"}).status_code == 204
     assert owner.put(_AREA_URL, json={"area": "ops"}).status_code == 204
 
     monkeypatch.delenv("VORTOONE_API_TOKEN")
     visitor = TestClient(home["app"])
     response = visitor.get("/api/app/me")
     assert response.status_code == 200
-    assert response.json()["user"]["locale"] == "ja"
+    assert response.json()["user"]["locale"] == "en"
     assert response.json()["user"]["workArea"] is None
 
     monkeypatch.setenv("VORTOONE_API_TOKEN", TOKEN)

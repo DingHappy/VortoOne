@@ -3,8 +3,8 @@ import type { AppLocale } from "./locale";
 /** Documentation and download links point to the official VortoOne site. */
 export const DOCS_SITE = "https://vortoone.com";
 
-/** The landing's language folders: English at the root, Chinese under `zh/`, Portuguese under `pt/`. */
-const FOLDER: Partial<Record<AppLocale, string>> = { en: "", "pt-BR": "pt/", "zh-Hans": "zh/" };
+/** The landing's language folders: English at the root, Chinese under `zh/`. */
+const FOLDER: Partial<Record<AppLocale, string>> = { en: "", "zh-Hans": "zh/" };
 
 /** A docs page (the index without `slug`) in `locale`, at a section. */
 export const docsUrl = (locale: AppLocale, slug?: string, section?: string) =>
