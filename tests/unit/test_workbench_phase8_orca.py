@@ -501,7 +501,9 @@ def test_worktree_updates_and_next_turn_share_one_socket(tmp_path, monkeypatch):
             ws.send_json(subscribe)
             assert ws.receive_json()["event"] == "subscribed"
             assert client.post(f"{base}/bootstrap/run").status_code == 200
-            (Path(session.worktree_path) / "test.txt").write_text("draft")
+            assert client.put(
+                f"{base}/files/content", json={"path": "test.txt", "content": "draft"}
+            ).status_code == 200
             payload = {"message": "update"}
             assert client.post(f"{base}/git/commit", json=payload).status_code == 409
             payload["expectedPaths"] = ["test.txt"]
@@ -520,6 +522,6 @@ def test_worktree_updates_and_next_turn_share_one_socket(tmp_path, monkeypatch):
                     frames.append(frame)
                 time.sleep(0.005)
             updates = [f for f in frames if f["event"] == "diff.dirty" and "changedFiles" not in f]
-            assert updates == [{"event": "diff.dirty", "deskId": desk.id, "sessionId": session.id}] * 2
+            assert updates == [{"event": "diff.dirty", "deskId": desk.id, "sessionId": session.id}] * 3
     finally:
         asyncio.run(svc.shutdown())

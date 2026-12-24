@@ -176,7 +176,7 @@ def _scoped_status(
     blocked = {p.rstrip("/") for p in excluded_paths} | STATE_DIRNAMES
 
     def eligible(paths: list[str]) -> list[str]:
-        return [path for path in paths if not any(
+        return [path for path in paths if not Path(path).match(".vortoone-save-*.tmp") and not any(
             path == p or path.startswith(p + "/") for p in blocked
         )]
 

@@ -69,7 +69,7 @@ export interface WorkbenchContextValue {
   refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
   savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
-  launchPrompt: (session: WorkbenchSession, text: string, annotationIds?: string[]) => Promise<void>;
+  launchPrompt: (session: WorkbenchSession, text: string, annotationIds?: string[], tainted?: boolean) => Promise<void>;
   loadPtyTail: (sessionId: string) => Promise<void>;
   clearPtyOutput: (sessionId: string) => void;
   setSessionAnnotations: (sessionId: string, annotations: WorkbenchAnnotation[]) => void;
@@ -303,7 +303,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const launchPrompt = useCallback(async (session: WorkbenchSession, text: string, annotationIds: string[] = []) => {
+  const launchPrompt = useCallback(async (session: WorkbenchSession, text: string, annotationIds: string[] = [], tainted?: boolean) => {
     const sync = sessionSync(session.id);
     if (sync.pending || sessionBusy(session)) throw new Error("This session is already running.");
     sync.pending = true;
@@ -313,7 +313,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     // Render the pending state before POST. The ACK can arrive after the final socket frame.
     updateSessionInState({ ...session, execution_state: "running" });
     try {
-      const ack = await client.sendPrompt(session.id, { text, annotationIds, wait: false });
+      const ack = await client.sendPrompt(session.id, { text, annotationIds, tainted, wait: false });
       sync.turnId ??= ack.turnId;
       markAnnotationsSent(session.id, annotationIds, ack.turnId);
     } catch (err) {

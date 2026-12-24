@@ -5094,6 +5094,12 @@
     ]
   },
   {
+    "path": "/api/workbench/desks/{desk_id}/fanout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/workbench/desks/{desk_id}/links",
     "methods": [
       "GET"
@@ -5211,6 +5217,24 @@
     "path": "/api/workbench/sessions/{session_id}/diff",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/files",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/files/content",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/files/content",
+    "methods": [
+      "PUT"
     ]
   },
   {

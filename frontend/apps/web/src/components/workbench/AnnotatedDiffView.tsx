@@ -14,6 +14,7 @@ import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 export interface AnnotatedDiffViewProps {
   session: WorkbenchSession | null;
   onSwitchToSession: (sessionId: string) => void;
+  onEditFile?: (filePath: string) => void;
 }
 
 function statusBadge(status: WorkbenchFileDiff["status"]): string {
@@ -57,7 +58,7 @@ function annotationStatusKey(status: WorkbenchAnnotationStatus) {
   }
 }
 
-export function AnnotatedDiffView({ session, onSwitchToSession }: AnnotatedDiffViewProps) {
+export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: AnnotatedDiffViewProps) {
   const { t } = useTranslation();
   const {
     client,
@@ -218,6 +219,11 @@ export function AnnotatedDiffView({ session, onSwitchToSession }: AnnotatedDiffV
           )}
         </div>
         <div className="wb-pane__controls">
+          {onEditFile && currentFile && (
+            <Button variant="ghost" size="sm" icon="edit" onClick={() => onEditFile(currentFile.path)}>
+              {t("workbench.files.editFromDiff")}
+            </Button>
+          )}
           <Button variant="ghost" size="sm" icon="refresh" onClick={() => void loadDiffAndAnnotations()}>
             {t("workbench.diff.refresh")}
           </Button>

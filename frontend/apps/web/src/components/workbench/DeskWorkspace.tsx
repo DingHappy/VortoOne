@@ -1,4 +1,4 @@
-import type { WorkbenchDesk, WorkbenchSession } from "@vortoone/client";
+import { WorkbenchApiError, type WorkbenchDesk, type WorkbenchFanoutRequest, type WorkbenchSession } from "@vortoone/client";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Select, Textarea } from "@vortoone/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,8 @@ import { selectPrimaryTab } from "./review-helpers";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
 import { toolIcon } from "./tool-meta";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
+import { useWorktreeFiles } from "./use-worktree-files";
+import { WorktreeFilesView } from "./WorktreeFilesView";
 
 function errorMessage(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -42,8 +44,16 @@ export interface DeskWorkspaceProps {
   desk: WorkbenchDesk;
   initialSessionId?: string;
   /** Extension slots wired in PR-5 (Diff annotations, Browser preview, Context/Staging drawer). */
-  renderDiff?: (session: WorkbenchSession | null, onSwitchToSession: (sessionId: string) => void) => React.ReactNode;
-  renderBrowser?: (session: WorkbenchSession) => React.ReactNode;
+  renderDiff?: (
+    session: WorkbenchSession | null,
+    onSwitchToSession: (sessionId: string) => void,
+    onEditFile?: (filePath: string) => void,
+  ) => React.ReactNode;
+  renderBrowser?: (
+    session: WorkbenchSession,
+    agentSessions: WorkbenchSession[],
+    onSwitchToSession: (sessionId: string) => void,
+  ) => React.ReactNode;
   renderDrawer?: (
     desk: WorkbenchDesk,
     session: WorkbenchSession | null,
@@ -95,22 +105,42 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     }
   }), [desk.id, socket, sessions, loadSessionDetail, bumpDiffRevision]);
 
+  // Phase 9: Worktree Files quick-jump target & Coordinator Fan-out dialog state
+  const files = useWorktreeFiles();
+  const [editTarget, setEditTarget] = useState<{ sessionId: string; path: string } | null>(null);
+  const [fanoutOpen, setFanoutOpen] = useState(false);
+  const [fanoutRows, setFanoutRows] = useState<Array<{ toolId: string; title: string; prompt: string }>>([
+    { toolId: "", title: "", prompt: "" },
+    { toolId: "", title: "", prompt: "" },
+  ]);
+  const [launchingFanout, setLaunchingFanout] = useState(false);
+  const [fanoutErr, setFanoutErr] = useState<string | null>(null);
+  const [uncertainRequest, setUncertainRequest] = useState<WorkbenchFanoutRequest | null>(null);
+  const [spawnedIds, setSpawnedIds] = useState<string[]>([]);
+
+  const showFilesTab = desk.kind === "code" && desk.execution_host === "local_sidecar" && client.localAvailable;
+  const agentSessions = useMemo(() => sessions.filter((s) => s.tool_kind === "agent_cli"), [sessions]);
+
   useEffect(() => {
     socket.subscribeDesk(desk.id);
   }, [desk.id, socket]);
 
   const activeSession = sessions.find((s) => s.id === primary.sessionId) ?? sessions[0] ?? null;
-  const primaryTab = primary.showDiff ? "diff" : activeSession?.id ?? null;
+  const primaryTab: WorkbenchTabId | null = primary.showDiff
+    ? "diff"
+    : primary.showFiles && showFilesTab
+      ? "files"
+      : (activeSession?.id ?? null);
 
-  // Workbench keyboard shortcuts: ⌘\ split, ⌘. drawer, Alt+1..9 tabs, Alt+D diff
+  // Workbench keyboard shortcuts: ⌘\ split, ⌘. drawer, Alt+1..9 tabs, Alt+D diff, Alt+F files
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "\\") {
         e.preventDefault();
         setSplitMode((v) => {
-          if (!v && primary.showDiff) {
+          if (!v && (primary.showDiff || primary.showFiles)) {
             setPrimaryTab(activeSession?.id ?? null);
-            setSecondaryTab("diff");
+            setSecondaryTab(primary.showFiles ? "files" : "diff");
           }
           return !v;
         });
@@ -136,15 +166,30 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         if (e.key.toLowerCase() === "d") {
           e.preventDefault();
           setPrimaryTab("diff");
+          return;
+        }
+        if (e.key.toLowerCase() === "f" && showFilesTab) {
+          e.preventDefault();
+          setPrimaryTab("files");
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sessions, primary.showDiff, activeSession?.id]);
+  }, [sessions, primary.showDiff, primary.showFiles, activeSession?.id, showFilesTab]);
 
   const splitPair = useMemo<[WorkbenchSession, WorkbenchSession] | null>(() => {
-    if (!splitMode || !primaryTab || !secondaryTab || primaryTab === "diff" || secondaryTab === "diff") return null;
+    if (
+      !splitMode ||
+      !primaryTab ||
+      !secondaryTab ||
+      primaryTab === "diff" ||
+      secondaryTab === "diff" ||
+      primaryTab === "files" ||
+      secondaryTab === "files"
+    ) {
+      return null;
+    }
     if (primaryTab === secondaryTab) return null;
     const left = sessions.find((s) => s.id === primaryTab);
     const right = sessions.find((s) => s.id === secondaryTab);
@@ -179,10 +224,11 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   }, [activeSession, sessionAnnotations]);
 
   const handleAddTool = useCallback(
-    async (toolId: string, createWorktree: boolean) => {
+    async (toolId: string, createWorktree: boolean, coordinator = false) => {
       const res = await client.createSession(desk.id, {
         toolId,
         createWorktree,
+        coordinator,
         startPty: toolId === "terminal",
       });
       updateSessionInState(res.session);
@@ -194,7 +240,9 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
 
   const handleCloseSession = useCallback(
     async (sessionId: string) => {
+      if (files.drafts.some((file) => file.sessionId === sessionId) && !window.confirm(t("workbench.files.discardAll"))) return;
       await client.deleteSession(sessionId, { cleanupWorktree: false });
+      files.release(sessionId);
       await refreshDesks();
       if (activeSession?.id === sessionId) {
         const next = sessions.find((s) => s.id !== sessionId);
@@ -204,7 +252,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         setSecondaryTab("diff");
       }
     },
-    [client, sessions, activeSession?.id, secondaryTab, refreshDesks],
+    [client, sessions, activeSession?.id, secondaryTab, refreshDesks, files.drafts, files.release, t],
   );
 
   const handleHandoverCreated = useCallback(
@@ -247,6 +295,90 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     setCompareErr(null);
     setCompareOpen(true);
   };
+
+  const canFanout = client.localAvailable && compareAiTools.length > 0;
+  const openFanoutDialog = () => {
+    if (!canFanout) return;
+    if (!uncertainRequest) {
+      const first = compareAiTools[0]?.tool_id ?? "";
+      setFanoutRows([
+        { toolId: first, title: "", prompt: "" },
+        { toolId: compareAiTools[1]?.tool_id ?? first, title: "", prompt: "" },
+      ]);
+      setSpawnedIds([]);
+      setFanoutErr(null);
+    }
+    setFanoutOpen(true);
+  };
+
+  const rowsReady = fanoutRows.length > 0 && fanoutRows.every((row) =>
+    row.prompt.trim() && compareAiTools.some((tool) => tool.tool_id === row.toolId),
+  );
+  const lockFanout = launchingFanout || !!uncertainRequest;
+
+  const handleLaunchFanout = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canFanout || launchingFanout || (!uncertainRequest && !rowsReady)) return;
+    const request: WorkbenchFanoutRequest = uncertainRequest ?? {
+      requestId: crypto.randomUUID(),
+      tasks: fanoutRows.map((row) => ({
+        toolId: row.toolId,
+        title: row.title.trim() || undefined,
+        prompt: row.prompt.trim(),
+        createWorktree: true,
+      })),
+    };
+    setLaunchingFanout(true);
+    setFanoutErr(null);
+    try {
+      const res = await client.fanoutDeskWorkers(desk.id, request);
+      if (res.requestId !== request.requestId) throw new Error(t("workbench.fanout.unknownResult"));
+      setUncertainRequest(null);
+      // Replayed requests may reference sessions that the user has since deleted.
+      const live = res.spawned.filter((item) => "session" in item);
+      for (const item of live) updateSessionInState(item.session);
+      const ids = [...new Set([...spawnedIds, ...live.map((item) => item.sessionId)])];
+      setSpawnedIds(ids);
+      await refreshDesks();
+      if (ids[0]) setPrimaryTab(ids[0]);
+      if (ids[1]) {
+        setSecondaryTab(ids[1]);
+        setSplitMode(true);
+      }
+      if (res.failed.length) {
+        setFanoutErr(res.failed.map((failure) => {
+          const row = fanoutRows[failure.taskIndex];
+          return [row?.title || row?.toolId, failure.sessionId, failure.detail].filter(Boolean).join(" · ");
+        }).join("\n"));
+        // Acknowledged partial failures get a new request containing only safe retries.
+        const retry = new Set(res.failed.filter((item) => item.retryable).map((item) => item.taskIndex));
+        setFanoutRows(fanoutRows.filter((_, index) => retry.has(index)));
+      } else {
+        setFanoutOpen(false);
+      }
+    } catch (err) {
+      // An ambiguous transport failure may have launched all workers already.
+      const rejected = err instanceof WorkbenchApiError && [400, 401, 403, 404, 409, 422].includes(err.status);
+      setUncertainRequest(rejected ? null : request);
+      setFanoutErr(rejected ? errorMessage(err) : t("workbench.fanout.unknownResult"));
+      await refreshDesks();
+    } finally {
+      setLaunchingFanout(false);
+    }
+  };
+
+  const handleEditFileFromDiff = useCallback(
+    (filePath: string) => {
+      if (!activeSession) return;
+      setEditTarget({ sessionId: activeSession.id, path: filePath });
+      if (splitMode) {
+        setSecondaryTab("files");
+      } else {
+        setPrimaryTab("files");
+      }
+    },
+    [splitMode, activeSession],
+  );
 
   const canLaunch = leftToolId !== rightToolId &&
     [leftToolId, rightToolId].every((id) => compareAiTools.some((tool) => tool.tool_id === id));
@@ -337,7 +469,11 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     }
     if (tab === "diff") {
       if (renderDiff) {
-        return renderDiff(activeSession, (sessionId) => setPrimaryTab(sessionId));
+        return renderDiff(
+          activeSession,
+          (sessionId) => setPrimaryTab(sessionId),
+          showFilesTab ? handleEditFileFromDiff : undefined,
+        );
       }
       return (
         <div className="wb-empty">
@@ -347,10 +483,21 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         </div>
       );
     }
+    if (tab === "files" && showFilesTab) {
+      return (
+        <WorktreeFilesView
+          key={activeSession?.id}
+          session={activeSession}
+          files={files}
+          initialFilePath={editTarget?.sessionId === activeSession?.id ? editTarget?.path : undefined}
+          onSwitchToSession={(sessionId) => setPrimaryTab(sessionId)}
+        />
+      );
+    }
     const session = sessions.find((s) => s.id === tab);
     if (!session) return null;
     if (session.tool_id === "browser" && renderBrowser) {
-      return renderBrowser(session);
+      return renderBrowser(session, agentSessions, (sessionId) => setPrimaryTab(sessionId));
     }
     return <AgentStructuredView key={session.id} session={session} onRequestHandover={() => setDrawerOpen(true)} />;
   };
@@ -364,19 +511,21 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         secondaryTab={secondaryTab}
         splitMode={splitMode}
         drawerOpen={drawerOpen}
+        showFilesTab={showFilesTab}
         openAnnotationCount={openAnnotationCount}
         changedFileCount={changedFileCount}
         onSelectPrimary={setPrimaryTab}
         onSelectSecondary={setSecondaryTab}
         onToggleSplit={() => {
-          if (!splitMode && primary.showDiff) {
+          if (!splitMode && (primary.showDiff || primary.showFiles)) {
             setPrimaryTab(activeSession?.id ?? null);
-            setSecondaryTab("diff");
+            setSecondaryTab(primary.showFiles ? "files" : "diff");
           }
           setSplitMode((v) => !v);
         }}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onOpenCompare={compareAiTools.length >= 2 ? openCompareDialog : undefined}
+        onOpenFanout={canFanout ? openFanoutDialog : undefined}
         onAddTool={handleAddTool}
         onCloseSession={handleCloseSession}
       />
@@ -493,6 +642,121 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
               {launchingCompare ? t("workbench.tabs.compareLaunching")
                 : created.size ? t("workbench.tabs.compareResume") : t("workbench.tabs.compareLaunch")}
             </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={fanoutOpen}
+        onOpenChange={(open) => { if (!launchingFanout) setFanoutOpen(open); }}
+        title={t("workbench.fanout.dialogTitle")}
+        description={t("workbench.fanout.dialogDesc")}
+        closeLabel={t("workbench.newDesk.cancel")}
+        width={560}
+      >
+        <form onSubmit={handleLaunchFanout}>
+          <DialogBody>
+            {fanoutErr && <Alert tone="danger">{fanoutErr}</Alert>}
+            {fanoutRows.map((row, idx) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: bounded editable 1..4 fan-out form rows
+                key={idx}
+                style={{
+                  padding: "var(--space-2) var(--space-3)",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--line)",
+                  background: "var(--sunken)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "var(--space-2)",
+                }}
+              >
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                  <div style={{ flex: 1 }}>
+                    <Field label={t("workbench.fanout.engineLabel")}>
+                      <Select
+                        value={row.toolId}
+                        disabled={lockFanout}
+                        onValueChange={(val) =>
+                          setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, toolId: val } : r)))
+                        }
+                        options={compareOptions}
+                        size="sm"
+                        aria-label={t("workbench.fanout.engineLabel")}
+                      />
+                    </Field>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <Field label={t("workbench.fanout.titleLabel")}>
+                      <Input
+                        value={row.title}
+                        disabled={lockFanout}
+                        onChange={(e) =>
+                          setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, title: e.target.value } : r)))
+                        }
+                        placeholder={t("workbench.fanout.titlePlaceholder")}
+                      />
+                    </Field>
+                  </div>
+                  {!lockFanout && fanoutRows.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setFanoutRows((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      {t("workbench.fanout.removeSubtask")}
+                    </Button>
+                  )}
+                </div>
+                <Field label={t("workbench.fanout.promptLabel")}>
+                  <Textarea
+                    rows={2}
+                    value={row.prompt}
+                    disabled={lockFanout}
+                    onChange={(e) =>
+                      setFanoutRows((prev) => prev.map((r, i) => (i === idx ? { ...r, prompt: e.target.value } : r)))
+                    }
+                    placeholder={t("workbench.fanout.promptPlaceholder")}
+                    required
+                  />
+                </Field>
+              </div>
+            ))}
+            {!lockFanout && fanoutRows.length > 0 && fanoutRows.length < 4 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                icon="plus"
+                onClick={() =>
+                  setFanoutRows((prev) => [
+                    ...prev,
+                    { toolId: compareAiTools[0]?.tool_id ?? "", title: "", prompt: "" },
+                  ])
+                }
+              >
+                {t("workbench.fanout.addSubtask")}
+              </Button>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="ghost" size="sm" disabled={launchingFanout} onClick={() => setFanoutOpen(false)}>
+              {t("workbench.newDesk.cancel")}
+            </Button>
+            {fanoutRows.length > 0 && <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              icon="layers"
+              disabled={launchingFanout || !canFanout || (!uncertainRequest && !rowsReady)}
+            >
+              {launchingFanout
+                ? t("workbench.fanout.launchingAction")
+                : uncertainRequest ? t("workbench.fanout.resume")
+                : fanoutErr && fanoutRows.length ? t("workbench.fanout.retry")
+                : t("workbench.fanout.launchAction", { count: fanoutRows.length })}
+            </Button>}
           </DialogFooter>
         </form>
       </Dialog>

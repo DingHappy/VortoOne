@@ -23,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
-export type WorkbenchTabId = string | "diff";
+export type WorkbenchTabId = string | "diff" | "files";
 
 export interface SessionTabBarProps {
   desk: WorkbenchDesk;
@@ -32,6 +32,7 @@ export interface SessionTabBarProps {
   secondaryTab: WorkbenchTabId | null;
   splitMode: boolean;
   drawerOpen: boolean;
+  showFilesTab?: boolean;
   openAnnotationCount: number;
   changedFileCount: number;
   onSelectPrimary: (tab: WorkbenchTabId) => void;
@@ -39,7 +40,8 @@ export interface SessionTabBarProps {
   onToggleSplit: () => void;
   onToggleDrawer: () => void;
   onOpenCompare?: () => void;
-  onAddTool: (toolId: string, createWorktree: boolean) => Promise<void>;
+  onOpenFanout?: () => void;
+  onAddTool: (toolId: string, createWorktree: boolean, coordinator?: boolean) => Promise<void>;
   onCloseSession: (sessionId: string) => Promise<void>;
 }
 
@@ -50,6 +52,7 @@ export function SessionTabBar({
   secondaryTab,
   splitMode,
   drawerOpen,
+  showFilesTab = false,
   openAnnotationCount,
   changedFileCount,
   onSelectPrimary,
@@ -57,6 +60,7 @@ export function SessionTabBar({
   onToggleSplit,
   onToggleDrawer,
   onOpenCompare,
+  onOpenFanout,
   onAddTool,
   onCloseSession,
 }: SessionTabBarProps) {
@@ -66,6 +70,8 @@ export function SessionTabBar({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [createWorktree, setCreateWorktree] = useState(desk.kind === "code" && sessions.length > 0);
   const [adding, setAdding] = useState(false);
+  const [coordinator, setCoordinator] = useState(false);
+  const canCoordinate = client.localAvailable && desk.kind === "code" && desk.execution_host === "local_sidecar" && !!desk.repo_root;
 
   // Custom multi-platform CLI/ACP engine dialog state
   const [customOpen, setCustomOpen] = useState(false);
@@ -174,7 +180,8 @@ export function SessionTabBar({
         onClick={async () => {
           setAdding(true);
           try {
-            await onAddTool(tool.tool_id, desk.kind === "code" && createWorktree && tool.tool_kind === "agent_cli");
+            const grant = canCoordinate && coordinator && tool.tool_kind === "agent_cli" && tool.tool_id !== "builtin";
+            await onAddTool(tool.tool_id, grant || (desk.kind === "code" && createWorktree && tool.tool_kind === "agent_cli"), grant);
             setPickerOpen(false);
           } finally {
             setAdding(false);
@@ -253,9 +260,33 @@ export function SessionTabBar({
           {openAnnotationCount > 0 && <Chip tone="info">{openAnnotationCount}</Chip>}
         </button>
 
+        {showFilesTab && (
+          <button
+            type="button"
+            className="wb-tab"
+            role="tab"
+            aria-selected={primaryTab === "files" || (splitMode && secondaryTab === "files")}
+            data-active={primaryTab === "files" || undefined}
+            data-secondary={(splitMode && secondaryTab === "files") || undefined}
+            onClick={(e) => {
+              if (splitMode && primaryTab !== "files") {
+                onSelectSecondary("files");
+              } else {
+                handleTabClick("files", e.shiftKey);
+              }
+            }}
+          >
+            <Icon name="file" size={14} />
+            <span>{t("workbench.files.tabLabel")}</span>
+          </button>
+        )}
+
         <Popover
           open={pickerOpen}
-          onOpenChange={setPickerOpen}
+          onOpenChange={(open) => {
+            setCoordinator(false);
+            setPickerOpen(open);
+          }}
           label={t("workbench.tabs.addTool")}
           side="bottom"
           align="start"
@@ -276,8 +307,14 @@ export function SessionTabBar({
             </div>
             {desk.kind === "code" && (
               <label className="wb-tool-picker__option" htmlFor="wb-new-worktree-opt">
-                <Checkbox id="wb-new-worktree-opt" checked={createWorktree} onCheckedChange={setCreateWorktree} />
+                <Checkbox id="wb-new-worktree-opt" checked={coordinator || createWorktree} disabled={coordinator} onCheckedChange={setCreateWorktree} />
                 <span>{t("workbench.tabs.createWorktree")}</span>
+              </label>
+            )}
+            {canCoordinate && aiTools.some((tool) => tool.policyAllowed && tool.tool_id !== "builtin") && (
+              <label className="wb-tool-picker__option" htmlFor="wb-new-coordinator">
+                <Checkbox id="wb-new-coordinator" checked={coordinator} onCheckedChange={setCoordinator} />
+                <span>{t("workbench.fanout.coordinatorGrant")}</span>
               </label>
             )}
             {canEditPolicy && desk.execution_host === "local_sidecar" && (
@@ -292,6 +329,11 @@ export function SessionTabBar({
       </div>
 
       <div className="wb-tabbar__actions">
+        {onOpenFanout && aiTools.some((x) => x.policyAllowed) && (
+          <Button variant="ghost" size="sm" icon="layers" onClick={onOpenFanout}>
+            {t("workbench.fanout.buttonLabel")}
+          </Button>
+        )}
         {onOpenCompare && aiTools.filter((x) => x.policyAllowed).length >= 2 && (
           <Button variant="ghost" size="sm" icon="swap" onClick={onOpenCompare}>
             {t("workbench.tabs.compareAction")}

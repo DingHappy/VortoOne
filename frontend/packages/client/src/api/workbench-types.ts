@@ -576,6 +576,70 @@ export interface WorkbenchFleetOverview {
   sessions: WorkbenchFleetSessionCard[];
 }
 
+export interface WorkbenchFileEntry {
+  path: string;
+  name: string;
+  kind: "dir" | "file";
+  size: number;
+  dirty: boolean;
+}
+
+export interface WorkbenchFileTree {
+  dir: string;
+  query: string;
+  entries: WorkbenchFileEntry[];
+  truncated: boolean;
+}
+
+export interface WorkbenchFileContent {
+  path: string;
+  content: string;
+  size: number;
+  sha256: string;
+  lineCount: number;
+}
+
+export interface WorkbenchFileWriteResult {
+  path: string;
+  size: number;
+  sha256: string;
+  lineCount: number;
+}
+
+export interface WorkbenchFanoutTaskInput {
+  toolId: string;
+  title?: string;
+  prompt: string;
+  createWorktree: true;
+}
+
+export interface WorkbenchFanoutRequest {
+  requestId: string;
+  tasks: WorkbenchFanoutTaskInput[];
+}
+
+export interface WorkbenchFanoutSpawned {
+  taskIndex: number;
+  session: WorkbenchSession;
+  sessionId: string;
+  toolId: string;
+  title: string;
+  branch: string;
+  turnId: string;
+  state: string;
+}
+
+export interface WorkbenchFanoutResult {
+  requestId: string;
+  spawned: Array<WorkbenchFanoutSpawned | {
+    taskIndex: number;
+    sessionId: string;
+    turnId: string;
+    state: "deleted";
+  }>;
+  failed: { taskIndex: number; detail: string; sessionId?: string; retryable: boolean }[];
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

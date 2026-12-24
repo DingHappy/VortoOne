@@ -78,6 +78,11 @@ describe("Diff line selection & Browser loopback preview safety (PR-5)", () => {
     assert.deepEqual(selectPrimaryTab(review, "diff"), review);
     assert.deepEqual(selectPrimaryTab(review, "A"), first);
     assert.deepEqual(selectPrimaryTab(review, null), { sessionId: null, showDiff: false });
+    assert.deepEqual(selectPrimaryTab(review, "files"), {
+      sessionId: "B",
+      showDiff: false,
+      showFiles: true,
+    });
   });
 
   it("selects single lines and expands Shift+click ranges on the same file and side", () => {

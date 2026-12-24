@@ -3,11 +3,14 @@ import type { WorkbenchAnnotation, WorkbenchAnnotationSide, WorkbenchDiffLine } 
 export interface PrimaryPane {
   sessionId: string | null;
   showDiff: boolean;
+  showFiles?: boolean;
 }
 
-/** Diff and the staging drawer both belong to the session the user was reviewing. */
+/** Diff, Files and the staging drawer all belong to the session the user was reviewing. */
 export function selectPrimaryTab(previous: PrimaryPane, tab: string | null): PrimaryPane {
-  return tab === "diff" ? { ...previous, showDiff: true } : { sessionId: tab, showDiff: false };
+  if (tab === "diff") return { sessionId: previous.sessionId, showDiff: true };
+  if (tab === "files") return { sessionId: previous.sessionId, showDiff: false, showFiles: true };
+  return { sessionId: tab, showDiff: false };
 }
 
 export interface LineSelection {
