@@ -19663,12 +19663,46 @@
       "pushedRef": "回执：{{ref}}",
       "recentBundles": "近期暂存交付包",
       "exportAuditJsonl": "导出审计 (JSONL)",
-      "exportAuditCsv": "导出审计 (CSV)"
+      "exportAuditCsv": "导出审计 (CSV)",
+      "recentAudit": "近期审计记录",
+      "noAudit": "暂无审计记录。",
+      "workStatusTodo": "待办",
+      "workStatusInProgress": "进行中",
+      "workStatusInReview": "待验收",
+      "workStatusDone": "已完成"
+    },
+    "launchpad": {
+      "toolsStripTitle": "本机已探测工具",
+      "quickLocalTitle": "本地代码工作台",
+      "quickLocalDesc": "在本机并行运行 Claude Code、Codex、OpenCode、隔离 Git Worktree、行级 Diff 批注与交互式 PTY 终端。",
+      "quickHostedTitle": "轻量托管工作区",
+      "quickHostedDesc": "免安装环境的隔离个人空间，面向方案撰写、调研与预览，内置助理即可开工。",
+      "quickCreate": "立即创建"
     },
     "oidc": {
       "signInWith": "使用 {{name}} 企业单点登录 (SSO)",
       "starting": "正在前往 {{name}}…",
-      "failed": "无法发起企业单点登录。"
+      "failed": "无法发起企业单点登录。",
+      "adminTitle": "企业单点登录（通用 OIDC）",
+      "adminDesc": "支持对接 Okta、Azure AD / Entra ID、Keycloak、Authing、Google Workspace 或飞书/钉钉标准 OIDC 端点，员工使用企业账号一键登录。",
+      "callbackLabel": "回调地址（填写到企业身份提供商的白名单中）",
+      "addProvider": "添加 OIDC 提供方",
+      "emptyProviders": "尚未配置企业 OIDC 单点登录。",
+      "nameLabel": "显示名称",
+      "namePlaceholder": "例如：公司 Okta / 飞书企业登录",
+      "issuerLabel": "Issuer URL",
+      "issuerPlaceholder": "https://sso.example.com",
+      "clientIdLabel": "Client ID",
+      "clientSecretLabel": "Client Secret（纯 PKCE 公开客户端可留空）",
+      "domainsLabel": "允许登录的邮箱域名（逗号分隔，可选）",
+      "domainsPlaceholder": "company.com, corp.cn",
+      "discoverToggle": "通过 /.well-known/openid-configuration 自动发现端点",
+      "autoProvisionToggle": "首次登录时自动开通普通成员（仅授予「所有人」角色）",
+      "saveProvider": "保存 OIDC 配置",
+      "savingProvider": "保存中…",
+      "deleteProvider": "移除",
+      "secretSaved": "已加密保存密钥",
+      "autoProvisionBadge": "自动开通"
     }
   }
 }

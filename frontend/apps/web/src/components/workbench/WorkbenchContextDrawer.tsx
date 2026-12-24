@@ -1,4 +1,5 @@
 import type {
+  WorkbenchAuditEntry,
   WorkbenchDesk,
   WorkbenchEnterpriseLink,
   WorkbenchModelPolicyMode,
@@ -61,8 +62,10 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
   const [pushingBundleId, setPushingBundleId] = useState<string | null>(null);
   const [pushNotice, setPushNotice] = useState<string | null>(null);
 
-  // Inline Policy Admin editor state
+  // Inline Policy Admin editor & Audit preview state
   const [editingPolicy, setEditingPolicy] = useState(false);
+  const [auditEntries, setAuditEntries] = useState<WorkbenchAuditEntry[]>([]);
+  const [showAudit, setShowAudit] = useState(false);
   const [draftMode, setDraftMode] = useState<WorkbenchModelPolicyMode>(policy?.models.mode ?? "local_default");
   const [draftProvider, setDraftProvider] = useState(policy?.models.allowedProviders[0] ?? "company-gateway");
   const [draftTaint, setDraftTaint] = useState(policy?.security.enforceTaintTracking ?? true);
@@ -73,16 +76,18 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
 
   const loadDeskArtifacts = useCallback(async () => {
     try {
-      const [linksRes, bundlesRes] = await Promise.all([
+      const [linksRes, bundlesRes, auditRes] = await Promise.all([
         client.listDeskLinks(desk.id),
         client.listStagingBundles(desk.id),
+        canEditPolicy ? client.listAudit({ orgId, limit: 6 }).catch(() => null) : Promise.resolve(null),
       ]);
       setLinks(linksRes.links);
       setBundles(bundlesRes.bundles);
+      if (auditRes) setAuditEntries(auditRes.items);
     } catch {
       // Non-fatal on transient errors.
     }
-  }, [client, desk.id]);
+  }, [client, desk.id, canEditPolicy, orgId]);
 
   useEffect(() => {
     setTargetWorkId(desk.linked_work_id ?? "");
@@ -165,6 +170,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
       );
       setPolicyFeedback(t("workbench.drawer.policySaved", { rev: updated.revision }));
       setEditingPolicy(false);
+      void loadDeskArtifacts();
     } catch (err) {
       setPolicyErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -202,7 +208,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
       });
       setBundles((prev) => prev.map((b) => (b.id === bundleId ? pushed.bundle : b)));
       setPushNotice(t("workbench.drawer.pushedRef", { ref: pushed.pushedRef }));
-      await refreshEnterpriseWork(orgId);
+      await Promise.all([refreshEnterpriseWork(orgId), loadDeskArtifacts()]);
     } catch (err) {
       setStagingErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -356,7 +362,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
               <Button variant="ghost" size="sm" icon="cog" block onClick={() => setEditingPolicy(true)}>
                 {t("workbench.drawer.policyEditTitle")}
               </Button>
-              <div style={{ display: "flex", gap: "var(--space-2)" }}>
+              <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
                 <Button variant="ghost" size="sm" icon="download" asChild>
                   <a href={client.exportAuditUrl("jsonl", orgId)} download="workbench-audit.jsonl">
                     {t("workbench.drawer.exportAuditJsonl")}
@@ -367,7 +373,24 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
                     {t("workbench.drawer.exportAuditCsv")}
                   </a>
                 </Button>
+                <Button variant="ghost" size="sm" icon="list" onClick={() => setShowAudit((v) => !v)}>
+                  {t("workbench.drawer.recentAudit")} ({auditEntries.length})
+                </Button>
               </div>
+              {showAudit && (
+                <div className="wb-audit-list">
+                  {auditEntries.length === 0 ? (
+                    <span className="wb-rail__card-hint">{t("workbench.drawer.noAudit")}</span>
+                  ) : (
+                    auditEntries.map((entry) => (
+                      <div key={entry.id} className="wb-audit-row">
+                        <code>{entry.action}</code>
+                        <span>{entry.resource_ref || entry.desk_id || "—"}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </>
           )}
 

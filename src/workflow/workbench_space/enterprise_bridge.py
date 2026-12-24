@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Any, Optional
+import uuid
 
 from src.workflow.board.store import Board, NotFound as BoardNotFound
 from src.workflow.workbench_space.models import (
@@ -161,15 +163,30 @@ def pull_enterprise_work(
             else existing
         )
     else:
-        target_dir = str(Path(working_dir or root).expanduser().resolve())
-        desk_kind: DeskKind = "code" if (repo_root and repo_root.strip()) else "general"
+        if execution_host == "server_hosted":
+            owner_bucket = hashlib.sha256(owner_subject.encode("utf-8")).hexdigest()[:16]
+            hosted_dir = store.base_dir / "hosted" / owner_bucket / f"desk_{uuid.uuid4().hex[:12]}"
+            hosted_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(hosted_dir, 0o700)
+            except OSError:
+                pass
+            target_dir = str(hosted_dir)
+            desk_kind: DeskKind = "general"
+            effective_repo: Optional[str] = None
+            effective_branch: Optional[str] = None
+        else:
+            target_dir = str(Path(working_dir or root).expanduser().resolve())
+            desk_kind = "code" if (repo_root and repo_root.strip()) else "general"
+            effective_repo = repo_root if desk_kind == "code" else None
+            effective_branch = base_branch
         desk = store.create_desk(
             owner_subject=owner_subject,
             title=desk_title,
             kind=desk_kind,
             working_dir=target_dir,
-            repo_root=repo_root if desk_kind == "code" else None,
-            base_branch=base_branch,
+            repo_root=effective_repo,
+            base_branch=effective_branch,
             execution_host=execution_host,
             org_id=clean_org,
             linked_work_id=str(issue["id"]),

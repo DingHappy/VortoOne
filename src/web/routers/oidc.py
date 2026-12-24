@@ -178,14 +178,6 @@ async def oidc_callback(
         return RedirectResponse(f"/login?{qs}", status_code=303)
 
     resp = RedirectResponse(result["returnTo"], status_code=303)
-    resp.set_cookie(
-        key=member_auth.MEMBER_COOKIE,
-        value=result["sessionToken"],
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        max_age=30 * 24 * 3600,
-        path="/",
-    )
+    member_auth.set_cookie(request, resp, result["sessionToken"])
     resp.headers["Cache-Control"] = "no-store"
     return resp

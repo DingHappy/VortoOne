@@ -175,7 +175,15 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
                     <span className="wb-work-item__title" title={item.title}>
                       #{item.number} {item.title}
                     </span>
-                    <Chip tone={item.status === "in_review" ? "done" : "neutral"}>{item.status}</Chip>
+                    <Chip tone={item.status === "in_review" ? "done" : "neutral"}>
+                      {item.status === "in_progress"
+                        ? t("workbench.drawer.workStatusInProgress")
+                        : item.status === "in_review"
+                          ? t("workbench.drawer.workStatusInReview")
+                          : item.status === "done"
+                            ? t("workbench.drawer.workStatusDone")
+                            : t("workbench.drawer.workStatusTodo")}
+                    </Chip>
                   </div>
                   <Button
                     variant={item.linkedDeskId ? "ghost" : "default"}

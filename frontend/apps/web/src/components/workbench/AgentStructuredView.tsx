@@ -19,6 +19,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
     sessionAnnotations,
     quotaAlertBySession,
     loadSessionDetail,
+    bumpDiffRevision,
     updateSessionInState,
   } = useWorkbench();
 
@@ -66,6 +67,7 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
       if (res.session) updateSessionInState(res.session);
       setPrompt("");
       await loadSessionDetail(session.id);
+      bumpDiffRevision(session.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

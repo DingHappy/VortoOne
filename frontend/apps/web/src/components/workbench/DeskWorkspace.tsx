@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentStructuredView } from "./AgentStructuredView";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
+import { toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
 export interface DeskWorkspaceProps {
@@ -20,8 +21,9 @@ export interface DeskWorkspaceProps {
 
 export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
-  const { client, socket, tools, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState } =
+  const { client, socket, tools, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState } =
     useWorkbench();
+  const deskTools = toolsByHost[desk.execution_host]?.length ? toolsByHost[desk.execution_host] : tools;
 
   const sessions = desk.sessions ?? [];
   const [primaryTab, setPrimaryTab] = useState<WorkbenchTabId | null>(() => sessions[0]?.id ?? null);
@@ -117,11 +119,29 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
 
   const renderTabContent = (tab: WorkbenchTabId | null) => {
     if (!tab) {
+      const quickTools = deskTools.filter((tool) => tool.policyAllowed && tool.status === "ready").slice(0, 5);
       return (
         <div className="wb-empty">
           <Icon name="plug" size={20} />
           <h2 className="wb-empty__title">{t("workbench.tabs.emptySessionTitle")}</h2>
           <p className="wb-empty__hint">{t("workbench.tabs.emptySessionHint")}</p>
+          {quickTools.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", justifyContent: "center" }}>
+              {quickTools.map((tool) => (
+                <Button
+                  key={tool.tool_id}
+                  variant={tool.tool_kind === "agent_cli" ? "default" : "ghost"}
+                  size="sm"
+                  icon={toolIcon(tool.tool_id)}
+                  onClick={() =>
+                    void handleAddTool(tool.tool_id, desk.kind === "code" && tool.tool_kind === "agent_cli")
+                  }
+                >
+                  {tool.name}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       );
     }
@@ -149,7 +169,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     <main className="wb-main">
       <SessionTabBar
         desk={desk}
-        tools={tools}
+        tools={deskTools}
         primaryTab={primaryTab}
         secondaryTab={secondaryTab}
         splitMode={splitMode}

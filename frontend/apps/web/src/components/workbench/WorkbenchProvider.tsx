@@ -6,6 +6,7 @@ import {
   type WorkbenchClient,
   type WorkbenchDesk,
   type WorkbenchEnterpriseWorkItem,
+  type WorkbenchExecutionHost,
   type WorkbenchHostAdvertisement,
   type WorkbenchPolicyEnvelope,
   type WorkbenchSession,
@@ -26,6 +27,7 @@ export interface WorkbenchContextValue {
   loadingDesks: boolean;
   desksError: string | null;
   tools: WorkbenchToolInfo[];
+  toolsByHost: Record<WorkbenchExecutionHost, WorkbenchToolInfo[]>;
   policy: WorkbenchPolicyEnvelope | null;
   canEditPolicy: boolean;
   enterpriseWork: WorkbenchEnterpriseWorkItem[];
@@ -43,6 +45,7 @@ export interface WorkbenchContextValue {
   loadPtyTail: (sessionId: string) => Promise<void>;
   clearPtyOutput: (sessionId: string) => void;
   setSessionAnnotations: (sessionId: string, annotations: WorkbenchAnnotation[]) => void;
+  bumpDiffRevision: (sessionId: string) => void;
   updateSessionInState: (session: WorkbenchSession) => void;
 }
 
@@ -65,6 +68,10 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [loadingDesks, setLoadingDesks] = useState(true);
   const [desksError, setDesksError] = useState<string | null>(null);
   const [tools, setTools] = useState<WorkbenchToolInfo[]>([]);
+  const [toolsByHost, setToolsByHost] = useState<Record<WorkbenchExecutionHost, WorkbenchToolInfo[]>>({
+    local_sidecar: [],
+    server_hosted: [],
+  });
   const [policy, setPolicy] = useState<WorkbenchPolicyEnvelope | null>(null);
   const [canEditPolicy, setCanEditPolicy] = useState(false);
   const [enterpriseWork, setEnterpriseWork] = useState<WorkbenchEnterpriseWorkItem[]>([]);
@@ -120,12 +127,17 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const refreshTools = useCallback(async () => {
     try {
-      const [toolRes, polRes] = await Promise.all([
+      const [localRes, hostedRes, polRes] = await Promise.all([
         client.listTools("local_sidecar"),
+        client.listTools("server_hosted").catch(() => null),
         client.getPolicy().catch(() => null),
       ]);
-      setTools(toolRes.tools);
-      setPolicy(polRes?.policy ?? toolRes.policy);
+      setTools(localRes.tools);
+      setToolsByHost({
+        local_sidecar: localRes.tools,
+        server_hosted: hostedRes?.tools ?? localRes.tools,
+      });
+      setPolicy(polRes?.policy ?? localRes.policy);
       setCanEditPolicy(Boolean(polRes?.canEdit));
     } catch {
       // Keep previous catalog on transient failure.
@@ -191,6 +203,10 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const setAnnotationsForSession = useCallback((sessionId: string, annotations: WorkbenchAnnotation[]) => {
     setSessionAnnotations((prev) => ({ ...prev, [sessionId]: annotations }));
+  }, []);
+
+  const bumpDiffRevision = useCallback((sessionId: string) => {
+    setDiffRevision((prev) => ({ ...prev, [sessionId]: (prev[sessionId] ?? 0) + 1 }));
   }, []);
 
   useEffect(() => {
@@ -270,6 +286,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       loadingDesks,
       desksError,
       tools,
+      toolsByHost,
       policy,
       canEditPolicy,
       enterpriseWork,
@@ -287,6 +304,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       loadPtyTail,
       clearPtyOutput,
       setSessionAnnotations: setAnnotationsForSession,
+      bumpDiffRevision,
       updateSessionInState,
     }),
     [
@@ -297,6 +315,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       loadingDesks,
       desksError,
       tools,
+      toolsByHost,
       policy,
       canEditPolicy,
       enterpriseWork,
@@ -314,6 +333,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       loadPtyTail,
       clearPtyOutput,
       setAnnotationsForSession,
+      bumpDiffRevision,
       updateSessionInState,
     ],
   );

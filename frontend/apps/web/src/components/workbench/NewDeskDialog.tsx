@@ -8,14 +8,20 @@ export interface NewDeskDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (deskId: string) => void;
+  defaultHost?: WorkbenchExecutionHost;
 }
 
-export function NewDeskDialog({ open, onOpenChange, onCreated }: NewDeskDialogProps) {
+export function NewDeskDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  defaultHost = "local_sidecar",
+}: NewDeskDialogProps) {
   const { t } = useTranslation();
   const { client, tools, refreshDesks } = useWorkbench();
 
   const [title, setTitle] = useState("");
-  const [executionHost, setExecutionHost] = useState<WorkbenchExecutionHost>("local_sidecar");
+  const [executionHost, setExecutionHost] = useState<WorkbenchExecutionHost>(defaultHost);
   const [kind, setKind] = useState<WorkbenchDeskKind>("code");
   const [workingDir, setWorkingDir] = useState("");
   const [baseBranch, setBaseBranch] = useState("");

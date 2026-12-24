@@ -16,10 +16,10 @@ import os
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.web import app_members, app_views
+from src.web import app_members, app_views, member_auth
 from src.web.auth import ws_token_ok
 from src.workflow.workbench_space import (
     WorkbenchConflict,
@@ -29,7 +29,7 @@ from src.workflow.workbench_space import (
     WorkbenchService,
 )
 
-router = APIRouter(tags=["workbench"])
+router = member_auth.MemberAPIRouter(tags=["workbench"])
 
 
 def _owner_subject(request: Request) -> str:
@@ -40,14 +40,24 @@ def _owner_subject(request: Request) -> str:
 
 
 def _is_policy_admin(request: Request) -> bool:
-    """Phase 2 策略编辑门禁：仅工作空间所有者可修改企业策略（非所有者成员 fail-closed 拒绝）。"""
+    """Phase 2/3 策略与审计管理门禁：仅工作空间所有者可修改企业策略或导出审计（非所有者 fail-closed）。"""
     return getattr(request.state, "member_account", None) is None
+
+
+def _effective_host(
+    request: Request, requested: Literal["local_sidecar", "server_hosted"]
+) -> Literal["local_sidecar", "server_hosted"]:
+    """非所有者远程成员调用企业服务器时强制落入隔离的 server_hosted 托管环境，绝不触碰宿主机路径/终端。"""
+    if getattr(request.state, "member_account", None) is not None:
+        return "server_hosted"
+    return requested
 
 
 def _service(app: Any) -> WorkbenchService:
     root = str(Path(os.getcwd()).resolve())
-    services: dict[str, WorkbenchService] = getattr(app.state, "workbench_services", None) or {}
-    if not hasattr(app.state, "workbench_services"):
+    services: Optional[dict[str, WorkbenchService]] = getattr(app.state, "workbench_services", None)
+    if services is None:
+        services = {}
         app.state.workbench_services = services
     svc = services.get(root)
     if svc is None:
@@ -166,13 +176,14 @@ class UpdatePolicyBody(BaseModel):
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
-@router.get("/api/workbench/tools")
+@router.get("/api/workbench/tools", member=member_auth.ALLOW)
 async def list_tools(
     request: Request,
     executionHost: Literal["local_sidecar", "server_hosted"] = Query(default="local_sidecar"),
 ):
     svc = _service(request.app)
-    return {"tools": svc.list_tools(execution_host=executionHost), "policy": svc.guard.policy.to_dict()}
+    host = _effective_host(request, executionHost)
+    return {"tools": svc.list_tools(execution_host=host), "policy": svc.guard.policy.to_dict()}
 
 
 @router.get("/api/workbench/quotas")
@@ -184,7 +195,7 @@ async def get_quotas(request: Request):
 # ── 工作桌（4 条） ────────────────────────────────────────────────────────
 
 
-@router.get("/api/workbench/desks")
+@router.get("/api/workbench/desks", member=member_auth.ALLOW)
 async def list_desks(
     request: Request,
     status: Optional[Literal["active", "archived"]] = Query(default=None),
@@ -193,9 +204,10 @@ async def list_desks(
     return {"desks": svc.list_desks(_owner_subject(request), status=status)}
 
 
-@router.post("/api/workbench/desks")
+@router.post("/api/workbench/desks", member=member_auth.ALLOW)
 async def create_desk(request: Request, body: CreateDeskBody):
     svc = _service(request.app)
+    host = _effective_host(request, body.executionHost)
     try:
         desk = svc.create_desk(
             owner_subject=_owner_subject(request),
@@ -204,7 +216,7 @@ async def create_desk(request: Request, body: CreateDeskBody):
             working_dir=body.workingDir,
             repo_root=body.repoRoot,
             base_branch=body.baseBranch,
-            execution_host=body.executionHost,
+            execution_host=host,
             org_id=body.orgId,
             linked_work_id=body.linkedWorkId,
         )
@@ -213,7 +225,7 @@ async def create_desk(request: Request, body: CreateDeskBody):
         raise _translate_error(error) from None
 
 
-@router.patch("/api/workbench/desks/{desk_id}")
+@router.patch("/api/workbench/desks/{desk_id}", member=member_auth.ALLOW)
 async def update_desk(request: Request, desk_id: str, body: UpdateDeskBody):
     svc = _service(request.app)
     try:
@@ -225,7 +237,7 @@ async def update_desk(request: Request, desk_id: str, body: UpdateDeskBody):
         raise _translate_error(error) from None
 
 
-@router.delete("/api/workbench/desks/{desk_id}")
+@router.delete("/api/workbench/desks/{desk_id}", member=member_auth.ALLOW)
 async def delete_desk(
     request: Request,
     desk_id: str,
@@ -245,7 +257,7 @@ async def delete_desk(
 # ── 工具会话（7 条） ──────────────────────────────────────────────────────
 
 
-@router.post("/api/workbench/desks/{desk_id}/sessions")
+@router.post("/api/workbench/desks/{desk_id}/sessions", member=member_auth.ALLOW)
 async def create_session(request: Request, desk_id: str, body: CreateSessionBody):
     svc = _service(request.app)
     try:
@@ -264,7 +276,7 @@ async def create_session(request: Request, desk_id: str, body: CreateSessionBody
         raise _translate_error(error) from None
 
 
-@router.get("/api/workbench/sessions/{session_id}")
+@router.get("/api/workbench/sessions/{session_id}", member=member_auth.ALLOW)
 async def get_session(
     request: Request,
     session_id: str,
@@ -280,7 +292,7 @@ async def get_session(
         raise _translate_error(error) from None
 
 
-@router.get("/api/workbench/sessions/{session_id}/pty-tail")
+@router.get("/api/workbench/sessions/{session_id}/pty-tail", member=member_auth.ALLOW)
 async def get_pty_tail(
     request: Request,
     session_id: str,
@@ -294,7 +306,7 @@ async def get_pty_tail(
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/sessions/{session_id}/prompt")
+@router.post("/api/workbench/sessions/{session_id}/prompt", member=member_auth.ALLOW)
 async def send_prompt(request: Request, session_id: str, body: PromptBody):
     svc = _service(request.app)
     try:
@@ -310,7 +322,7 @@ async def send_prompt(request: Request, session_id: str, body: PromptBody):
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/sessions/{session_id}/handover")
+@router.post("/api/workbench/sessions/{session_id}/handover", member=member_auth.ALLOW)
 async def handover_session(request: Request, session_id: str, body: HandoverBody):
     svc = _service(request.app)
     try:
@@ -326,7 +338,7 @@ async def handover_session(request: Request, session_id: str, body: HandoverBody
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/sessions/{session_id}/stop")
+@router.post("/api/workbench/sessions/{session_id}/stop", member=member_auth.ALLOW)
 async def stop_session(request: Request, session_id: str, body: StopSessionBody):
     svc = _service(request.app)
     try:
@@ -338,7 +350,7 @@ async def stop_session(request: Request, session_id: str, body: StopSessionBody)
         raise _translate_error(error) from None
 
 
-@router.delete("/api/workbench/sessions/{session_id}")
+@router.delete("/api/workbench/sessions/{session_id}", member=member_auth.ALLOW)
 async def delete_session(
     request: Request,
     session_id: str,
@@ -363,7 +375,7 @@ async def delete_session(
 # ── Diff 与行级批注（5 条） ───────────────────────────────────────────────
 
 
-@router.get("/api/workbench/sessions/{session_id}/diff")
+@router.get("/api/workbench/sessions/{session_id}/diff", member=member_auth.ALLOW)
 async def get_session_diff(request: Request, session_id: str):
     svc = _service(request.app)
     try:
@@ -372,7 +384,7 @@ async def get_session_diff(request: Request, session_id: str):
         raise _translate_error(error) from None
 
 
-@router.get("/api/workbench/sessions/{session_id}/annotations")
+@router.get("/api/workbench/sessions/{session_id}/annotations", member=member_auth.ALLOW)
 async def list_annotations(
     request: Request,
     session_id: str,
@@ -386,7 +398,7 @@ async def list_annotations(
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/sessions/{session_id}/annotations")
+@router.post("/api/workbench/sessions/{session_id}/annotations", member=member_auth.ALLOW)
 async def create_annotation(request: Request, session_id: str, body: CreateAnnotationBody):
     svc = _service(request.app)
     try:
@@ -405,7 +417,7 @@ async def create_annotation(request: Request, session_id: str, body: CreateAnnot
         raise _translate_error(error) from None
 
 
-@router.patch("/api/workbench/annotations/{annotation_id}")
+@router.patch("/api/workbench/annotations/{annotation_id}", member=member_auth.ALLOW)
 async def update_annotation(request: Request, annotation_id: str, body: UpdateAnnotationBody):
     svc = _service(request.app)
     try:
@@ -417,7 +429,7 @@ async def update_annotation(request: Request, annotation_id: str, body: UpdateAn
         raise _translate_error(error) from None
 
 
-@router.delete("/api/workbench/annotations/{annotation_id}")
+@router.delete("/api/workbench/annotations/{annotation_id}", member=member_auth.ALLOW)
 async def delete_annotation(request: Request, annotation_id: str):
     svc = _service(request.app)
     try:
@@ -430,7 +442,7 @@ async def delete_annotation(request: Request, annotation_id: str):
 # ── 暂存交付包与企业双向桥接（Phase 1 + Phase 2） ─────────────────────────
 
 
-@router.get("/api/workbench/policy")
+@router.get("/api/workbench/policy", member=member_auth.ALLOW)
 async def get_policy(request: Request):
     svc = _service(request.app)
     return {"policy": svc.get_policy(), "canEdit": _is_policy_admin(request)}
@@ -488,7 +500,7 @@ async def export_audit(
     )
 
 
-@router.get("/api/workbench/enterprise/work")
+@router.get("/api/workbench/enterprise/work", member=member_auth.ALLOW)
 async def list_enterprise_work_route(
     request: Request,
     orgId: str = Query(default="local", max_length=128),
@@ -508,9 +520,10 @@ async def list_enterprise_work_route(
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/enterprise/pull", status_code=201)
+@router.post("/api/workbench/enterprise/pull", status_code=201, member=member_auth.ALLOW)
 async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkBody):
     svc = _service(request.app)
+    host = _effective_host(request, body.executionHost)
     try:
         return svc.pull_enterprise_work(
             owner_subject=_owner_subject(request),
@@ -519,13 +532,13 @@ async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkB
             working_dir=body.workingDir,
             repo_root=body.repoRoot,
             base_branch=body.baseBranch,
-            execution_host=body.executionHost,
+            execution_host=host,
         )
     except Exception as error:
         raise _translate_error(error) from None
 
 
-@router.get("/api/workbench/desks/{desk_id}/links")
+@router.get("/api/workbench/desks/{desk_id}/links", member=member_auth.ALLOW)
 async def list_desk_links(request: Request, desk_id: str):
     svc = _service(request.app)
     try:
@@ -535,7 +548,7 @@ async def list_desk_links(request: Request, desk_id: str):
         raise _translate_error(error) from None
 
 
-@router.get("/api/workbench/desks/{desk_id}/staging")
+@router.get("/api/workbench/desks/{desk_id}/staging", member=member_auth.ALLOW)
 async def list_staging(request: Request, desk_id: str):
     svc = _service(request.app)
     try:
@@ -545,7 +558,7 @@ async def list_staging(request: Request, desk_id: str):
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/desks/{desk_id}/staging")
+@router.post("/api/workbench/desks/{desk_id}/staging", member=member_auth.ALLOW)
 async def create_staging(request: Request, desk_id: str, body: CreateStagingBody):
     svc = _service(request.app)
     try:
@@ -562,7 +575,7 @@ async def create_staging(request: Request, desk_id: str, body: CreateStagingBody
         raise _translate_error(error) from None
 
 
-@router.post("/api/workbench/desks/{desk_id}/staging/{bundle_id}/push")
+@router.post("/api/workbench/desks/{desk_id}/staging/{bundle_id}/push", member=member_auth.ALLOW)
 async def push_staging(
     request: Request, desk_id: str, bundle_id: str, body: PushStagingBody
 ):
@@ -587,12 +600,16 @@ async def push_staging(
 
 @router.websocket("/ws/workbench")
 async def workbench_ws(websocket: WebSocket):
-    if not ws_token_ok(websocket):
-        await websocket.close(code=4401)
-        return
+    if ws_token_ok(websocket):
+        owner = app_views.owner_id(os.getcwd())
+    else:
+        member_acc = member_auth.account(websocket)
+        if member_acc is None or member_acc.get("deletion") or not member_auth.same_origin(websocket):
+            await websocket.close(code=4401)
+            return
+        owner = app_members.member_auth_key(member_acc)
     await websocket.accept()
     svc = _service(websocket.app)
-    owner = app_views.owner_id(os.getcwd())
     sub_tasks: dict[str, asyncio.Task[None]] = {}
     send_lock = asyncio.Lock()
 
