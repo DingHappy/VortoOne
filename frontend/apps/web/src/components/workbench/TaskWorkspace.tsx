@@ -1,9 +1,10 @@
 import { type Actor, type Issue, type OrgSummary, useIssueActivity, useIssues } from "@vortoone/client";
+import { blockedText } from "@vortoone/client/lib/long-work";
 import { can } from "@vortoone/client/lib/permissions";
 import { STATUS_ICON } from "@vortoone/client/lib/issues";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Icon, SearchField, useNow, ymd } from "@vortoone/ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TaskPanels } from "./TaskPanels";
@@ -21,6 +22,7 @@ import {
   type Scope,
   type WorkspaceLayout,
 } from "./layout";
+import { useBoardRefresh } from "./use-board-refresh";
 import { saveLayout, useLayout } from "./use-layout";
 import "./task-workspace.css";
 import "./task-overview.css";
@@ -72,7 +74,7 @@ function TaskBoard({
   const dir = useDirectory(org.id);
   const [choice, setChoice] = useState<Scope>();
   const [filter, setFilter] = useState("");
-  const [selected, select] = useState<string | null | undefined>(workId);
+  const [selected, setSelected] = useState<string | null | undefined>(workId);
   const [editing, edit] = useState<"manual" | "design" | null>(null);
   const [failed, setFailed] = useState(false);
   const today = ymd(new Date(useNow(layout?.filters?.length ? 60_000 : false)));
@@ -110,25 +112,22 @@ function TaskBoard({
   const assigned = issue && activity.isSuccess && assignment(issue, updates);
   const who = (actor: Actor | null) => (actor ? dir.authorName(actor) : t("workbench.board.unassigned"));
   const params = { orgId: org.id, number: String(issue?.number) };
-  // Outside /org there is no team event stream invalidating the board.
-  const refresh = issues.refetch;
-  const loadActivity = activity.refetch;
-  const activeId = issue?.id;
-  useEffect(() => {
-    if (team) return;
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void refresh();
-      if (activeId) void loadActivity();
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, [refresh, team, loadActivity, activeId]);
+  useBoardRefresh(!preview, () => {
+    void issues.refetch({ cancelRefetch: false });
+    if (issue) void activity.refetch({ cancelRefetch: false });
+  });
 
   function switchTo(next: Scope) {
     setChoice(next);
     setFilter("");
-    select(null);
+    setSelected(null);
     showDetails(false);
+  }
+  function select(id: string | null) {
+    // Keep the scope shown when following a teammate's link, even after
+    // searching or selecting a different task clears the linked selection.
+    if (target) setChoice(scope);
+    setSelected(id);
   }
   function open(item: Issue) {
     select(item.id);
@@ -139,8 +138,13 @@ function TaskBoard({
     setFailed(false);
     const newScope = next?.scope ?? (team ? "team" : "mine");
     const newView = next ? (next.view ?? "split") : defaultView;
+    const filtersChanged = (current.filters ?? []).join() !== (next?.filters ?? []).join();
+    if (filtersChanged) void issues.refetch();
     if (newScope !== initial || !next) switchTo(newScope);
-    else if (newView !== view) showDetails(false);
+    else if (filtersChanged) {
+      select(null);
+      showDetails(false);
+    } else if (newView !== view) showDetails(false);
     return true;
   }
 
@@ -189,9 +193,14 @@ function TaskBoard({
             <h2>{current.title}</h2>
           </div>
           <div className="task-controls">
-            <Link to="/org/$orgId/issues" params={{ orgId: org.id }}>
+            <Link
+              to="/org/$orgId/issues"
+              params={{ orgId: org.id }}
+              aria-label={t("workbench.board.board")}
+              title={t("workbench.board.board")}
+            >
               <Icon name="issues" size={16} />
-              {t("workbench.board.board")}
+              <span>{t("workbench.board.board")}</span>
             </Link>
             <div className="task-views" role="group" aria-label={t("workbench.board.form")}>
               {VIEWS.map((mode) => (
@@ -310,7 +319,7 @@ function TaskBoard({
                       <b>{issue.dueDate ?? "—"}</b>
                     </span>
                   </div>
-                  {issue.blocked && <Alert tone="neutral">{issue.blocked.text || issue.blocked.reason}</Alert>}
+                  {issue.blocked && <Alert tone="neutral">{blockedText(t, issue.blocked)}</Alert>}
                   {!preview && (
                     <div className="task-actions">
                       {can(org, "talk_to_agents") && !org.deletion && (

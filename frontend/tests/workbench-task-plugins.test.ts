@@ -100,10 +100,13 @@ function setup(
     layout?: Partial<WorkspaceLayout>;
     workId?: string;
     preview?: boolean;
+    surface?: "team" | "personal";
+    list?: () => Promise<Issue[]>;
+    activity?: (orgId: string, id: string) => Promise<unknown[]>;
     get?: (orgId: string, number: number) => Promise<Issue>;
   } = {},
 ) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } } });
   const org = { id: "team", name: "Group", role: "member", permissions: [] };
   const layout: WorkspaceLayout = {
     version: 1,
@@ -113,7 +116,10 @@ function setup(
     panels: ["deliverables"],
     ...options.layout,
   };
-  localStorage.setItem(layoutKey(owner.id, org.id, "personal"), JSON.stringify(layout));
+  const surface = options.surface ?? "personal";
+  localStorage.setItem(layoutKey(owner.id, org.id, surface), JSON.stringify(layout));
+  qc.setQueryData(keys.me, { user: owner, organizations: [org] });
+  qc.setQueryData(keys.authConfig, {});
   const listKey = keys.issueList(org.id, "", "");
   qc.setQueryData(listKey, issues);
   qc.setQueryData(keys.agents(org.id), []);
@@ -122,36 +128,42 @@ function setup(
   qc.setQueryData(keys.roles(org.id), { roles: [] });
   qc.setQueryData(keys.channels(org.id), [{ id: "chat", name: "design" }]);
   for (const issue of issues) qc.setQueryData(keys.issueActivity(org.id, issue.id), []);
-  const client = { issues: { get: options.get, list: async () => issues, activity: async () => [] } };
+  const client = {
+    issues: {
+      get: options.get,
+      list: options.list ?? (async () => issues),
+      activity: options.activity ?? (async () => []),
+    },
+  };
   const router = createRouter({ history: createMemoryHistory(), routeTree: createRootRoute() });
   t.after(() => {
     cleanup();
     qc.clear();
     localStorage.clear();
   });
+  const workspace = (orgId: string, userId: string, workId?: string) =>
+    h(TaskWorkspace, { org: { ...org, id: orgId }, userId, surface, workId });
   const screen = render(
-    h(
-      I18nextProvider,
-      { i18n },
-      h(
-        QueryClientProvider,
-        { client: qc },
+    options.preview ? h(TaskPreview, { org, userId: owner.id, layout }) : workspace(org.id, owner.id, options.workId),
+    {
+      wrapper: ({ children }) =>
         h(
-          ApiProvider,
-          { client },
+          I18nextProvider,
+          { i18n },
           h(
-            RouterContextProvider,
-            { router },
-            options.preview
-              ? h(TaskPreview, { org, userId: owner.id, layout })
-              : h(TaskWorkspace, { org, userId: owner.id, surface: "personal", workId: options.workId }),
+            QueryClientProvider,
+            { client: qc },
+            h(ApiProvider, { client }, h(RouterContextProvider, { router }, children)),
           ),
         ),
-      ),
-    ),
+    },
   );
   return {
     screen,
+    changeUser(orgId: string, userId: string, rows: Issue[]) {
+      qc.setQueryData(keys.issueList(orgId, "", ""), rows);
+      screen.rerender(workspace(orgId, userId));
+    },
     replace: (rows: Issue[]) =>
       act(async () => {
         qc.setQueryData(listKey, rows);
@@ -293,4 +305,122 @@ test("preview uses authorized tasks, keeps the proposal scope and cannot replace
   );
   assert.equal(screen.queryByText(en.workbench.board.talk), null);
   assert.equal(localStorage.getItem(key), original);
+});
+
+for (const action of ["search", "select"]) {
+  test(`following a team link keeps the visible scope on ${action} until the user changes it`, (t) => {
+    const assignee = { type: "person", id: "other" } as const;
+    const first = task(1, { assignee });
+    const second = task(2, { assignee });
+    const { screen, changeUser } = setup(t, [first, second, task(3)], { workId: first.id, layout: { scope: "mine" } });
+    const rows = () => Array.from(screen.container.querySelectorAll(".task-row strong"), (el) => el.textContent);
+    const search = () => screen.getByRole("searchbox");
+    assert.deepEqual(rows(), [first.title, second.title, "Task 3"]);
+    if (action === "search") {
+      fireEvent.change(search(), { target: { value: "#2" } });
+      assert.deepEqual(rows(), [second.title]);
+    } else fireEvent.click(screen.getByText(second.title));
+    assert.equal(screen.container.querySelector(".task-detail h3")?.textContent, second.title);
+    if (action === "search") fireEvent.click(screen.getByRole("button", { name: en.workbench.fleet.clear }));
+    assert.deepEqual(rows(), [first.title, second.title, "Task 3"]);
+    const tabs = screen.container.querySelectorAll(".task-tabs button");
+    fireEvent.click(tabs[0]!);
+    assert.deepEqual(rows(), ["Task 3"]);
+    fireEvent.click(tabs[1]!);
+    fireEvent.change(search(), { target: { value: "#2" } });
+    changeUser("team", "other", [task(9, { assignee }), task(8)]);
+    assert.equal((search() as HTMLInputElement).value, "");
+    assert.deepEqual(rows(), ["Task 9"]);
+    fireEvent.click(screen.container.querySelectorAll(".task-tabs button")[1]!);
+    changeUser("next-team", "other", [task(10, { assignee }), task(11)]);
+    assert.deepEqual(rows(), ["Task 10"]);
+  });
+}
+
+test("team refresh skips the background and reads the latest selection at the original 30-second deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let hidden = true;
+  const previous = Object.getOwnPropertyDescriptor(document, "hidden");
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  t.after(() => {
+    if (previous) Object.defineProperty(document, "hidden", previous);
+    else Reflect.deleteProperty(document, "hidden");
+  });
+  const reads: string[] = [];
+  const { screen } = setup(t, [task(1), task(2)], {
+    surface: "team",
+    list: async () => {
+      reads.push("list");
+      return [task(1), task(2), task(3)];
+    },
+    activity: async (orgId, id) => {
+      reads.push(orgId + "/" + id);
+      return [];
+    },
+  });
+  await act(async () => {
+    t.mock.timers.tick(30_000);
+  });
+  assert.deepEqual(reads, []);
+  hidden = false;
+  await act(async () => {
+    t.mock.timers.tick(29_000);
+  });
+  fireEvent.click(screen.getByText("Task 2"));
+  assert.deepEqual(reads, []);
+  await act(async () => {
+    t.mock.timers.tick(1_000);
+  });
+  await screen.findByText("Task 3");
+  assert.deepEqual(reads, ["list", "team/task-2"]);
+  screen.unmount();
+  await act(async () => {
+    t.mock.timers.tick(30_000);
+  });
+  assert.equal(reads.length, 2);
+});
+
+test("saving and clearing a filter from details returns to fresh results without a false access error", async (t) => {
+  let calls = 0;
+  const high = task(2, { priority: "high" });
+  const { screen } = setup(t, [task(1), high], {
+    layout: { view: "kanban" },
+    list: async () => (++calls === 1 ? [task(1), high, task(3, { priority: "urgent" })] : [task(1), high, task(4)]),
+  });
+  const toggleFilter = () => {
+    fireEvent.click(screen.getByRole("button", { name: en.workbench.board.customize }));
+    fireEvent.click(screen.getByRole("button", { name: en.workbench.board.highPriority }));
+    fireEvent.click(screen.getByRole("button", { name: en.workbench.board.save }));
+  };
+  fireEvent.click(screen.getByText("Task 1"));
+  toggleFilter();
+  await screen.findByText("Task 3");
+  assert.equal(screen.queryAllByText(en.workbench.board.unavailable).length, 0);
+  assert.equal(screen.queryAllByText("Task 1").length, 0);
+  fireEvent.click(screen.getByText("Task 2"));
+  toggleFilter();
+  await screen.findByText("Task 4");
+  assert.equal(screen.queryAllByText("Task 1").length, 1);
+  assert.equal(screen.queryAllByText("Task 3").length, 0);
+  assert.equal(calls, 2);
+});
+
+test("the task management link is named even when its caption is hidden on an empty compact workspace", (t) => {
+  const { screen } = setup(t, [], { surface: "team" });
+  const caption = screen.container.querySelector<HTMLElement>(".task-controls > a > span")!;
+  caption.hidden = true;
+  const link = screen.getByRole("link", { name: en.workbench.board.board });
+  assert.equal(link.getAttribute("href"), "/org/team/issues");
+});
+
+test("blocked tasks show localized reasons without rendering raw detail text", (t) => {
+  const reason = "waiting_input";
+  const { screen } = setup(
+    t,
+    [task(8, { blocked: { reason, since: "2026-02-01T00:00:00Z", text: "Private prompt" } }), task(9)],
+    { layout: { filters: ["blocked"] } },
+  );
+  assert.equal(screen.container.querySelectorAll(".task-row").length, 1);
+  assert.ok(screen.container.textContent!.includes(en.work.blocked.waiting_input));
+  assert.doesNotMatch(screen.container.textContent!, /waiting_input|Private prompt/);
 });

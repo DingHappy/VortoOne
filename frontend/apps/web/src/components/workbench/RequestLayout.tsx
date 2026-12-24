@@ -46,15 +46,20 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
   useEffect(() => () => { posting.current = false; }, []);
   const loading = allowed && (directory.isPending || (deferred && ai.isPending));
   const failed = allowed && (directory.isError || (deferred && ai.isError));
-  function canDesign(a: Agent) {
+  function isNativeRecipient(a: Agent) {
     if (!org || a.former || !mayAsk(org, a)) return false;
     // External harnesses, including a main assistant switched to one, run ordinary agent turns.
     if (a.harnessId || a.personalCodex || a.localSubscription || (a.brain && a.brain.kind !== "model")) return false;
     if (isCoordinationAssistant(a) && !isSidebarAssistant(a, org.role, me?.user?.id)) return false;
+    return true;
+  }
+  function canDesign(a: Agent) {
+    if (!isNativeRecipient(a) || a.hasCredential === false) return false;
     const state = aiStateOf(ai.data, a.id);
     return state !== "no_ai" && (!deferred || state !== undefined);
   }
   const options = allowed && !failed && !loading ? (directory.data ?? []).filter(canDesign) : [];
+  const noModel = allowed && directory.data?.some(isNativeRecipient) && !options.length;
   const recipient = options.find((a) => a.id === picked);
   const body = text.trim() ? buildLayoutRequest(text, t) : "";
   const maxFor = (agent?: Agent) => Math.min(LAYOUT_LIMIT, agent?.messageMaxLength ?? auth.data?.messageMaxLength ?? LAYOUT_LIMIT);
@@ -153,6 +158,25 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
         >
           {t("workbench.session.reload")}
         </Button>
+      ) : noModel ? (
+        <small role="status">
+          {org?.role === "owner" ? (
+            <>
+              {t("workbench.requestLayout.noModel")}{" "}
+              <button
+                type="button"
+                className="ac-link"
+                onClick={() => void navigate({
+                  to: "/org/$orgId/settings/$section",
+                  params: { orgId, section: "usage" },
+                  search: { executors: 1 },
+                })}
+              >
+                {t("workbench.requestLayout.connectModel")}
+              </button>
+            </>
+          ) : t("workbench.requestLayout.askOwner")}
+        </small>
       ) : !options.length ? (
         <small role="status">{t("workbench.requestLayout.noAgent")}</small>
       ) : (

@@ -1497,6 +1497,7 @@ test("layout requests send once on explicit click, keep the chosen agent and ope
     { id: "first", name: "First", canTalk: true, assistantKind: "main" },
     { id: "selected", name: "Designer", canTalk: true, instructions: "private-instructions", messageMaxLength: 4000 },
     { id: "denied", name: "Denied", canTalk: false },
+    { id: "offline", name: "Offline", canTalk: true, hasCredential: false },
     { id: "former", name: "Former", former: "archived" },
     { id: "someone", name: "Personal", assistantKind: "personal", ownerUserId: "another" },
     { id: "codex", name: "Codex", canTalk: true, personalCodex: true },
@@ -1601,6 +1602,16 @@ test("layout requests recheck a cached main assistant and keep the member's own 
   await act(async () => { qc.setQueryData(keys.me, { ...me, organizations: [{ ...org, role: "member" }] }); });
   const select = await view.findByRole("combobox") as HTMLSelectElement;
   assert.deepEqual(Array.from(select.options, (option) => option.value), ["", "personal"]);
+  await act(async () => { qc.setQueryData(keys.agents(org.id), [{ ...personal, hasCredential: false }]); });
+  await view.findByText(/Ask the workspace owner/);
+  assert.equal(view.queryByRole("combobox"), null);
+  assert.equal((view.getByRole("button", { name: "Send to chat" }) as HTMLButtonElement).disabled, true);
+  await act(async () => {
+    qc.setQueryData(keys.me, me);
+    qc.setQueryData(keys.agents(org.id), [{ ...main, hasCredential: false }]);
+  });
+  await view.findByRole("button", { name: "Model settings" });
+  assert.equal(opened, 0);
 });
 
 test("layout requests stay copy-only without DM permission, even with a cached assistant", async (t) => {

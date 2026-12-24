@@ -106,6 +106,11 @@ export function taskMatches(issue: Issue, scope: Scope, userId: string) {
   return scopes[scope](issue, userId);
 }
 
+/** Home counts direct assignments, regardless of the saved layout's filters. */
+export function openAssignments(issues: Issue[], userId: string) {
+  return issues.filter((issue) => taskMatches(issue, "mine", userId) && isActive(issue)).length;
+}
+
 export function assignment(issue: Issue, activity: IssueActivity[]) {
   if (!issue.assignee) return null;
   const last = activity

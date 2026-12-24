@@ -168,7 +168,8 @@
   color: var(--agent);
 }
 @container task (max-width: 850px) {
-  .task-controls > a { display: none; }
+  .task-controls > a { margin: 0; min-width: 32px; min-height: 32px; justify-content: center; }
+  .task-controls > a > span { display: none; }
   .task-controls { flex-wrap: wrap; gap: 6px; }
   .task-views button { padding: 6px 8px; }
   .task-views svg { display: none; }

@@ -6,6 +6,7 @@ import { createInstance } from "i18next";
 import {
   assignment,
   layoutKey,
+  openAssignments,
   parseLayout,
   PRESETS,
   SCOPES,
@@ -113,6 +114,15 @@ test("visible tasks and review tasks are independent from being assigned to the 
   assert.equal(taskMatches(issue, "mine", "someone"), false);
   assert.equal(taskMatches({ ...issue, assignee: null }, "mine", "me"), false);
   assert.equal(taskMatches({ ...issue, assignee: { type: "agent", id: "me" } }, "mine", "me"), false);
+});
+
+test("home counts unfinished assignments to this person only, including reviews", () => {
+  assert.equal(openAssignments([
+    issue, { ...issue, status: "todo" }, { ...issue, status: "in_progress" },
+    { ...issue, status: "done" }, { ...issue, status: "canceled" }, { ...issue, assignee: null },
+    { ...issue, assignee: { type: "agent", id: "me" } },
+    { ...issue, assignee: { type: "person", id: "someone" } },
+  ], "me"), 3);
 });
 
 test("assignment attribution uses the latest matching change, never a previous owner", () => {

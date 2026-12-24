@@ -474,6 +474,18 @@ class Board:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
 
+    def paused_message_tasks(self, issue_ids: List[str]) -> Dict[str, dict]:
+        """Fetch only current pause candidates for the visible cards, in a single query."""
+        if not issue_ids:
+            return {}
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT issue_id, task_id, state, follow_dispatch, actor_id, review_actor_id, revision "
+                "FROM channel_message_tasks WHERE follow_dispatch = 1 AND state = 'paused' "
+                "AND task_id IS NOT NULL AND issue_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(issue_ids),))
+            return {row["issue_id"]: dict(row) for row in rows}
+
     def read_message_task(self, issue_id):
         """Look up the dispatch receipt without migrating a legacy board."""
         with self._readonly() as conn:

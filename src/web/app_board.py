@@ -174,6 +174,37 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
     return options
 
 
+def _blocked(board: Board, issue: dict, job: dict) -> dict | None:
+    """A paused receipt can also mean a manual stop. Only project a live, matching blocker."""
+    from src.workflow.board.channel_tasks import review_actor, task_origin
+    from src.workflow.tasks.tasks import MAX_SCAN_RECORD_BYTES, TaskLedger
+
+    if issue["status"] != "in_progress" or not job["follow_dispatch"] or job["state"] != "paused":
+        return None
+    task = TaskLedger(board.root).load(job["task_id"], max_bytes=MAX_SCAN_RECORD_BYTES)
+    if not task or task.status != "blocked":
+        return None
+    where = task_origin(task)
+    if (where.get("issueId") != issue["id"] or where.get("id") != message_channel(issue)
+            or where.get("message") != issue["source"].get("messageId")
+            or where.get("actorId") != review_actor(job) or task.collaboration.get("round") != job["revision"]):
+        return None
+    member = task.collaboration["dispatch"].get("member")
+    if (not isinstance(member, str)
+            or issue["assignee"] != {"type": "agent", "id": views.member_agent_id(board.root, member)}):
+        return None
+    # Keep the private question, approval payload and budget details out of the issue.
+    quota = task.collaboration.get("quota")
+    approval = task.collaboration.get("approval")
+    if isinstance(quota, dict) and quota.get("status") == "waiting":
+        reason = "paused"
+    elif isinstance(approval, dict) and approval.get("status") == "pending":
+        reason = "waiting_approval"
+    else:
+        reason = "waiting_input"
+    return {"reason": reason, "since": views._iso(task.updated if isinstance(task.updated, str) else None)}
+
+
 def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Optional[Dict[str, Any]] = None,
           issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False) -> Dict[str, Any]:
     projects = projects if projects is not None else {item["id"]: item for item in board.projects()}
@@ -205,6 +236,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True,
                                      report_details=who.is_owner or bool(job and who.id == job["actor_id"]))
             if dispatch is not None:
+                row["blocked"] = _blocked(board, issue, job)
                 if (dispatch.get("taskId") or "").startswith("task-channel-") and not dispatch.get("channelDeliveryId"):
                     from src.web.app_channel_tasks import project_progress
                     from src.workflow.tasks.tasks import TaskLedger
@@ -236,6 +268,10 @@ def listing(root: str, who: Principal, *, q: str = "", project_id: str = "") -> 
                 and needle != f"#{issue['number']}":
             continue
         rows.append(_view(board, issue, who, projects=projects, issues=issues))
+    candidates = {row["id"]: row for row in rows if row["status"] == "in_progress" and message_channel(row)}
+    for issue_id, job in board.paused_message_tasks(list(candidates)).items():
+        row = candidates[issue_id]
+        row["blocked"] = _blocked(board, row, job)
     return rows
 
 
