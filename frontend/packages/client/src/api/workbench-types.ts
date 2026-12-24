@@ -66,6 +66,7 @@ export interface WorkbenchToolInfo {
   auth_command: string;
   policyAllowed: boolean;
   policyReason: string;
+  isCustom?: boolean;
 }
 
 export interface WorkbenchSession {
@@ -403,6 +404,23 @@ export interface WorkbenchManagedWorktree {
     title: string;
     toolId: string;
   }>;
+}
+
+export type WorkbenchCustomToolProtocol = "acp" | "stream_json" | "cli_text";
+
+export interface WorkbenchCustomTool {
+  toolId: string;
+  name: string;
+  vendor: string;
+  protocol: WorkbenchCustomToolProtocol;
+  binaryName: string;
+  extraArgs: string[];
+  promptFlag: string;
+  summary: string;
+  installUrl: string;
+  authCommand: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export type WorkbenchWsServerFrame =

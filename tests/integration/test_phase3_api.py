@@ -313,8 +313,14 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
     assert push_denied.status_code == 403
 
     # ── Phase 4：管理员个人工具台治理看板 + OIDC 外部身份列表与一键强制解绑 ──
-    # 普通成员绝不可访问治理看板或 OIDC 外部身份管理接口（403）
+    # 普通成员绝不可访问治理看板、自定义引擎管理或 OIDC 外部身份管理接口（403）
     assert member_client.get("/api/workbench/admin/overview", headers=same_origin).status_code == 403
+    assert member_client.get("/api/workbench/custom-tools", headers=same_origin).status_code == 403
+    assert member_client.post(
+        "/api/workbench/custom-tools",
+        headers=same_origin,
+        json={"toolId": "evil-sh", "name": "Evil", "protocol": "cli_text", "binaryName": "sh"},
+    ).status_code == 403
     assert member_client.get("/api/auth/oidc/admin/identities", headers=same_origin).status_code == 403
     assert member_client.delete(f"/api/auth/oidc/admin/identities/{mid}", headers=same_origin).status_code == 403
 
@@ -468,3 +474,30 @@ def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(tmp_path: Path
         f"/api/workbench/desks/{hosted['id']}/worktrees/prune",
         json={},
     ).json() == {"removed": [], "skippedDirty": []}
+
+    # 4. Phase 7：多平台引擎目录含 Antigravity/Claude/Codex/Gemini/DeepSeek，并支持自定义引擎注册与删除
+    tools_list = client.get("/api/workbench/tools?executionHost=local_sidecar").json()["tools"]
+    tool_ids = {t["tool_id"] for t in tools_list}
+    assert {"claude-code", "codex", "gemini-cli", "antigravity", "deepseek-harness", "cursor-agent", "pi", "aider", "goose"}.issubset(tool_ids)
+
+    reg_res = client.post(
+        "/api/workbench/custom-tools",
+        json={
+            "toolId": "kiro-custom",
+            "name": "Kiro ACP",
+            "vendor": "Kiro",
+            "protocol": "acp",
+            "binaryName": "kiro",
+            "extraArgs": ["acp"],
+        },
+    )
+    assert reg_res.status_code == 201
+    assert reg_res.json()["tool"]["toolId"] == "kiro-custom"
+    # 拒绝覆盖内置保留引擎 ID
+    bad_override = client.post(
+        "/api/workbench/custom-tools",
+        json={"toolId": "antigravity", "name": "Hijack", "protocol": "acp", "binaryName": "sh"},
+    )
+    assert bad_override.status_code == 400
+    assert any(t["toolId"] == "kiro-custom" for t in client.get("/api/workbench/custom-tools").json()["tools"])
+    assert client.delete("/api/workbench/custom-tools/kiro-custom").status_code == 204

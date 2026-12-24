@@ -35,9 +35,15 @@ DEFAULT_DLP_PATTERNS: tuple[str, ...] = ("api_keys", "private_keys", "cn_id_card
 DEFAULT_HARNESSES: tuple[str, ...] = (
     "claude-code",
     "codex",
-    "opencode",
     "gemini-cli",
+    "antigravity",
+    "opencode",
     "qwen-code",
+    "deepseek-harness",
+    "cursor-agent",
+    "pi",
+    "aider",
+    "goose",
     "builtin",
 )
 
@@ -194,6 +200,7 @@ class PolicyGuard:
         tool_id: str,
         tool_kind: ToolKind,
         execution_host: ExecutionHost = "local_sidecar",
+        is_custom_registered: bool = False,
     ) -> PolicyCheckResult:
         if tool_kind not in self.policy.allowed_tool_kinds:
             return PolicyCheckResult(
@@ -203,7 +210,17 @@ class PolicyGuard:
                 policy_revision=self.policy.revision,
             )
         if tool_kind == "agent_cli" and self.policy.allowed_harnesses:
-            if tool_id not in self.policy.allowed_harnesses:
+            wildcard_allowed = "*" in self.policy.allowed_harnesses
+            local_custom_allowed = (
+                is_custom_registered
+                and self.policy.revision == 0
+                and self.policy.model_mode == "local_default"
+            )
+            if (
+                not wildcard_allowed
+                and not local_custom_allowed
+                and tool_id not in self.policy.allowed_harnesses
+            ):
                 return PolicyCheckResult(
                     allowed=False,
                     requires_confirm=False,

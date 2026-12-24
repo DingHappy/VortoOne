@@ -180,6 +180,20 @@ class PruneWorktreesBody(BaseModel):
     force: bool = False
 
 
+class RegisterCustomToolBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    toolId: str = Field(min_length=2, max_length=48)
+    name: str = Field(min_length=1, max_length=64)
+    vendor: str = Field(default="Custom", max_length=64)
+    protocol: Literal["acp", "stream_json", "cli_text"] = "acp"
+    binaryName: str = Field(min_length=1, max_length=256)
+    extraArgs: list[str] = Field(default_factory=list, max_length=20)
+    promptFlag: str = Field(default="-p", max_length=32)
+    summary: str = Field(default="", max_length=240)
+    installUrl: str = Field(default="", max_length=256)
+    authCommand: str = Field(default="", max_length=128)
+
+
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
@@ -197,6 +211,50 @@ async def list_tools(
 async def get_quotas(request: Request):
     svc = _service(request.app)
     return await svc.get_quotas()
+
+
+@router.get("/api/workbench/custom-tools")
+async def list_custom_tools_route(request: Request):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可管理自定义引擎")
+    svc = _service(request.app)
+    return {"tools": svc.list_custom_tools()}
+
+
+@router.post("/api/workbench/custom-tools", status_code=201)
+async def register_custom_tool_route(request: Request, body: RegisterCustomToolBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可注册自定义引擎")
+    svc = _service(request.app)
+    try:
+        rec = svc.register_custom_tool(
+            owner_subject=_owner_subject(request),
+            tool_id=body.toolId,
+            name=body.name,
+            vendor=body.vendor,
+            protocol=body.protocol,
+            binary_name=body.binaryName,
+            extra_args=body.extraArgs,
+            prompt_flag=body.promptFlag,
+            summary=body.summary,
+            install_url=body.installUrl,
+            auth_command=body.authCommand,
+        )
+        return {"tool": rec}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.delete("/api/workbench/custom-tools/{tool_id}", status_code=204)
+async def delete_custom_tool_route(request: Request, tool_id: str):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可移除自定义引擎")
+    svc = _service(request.app)
+    try:
+        svc.delete_custom_tool(owner_subject=_owner_subject(request), tool_id=tool_id)
+        return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
 
 
 # ── 工作桌（4 条） ────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ import shutil
 import time
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol
 
+from src.agents.backends.acp import AcpSession
 from src.agents.backends.execution import (
     ExecutionRef,
     ExecutionState,
@@ -31,6 +32,7 @@ from src.agents.backends.pty_runner import (
     PtyOutputCallback,
     PtyProcess,
     PtySpawnConfig,
+    _build_env,
     spawn_pty,
     spawn_structured_process,
 )
@@ -632,6 +634,257 @@ def _qwen_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> tu
     return tuple(argv)
 
 
+def _cursor_prompt_argv(binary: str, prompt: str, native_sid: Optional[str]) -> tuple[str, ...]:
+    argv = [binary, "-p", prompt, "--output-format", "stream-json"]
+    if native_sid:
+        argv.extend(["--resume", native_sid])
+    return tuple(argv)
+
+
+def _pi_prompt_argv(binary: str, prompt: str, _native_sid: Optional[str]) -> tuple[str, ...]:
+    return (binary, "-p", prompt)
+
+
+def _aider_prompt_argv(binary: str, prompt: str, _native_sid: Optional[str]) -> tuple[str, ...]:
+    return (binary, "--message", prompt, "--yes-always", "--no-auto-commits")
+
+
+def _goose_prompt_argv(binary: str, prompt: str, _native_sid: Optional[str]) -> tuple[str, ...]:
+    return (binary, "run", "--text", prompt)
+
+
+@dataclass(frozen=True)
+class AcpAgentSpec:
+    tool_id: str
+    name: str
+    vendor: str
+    binary_name: str
+    acp_args: tuple[str, ...]
+    interactive_args: tuple[str, ...]
+    capabilities: frozenset[str]
+    summary_zh: str
+    summary_en: str
+    install_url: str
+    auth_command: str
+
+
+class AcpAgentAdapter:
+    """标准 ACP（Agent Client Protocol）JSON-RPC 2.0 多平台引擎适配器（Antigravity / DeepSeek Harness / 自定义 ACP）。"""
+
+    tool_kind: ToolKindLiteral = "agent_cli"
+
+    def __init__(self, spec: AcpAgentSpec) -> None:
+        self.spec = spec
+        self.tool_id = spec.tool_id
+        self.name = spec.name
+        self.vendor = spec.vendor
+        self.capabilities = spec.capabilities
+
+    def _resolve_binary(self) -> Optional[str]:
+        if os.path.isabs(self.spec.binary_name):
+            return (
+                self.spec.binary_name
+                if os.path.isfile(self.spec.binary_name) and os.access(self.spec.binary_name, os.X_OK)
+                else None
+            )
+        return shutil.which(self.spec.binary_name)
+
+    def probe(self) -> ToolProbeInfo:
+        binary = self._resolve_binary()
+        if not binary:
+            status: Literal["ready", "cli_missing", "shell_disabled", "unavailable"] = "cli_missing"
+        elif not sandbox_policy.shell_enabled():
+            status = "shell_disabled"
+        else:
+            status = "ready"
+        return ToolProbeInfo(
+            tool_id=self.tool_id,
+            name=self.name,
+            vendor=self.vendor,
+            tool_kind=self.tool_kind,
+            status=status,
+            binary_name=self.spec.binary_name,
+            binary_path=binary,
+            capabilities=tuple(sorted(self.capabilities)),
+            summary_zh=self.spec.summary_zh,
+            summary_en=self.spec.summary_en,
+            install_url=self.spec.install_url,
+            auth_command=self.spec.auth_command,
+        )
+
+    async def spawn_interactive_pty(
+        self,
+        *,
+        cwd: str,
+        cols: int = 120,
+        rows: int = 36,
+        require_isolation: bool = False,
+        extra_env: Optional[Mapping[str, str]] = None,
+        on_output: Optional[PtyOutputCallback] = None,
+    ) -> PtyProcess:
+        binary = self._resolve_binary()
+        if not binary:
+            raise PtyDisabledError(f"本机未安装 {self.name} CLI（未找到 `{self.spec.binary_name}`）")
+        return await spawn_pty(
+            PtySpawnConfig(
+                argv=(binary, *self.spec.interactive_args),
+                cwd=cwd,
+                cols=cols,
+                rows=rows,
+                require_isolation=require_isolation,
+                extra_env=extra_env,
+            ),
+            on_output=on_output,
+        )
+
+    async def run_prompt_turn(
+        self,
+        ctx: ToolPromptContext,
+        *,
+        on_output: Optional[PtyOutputCallback] = None,
+    ) -> ToolTurnOutcome:
+        ref = ExecutionRef(
+            backend_id=self.tool_id,
+            instance_id=process_instance(self.tool_id),
+            run_id=new_run_id(),
+            session_id=ctx.session_id,
+        )
+        if not sandbox_policy.shell_enabled():
+            return ToolTurnOutcome(
+                ref=ref,
+                state=ExecutionState.FAILED,
+                text="",
+                error="宿主机命令执行开关未开启（VORTOONE_ENABLE_SHELL=1 后可用）",
+            )
+        binary = self._resolve_binary()
+        if not binary:
+            return ToolTurnOutcome(
+                ref=ref,
+                state=ExecutionState.FAILED,
+                text="",
+                error=f"本机未安装 {self.name} CLI（未找到 `{self.spec.binary_name}`）",
+            )
+        cwd_path = Path(ctx.cwd).resolve()
+        if not cwd_path.is_dir():
+            return ToolTurnOutcome(
+                ref=ref,
+                state=ExecutionState.FAILED,
+                text="",
+                error=f"工作目录不存在：{cwd_path}",
+            )
+        decision = sandbox_policy.resolve_sandbox(require_isolation=ctx.require_isolation)
+        if not decision.allowed:
+            return ToolTurnOutcome(
+                ref=ref,
+                state=ExecutionState.FAILED,
+                text="",
+                error=decision.reason,
+            )
+        base_argv = [binary, *self.spec.acp_args]
+        final_argv = (
+            list(sandbox_policy.sandboxed_exec_argv(str(cwd_path), base_argv, backend=decision.backend))
+            if (decision.isolated and decision.backend)
+            else base_argv
+        )
+        env = _build_env(ctx.extra_env)
+
+        # 自动把工作桌隔离回环 BridgeMcp 注入 ACP mcpServers（零企业主 Token 泄漏）
+        mcp_servers: list[dict[str, Any]] = []
+        bridge_url = str(ctx.extra_env.get("VORTOONE_BRIDGE_MCP_URL") or "").strip()
+        bridge_tok = str(ctx.extra_env.get("VORTOONE_BRIDGE_MCP_TOKEN") or "").strip()
+        if bridge_url.startswith("http://127.0.0.1:") and bridge_tok:
+            mcp_servers.append(
+                {
+                    "type": "http",
+                    "name": "vortoone-bridge",
+                    "url": bridge_url,
+                    "headers": [{"name": "Authorization", "value": f"Bearer {bridge_tok}"}],
+                }
+            )
+
+        pending_tasks: list[asyncio.Future[Any]] = []
+        seen_calls: set[str] = set()
+
+        def _on_text(piece: str) -> None:
+            if not piece or on_output is None:
+                return
+            raw = piece.encode("utf-8", errors="replace")
+            res = on_output(raw)
+            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                pending_tasks.append(asyncio.ensure_future(res))
+
+        def _on_snap(snap: Any) -> None:
+            if ctx.on_event is None:
+                return
+            prog = getattr(snap, "progress", None)
+            title = str(getattr(prog, "summary", "") or "").strip() if prog else ""
+            if title and title not in seen_calls:
+                seen_calls.add(title)
+                res = ctx.on_event({"event_type": "tool_call", "payload": {"tool": title, "summary": title}})
+                if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                    pending_tasks.append(asyncio.ensure_future(res))
+
+        # AcpSession._handshake() expects session_id="" so it can bind the server-issued ACP sessionId
+        acp_ref = ExecutionRef(
+            backend_id=self.tool_id,
+            instance_id=ref.instance_id,
+            run_id=ref.run_id,
+        )
+        session = AcpSession(
+            final_argv,
+            cwd=str(cwd_path),
+            env=env,
+            decide=lambda ask: ask.kind in ("read", "edit", "delete", "move", "think", "switch_mode"),
+            read_root=str(cwd_path),
+            write_root=str(cwd_path),
+            execution_ref=acp_ref,
+            on_snapshot=_on_snap,
+            on_text_chunk=_on_text,
+            mcp_servers=mcp_servers or None,
+        )
+        acp_res = await session.run(ctx.prompt, timeout=300.0)
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
+
+        # 将完成的 ACP 工具调用补写为 tool_result 事件
+        if ctx.on_event is not None:
+            for call in acp_res.tool_calls:
+                ev = {
+                    "event_type": "tool_result",
+                    "payload": {
+                        "tool": str(call.get("title") or call.get("kind") or "acp_tool"),
+                        "summary": str(call.get("title") or ""),
+                        "isError": call.get("status") == "failed",
+                        "mutatesFiles": call.get("kind") in ("edit", "delete", "move", "execute"),
+                    },
+                }
+                res = ctx.on_event(ev)
+                if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                    await res
+
+        rate_limited = bool(acp_res.rate_limited or _detect_rate_limit(acp_res.error or acp_res.text))
+        if acp_res.stop_reason == "cancelled":
+            state = ExecutionState.CANCELLED
+        elif not acp_res.error and not rate_limited and acp_res.stop_reason == "end_turn":
+            state = ExecutionState.FINISHED
+        else:
+            state = ExecutionState.FAILED
+        native_sid = (
+            (session.execution_report.ref.session_id if session.execution_report else "")
+            or ctx.native_session_id
+            or ref.run_id
+        )
+        return ToolTurnOutcome(
+            ref=ref,
+            state=state,
+            text=acp_res.text.strip(),
+            exit_code=0 if state == ExecutionState.FINISHED else 1,
+            native_session_id=native_sid,
+            error=acp_res.error or ("引擎触发额度限流" if rate_limited else ""),
+            rate_limited=rate_limited,
+        )
+
+
 class CliAgentAdapter:
     """标准外部编码 CLI 适配器（Claude Code / Codex / OpenCode / Gemini CLI / Qwen Code）。"""
 
@@ -645,6 +898,12 @@ class CliAgentAdapter:
         self.capabilities = spec.capabilities
 
     def _resolve_binary(self) -> Optional[str]:
+        if os.path.isabs(self.spec.binary_name):
+            return (
+                self.spec.binary_name
+                if os.path.isfile(self.spec.binary_name) and os.access(self.spec.binary_name, os.X_OK)
+                else None
+            )
         return shutil.which(self.spec.binary_name)
 
     def probe(self) -> ToolProbeInfo:
@@ -993,7 +1252,153 @@ STANDARD_CLI_SPECS: tuple[CliAgentSpec, ...] = (
         install_url="https://github.com/QwenLM/qwen-code",
         auth_command="qwen auth",
     ),
+    CliAgentSpec(
+        tool_id="cursor-agent",
+        name="Cursor Agent",
+        vendor="Cursor",
+        binary_name="cursor-agent",
+        interactive_args=(),
+        prompt_argv_builder=_cursor_prompt_argv,
+        capabilities=frozenset({"pty", "structured_stream", "resume", "worktree", "mcp_inject"}),
+        summary_zh="Cursor 官方命令行编码代理（支持 stream-json、原生续聊与隔离工作树）",
+        summary_en="Cursor CLI coding agent with stream-json, resume, and isolated worktrees",
+        install_url="https://cursor.com/cli",
+        auth_command="cursor-agent login",
+    ),
+    CliAgentSpec(
+        tool_id="pi",
+        name="Pi Coding Agent",
+        vendor="Pi",
+        binary_name="pi",
+        interactive_args=(),
+        prompt_argv_builder=_pi_prompt_argv,
+        capabilities=frozenset({"pty", "worktree"}),
+        summary_zh="Pi 轻量本机编码代理，复用已有 Pi 模型与登录配置",
+        summary_en="Pi lightweight local coding agent reusing existing Pi model settings",
+        install_url="https://github.com/badlogic/pi-mono",
+        auth_command="pi",
+    ),
+    CliAgentSpec(
+        tool_id="aider",
+        name="Aider",
+        vendor="Aider",
+        binary_name="aider",
+        interactive_args=(),
+        prompt_argv_builder=_aider_prompt_argv,
+        capabilities=frozenset({"pty", "worktree"}),
+        summary_zh="开源 Git 结对编程 CLI（自动按工作树上下文编辑代码）",
+        summary_en="Open-source Git pair-programming CLI scoped to the desk worktree",
+        install_url="https://aider.chat/",
+        auth_command="aider --help",
+    ),
+    CliAgentSpec(
+        tool_id="goose",
+        name="Goose",
+        vendor="Block",
+        binary_name="goose",
+        interactive_args=("session",),
+        prompt_argv_builder=_goose_prompt_argv,
+        capabilities=frozenset({"pty", "worktree", "mcp_inject"}),
+        summary_zh="Block 开源多模型自主研发代理 CLI（原生支持 MCP 扩展）",
+        summary_en="Block open-source autonomous developer agent CLI with MCP support",
+        install_url="https://block.github.io/goose/",
+        auth_command="goose configure",
+    ),
 )
+
+STANDARD_ACP_SPECS: tuple[AcpAgentSpec, ...] = (
+    AcpAgentSpec(
+        tool_id="antigravity",
+        name="Antigravity",
+        vendor="Google DeepMind",
+        binary_name="agy",
+        acp_args=("acp",),
+        interactive_args=(),
+        capabilities=frozenset({"pty", "acp", "structured_stream", "worktree", "mcp_inject"}),
+        summary_zh="Google Antigravity 代理引擎（经标准 ACP 协议原生接入，支持隔离工作树与 Bridge MCP）",
+        summary_en="Google Antigravity agent via native ACP JSON-RPC 2.0 with worktree and Bridge MCP",
+        install_url="https://antigravity.google/",
+        auth_command="agy login",
+    ),
+    AcpAgentSpec(
+        tool_id="deepseek-harness",
+        name="DeepSeek Harness",
+        vendor="DeepSeek",
+        binary_name="dsh",
+        acp_args=("--profile", "acp"),
+        interactive_args=(),
+        capabilities=frozenset({"pty", "acp", "structured_stream", "worktree", "mcp_inject"}),
+        summary_zh="DeepSeek 官方 ACP 编码执行引擎（支持工作树文件隔离与 Bridge MCP）",
+        summary_en="DeepSeek Harness ACP coding agent with worktree scoping and Bridge MCP",
+        install_url="https://github.com/deepseek-ai",
+        auth_command="dsh auth",
+    ),
+)
+
+
+def build_custom_adapter(
+    *,
+    tool_id: str,
+    name: str,
+    vendor: str,
+    protocol: Literal["acp", "stream_json", "cli_text"],
+    binary_name: str,
+    extra_args: tuple[str, ...] = (),
+    prompt_flag: str = "-p",
+    summary: str = "",
+    install_url: str = "",
+    auth_command: str = "",
+) -> ToolAdapter:
+    """将用户或企业管理员注册的自定义 CLI / ACP 引擎包装为标准 ToolAdapter。"""
+    desc = summary.strip() or f"自定义多平台代理引擎（{protocol} · {binary_name}）"
+    if protocol == "acp":
+        acp_args = extra_args if extra_args else ("acp",)
+        return AcpAgentAdapter(
+            AcpAgentSpec(
+                tool_id=tool_id,
+                name=name,
+                vendor=vendor or "Custom",
+                binary_name=binary_name,
+                acp_args=acp_args,
+                interactive_args=(),
+                capabilities=frozenset({"pty", "acp", "structured_stream", "worktree", "mcp_inject"}),
+                summary_zh=desc,
+                summary_en=desc,
+                install_url=install_url,
+                auth_command=auth_command,
+            )
+        )
+
+    clean_flag = prompt_flag.strip()
+
+    def _custom_argv(binary: str, prompt: str, _native_sid: Optional[str]) -> tuple[str, ...]:
+        parts = [binary, *extra_args]
+        if clean_flag:
+            parts.extend([clean_flag, prompt])
+        else:
+            parts.append(prompt)
+        return tuple(parts)
+
+    caps = (
+        frozenset({"pty", "structured_stream", "worktree", "mcp_inject"})
+        if protocol == "stream_json"
+        else frozenset({"pty", "worktree"})
+    )
+    return CliAgentAdapter(
+        CliAgentSpec(
+            tool_id=tool_id,
+            name=name,
+            vendor=vendor or "Custom",
+            binary_name=binary_name,
+            interactive_args=(),
+            prompt_argv_builder=_custom_argv,
+            capabilities=caps,
+            summary_zh=desc,
+            summary_en=desc,
+            install_url=install_url,
+            auth_command=auth_command,
+        )
+    )
 
 
 class AdapterRegistry:
@@ -1004,6 +1409,9 @@ class AdapterRegistry:
 
     def register(self, adapter: ToolAdapter) -> None:
         self._adapters[adapter.tool_id] = adapter
+
+    def unregister(self, tool_id: str) -> None:
+        self._adapters.pop(tool_id, None)
 
     def get(self, tool_id: str) -> Optional[ToolAdapter]:
         return self._adapters.get(tool_id)
@@ -1020,8 +1428,17 @@ def default_tool_registry(
     builtin_runner: Optional[BuiltinTurnRunner] = None,
 ) -> AdapterRegistry:
     registry = AdapterRegistry()
-    for spec in STANDARD_CLI_SPECS:
-        registry.register(CliAgentAdapter(spec))
+    # 按 Orca 常用多平台引擎优先顺序注册：Claude / Codex / Gemini / Antigravity / OpenCode / Qwen / DeepSeek / Cursor / Pi / Aider / Goose
+    ordered_cli = {s.tool_id: s for s in STANDARD_CLI_SPECS}
+    ordered_acp = {s.tool_id: s for s in STANDARD_ACP_SPECS}
+    for tid in ("claude-code", "codex", "gemini-cli"):
+        registry.register(CliAgentAdapter(ordered_cli[tid]))
+    registry.register(AcpAgentAdapter(ordered_acp["antigravity"]))
+    for tid in ("opencode", "qwen-code"):
+        registry.register(CliAgentAdapter(ordered_cli[tid]))
+    registry.register(AcpAgentAdapter(ordered_acp["deepseek-harness"]))
+    for tid in ("cursor-agent", "pi", "aider", "goose"):
+        registry.register(CliAgentAdapter(ordered_cli[tid]))
     registry.register(BuiltinAssistantAdapter(runner=builtin_runner))
     registry.register(PtyTerminalAdapter())
     registry.register(BrowserToolAdapter())

@@ -7,12 +7,22 @@ export function toolIcon(toolId: string): IconName {
       return "executorClaude";
     case "codex":
       return "executorCodex";
-    case "opencode":
-      return "code";
     case "gemini-cli":
       return "bolt";
+    case "antigravity":
+      return "layers";
+    case "opencode":
+    case "cursor-agent":
+      return "code";
     case "qwen-code":
+    case "deepseek-harness":
       return "brainAgent";
+    case "pi":
+      return "bolt";
+    case "aider":
+      return "gitPull";
+    case "goose":
+      return "plug";
     case "builtin":
     case "vorto-assistant":
       return "agent";

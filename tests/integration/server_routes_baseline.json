@@ -5040,6 +5040,24 @@
     ]
   },
   {
+    "path": "/api/workbench/custom-tools",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/custom-tools",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/custom-tools/{tool_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
     "path": "/api/workbench/desks",
     "methods": [
       "GET"

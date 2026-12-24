@@ -17,6 +17,8 @@ import type {
   WorkbenchAnnotationSide,
   WorkbenchAnnotationStatus,
   WorkbenchAuditEntry,
+  WorkbenchCustomTool,
+  WorkbenchCustomToolProtocol,
   WorkbenchDesk,
   WorkbenchDeskKind,
   WorkbenchDeskStatus,
@@ -191,6 +193,29 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     getQuotas() {
       return request<{ items: unknown[]; alerts: unknown[]; error?: string }>("GET", "/api/workbench/quotas");
+    },
+
+    listCustomTools() {
+      return request<{ tools: WorkbenchCustomTool[] }>("GET", "/api/workbench/custom-tools");
+    },
+
+    registerCustomTool(input: {
+      toolId: string;
+      name: string;
+      vendor?: string;
+      protocol: WorkbenchCustomToolProtocol;
+      binaryName: string;
+      extraArgs?: string[];
+      promptFlag?: string;
+      summary?: string;
+      installUrl?: string;
+      authCommand?: string;
+    }) {
+      return request<{ tool: WorkbenchCustomTool }>("POST", "/api/workbench/custom-tools", input);
+    },
+
+    deleteCustomTool(toolId: string) {
+      return request<void>("DELETE", `/api/workbench/custom-tools/${encodeURIComponent(toolId)}`);
     },
 
     listDesks(status?: WorkbenchDeskStatus) {

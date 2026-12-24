@@ -135,3 +135,84 @@ def test_taint_invalidates_pre_authorized_bypass_and_dlp_redacts_secrets():
     assert "[REDACTED_API_KEY]" in masked
     assert "[REDACTED_ID_NUMBER]" in masked
     assert "[REDACTED_PRIVATE_KEY]" in masked
+
+
+def test_default_harnesses_cover_acp_and_custom_tools_respect_enterprise_policy(monkeypatch):
+    monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: True)
+    local_guard = PolicyGuard(local_default_policy())
+
+    # 全部内置多平台引擎（含 Antigravity / DeepSeek ACP / Cursor / Pi / Aider / Goose）在本机默认放行
+    for tid in (
+        "claude-code",
+        "codex",
+        "gemini-cli",
+        "antigravity",
+        "opencode",
+        "qwen-code",
+        "deepseek-harness",
+        "cursor-agent",
+        "pi",
+        "aider",
+        "goose",
+        "builtin",
+    ):
+        assert local_guard.check_tool_launch(tool_id=tid, tool_kind="agent_cli").allowed is True
+
+    # 未登记的未知工具仍拒绝，仅所有者显式注册的自定义工具在 local_default + local_sidecar 下放行
+    assert local_guard.check_tool_launch(tool_id="my-custom-acp", tool_kind="agent_cli").allowed is False
+    assert (
+        local_guard.check_tool_launch(
+            tool_id="my-custom-acp", tool_kind="agent_cli", is_custom_registered=True
+        ).allowed
+        is True
+    )
+    # server_hosted 无论是否自定义注册一律拒绝外部引擎
+    assert (
+        local_guard.check_tool_launch(
+            tool_id="my-custom-acp",
+            tool_kind="agent_cli",
+            execution_host="server_hosted",
+            is_custom_registered=True,
+        ).allowed
+        is False
+    )
+
+    # 显式企业策略（revision > 0）下，未列入 allowedHarnesses 的自定义工具仍 fail-closed 拦截
+    corp_env = _sample_envelope()
+    corp_env["models"]["mode"] = "enterprise_or_byos"
+    corp_guard = PolicyGuard(parse_policy_envelope(corp_env))
+    assert (
+        corp_guard.check_tool_launch(
+            tool_id="my-custom-acp", tool_kind="agent_cli", is_custom_registered=True
+        ).allowed
+        is False
+    )
+    # 企业策略显式声明通配符 "*" 时：在 enterprise_or_byos 下放行，但仍受 enterprise_gateway / server_hosted 拦截
+    gw_wildcard_env = _sample_envelope()
+    gw_wildcard_env["tools"]["allowedHarnesses"] = ["*"]
+    assert (
+        PolicyGuard(parse_policy_envelope(gw_wildcard_env))
+        .check_tool_launch(tool_id="my-custom-acp", tool_kind="agent_cli", is_custom_registered=True)
+        .allowed
+        is False
+    )
+    wildcard_env = _sample_envelope()
+    wildcard_env["models"]["mode"] = "enterprise_or_byos"
+    wildcard_env["tools"]["allowedHarnesses"] = ["*"]
+    wild_guard = PolicyGuard(parse_policy_envelope(wildcard_env))
+    assert (
+        wild_guard.check_tool_launch(
+            tool_id="my-custom-acp", tool_kind="agent_cli", is_custom_registered=True
+        ).allowed
+        is True
+    )
+    assert (
+        wild_guard.check_tool_launch(
+            tool_id="my-custom-acp",
+            tool_kind="agent_cli",
+            execution_host="server_hosted",
+            is_custom_registered=True,
+        ).allowed
+        is False
+    )
+

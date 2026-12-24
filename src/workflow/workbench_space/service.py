@@ -28,6 +28,7 @@ from src.agents.backends.tool_adapters import (
     BuiltinTurnRunner,
     PtyTerminalAdapter,
     ToolPromptContext,
+    build_custom_adapter,
     default_tool_registry,
 )
 from src.workflow.workbench_space.bridge_mcp import (
@@ -57,6 +58,7 @@ from src.workflow.workbench_space.models import (
     DiffAnnotationRecord,
     EnterpriseLinkRecord,
     ExecutionHost,
+    PolicyCheckResult,
     PolicyEnvelope,
     SessionExecutionState,
     StagingBundleRecord,
@@ -107,6 +109,9 @@ class WorkbenchService:
         self.registry = registry if registry is not None else default_tool_registry(
             builtin_runner=builtin_runner or BuiltinChat(self.store, lambda: self.guard)
         )
+        if registry is None:
+            for item in self.store.list_custom_tools():
+                self._register_custom_tool_record(item)
         self._ptys: dict[str, PtyProcess] = {}
         self._turn_tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
@@ -200,7 +205,7 @@ class WorkbenchService:
 
     def _require_tool(self, tool_id: str, tool_kind: ToolKind, desk: DeskRecord) -> None:
         self._refresh_policy()
-        check = self.guard.check_tool_launch(
+        check = self._check_tool_launch(
             tool_id=tool_id, tool_kind=tool_kind, execution_host=desk.execution_host
         )
         if not check.allowed:
@@ -249,6 +254,7 @@ class WorkbenchService:
         owner_id: str = "",
     ) -> dict[str, Any]:
         """企业管理员个人工具台用量与额度治理汇总（仅聚合元数据，绝不读取员工源码/Prompt）。"""
+        self._refresh_policy()
         overview = self.store.admin_usage_overview(org_id=org_id, days=days)
 
         # 用成员登记处与账号表补全人类可读姓名与邮箱（只读、失败安全）
@@ -511,20 +517,116 @@ class WorkbenchService:
         srv = self.ensure_desk_bridge_server(owner_subject, desk)
         return srv.env_vars() if srv is not None else {}
 
+    def _register_custom_tool_record(self, rec: dict[str, Any]) -> None:
+        proto = rec["protocol"]
+        if proto not in ("acp", "stream_json", "cli_text"):
+            return
+        self.registry.register(
+            build_custom_adapter(
+                tool_id=rec["toolId"],
+                name=rec["name"],
+                vendor=rec["vendor"],
+                protocol=proto,
+                binary_name=rec["binaryName"],
+                extra_args=tuple(rec.get("extraArgs") or ()),
+                prompt_flag=str(rec.get("promptFlag") or ""),
+                summary=str(rec.get("summary") or ""),
+                install_url=str(rec.get("installUrl") or ""),
+                auth_command=str(rec.get("authCommand") or ""),
+            )
+        )
+
+    def list_custom_tools(self) -> list[dict[str, Any]]:
+        return self.store.list_custom_tools()
+
+    def register_custom_tool(
+        self,
+        *,
+        owner_subject: str,
+        tool_id: str,
+        name: str,
+        vendor: str = "Custom",
+        protocol: str = "acp",
+        binary_name: str,
+        extra_args: Sequence[str] = (),
+        prompt_flag: str = "-p",
+        summary: str = "",
+        install_url: str = "",
+        auth_command: str = "",
+    ) -> dict[str, Any]:
+        rec = self.store.upsert_custom_tool(
+            tool_id=tool_id,
+            name=name,
+            vendor=vendor,
+            protocol=protocol,
+            binary_name=binary_name,
+            extra_args=extra_args,
+            prompt_flag=prompt_flag,
+            summary=summary,
+            install_url=install_url,
+            auth_command=auth_command,
+        )
+        self._register_custom_tool_record(rec)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id="",
+            action="custom_tool_registered",
+            resource_ref=f"tool:{rec['toolId']}",
+            metadata={"protocol": rec["protocol"], "binary": rec["binaryName"]},
+        )
+        return rec
+
+    def delete_custom_tool(self, *, owner_subject: str, tool_id: str) -> None:
+        self.store.delete_custom_tool(tool_id)
+        self.registry.unregister(tool_id)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id="",
+            action="custom_tool_removed",
+            resource_ref=f"tool:{tool_id}",
+            metadata={},
+        )
+
+    def _custom_tool_ids(self) -> set[str]:
+        return {str(item["toolId"]) for item in self.store.list_custom_tools()}
+
+    def _check_tool_launch(
+        self,
+        *,
+        tool_id: str,
+        tool_kind: ToolKind,
+        execution_host: ExecutionHost,
+        custom_ids: Optional[set[str]] = None,
+    ) -> PolicyCheckResult:
+        is_custom = (
+            tool_id in custom_ids
+            if custom_ids is not None
+            else tool_id in self._custom_tool_ids()
+        )
+        return self.guard.check_tool_launch(
+            tool_id=tool_id,
+            tool_kind=tool_kind,
+            execution_host=execution_host,
+            is_custom_registered=is_custom,
+        )
+
     def list_tools(
         self, *, execution_host: ExecutionHost = "local_sidecar"
     ) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         self._refresh_policy()
+        custom_ids = self._custom_tool_ids()
         for probe in self.registry.probe_all():
-            check = self.guard.check_tool_launch(
+            check = self._check_tool_launch(
                 tool_id=probe.tool_id,
                 tool_kind=probe.tool_kind,
                 execution_host=execution_host,
+                custom_ids=custom_ids,
             )
             item = probe.to_dict()
             item["policyAllowed"] = check.allowed
             item["policyReason"] = check.reason
+            item["isCustom"] = probe.tool_id in custom_ids
             out.append(item)
         return out
 

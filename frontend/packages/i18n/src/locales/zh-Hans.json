@@ -19542,7 +19542,7 @@
       "toolLogin": "待登录",
       "toolBlocked": "策略已禁",
       "emptyDeskTitle": "选择或新建一个工作台",
-      "emptyDeskHint": "在一个界面里并行驱动 Claude Code、Codex、OpenCode、Gemini CLI、Qwen Code、原生终端、行级 Diff 批注与本地预览浏览器。",
+      "emptyDeskHint": "在一个界面里并行驱动 Claude Code、Codex、Gemini CLI、Antigravity (ACP)、OpenCode、Qwen Code、DeepSeek、Cursor Agent、Pi、Aider、Goose 及任意自定义 ACP/CLI 代理，搭配原生终端、行级 Diff 批注与本地预览浏览器。",
       "emptySessionTitle": "当前工作台还没有打开的工具会话",
       "emptySessionHint": "点击上方「添加工具」即可启动 AI CLI、终端或本地预览浏览器。",
       "compareAction": "双引擎对比",
@@ -19704,7 +19704,7 @@
     "launchpad": {
       "toolsStripTitle": "本机已探测工具",
       "quickLocalTitle": "本地代码工作台",
-      "quickLocalDesc": "在本机并行运行 Claude Code、Codex、OpenCode、隔离 Git Worktree、行级 Diff 批注与交互式 PTY 终端。",
+      "quickLocalDesc": "在本机并行运行 Claude Code、Codex、Gemini CLI、Antigravity (ACP)、OpenCode、Qwen、DeepSeek、Cursor、Pi、Aider、Goose、隔离 Git Worktree、行级 Diff 批注与交互式 PTY 终端。",
       "quickCompareTitle": "双引擎并行对比工作台",
       "quickCompareDesc": "同一代码仓库并行运行两款 AI CLI（如 Claude Code 对比 Codex），左右分屏对照改动并择优验证交付。",
       "quickHostedTitle": "轻量托管工作区",
@@ -19784,6 +19784,29 @@
       "quotasHeading": "本机 CLI 订阅额度探针",
       "quotasEmpty": "当前未上报本机 CLI 订阅额度告警。",
       "ownerTag": "所有者"
+    },
+    "customTools": {
+      "manageButton": "注册自定义 CLI / ACP 引擎",
+      "dialogTitle": "注册自定义多平台 Agent 引擎",
+      "dialogDesc": "将本机任意编码 CLI 或兼容 ACP 协议的代理（如 Kiro、Cline、企业自研 CLI）直接接入个人工具台并行协作。",
+      "idLabel": "引擎 ID（小写标识）",
+      "idPlaceholder": "例如：kiro-cli",
+      "nameLabel": "显示名称",
+      "namePlaceholder": "例如：Kiro CLI",
+      "vendorLabel": "提供方",
+      "protocolLabel": "接入协议",
+      "protocolAcp": "ACP (标准 JSON-RPC 2.0)",
+      "protocolStreamJson": "Stream JSON (流式 JSONL)",
+      "protocolCliText": "普通 CLI 文本输出",
+      "binaryLabel": "可执行命令名或绝对路径",
+      "binaryPlaceholder": "例如：kiro 或 /usr/local/bin/my-agent",
+      "argsLabel": "附加启动参数（空格分隔，可选）",
+      "argsPlaceholder": "例如：acp --sandbox",
+      "promptFlagLabel": "Prompt 参数名（CLI 协议用）",
+      "saveAction": "注册引擎",
+      "savingAction": "注册中…",
+      "existingHeading": "已注册的自定义引擎",
+      "removeAction": "移除"
     }
   }
 }

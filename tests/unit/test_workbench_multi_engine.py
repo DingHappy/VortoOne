@@ -10,7 +10,10 @@ import sys
 
 from src.agents.backends.execution import ExecutionRef, ExecutionState
 from src.agents.backends.tool_adapters import (
+    STANDARD_ACP_SPECS,
     STANDARD_CLI_SPECS,
+    AcpAgentAdapter,
+    AcpAgentSpec,
     AdapterRegistry,
     CliAgentAdapter,
     CliAgentSpec,
@@ -18,13 +21,46 @@ from src.agents.backends.tool_adapters import (
     ToolProbeInfo,
     ToolPromptContext,
     ToolTurnOutcome,
+    default_tool_registry,
 )
 from src.workflow.workbench_space import WorkbenchService
 
 
 def test_all_five_cli_specs_build_accurate_prompt_and_resume_argvs():
     specs = {s.tool_id: s for s in STANDARD_CLI_SPECS}
-    assert set(specs.keys()) == {"claude-code", "codex", "opencode", "gemini-cli", "qwen-code"}
+    acp_specs = {s.tool_id: s for s in STANDARD_ACP_SPECS}
+    assert {
+        "claude-code",
+        "codex",
+        "gemini-cli",
+        "opencode",
+        "qwen-code",
+        "cursor-agent",
+        "pi",
+        "aider",
+        "goose",
+    } == set(specs.keys())
+    assert {"antigravity", "deepseek-harness"} == set(acp_specs.keys())
+
+    # 默认注册表完整覆盖 Orca 原生多平台引擎矩阵（含 Antigravity、Claude、Codex、Gemini、DeepSeek 等）
+    reg_ids = default_tool_registry().list_ids()
+    for required in (
+        "claude-code",
+        "codex",
+        "gemini-cli",
+        "antigravity",
+        "opencode",
+        "qwen-code",
+        "deepseek-harness",
+        "cursor-agent",
+        "pi",
+        "aider",
+        "goose",
+        "builtin",
+        "terminal",
+        "browser",
+    ):
+        assert required in reg_ids
 
     # 1. Claude Code
     assert specs["claude-code"].prompt_argv_builder("/bin/claude", "fix auth", None) == (
@@ -399,3 +435,141 @@ def test_builtin_assistant_default_runner_reports_clean_guidance_when_unconfigur
     res = asyncio.run(_run())
     assert res["state"] == "failed"
     assert "对话模型" in res["error"]
+
+
+def test_acp_agent_adapter_runs_antigravity_style_jsonrpc_with_bridge_mcp_and_custom_registration(
+    tmp_path: Path, monkeypatch
+):
+    """验证原生 ACP 适配器（Antigravity / DeepSeek / 自定义 ACP）完整跑通：
+    initialize -> session/new（收到 loopback BridgeMcp mcpServers）-> session/prompt -> 实时输出与结果返回，
+    以及动态注册/持久化/移除自定义多平台引擎。
+    """
+    monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
+
+    fake_acp = tmp_path / "fake_agy.py"
+    fake_acp.write_text(
+        f"""#!{sys.executable}
+import json, sys
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    rid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {{}}
+    if method == "initialize":
+        print(json.dumps({{
+            "jsonrpc": "2.0",
+            "id": rid,
+            "result": {{
+                "protocolVersion": 1,
+                "agentCapabilities": {{"mcpCapabilities": {{"http": True}}}},
+            }},
+        }}), flush=True)
+    elif method == "session/new":
+        mcps = params.get("mcpServers") or []
+        has_bridge = any(m.get("name") == "vortoone-bridge" for m in mcps if isinstance(m, dict))
+        print(json.dumps({{
+            "jsonrpc": "2.0",
+            "id": rid,
+            "result": {{"sessionId": "agy-sess-1" if has_bridge else "agy-no-bridge"}},
+        }}), flush=True)
+    elif method == "session/prompt":
+        sid = params.get("sessionId")
+        prompt_text = params.get("prompt", [{{}}])[0].get("text", "")
+        print(json.dumps({{
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {{
+                "sessionId": sid,
+                "update": {{
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {{"type": "text", "text": f"Antigravity ACP reply [{{sid}}]: {{prompt_text}}"}},
+                }},
+            }},
+        }}), flush=True)
+        print(json.dumps({{
+            "jsonrpc": "2.0",
+            "id": rid,
+            "result": {{"stopReason": "end_turn"}},
+        }}), flush=True)
+        break
+""",
+        encoding="utf-8",
+    )
+    fake_acp.chmod(fake_acp.stat().st_mode | stat.S_IXUSR)
+
+    # 1. 测试通过动态自定义引擎注册一个 ACP 引擎，并验证重启持久化 + live 执行收到 BridgeMcp
+    svc = WorkbenchService(tmp_path)
+    try:
+        reg = svc.register_custom_tool(
+            owner_subject="owner-1",
+            tool_id="my-agy-custom",
+            name="My Antigravity ACP",
+            vendor="Google DeepMind",
+            protocol="acp",
+            binary_name=str(fake_acp),
+            extra_args=("acp",),
+        )
+        assert reg["toolId"] == "my-agy-custom"
+        tools_map = {t["tool_id"]: t for t in svc.list_tools(execution_host="local_sidecar")}
+        assert "antigravity" in tools_map
+        assert "deepseek-harness" in tools_map
+        assert "cursor-agent" in tools_map
+        assert tools_map["my-agy-custom"]["status"] == "ready"
+        assert "acp" in tools_map["my-agy-custom"]["capabilities"]
+
+        async def _run_acp():
+            desk = svc.create_desk(
+                owner_subject="owner-1",
+                title="ACP Desk",
+                kind="general",
+                working_dir=str(tmp_path),
+            )
+            sess = await svc.create_session(
+                owner_subject="owner-1",
+                desk_id=desk.id,
+                tool_id="my-agy-custom",
+                create_worktree=False,
+            )
+            return await svc.send_prompt(
+                owner_subject="owner-1",
+                session_id=sess.id,
+                text="inspect auth flow",
+                wait=True,
+            )
+
+        out = asyncio.run(_run_acp())
+        assert out["state"] == "finished"
+        assert "Antigravity ACP reply [agy-sess-1]: inspect auth flow" in out["text"]
+    finally:
+        asyncio.run(svc.shutdown())
+
+    # 2. 新实例启动时自动从 SQLite 恢复已注册自定义引擎；删除后从目录消失
+    svc2 = WorkbenchService(tmp_path)
+    try:
+        assert svc2.registry.get("my-agy-custom") is not None
+        svc2.delete_custom_tool(owner_subject="owner-1", tool_id="my-agy-custom")
+        assert svc2.registry.get("my-agy-custom") is None
+    finally:
+        asyncio.run(svc2.shutdown())
+
+    # 3. 直接测试 AcpAgentAdapter probe 拒绝不存在二进制
+    missing = AcpAgentAdapter(
+        AcpAgentSpec(
+            tool_id="missing-acp",
+            name="Missing",
+            vendor="Test",
+            binary_name="definitely-nonexistent-acp-bin-xyz",
+            acp_args=("acp",),
+            interactive_args=(),
+            capabilities=frozenset({"acp"}),
+            summary_zh="",
+            summary_en="",
+            install_url="",
+            auth_command="",
+        )
+    )
+    assert missing.probe().status == "cli_missing"

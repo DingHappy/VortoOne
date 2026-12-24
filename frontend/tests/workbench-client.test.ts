@@ -553,5 +553,78 @@ describe("createWorkbenchClient HTTP methods", () => {
       "GET http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees",
       "POST http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees/prune",
     ]);
+
+    // Phase 7: custom CLI / ACP engine registration stays on local sidecar
+    const customCalls: string[] = [];
+    const customClient = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        customCalls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/api/workbench/custom-tools") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              tools: [
+                {
+                  toolId: "my-agy",
+                  name: "My Antigravity",
+                  vendor: "Custom",
+                  protocol: "acp",
+                  binaryName: "agy",
+                  extraArgs: ["acp"],
+                  promptFlag: "-p",
+                  summary: "Internal ACP agent",
+                  installUrl: "",
+                  authCommand: "",
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/workbench/custom-tools") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              tool: {
+                toolId: "my-agy",
+                name: "My Antigravity",
+                vendor: "Custom",
+                protocol: "acp",
+                binaryName: "agy",
+                extraArgs: ["acp"],
+                promptFlag: "-p",
+                summary: "Internal ACP agent",
+                installUrl: "",
+                authCommand: "",
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            }),
+            { status: 201 },
+          );
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    const savedCustom = await customClient.registerCustomTool({
+      toolId: "my-agy",
+      name: "My Antigravity",
+      protocol: "acp",
+      binaryName: "agy",
+      extraArgs: ["acp"],
+    });
+    assert.equal(savedCustom.tool.toolId, "my-agy");
+    const listedCustom = await customClient.listCustomTools();
+    assert.equal(listedCustom.tools.length, 1);
+    await customClient.deleteCustomTool("my-agy");
+    assert.deepEqual(customCalls, [
+      "POST http://127.0.0.1:4321/api/workbench/custom-tools",
+      "GET http://127.0.0.1:4321/api/workbench/custom-tools",
+      "DELETE http://127.0.0.1:4321/api/workbench/custom-tools/my-agy",
+    ]);
   });
 });

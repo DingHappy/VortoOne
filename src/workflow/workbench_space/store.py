@@ -55,10 +55,30 @@ from src.workflow.workbench_space.models import (
     WorkbenchNotFound,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_PTY_TAIL_BYTES = 128 * 1024
 _SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
+_CUSTOM_TOOL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
+_SAFE_BINARY_RE = re.compile(r"^[A-Za-z0-9._/@:+-]{1,256}$")
+_RESERVED_TOOL_IDS = frozenset(
+    {
+        "claude-code",
+        "codex",
+        "gemini-cli",
+        "antigravity",
+        "opencode",
+        "qwen-code",
+        "deepseek-harness",
+        "cursor-agent",
+        "pi",
+        "aider",
+        "goose",
+        "builtin",
+        "terminal",
+        "browser",
+    }
+)
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -184,6 +204,21 @@ CREATE TABLE IF NOT EXISTS workbench_audit_log (
     created_at      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_workbench_audit_org ON workbench_audit_log(org_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS custom_tools (
+    tool_id         TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    vendor          TEXT NOT NULL DEFAULT 'Custom',
+    protocol        TEXT NOT NULL CHECK (protocol IN ('acp', 'stream_json', 'cli_text')),
+    binary_name     TEXT NOT NULL,
+    args_json       TEXT NOT NULL DEFAULT '[]',
+    prompt_flag     TEXT NOT NULL DEFAULT '-p',
+    summary         TEXT NOT NULL DEFAULT '',
+    install_url     TEXT NOT NULL DEFAULT '',
+    auth_command    TEXT NOT NULL DEFAULT '',
+    created_at      REAL NOT NULL,
+    updated_at      REAL NOT NULL
+);
 """
 
 
@@ -276,7 +311,7 @@ class WorkbenchStore:
                 )
             else:
                 found = int(row["value"])
-                if found == 1:
+                if found in (1, 2):
                     conn.execute(
                         "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
                         (str(SCHEMA_VERSION),),
@@ -1434,6 +1469,128 @@ class WorkbenchStore:
             "bySubject": by_subject,
             "recentAudit": recent_audit,
         }
+
+    # ── 自定义多平台 Agent 引擎注册（Phase 7） ────────────────────────────
+
+    def list_custom_tools(self) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute("SELECT * FROM custom_tools ORDER BY updated_at DESC, tool_id ASC").fetchall()
+            return [
+                {
+                    "toolId": str(r["tool_id"]),
+                    "name": str(r["name"]),
+                    "vendor": str(r["vendor"]),
+                    "protocol": str(r["protocol"]),
+                    "binaryName": str(r["binary_name"]),
+                    "extraArgs": [str(a) for a in _json_loads_list(r["args_json"])],
+                    "promptFlag": str(r["prompt_flag"]),
+                    "summary": str(r["summary"]),
+                    "installUrl": str(r["install_url"]),
+                    "authCommand": str(r["auth_command"]),
+                    "createdAt": float(r["created_at"]),
+                    "updatedAt": float(r["updated_at"]),
+                }
+                for r in rows
+            ]
+
+    def upsert_custom_tool(
+        self,
+        *,
+        tool_id: str,
+        name: str,
+        vendor: str = "Custom",
+        protocol: str = "acp",
+        binary_name: str,
+        extra_args: Sequence[str] = (),
+        prompt_flag: str = "-p",
+        summary: str = "",
+        install_url: str = "",
+        auth_command: str = "",
+    ) -> dict[str, Any]:
+        clean_id = str(tool_id or "").strip().lower()
+        if not _CUSTOM_TOOL_ID_RE.fullmatch(clean_id):
+            raise WorkbenchError("自定义工具 ID 仅支持 2–48 位小写字母、数字、连字符或下划线")
+        if clean_id in _RESERVED_TOOL_IDS:
+            raise WorkbenchError(f"不能覆盖内置保留引擎 ID：{clean_id}")
+        clean_name = _nonempty(name, "引擎名称", max_len=64)
+        clean_vendor = str(vendor or "Custom").strip()[:64] or "Custom"
+        if protocol not in ("acp", "stream_json", "cli_text"):
+            raise WorkbenchError("协议类型仅支持 acp、stream_json 或 cli_text")
+        clean_bin = str(binary_name or "").strip()
+        if not _SAFE_BINARY_RE.fullmatch(clean_bin) or ".." in clean_bin:
+            raise WorkbenchError("可执行文件名或路径包含非法字符")
+        clean_args: list[str] = []
+        for arg in extra_args:
+            s = str(arg).strip()
+            if not s:
+                continue
+            if len(s) > 128 or any(ch in s for ch in ("\n", "\r", "\x00")):
+                raise WorkbenchError("启动参数格式无效")
+            clean_args.append(s)
+        if len(clean_args) > 20:
+            raise WorkbenchError("自定义启动参数最多 20 项")
+        clean_flag = str(prompt_flag or "").strip()[:32]
+        if any(ch in clean_flag for ch in ("\n", "\r", "\x00", " ")):
+            raise WorkbenchError("promptFlag 不能包含空格或控制字符")
+        now = time.time()
+        with self._tx() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM custom_tools WHERE tool_id = ?", (clean_id,)
+            ).fetchone()
+            created_at = float(existing["created_at"]) if existing is not None else now
+            conn.execute(
+                """
+                INSERT INTO custom_tools (
+                    tool_id, name, vendor, protocol, binary_name, args_json, prompt_flag,
+                    summary, install_url, auth_command, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tool_id) DO UPDATE SET
+                    name = excluded.name,
+                    vendor = excluded.vendor,
+                    protocol = excluded.protocol,
+                    binary_name = excluded.binary_name,
+                    args_json = excluded.args_json,
+                    prompt_flag = excluded.prompt_flag,
+                    summary = excluded.summary,
+                    install_url = excluded.install_url,
+                    auth_command = excluded.auth_command,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    clean_id,
+                    clean_name,
+                    clean_vendor,
+                    protocol,
+                    clean_bin,
+                    _json_dumps(clean_args),
+                    clean_flag,
+                    str(summary or "").strip()[:240],
+                    str(install_url or "").strip()[:256],
+                    str(auth_command or "").strip()[:128],
+                    created_at,
+                    now,
+                ),
+            )
+        return {
+            "toolId": clean_id,
+            "name": clean_name,
+            "vendor": clean_vendor,
+            "protocol": protocol,
+            "binaryName": clean_bin,
+            "extraArgs": clean_args,
+            "promptFlag": clean_flag,
+            "summary": str(summary or "").strip()[:240],
+            "installUrl": str(install_url or "").strip()[:256],
+            "authCommand": str(auth_command or "").strip()[:128],
+            "createdAt": created_at,
+            "updatedAt": now,
+        }
+
+    def delete_custom_tool(self, tool_id: str) -> None:
+        with self._tx() as conn:
+            cur = conn.execute("DELETE FROM custom_tools WHERE tool_id = ?", (tool_id,))
+            if cur.rowcount == 0:
+                raise WorkbenchNotFound(f"自定义引擎不存在：{tool_id}")
 
     # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
 
