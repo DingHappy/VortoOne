@@ -37,6 +37,17 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
 
   const activeDesks = desks.filter((d) => d.status === "active");
   const archivedDesks = desks.filter((d) => d.status === "archived");
+  const fleetAttention = activeDesks.reduce(
+    (sum, d) =>
+      sum +
+      (d.sessions ?? []).filter((s) =>
+        s.execution_state === "waiting_user" ||
+        s.execution_state === "quota_limited" ||
+        s.execution_state === "failed" ||
+        s.execution_state === "running",
+      ).length,
+    0,
+  );
   const orgId = resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg));
 
   const toggleArchive = async (desk: WorkbenchDesk) => {
@@ -144,9 +155,20 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
     <aside className="wb-rail" aria-label={t("workbench.space.personal")}>
       <div className="wb-rail__top">
         <SpaceModeSwitcher active="workbench" />
-        <Button icon="plus" block onClick={() => setNewDeskOpen(true)}>
-          {t("workbench.rail.newDesk")}
-        </Button>
+        <div style={{ display: "flex", gap: 6 }}>
+          <Button icon="plus" style={{ flex: 1 }} onClick={() => setNewDeskOpen(true)}>
+            {t("workbench.rail.newDesk")}
+          </Button>
+          <Button
+            variant={!activeDeskId ? "primary" : "ghost"}
+            icon="grid"
+            aria-label={t("workbench.fleet.navButton")}
+            title={t("workbench.fleet.navButton")}
+            onClick={() => void navigate({ to: "/workbench" })}
+          >
+            {fleetAttention > 0 ? String(fleetAttention) : undefined}
+          </Button>
+        </div>
         {actionError && <Alert tone="danger">{actionError}</Alert>}
       </div>
 

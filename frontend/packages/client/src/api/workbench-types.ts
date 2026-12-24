@@ -423,6 +423,159 @@ export interface WorkbenchCustomTool {
   updatedAt: number;
 }
 
+export interface WorkbenchExternalIde {
+  id: string;
+  name: string;
+  available: boolean;
+}
+
+export interface WorkbenchRepoBootstrap {
+  repoRoot: string;
+  configFile: string | null;
+  hasConfig: boolean;
+  setupScript: string;
+  archiveScript: string;
+  hasSetupScript: boolean;
+  hasArchiveScript: boolean;
+  scriptHash: string;
+  startupPolicy: string;
+  sharedDirectories: string[];
+  includedFiles: string[];
+  defaultTabs: Array<{ title: string; toolId?: string; command?: string }>;
+  warnings: string[];
+  trusted: boolean;
+  trustedBy: string;
+  trustedAt: number | null;
+}
+
+export interface WorkbenchBootstrapRunResult {
+  ranScript: boolean;
+  exitCode: number | null;
+  output: string;
+  durationMs: number;
+  configFile: string | null;
+  linkedSharedDirs: string[];
+  skippedSharedDirs: string[];
+  includedFiles: string[];
+  hasSetupScript: boolean;
+  scriptHash: string;
+}
+
+export interface WorkbenchGitPrCheck {
+  name: string;
+  status: string;
+}
+
+export interface WorkbenchGitPrInfo {
+  number: number | null;
+  url: string;
+  state: string;
+  title: string;
+  isDraft: boolean;
+  baseBranch: string;
+  headBranch: string;
+  checks: WorkbenchGitPrCheck[];
+}
+
+export interface WorkbenchGitStatus {
+  worktreePath: string;
+  branch: string;
+  headCommit: string;
+  baseCommit: string;
+  protectedBranch: boolean;
+  remote: string;
+  remoteUrl: string;
+  ahead: number;
+  behind: number;
+  dirty: boolean;
+  stagedFiles: string[];
+  unstagedFiles: string[];
+  untrackedFiles: string[];
+  excludedPaths: string[];
+  stagedCount: number;
+  unstagedCount: number;
+  untrackedCount: number;
+  ghAvailable: boolean;
+  pullRequest: WorkbenchGitPrInfo | null;
+}
+
+/** Exact published revision and redacted push destination presented to the user. */
+export interface WorkbenchGitConfirmation {
+  expectedBranch: string;
+  expectedHead: string;
+  expectedRemoteUrl: string;
+}
+
+export interface WorkbenchGitCommitResult {
+  headCommit: string;
+  branch: string;
+  message: string;
+  committedFiles: string[];
+  committedCount: number;
+}
+
+export interface WorkbenchGitPushResult {
+  remote: string;
+  branch: string;
+  headCommit: string;
+  output: string;
+}
+
+export interface WorkbenchGitPrCreateResult {
+  url: string;
+  number: number | null;
+  title: string;
+  branch: string;
+  baseBranch: string;
+  draft: boolean;
+  bundle: WorkbenchStagingBundle | null;
+  bundleWarning?: string;
+}
+
+export type WorkbenchFleetLane = "attention" | "running" | "review" | "idle";
+
+export interface WorkbenchFleetSessionCard {
+  deskId: string;
+  deskTitle: string;
+  deskKind: WorkbenchDeskKind;
+  executionHost: WorkbenchExecutionHost;
+  linkedWorkId: string | null;
+  sessionId: string;
+  sessionTitle: string;
+  toolId: string;
+  toolKind: WorkbenchToolKind;
+  executionState: WorkbenchSessionState;
+  lane: WorkbenchFleetLane;
+  branch: string;
+  openAnnotations: number;
+  worktreeDirty: boolean;
+  changedFiles: number;
+  usage: {
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    cost_usd?: number | null;
+  };
+  latestSnippet: string;
+  updatedAt: number;
+}
+
+export interface WorkbenchFleetSummary {
+  activeDesks: number;
+  totalSessions: number;
+  attentionCount: number;
+  runningCount: number;
+  reviewCount: number;
+  idleCount: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCostUsd: number;
+}
+
+export interface WorkbenchFleetOverview {
+  summary: WorkbenchFleetSummary;
+  sessions: WorkbenchFleetSessionCard[];
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

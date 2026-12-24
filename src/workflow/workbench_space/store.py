@@ -134,6 +134,11 @@ CREATE TABLE IF NOT EXISTS managed_worktrees (
     branch          TEXT NOT NULL,
     directory_id    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS worktree_local_paths (
+    worktree_path TEXT NOT NULL REFERENCES managed_worktrees(path) ON DELETE CASCADE,
+    relative_path TEXT NOT NULL,
+    PRIMARY KEY (worktree_path, relative_path)
+);
 CREATE INDEX IF NOT EXISTS idx_sessions_worktree ON tool_sessions(worktree_path);
 
 CREATE TABLE IF NOT EXISTS session_events (
@@ -227,6 +232,13 @@ CREATE TABLE IF NOT EXISTS custom_tools (
     auth_command    TEXT NOT NULL DEFAULT '',
     created_at      REAL NOT NULL,
     updated_at      REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS repo_bootstrap_trust (
+    repo_root       TEXT PRIMARY KEY,
+    script_hash     TEXT NOT NULL,
+    trusted_by      TEXT NOT NULL,
+    trusted_at      REAL NOT NULL
 );
 """
 
@@ -616,6 +628,38 @@ class WorkbenchStore:
         except (OSError, RuntimeError):
             return None
 
+    @staticmethod
+    def _record_local_paths(conn: sqlite3.Connection, path: str, local_paths: Sequence[str]) -> None:
+        conn.executemany(
+            "INSERT OR IGNORE INTO worktree_local_paths (worktree_path, relative_path) VALUES (?, ?)",
+            [(path, item) for item in local_paths],
+        )
+
+    def worktree_local_paths(
+        self, owner_subject: str, session: ToolSessionRecord, repo_root: str, *, add: Sequence[str] = ()
+    ) -> tuple[str, ...]:
+        """按工作树而非会话记录本机产物。交接、重启或配置删除后仍须排除。"""
+        with (self._tx() if add else self._read()) as conn:
+            row = conn.execute(
+                """
+                SELECT w.directory_id FROM managed_worktrees w
+                JOIN tool_sessions s ON s.worktree_path = w.path
+                JOIN desks d ON s.desk_id = d.id AND d.owner_subject = w.owner_subject
+                WHERE w.owner_subject = ? AND w.repo_root = ? AND w.path = ? AND w.branch = ?
+                  AND s.id = ? AND s.worktree_branch = w.branch AND d.repo_root = w.repo_root
+                """,
+                (owner_subject, repo_root, session.worktree_path, session.worktree_branch, session.id),
+            ).fetchone()
+            path = session.worktree_path
+            if not path or row is None or self._directory_id(path) != row["directory_id"]:
+                raise WorkbenchConflict("工作树归属或目录身份已变化，已停止操作")
+            if add:
+                self._record_local_paths(conn, path, add)
+            return tuple(r["relative_path"] for r in conn.execute(
+                "SELECT relative_path FROM worktree_local_paths WHERE worktree_path = ? ORDER BY relative_path",
+                (path,),
+            ))
+
     def released_worktrees(self, owner_subject: str, repo_root: str) -> dict[str, str]:
         """只返回本库、本主体创建且所有会话均已解绑的原始目录。"""
         with self._read() as conn:
@@ -665,6 +709,7 @@ class WorkbenchStore:
         view_mode: ViewMode = "structured",
         source_session_id: Optional[str] = None,
         created_worktree: bool = False,
+        local_paths: Sequence[str] = (),
     ) -> ToolSessionRecord:
         clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
         if tool_kind not in TOOL_KINDS:
@@ -689,6 +734,7 @@ class WorkbenchStore:
                            VALUES (?, ?, ?, ?, ?)""",
                         (worktree_path, owner_subject, desk["repo_root"], worktree_branch, identity),
                     )
+                    self._record_local_paths(conn, worktree_path, local_paths)
             conn.execute(
                 """
                 INSERT INTO tool_sessions (
@@ -1123,6 +1169,7 @@ class WorkbenchStore:
         selected_items: Optional[Sequence[str]] = None,
         push_state: Optional[StagingPushState] = None,
         pushed_ref: Optional[str] = None,
+        expected_bundle: Optional[StagingBundleRecord] = None,
     ) -> StagingBundleRecord:
         updates: dict[str, Any] = {}
         if summary is not None:
@@ -1146,6 +1193,8 @@ class WorkbenchStore:
             ).fetchone()
             if row is None:
                 raise WorkbenchNotFound(f"暂存交付包不存在或无权访问：{bundle_id}")
+            if expected_bundle is not None and self._staging(row) != expected_bundle:
+                raise WorkbenchConflict("交付包在创建 PR 时发生变化，未覆盖最新记录")
             if not updates:
                 return self._staging(row)
             updates["updated_at"] = time.time()
@@ -1696,6 +1745,58 @@ class WorkbenchStore:
             cur = conn.execute("DELETE FROM custom_tools WHERE tool_id = ?", (tool_id,))
             if cur.rowcount == 0:
                 raise WorkbenchNotFound(f"自定义引擎不存在：{tool_id}")
+
+    # ── 仓库引导脚本信任表（vorto.yaml / orca.yaml，按精确内容 SHA-256 授权） ──
+
+    def get_repo_bootstrap_trust(self, repo_root: str) -> Optional[dict[str, Any]]:
+        clean = str(Path(repo_root).expanduser().resolve())
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT repo_root, script_hash, trusted_by, trusted_at FROM repo_bootstrap_trust WHERE repo_root = ?",
+                (clean,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "repoRoot": str(row["repo_root"]),
+                "scriptHash": str(row["script_hash"]),
+                "trustedBy": str(row["trusted_by"]),
+                "trustedAt": float(row["trusted_at"]),
+            }
+
+    def set_repo_bootstrap_trust(
+        self, repo_root: str, *, script_hash: str, trusted_by: str
+    ) -> dict[str, Any]:
+        clean = str(Path(repo_root).expanduser().resolve())
+        clean_hash = _nonempty(script_hash, "script_hash", max_len=128)
+        now = time.time()
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO repo_bootstrap_trust (repo_root, script_hash, trusted_by, trusted_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(repo_root) DO UPDATE SET
+                    script_hash = excluded.script_hash,
+                    trusted_by = excluded.trusted_by,
+                    trusted_at = excluded.trusted_at
+                """,
+                (clean, clean_hash, str(trusted_by or "owner")[:128], now),
+            )
+        return {
+            "repoRoot": clean,
+            "scriptHash": clean_hash,
+            "trustedBy": str(trusted_by or "owner")[:128],
+            "trustedAt": now,
+        }
+
+    def revoke_repo_bootstrap_trust(self, repo_root: str) -> bool:
+        clean = str(Path(repo_root).expanduser().resolve())
+        with self._tx() as conn:
+            cur = conn.execute(
+                "DELETE FROM repo_bootstrap_trust WHERE repo_root = ?",
+                (clean,),
+            )
+            return cur.rowcount > 0
 
     # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
 

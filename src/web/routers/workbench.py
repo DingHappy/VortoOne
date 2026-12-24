@@ -196,6 +196,46 @@ class RegisterCustomToolBody(BaseModel):
     authCommand: str = Field(default="", max_length=128)
 
 
+class TrustBootstrapBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scriptHash: str = Field(default="", max_length=128)
+    trusted: bool = True
+
+
+class OpenIdeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ideId: str = Field(min_length=1, max_length=32)
+
+
+class GitCommitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    message: str = Field(min_length=1, max_length=4000)
+    paths: list[str] = Field(default_factory=list, max_length=200)
+    stageAll: bool = True
+    expectedPaths: Optional[list[str]] = Field(default=None, max_length=600)
+
+
+class GitConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expectedBranch: str = Field(default="", max_length=256)
+    expectedHead: str = Field(default="", max_length=64)
+    expectedRemoteUrl: str = Field(default="", max_length=4096)
+    confirmed: bool = False
+    tainted: bool = False
+
+
+class GitPushBody(GitConfirmation):
+    remote: str = Field(default="origin", min_length=1, max_length=64)
+
+
+class GitCreatePrBody(GitConfirmation):
+    title: str = Field(min_length=1, max_length=256)
+    body: str = Field(default="", max_length=16000)
+    baseBranch: Optional[str] = Field(default=None, max_length=128)
+    draft: bool = False
+    stagingBundleId: Optional[str] = Field(default=None, max_length=64)
+
+
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
@@ -711,6 +751,159 @@ async def push_staging(
             allow_failed_evidence=body.allowFailedEvidence,
             can_see=lambda issue: app_board.can_see(issue, who),
             can_edit=app_board.can_edit(svc.root, who),
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── Phase 8: Fleet 舰队总览、外部 IDE、Worktree 引导与 GitOps ──────────────
+
+
+@router.get("/api/workbench/fleet", member=member_auth.ALLOW)
+async def workbench_fleet(
+    request: Request,
+    executionHost: Optional[Literal["local_sidecar", "server_hosted"]] = Query(default=None),
+):
+    svc = _service(request.app)
+    effective_filter: Optional[Literal["local_sidecar", "server_hosted"]] = (
+        "server_hosted" if not _is_policy_admin(request) else executionHost
+    )
+    try:
+        return await svc.get_fleet_overview(_owner_subject(request), execution_host=effective_filter)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/ides", member=member_auth.ALLOW)
+async def list_workbench_ides(request: Request):
+    if not _is_policy_admin(request):
+        return {"ides": []}
+    svc = _service(request.app)
+    return {"ides": svc.list_external_ides()}
+
+
+@router.get("/api/workbench/desks/{desk_id}/bootstrap", member=member_auth.ALLOW)
+async def get_desk_bootstrap(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        return {"bootstrap": await svc.get_desk_bootstrap(_owner_subject(request), desk_id)}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/bootstrap/trust", member=member_auth.ALLOW)
+async def trust_desk_bootstrap(request: Request, desk_id: str, body: TrustBootstrapBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可审批本地仓库引导脚本")
+    svc = _service(request.app)
+    who = member_auth.principal(request, svc.root)
+    try:
+        res = await svc.set_desk_bootstrap_trust(
+            owner_subject=_owner_subject(request),
+            desk_id=desk_id,
+            script_hash=body.scriptHash,
+            trusted=body.trusted,
+            actor_id=who.id,
+        )
+        return {"bootstrap": res}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/bootstrap/run", member=member_auth.ALLOW)
+async def run_session_bootstrap(request: Request, session_id: str):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可执行本地仓库引导脚本")
+    svc = _service(request.app)
+    try:
+        return await svc.run_session_bootstrap(_owner_subject(request), session_id)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/open-ide", member=member_auth.ALLOW)
+async def open_session_ide(request: Request, session_id: str, body: OpenIdeBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可唤起本机外部 IDE")
+    svc = _service(request.app)
+    try:
+        return await svc.open_session_in_ide(_owner_subject(request), session_id, ide_id=body.ideId)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/sessions/{session_id}/git/status", member=member_auth.ALLOW)
+async def session_git_status(
+    request: Request,
+    session_id: str,
+    includePr: bool = Query(default=True),
+):
+    svc = _service(request.app)
+    try:
+        return {"git": await svc.git_status_session(_owner_subject(request), session_id, include_pr=includePr)}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/git/commit", member=member_auth.ALLOW)
+async def session_git_commit(request: Request, session_id: str, body: GitCommitBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可执行本地 Git 提交")
+    if body.expectedPaths is None:
+        raise HTTPException(status_code=409, detail="请先刷新并确认待提交文件清单")
+    svc = _service(request.app)
+    try:
+        return await svc.git_commit_session(
+            _owner_subject(request),
+            session_id,
+            message=body.message,
+            paths=body.paths,
+            stage_all=body.stageAll,
+            expected_paths=body.expectedPaths,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/git/push", member=member_auth.ALLOW)
+async def session_git_push(request: Request, session_id: str, body: GitPushBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可执行本地 Git 推送")
+    svc = _service(request.app)
+    try:
+        return await svc.git_push_session(
+            _owner_subject(request),
+            session_id,
+            remote=body.remote,
+            confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
+            tainted=body.tainted,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/git/pr", member=member_auth.ALLOW)
+async def session_git_pr(request: Request, session_id: str, body: GitCreatePrBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可从本地分支创建 Pull Request")
+    svc = _service(request.app)
+    try:
+        return await svc.git_create_pr_session(
+            _owner_subject(request),
+            session_id,
+            title=body.title,
+            body=body.body,
+            base_branch=body.baseBranch,
+            draft=body.draft,
+            staging_bundle_id=body.stagingBundleId,
+            confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
+            tainted=body.tainted,
         )
     except Exception as error:
         raise _translate_error(error) from None

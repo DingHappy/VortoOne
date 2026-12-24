@@ -17,6 +17,7 @@ import type {
   WorkbenchAnnotationSide,
   WorkbenchAnnotationStatus,
   WorkbenchAuditEntry,
+  WorkbenchBootstrapRunResult,
   WorkbenchCustomTool,
   WorkbenchCustomToolProtocol,
   WorkbenchDesk,
@@ -26,11 +27,19 @@ import type {
   WorkbenchEnterpriseLink,
   WorkbenchEnterpriseWorkItem,
   WorkbenchExecutionHost,
+  WorkbenchExternalIde,
+  WorkbenchFleetOverview,
+  WorkbenchGitCommitResult,
+  WorkbenchGitConfirmation,
+  WorkbenchGitPrCreateResult,
+  WorkbenchGitPushResult,
+  WorkbenchGitStatus,
   WorkbenchHostAdvertisement,
   WorkbenchManagedWorktree,
   WorkbenchPolicyEnvelope,
   WorkbenchPullResult,
   WorkbenchPushResult,
+  WorkbenchRepoBootstrap,
   WorkbenchSession,
   WorkbenchSessionEvent,
   WorkbenchSidecarHealth,
@@ -593,6 +602,96 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
         authMode: string;
         revokedSessions: number;
       }>("DELETE", `/api/auth/oidc/admin/identities/${encodeURIComponent(memberId)}`);
+    },
+
+    // Phase 8: Fleet Overview, Worktree Bootstrap, External IDEs & GitOps
+    getFleet(executionHost?: WorkbenchExecutionHost) {
+      const effectiveHost = !localAvailable ? "server_hosted" : executionHost;
+      const suffix = effectiveHost ? `?executionHost=${encodeURIComponent(effectiveHost)}` : "";
+      return request<WorkbenchFleetOverview>("GET", `/api/workbench/fleet${suffix}`);
+    },
+
+    listExternalIdes() {
+      return request<{ ides: WorkbenchExternalIde[] }>("GET", "/api/workbench/ides");
+    },
+
+    getDeskBootstrap(deskId: string) {
+      return request<{ bootstrap: WorkbenchRepoBootstrap }>(
+        "GET",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/bootstrap`,
+      );
+    },
+
+    trustDeskBootstrap(deskId: string, input: { scriptHash: string; trusted: boolean }) {
+      return request<{ bootstrap: WorkbenchRepoBootstrap }>(
+        "POST",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/bootstrap/trust`,
+        input,
+      );
+    },
+
+    runSessionBootstrap(sessionId: string) {
+      return request<WorkbenchBootstrapRunResult>(
+        "POST",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/bootstrap/run`,
+      );
+    },
+
+    openSessionInIde(sessionId: string, ideId: string) {
+      return request<{ launched: boolean; ideId: string; name: string; path: string }>(
+        "POST",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/open-ide`,
+        { ideId },
+      );
+    },
+
+    getSessionGitStatus(sessionId: string, opts: { includePr?: boolean } = {}) {
+      const suffix = opts.includePr === false ? "?includePr=false" : "";
+      return request<{ git: WorkbenchGitStatus }>(
+        "GET",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/git/status${suffix}`,
+      );
+    },
+
+    commitSessionGit(
+      sessionId: string,
+      input: { message: string; expectedPaths: string[]; paths?: string[]; stageAll?: boolean },
+    ) {
+      return request<WorkbenchGitCommitResult>(
+        "POST",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/git/commit`,
+        input,
+      );
+    },
+
+    pushSessionGit(
+      sessionId: string,
+      input: WorkbenchGitConfirmation & { remote?: string; confirmed: boolean; tainted?: boolean },
+    ) {
+      return request<WorkbenchGitPushResult>(
+        "POST",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/git/push`,
+        input,
+      );
+    },
+
+    createSessionPr(
+      sessionId: string,
+      input: WorkbenchGitConfirmation & {
+        title: string;
+        body?: string;
+        baseBranch?: string;
+        draft?: boolean;
+        stagingBundleId?: string;
+        confirmed: boolean;
+        tainted?: boolean;
+      },
+    ) {
+      return request<WorkbenchGitPrCreateResult>(
+        "POST",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/git/pr`,
+        input,
+      );
     },
   };
 }

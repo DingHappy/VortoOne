@@ -162,7 +162,14 @@ def test_changed_or_invisible_sources_expose_neither_original_text_nor_identifie
 async def test_same_topic_preserves_only_still_present_locations_and_keeps_human_authority(
     team, alex, project, monkeypatch,
 ):
+    from src.web.app_channel_tasks import delivery_work
     from tests.unit.test_channel_delivery_work import _deliver
+
+    async def deliver_and_wait(client, text, *, thread=None):
+        # The reply becomes visible before attach_channel_delivery links its review revision.
+        request, _, card = await _deliver(client, team, text, thread=thread)
+        await _until(lambda: (delivery_work(team.root, card) or {}).get("current"), timeout=30)
+        return request
 
     async def developer(engine, model, prompt, *, workdir, **kw):
         path = Path(workdir, "app.txt")
@@ -179,13 +186,13 @@ async def test_same_topic_preserves_only_still_present_locations_and_keeps_human
 
     monkeypatch.setattr(team_engines, "run_developer", developer)
     async with _client(team) as owner:
-        start, _, _ = await _deliver(owner, team, "请添加第一行")
+        start = await deliver_and_wait(owner, "请添加第一行")
         [issue] = Board(team.root).issues()
         detail = f"{team.base}/issues/by-number/{issue['number']}"
-        await _deliver(owner, team, "请添加第二行", thread=start["id"])
+        await deliver_and_wait(owner, "请添加第二行", thread=start["id"])
         before = (await owner.get(detail)).json()["channelDispatch"]["requirementReview"]
         assert [row["evidence"]["line"] for row in before["items"]] == [2, 3]
-        await _deliver(owner, team, "请替换第一行", thread=start["id"])
+        await deliver_and_wait(owner, "请替换第一行", thread=start["id"])
         current = (await owner.get(detail)).json()["channelDispatch"]
         after = current["requirementReview"]
         assert after["revision"] == 3 and after["deliveryMessageId"] != before["deliveryMessageId"]

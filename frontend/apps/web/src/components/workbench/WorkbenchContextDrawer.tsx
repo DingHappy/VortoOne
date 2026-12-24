@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { rememberSpace, resolveEnterpriseOrgId } from "@/lib/space-mode";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useWorkbench } from "./WorkbenchProvider";
+import { WorkbenchShipPanel } from "./WorkbenchShipPanel";
 
 export interface WorkbenchContextDrawerProps {
   desk: WorkbenchDesk;
@@ -413,6 +414,16 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
           </>
         )}
       </section>
+
+      {/* 1.5 Phase 8: External IDE, Worktree Bootstrap (vorto.yaml/orca.yaml) & GitOps Ship */}
+      {desk.kind === "code" && desk.execution_host === "local_sidecar" && client.localAvailable && (
+        <WorkbenchShipPanel
+          desk={desk}
+          session={session}
+          latestBundle={latestBundle}
+          onShipped={() => void loadDeskArtifacts()}
+        />
+      )}
 
       {/* 2. Enterprise Policy Envelope (live read + admin config) */}
       {policy && (
