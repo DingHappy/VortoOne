@@ -8,18 +8,22 @@ import { WorkbenchContextDrawer } from "@/components/workbench/WorkbenchContextD
 import { useWorkbench } from "@/components/workbench/WorkbenchProvider";
 
 export const Route = createFileRoute("/workbench/$deskId")({
+  validateSearch: (search: Record<string, unknown>): { sessionId?: string } => ({
+    sessionId: typeof search.sessionId === "string" ? search.sessionId : undefined,
+  }),
   component: WorkbenchDeskRoute,
 });
 
 function WorkbenchDeskRoute() {
   const { deskId } = Route.useParams();
+  const { sessionId } = Route.useSearch();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { desks, loadingDesks } = useWorkbench();
 
   const desk = desks.find((d) => d.id === deskId);
 
-  if (!desk) {
+  if (!desk || (sessionId && !desk.sessions?.some((s) => s.id === sessionId && s.desk_id === deskId))) {
     if (loadingDesks) {
       return (
         <main className="wb-main">
@@ -33,7 +37,9 @@ function WorkbenchDeskRoute() {
       <main className="wb-main">
         <div className="wb-empty">
           <Icon name="search" size={20} />
-          <h1 className="wb-empty__title">{t("workbench.tabs.emptyDeskTitle")}</h1>
+          <h1 className="wb-empty__title">
+            {t(desk ? "workbench.fleet.sessionUnavailable" : "workbench.tabs.emptyDeskTitle")}
+          </h1>
           <Button variant="ghost" onClick={() => void navigate({ to: "/workbench" })}>
             {t("workbench.space.personal")}
           </Button>
@@ -44,8 +50,9 @@ function WorkbenchDeskRoute() {
 
   return (
     <DeskWorkspace
-      key={desk.id}
+      key={JSON.stringify([desk.id, sessionId])}
       desk={desk}
+      initialSessionId={sessionId}
       renderDiff={(session, onSwitchToSession, onEditFile) => (
         <AnnotatedDiffView
           key={session?.id}
@@ -56,6 +63,7 @@ function WorkbenchDeskRoute() {
       )}
       renderBrowser={(session, agentSessions, onSwitchToSession) => (
         <BrowserToolPane
+          key={session.id}
           session={session}
           agentSessions={agentSessions}
           onSwitchToSession={onSwitchToSession}

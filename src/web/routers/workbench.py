@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+from contextlib import suppress
 import os
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -20,6 +21,7 @@ from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocke
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.gateway.app_protocol import make_workbench_frame
+from src.gateway.protocol import ProtocolError
 from src.web import app_board, app_members, app_views, member_auth
 from src.web.auth import ws_token_ok
 from src.workflow.workbench_space import (
@@ -210,24 +212,28 @@ class GitCommitBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     paths: list[str] = Field(default_factory=list, max_length=200)
     stageAll: bool = True
+    expectedPaths: Optional[list[str]] = Field(default=None, max_length=600)
 
 
-class GitPushBody(BaseModel):
+class GitConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    remote: str = Field(default="origin", min_length=1, max_length=64)
+    expectedBranch: str = Field(default="", max_length=256)
+    expectedHead: str = Field(default="", max_length=64)
+    expectedRemoteUrl: str = Field(default="", max_length=4096)
     confirmed: bool = False
     tainted: bool = False
 
 
-class GitCreatePrBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class GitPushBody(GitConfirmation):
+    remote: str = Field(default="origin", min_length=1, max_length=64)
+
+
+class GitCreatePrBody(GitConfirmation):
     title: str = Field(min_length=1, max_length=256)
     body: str = Field(default="", max_length=16000)
     baseBranch: Optional[str] = Field(default=None, max_length=128)
     draft: bool = False
     stagingBundleId: Optional[str] = Field(default=None, max_length=64)
-    confirmed: bool = False
-    tainted: bool = False
 
 
 class WriteWorktreeFileBody(BaseModel):
@@ -863,6 +869,8 @@ async def session_git_status(
 async def session_git_commit(request: Request, session_id: str, body: GitCommitBody):
     if not _is_policy_admin(request):
         raise HTTPException(status_code=403, detail="仅工作空间所有者可执行本地 Git 提交")
+    if body.expectedPaths is None:
+        raise HTTPException(status_code=409, detail="请先刷新并确认待提交文件清单")
     svc = _service(request.app)
     try:
         return await svc.git_commit_session(
@@ -871,6 +879,7 @@ async def session_git_commit(request: Request, session_id: str, body: GitCommitB
             message=body.message,
             paths=body.paths,
             stage_all=body.stageAll,
+            expected_paths=body.expectedPaths,
         )
     except Exception as error:
         raise _translate_error(error) from None
@@ -887,6 +896,9 @@ async def session_git_push(request: Request, session_id: str, body: GitPushBody)
             session_id,
             remote=body.remote,
             confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
             tainted=body.tainted,
         )
     except Exception as error:
@@ -908,6 +920,9 @@ async def session_git_pr(request: Request, session_id: str, body: GitCreatePrBod
             draft=body.draft,
             staging_bundle_id=body.stagingBundleId,
             confirmed=body.confirmed,
+            expected_branch=body.expectedBranch,
+            expected_head=body.expectedHead,
+            expected_remote_url=body.expectedRemoteUrl,
             tainted=body.tainted,
         )
     except Exception as error:
@@ -988,34 +1003,64 @@ async def fanout_desk_workers(
 # ── 实时 WebSocket（/ws/workbench） ───────────────────────────────────────
 
 
+_MEMBER_WS_RECHECK_SECONDS = 1.0
+
+
+def _workbench_member(websocket: WebSocket) -> Optional[tuple[str, str]]:
+    """Re-read the original cookie or relay grant and the current membership on every check."""
+    account = member_auth.account(websocket)
+    if not account or account.get("deletion"):
+        return None
+    member_id = member_auth.member_id(account)
+    if not member_id:
+        return None
+    return app_members.member_auth_key(account), member_id
+
+
 @router.websocket("/ws/workbench")
 async def workbench_ws(websocket: WebSocket):
+    bound = None
     if ws_token_ok(websocket):
         owner = app_views.owner_id(os.getcwd())
     else:
-        member_acc = member_auth.account(websocket)
-        if member_acc is None or member_acc.get("deletion") or not member_auth.same_origin(websocket):
+        bound = _workbench_member(websocket)
+        if bound is None or not member_auth.same_origin(websocket):
             await websocket.close(code=4401)
             return
-        owner = app_members.member_auth_key(member_acc)
+        owner = bound[0]
     await websocket.accept()
     svc = _service(websocket.app)
     sub_tasks: dict[str, asyncio.Task[None]] = {}
     send_lock = asyncio.Lock()
+    revoked = asyncio.Event()
+
+    def _session_valid() -> bool:
+        if bound is None:
+            return True
+        if revoked.is_set() or _workbench_member(websocket) != bound:
+            revoked.set()
+            return False
+        return True
 
     async def _send_json(payload: dict[str, Any]) -> None:
         async with send_lock:
-            await websocket.send_json(make_workbench_frame(**payload))
+            if _session_valid():
+                await websocket.send_json(make_workbench_frame(**payload))
 
     async def _forward_desk(desk_id: str) -> None:
         async with svc.subscribe(desk_id) as queue:
-            while True:
+            while not revoked.is_set():
                 frame = await queue.get()
-                await _send_json(frame)
+                try:
+                    await _send_json(frame)
+                except ProtocolError:
+                    await _send_json({"event": "error", "detail": "工作台事件格式错误", "status": 500})
 
-    try:
-        while True:
+    async def _listen() -> None:
+        while not revoked.is_set():
             msg = await websocket.receive_json()
+            if not _session_valid():
+                return
             if not isinstance(msg, dict):
                 await _send_json({"event": "error", "detail": "无效的帧格式"})
                 continue
@@ -1064,10 +1109,36 @@ async def workbench_ws(websocket: WebSocket):
             except Exception as err:
                 http_err = _translate_error(err)
                 await _send_json({"event": "error", "status": http_err.status_code, "detail": http_err.detail})
+
+    async def _watch_revocation() -> None:
+        # An idle socket (or a long-running operation) must not survive a logout in another worker.
+        while not revoked.is_set():
+            try:
+                await asyncio.wait_for(revoked.wait(), timeout=_MEMBER_WS_RECHECK_SECONDS)
+            except asyncio.TimeoutError:
+                if not _session_valid():
+                    return
+
+    tasks: list[asyncio.Task[None]] = []
+    try:
+        if bound is None:
+            await _listen()
+            return
+        listener = asyncio.create_task(_listen())
+        tasks = [listener, asyncio.create_task(_watch_revocation())]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if revoked.is_set():
+            async with send_lock:
+                await websocket.close(code=4401)
+        elif listener.done():
+            await listener
     except WebSocketDisconnect:
         pass
     finally:
-        for task in sub_tasks.values():
+        tasks.extend(sub_tasks.values())
+        for task in tasks:
             task.cancel()
-        if sub_tasks:
-            await asyncio.gather(*sub_tasks.values(), return_exceptions=True)
+        if tasks:
+            # The ASGI server can cancel a connection concurrently with its disconnect frame.
+            with suppress(asyncio.CancelledError):
+                await asyncio.gather(*tasks, return_exceptions=True)

@@ -491,11 +491,19 @@ export interface WorkbenchGitStatus {
   stagedFiles: string[];
   unstagedFiles: string[];
   untrackedFiles: string[];
+  excludedPaths: string[];
   stagedCount: number;
   unstagedCount: number;
   untrackedCount: number;
   ghAvailable: boolean;
   pullRequest: WorkbenchGitPrInfo | null;
+}
+
+/** Exact published revision and redacted push destination presented to the user. */
+export interface WorkbenchGitConfirmation {
+  expectedBranch: string;
+  expectedHead: string;
+  expectedRemoteUrl: string;
 }
 
 export interface WorkbenchGitCommitResult {
@@ -521,6 +529,7 @@ export interface WorkbenchGitPrCreateResult {
   baseBranch: string;
   draft: boolean;
   bundle: WorkbenchStagingBundle | null;
+  bundleWarning?: string;
 }
 
 export type WorkbenchFleetLane = "attention" | "running" | "review" | "idle";
@@ -621,14 +630,18 @@ export interface WorkbenchFanoutResult {
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }
-  | { event: "session.event"; sessionId: string; seq: number; eventType: string; payload: Record<string, unknown> }
+  | { event: "session.event"; sessionId: string; turnId?: string; seq: number; eventType: string; payload: Record<string, unknown> }
   | {
       event: "session.state";
       sessionId: string;
+      turnId?: string;
       state: WorkbenchSessionState;
       exitCode?: number | null;
       usage?: { input_tokens?: number | null; output_tokens?: number | null; cost_usd?: number | null } | null;
     }
-  | { event: "diff.dirty"; deskId: string; sessionId: string; changedFiles: number; additions: number; deletions: number }
+  | ({ event: "diff.dirty"; deskId: string; sessionId: string } & (
+      | { changedFiles: number; additions: number; deletions: number }
+      | { changedFiles?: never; additions?: never; deletions?: never }
+    ))
   | { event: "prompt.accepted"; turnId: string; state: string; sessionId: string }
   | { event: "error"; status?: number; detail: string };

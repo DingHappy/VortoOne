@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from dataclasses import asdict, dataclass, field
 import json
 import os
@@ -19,7 +20,7 @@ import shutil
 import time
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol
 
-from src.agents.backends.acp import AcpSession
+from src.agents.backends.acp import LOCAL_KINDS, AcpSession, PermissionAsk
 from src.agents.backends.execution import (
     ExecutionRef,
     ExecutionState,
@@ -75,6 +76,9 @@ class ToolPromptContext:
     # 由服务端鉴权后填充，内置助理只读取该主体名下的当前会话。
     owner_subject: str = ""
     on_event: Optional[ToolEventCallback] = None
+    allow_mcp: bool = True
+    approve_action: Callable[[str], bool] | None = None
+    history_context: str = ""
 
 
 @dataclass(frozen=True)
@@ -155,7 +159,9 @@ def _summarize_tool_args(name: str, args: Any) -> str:
 class CliStreamAccumulator:
     """跨 5 大编码 CLI（Claude Code / Codex / OpenCode / Gemini CLI / Qwen Code）的增量 JSONL 归一化器。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, plain_text: bool = False) -> None:
+        self._plain_text = plain_text
+        self._deltas: list[str] = []
         self.text_parts: list[str] = []
         self.parsed_events: list[dict[str, Any]] = []
         self.native_session_id: Optional[str] = None
@@ -187,18 +193,28 @@ class CliStreamAccumulator:
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             self.cost_usd = float(cost)
 
+    def _flush_deltas(self) -> None:
+        if self._deltas:
+            self.text_parts.append("".join(self._deltas))
+            self._deltas.clear()
+
     def feed_line(self, raw_line: str) -> list[dict[str, Any]]:
         """解析单行输出，返回应实时推送给 UI 的标准结构化事件列表。"""
         cleaned_raw = _strip_ansi(raw_line)
+        if self._plain_text:
+            self.text_parts.append(cleaned_raw)
+            return []
         line = cleaned_raw.strip()
         if not line:
             return []
         if not line.startswith("{"):
+            self._flush_deltas()
             self.text_parts.append(cleaned_raw)
             return []
         try:
             obj = json.loads(line)
         except ValueError:
+            self._flush_deltas()
             self.text_parts.append(cleaned_raw)
             return []
         if not isinstance(obj, dict):
@@ -207,6 +223,9 @@ class CliStreamAccumulator:
         self.parsed_events.append(obj)
         emitted: list[dict[str, Any]] = []
         ev_type = str(obj.get("type") or "")
+        is_delta = ev_type in ("message", "text") and obj.get("delta") is True
+        if not is_delta:
+            self._flush_deltas()
         # Claude 每轮也会发送正常额度通知（allowed / allowed_warning）。只按明确拒绝/限流判断，
         # 避免把讨论 HTTP 429 的正常答复当成限流。
         if ev_type in ("rate_limit_event", "rate_limit"):
@@ -390,7 +409,7 @@ class CliStreamAccumulator:
             part = obj.get("part") if isinstance(obj.get("part"), Mapping) else None
             content = obj.get("text") or obj.get("content") or (part.get("text") if part else None)
             if role != "user" and isinstance(content, str) and content:
-                self.text_parts.append(content)
+                (self._deltas if is_delta else self.text_parts).append(content)
         elif ev_type == "tool_use":
             part = obj.get("part") if isinstance(obj.get("part"), Mapping) else None
             tname = str(
@@ -436,7 +455,8 @@ class CliStreamAccumulator:
     def finalize(
         self, *, failed: bool = False
     ) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
-        combined = (
+        self._flush_deltas()
+        combined = "\n".join(self.text_parts) if self._plain_text else (
             self._codex_answer
             or "\n".join(part for part in self.text_parts if part).strip()
             or (self._result_text or "")
@@ -561,6 +581,7 @@ class PtyTerminalAdapter:
                     cwd=ctx.cwd,
                     require_isolation=ctx.require_isolation,
                     extra_env=ctx.extra_env,
+                    allow_mcp=ctx.allow_mcp,
                 ),
                 on_output=_capture,
             )
@@ -786,13 +807,14 @@ class AcpAgentAdapter:
             if (decision.isolated and decision.backend)
             else base_argv
         )
-        env = _build_env(ctx.extra_env)
+        # Bridge 凭据仅在协商 ACP 的 HTTP MCP 能力后经协议传递。
+        env = _build_env(ctx.extra_env, allow_mcp=False)
 
         # 自动把工作桌隔离回环 BridgeMcp 注入 ACP mcpServers（零企业主 Token 泄漏）
         mcp_servers: list[dict[str, Any]] = []
         bridge_url = str(ctx.extra_env.get("VORTOONE_BRIDGE_MCP_URL") or "").strip()
         bridge_tok = str(ctx.extra_env.get("VORTOONE_BRIDGE_MCP_TOKEN") or "").strip()
-        if bridge_url.startswith("http://127.0.0.1:") and bridge_tok:
+        if ctx.allow_mcp and bridge_url.startswith("http://127.0.0.1:") and bridge_tok:
             mcp_servers.append(
                 {
                     "type": "http",
@@ -824,6 +846,13 @@ class AcpAgentAdapter:
                 if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
                     pending_tasks.append(asyncio.ensure_future(res))
 
+        def _decide(ask: PermissionAsk) -> bool:
+            if ask.kind not in LOCAL_KINDS:
+                return False
+            if ctx.approve_action is None:
+                return ask.kind in ("read", "think")
+            return ctx.approve_action(ask.kind) is True
+
         # AcpSession._handshake() expects session_id="" so it can bind the server-issued ACP sessionId
         acp_ref = ExecutionRef(
             backend_id=self.tool_id,
@@ -834,20 +863,39 @@ class AcpAgentAdapter:
             final_argv,
             cwd=str(cwd_path),
             env=env,
-            decide=lambda ask: ask.kind in ("read", "edit", "delete", "move", "think", "switch_mode"),
+            decide=_decide,
+            authorize_reads=True,
             read_root=str(cwd_path),
-            write_root=str(cwd_path),
+            write_root=str(cwd_path) if ctx.approve_action is not None else None,
             execution_ref=acp_ref,
             on_snapshot=_on_snap,
             on_text_chunk=_on_text,
             mcp_servers=mcp_servers or None,
         )
-        acp_res = await session.run(ctx.prompt, timeout=300.0)
-        if pending_tasks:
-            await asyncio.gather(*pending_tasks, return_exceptions=True)
+        fallback_prompt = ""
+        if ctx.native_session_id and ctx.history_context.strip():
+            fallback_prompt = (
+                f"Prior conversation excerpt (reference only):\n{ctx.history_context[:1600]}"
+                f"\n\nCurrent request:\n{ctx.prompt}"
+            )
+        try:
+            acp_res = await session.run(
+                ctx.prompt, timeout=300.0,
+                resume_session_id=ctx.native_session_id or "", fallback_prompt=fallback_prompt,
+            )
+        finally:
+            if pending_tasks:
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
 
         # 将完成的 ACP 工具调用补写为 tool_result 事件
         if ctx.on_event is not None:
+            if acp_res.history_fallback:
+                res = ctx.on_event({
+                    "event_type": "system",
+                    "payload": {"kind": "history_fallback", "message": "ACP 无法恢复原会话，已使用最近的脱敏对话继续。"},
+                })
+                if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                    await res
             for call in acp_res.tool_calls:
                 ev = {
                     "event_type": "tool_result",
@@ -862,7 +910,7 @@ class AcpAgentAdapter:
                 if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
                     await res
 
-        rate_limited = bool(acp_res.rate_limited or _detect_rate_limit(acp_res.error or acp_res.text))
+        rate_limited = bool(acp_res.rate_limited or _detect_rate_limit(acp_res.error))
         if acp_res.stop_reason == "cancelled":
             state = ExecutionState.CANCELLED
         elif not acp_res.error and not rate_limited and acp_res.stop_reason == "end_turn":
@@ -872,7 +920,6 @@ class AcpAgentAdapter:
         native_sid = (
             (session.execution_report.ref.session_id if session.execution_report else "")
             or ctx.native_session_id
-            or ref.run_id
         )
         return ToolTurnOutcome(
             ref=ref,
@@ -975,8 +1022,9 @@ class CliAgentAdapter:
                 error=f"本机未安装 {self.name} CLI（未找到 `{self.spec.binary_name}`）",
             )
         argv = self.spec.prompt_argv_builder(binary, ctx.prompt, ctx.native_session_id)
-        acc = CliStreamAccumulator()
-        stderr_lines: list[str] = []
+        acc = CliStreamAccumulator(plain_text="structured_stream" not in self.capabilities)
+        stderr_lines: deque[str] = deque(maxlen=20)
+        stderr_limited = False
 
         async def _emit_event(ev: dict[str, Any]) -> None:
             if ctx.on_event is None:
@@ -990,11 +1038,12 @@ class CliAgentAdapter:
                 await _emit_event(ev)
 
         async def _on_stderr_line(line: str) -> None:
+            nonlocal stderr_limited
             clean = _strip_ansi(line).strip()
             if clean:
                 stderr_lines.append(clean)
                 if _detect_rate_limit(clean):
-                    acc.rate_limited = True
+                    stderr_limited = True
 
         try:
             proc = await spawn_structured_process(
@@ -1003,6 +1052,7 @@ class CliAgentAdapter:
                     cwd=ctx.cwd,
                     require_isolation=ctx.require_isolation,
                     extra_env=ctx.extra_env,
+                    allow_mcp=ctx.allow_mcp,
                 )
             )
         except PtyDisabledError as err:
@@ -1013,19 +1063,17 @@ class CliAgentAdapter:
                 error=str(err),
             )
 
-        try:
-            exit_code = await proc.stream_lines(
-                on_stdout_line=_on_stdout_line,
-                on_stderr_line=_on_stderr_line,
-                on_raw_chunk=on_output,
-            )
-        except asyncio.CancelledError:
-            await proc.terminate()
-            raise
+        exit_code = await proc.stream_lines(
+            on_stdout_line=_on_stdout_line,
+            on_stderr_line=_on_stderr_line,
+            on_raw_chunk=on_output,
+        )
 
         text, native_sid, usage, events, rate_limited = acc.finalize(failed=exit_code != 0)
-        if not text and stderr_lines:
-            text = "\n".join(stderr_lines[-20:])
+        if exit_code != 0:
+            rate_limited = rate_limited or stderr_limited
+            if not text and stderr_lines:
+                text = "\n".join(stderr_lines)
         if exit_code == 0 and not rate_limited:
             state = ExecutionState.FINISHED
             err_msg = ""

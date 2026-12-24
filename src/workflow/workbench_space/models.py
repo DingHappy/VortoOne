@@ -275,6 +275,7 @@ class ManagedWorktree:
     worktree_path: str
     branch_name: str
     base_commit: str
+    included_files: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

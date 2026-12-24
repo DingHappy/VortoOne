@@ -35,6 +35,7 @@ import type {
   WorkbenchFileWriteResult,
   WorkbenchFleetOverview,
   WorkbenchGitCommitResult,
+  WorkbenchGitConfirmation,
   WorkbenchGitPrCreateResult,
   WorkbenchGitPushResult,
   WorkbenchGitStatus,
@@ -90,11 +91,7 @@ export function resolveWorkbenchOrigin(explicitOrigin?: string): string {
   return explicitOrigin?.replace(/\/+$/, "") ?? "";
 }
 
-/**
- * Resolves the enterprise server origin for governance/OIDC/policy/audit endpoints.
- * In Tauri dual-connection mode (remote enterprise server + local loopback sidecar),
- * enterprise calls stay on the current origin (`""`) instead of being misrouted to localhost.
- */
+/** An empty string means the signed-in origin, including in the desktop webview. */
 export function resolveEnterpriseOrigin(
   explicitEnterpriseOrigin?: string,
   explicitBaseOrigin?: string,
@@ -125,7 +122,13 @@ export interface WorkbenchClientOptions {
 export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
   const origin = resolveWorkbenchOrigin(options.baseOrigin);
   const entOrigin = resolveEnterpriseOrigin(options.enterpriseOrigin, options.baseOrigin);
-  const server = origin || (typeof window !== "undefined" ? window.location.origin : "");
+  const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const server = origin || currentOrigin;
+  // Pull and Push resolve work IDs against the Board on the desk's own server.
+  // Until an authenticated handoff exists, never mix two stores or share request headers.
+  if (server !== (entOrigin || currentOrigin)) {
+    throw new WorkbenchApiError(400, "Workbench and enterprise must use the same origin. Open the enterprise workspace to use hosted desks.");
+  }
   const localAvailable = !options.hostedOnly && isLoopback(server);
   const defaultHost: WorkbenchExecutionHost = localAvailable ? "local_sidecar" : "server_hosted";
   const fetchFn: FetchLike =
@@ -514,7 +517,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       const localOrigin = origin;
       const mode: "local_sidecar" | "same_origin" =
         localAvailable && advertised?.mode === "local_sidecar" ? "local_sidecar" : "same_origin";
-      const dualConnection = Boolean(localOrigin && localOrigin !== entOrigin);
+      const dualConnection = false;
       const started = Date.now();
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer =
@@ -657,7 +660,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     commitSessionGit(
       sessionId: string,
-      input: { message: string; paths?: string[]; stageAll?: boolean },
+      input: { message: string; expectedPaths: string[]; paths?: string[]; stageAll?: boolean },
     ) {
       return request<WorkbenchGitCommitResult>(
         "POST",
@@ -668,7 +671,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     pushSessionGit(
       sessionId: string,
-      input: { remote?: string; confirmed: boolean; tainted?: boolean },
+      input: WorkbenchGitConfirmation & { remote?: string; confirmed: boolean; tainted?: boolean },
     ) {
       return request<WorkbenchGitPushResult>(
         "POST",
@@ -679,7 +682,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     createSessionPr(
       sessionId: string,
-      input: {
+      input: WorkbenchGitConfirmation & {
         title: string;
         body?: string;
         baseBranch?: string;

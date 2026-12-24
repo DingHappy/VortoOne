@@ -406,8 +406,17 @@ describe("createWorkbenchClient HTTP methods", () => {
     assert.equal(calls.length, 4);
   });
 
-  it("splits explicit sidecar and enterprise origins, supports admin governance/OIDC unbind, and probes sidecar health (Phase 4)", async () => {
+  it("rejects separate desk and Board stores before sending requests or credentials", () => {
+    g.window = { location: { origin: "https://enterprise.example" } };
+    const local = "http://127.0.0.1:4321";
+    for (const [baseOrigin, enterpriseOrigin] of [[local, ""], [local, g.window.location.origin], ["", local]]) {
+      assert.throws(() => createWorkbenchClient({ baseOrigin, enterpriseOrigin }), /same origin/);
+    }
+  });
+
+  it("supports governance, OIDC unbind and sidecar health on one origin (Phase 4)", async () => {
     g.__vortooneWorkbench = { localOrigin: "http://127.0.0.1:4321", mode: "local_sidecar" };
+    g.window = { location: { origin: "http://127.0.0.1:4321" } };
     const seen: Array<{ url: string; method: string }> = [];
 
     const client = createWorkbenchClient({
@@ -477,7 +486,7 @@ describe("createWorkbenchClient HTTP methods", () => {
       },
     });
 
-    // Local personal workbench calls route to the loopback sidecar; enterprise governance stays on current origin ("")
+    // The explicit loopback URL and current origin ("") identify the same server.
     await client.listDesks();
     const overview = await client.getAdminOverview({ orgId: "acme", days: 30 });
     assert.equal(overview.metadataOnly, true);
@@ -491,7 +500,7 @@ describe("createWorkbenchClient HTTP methods", () => {
     assert.equal(health.mode, "local_sidecar");
     assert.equal(health.localOrigin, "http://127.0.0.1:4321");
     assert.equal(health.enterpriseOrigin, "");
-    assert.equal(health.dualConnection, true);
+    assert.equal(health.dualConnection, false);
     assert.equal(health.reachable, true);
     assert.equal(typeof health.latencyMs, "number");
 
@@ -654,9 +663,13 @@ describe("createWorkbenchClient HTTP methods", () => {
     await p8Client.runSessionBootstrap("sess_1");
     await p8Client.openSessionInIde("sess_1", "antigravity");
     await p8Client.getSessionGitStatus("sess_1");
-    await p8Client.commitSessionGit("sess_1", { message: "feat: ship", stageAll: true });
-    await p8Client.pushSessionGit("sess_1", { remote: "origin", confirmed: true });
-    await p8Client.createSessionPr("sess_1", { title: "feat: ship", confirmed: true, draft: false });
+    const expected = { expectedBranch: "vorto/wb-1", expectedHead: "abc1234", expectedRemoteUrl: "https://github.com/acme/repo" };
+    await p8Client.commitSessionGit("sess_1", { message: "feat: ship", expectedPaths: ["src/file.ts"], stageAll: true });
+    await p8Client.pushSessionGit("sess_1", { remote: "origin", confirmed: true, ...expected });
+    await p8Client.createSessionPr("sess_1", { title: "feat: ship", confirmed: true, draft: false, ...expected });
+    assert.deepEqual(p8Calls[7]?.body, { message: "feat: ship", expectedPaths: ["src/file.ts"], stageAll: true });
+    assert.deepEqual(p8Calls[8]?.body, { remote: "origin", confirmed: true, ...expected });
+    assert.deepEqual(p8Calls[9]?.body, { title: "feat: ship", confirmed: true, draft: false, ...expected });
 
     assert.deepEqual(
       p8Calls.map((c) => c.req),

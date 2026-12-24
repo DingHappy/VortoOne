@@ -24,6 +24,7 @@ import uuid
 from src.agents.backends.execution import ExecutionState
 from src.agents.backends.pty_runner import PtyProcess
 from src.agents.backends.tool_adapters import (
+    AcpAgentAdapter,
     AdapterRegistry,
     BuiltinTurnRunner,
     PtyTerminalAdapter,
@@ -38,6 +39,7 @@ from src.workflow.workbench_space.bootstrap import (
     list_external_ides,
 )
 from src.workflow.workbench_space.bridge_mcp import (
+    BRIDGE_SERVER_NAME,
     BridgeMcpHandler,
     BridgeMcpLoopbackServer,
     BridgeMcpScope,
@@ -79,6 +81,7 @@ from src.workflow.workbench_space.models import (
     ViewMode,
     WorkbenchConflict,
     WorkbenchError,
+    WorkbenchNotFound,
     WorkbenchSecurityError,
 )
 from src.workflow.workbench_space.policy_guard import (
@@ -99,6 +102,7 @@ from src.workflow.workbench_space.worktree_pool import (
     check_worktree_removal,
     create_managed_worktree,
     list_managed_worktrees,
+    locked_managed_worktree,
     remove_managed_worktree,
     resolve_git_repo_root,
     worktree_status,
@@ -134,13 +138,23 @@ class WorkbenchService:
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._bridge_servers: dict[str, BridgeMcpLoopbackServer] = {}
 
+    def _recent_context(self, owner_subject: str, source: ToolSessionRecord) -> list[str]:
+        messages = self.store.recent_messages(owner_subject, source.id)
+        context = []
+        for ev in messages:
+            text = self.guard.redact_for_audit(str(ev.payload.get("text") or "").strip())
+            if text:
+                role = "User" if ev.event_type == "user_prompt" else source.tool_id
+                context.append(f"{role}: {text[:280]}")
+        return context
+
     def _build_handover_preamble(
         self,
         owner_subject: str,
         session: ToolSessionRecord,
     ) -> str:
         """若当前会话刚从其他引擎交接过来且尚未建立原生续聊 ID，自动拼装脱敏交接上下文。"""
-        if session.native_session_id:
+        if session.tool_kind != "agent_cli" or session.native_session_id:
             return ""
         prior_events = self.store.list_events(owner_subject, session.id, after_seq=0, limit=30)
         handover_ev = next(
@@ -518,6 +532,9 @@ class WorkbenchService:
         """仅为本机 local_sidecar 工作桌按需启动回环 BridgeMcp；server_hosted 绝不暴露回环端口。"""
         if desk.execution_host != "local_sidecar":
             return None
+        self._refresh_policy()
+        if not self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed:
+            return None
         existing = self._bridge_servers.get(desk.id)
         if existing is not None and existing.running and existing.scope.owner_subject == owner_subject:
             return existing
@@ -827,24 +844,29 @@ class WorkbenchService:
             bridge_srv.close()
 
     async def list_desk_worktrees(self, owner_subject: str, desk_id: str) -> list[dict[str, Any]]:
-        """列出当前代码工作桌所在仓库的全部受管 Worktree（标注关联会话与是否孤立）。"""
+        """仅列出本空间、本主体关联或已解绑的受管工作树。"""
         desk = self.store.get_desk(owner_subject, desk_id)
         if desk.execution_host == "server_hosted" or not desk.repo_root:
             return []
-        raw = await asyncio.to_thread(list_managed_worktrees, desk.repo_root)
+        released = self.store.released_worktrees(owner_subject, desk.repo_root)
         # 收集当前主体全部工作桌中正在引用这些 worktree 的会话，避免跨工作桌误判为孤立
         by_path: dict[str, list[dict[str, str]]] = {}
         for d in self.store.list_desks(owner_subject):
             for s in self.store.list_sessions(owner_subject, d.id):
                 if s.worktree_path:
-                    key = str(Path(s.worktree_path).resolve())
+                    key = s.worktree_path
                     by_path.setdefault(key, []).append(
                         {"sessionId": s.id, "deskId": d.id, "title": s.title, "toolId": s.tool_id}
                     )
+        raw = await asyncio.to_thread(
+            list_managed_worktrees, desk.repo_root, paths=set(by_path) | set(released)
+        )
         enriched: list[dict[str, Any]] = []
         for item in raw:
-            norm = str(Path(item["worktree_path"]).resolve())
+            norm = item["worktree_path"]
             attached = by_path.get(norm, [])
+            if not attached and (item.get("unreadable") or released.get(norm) != item["branch"]):
+                continue
             enriched.append(
                 {
                     **item,
@@ -884,6 +906,9 @@ class WorkbenchService:
                     delete_branch=delete_branches,
                     branch_name=item.get("branch") or None,
                     discard_changes=force,
+                    lease=self.store.claim_released_worktree(
+                        owner_subject, desk.repo_root, item["worktree_path"], item["branch"]
+                    ),
                 )
                 removed.append(wid)
             except (WorkbenchConflict, WorkbenchError, WorkbenchSecurityError):
@@ -914,6 +939,7 @@ class WorkbenchService:
         wt_branch: Optional[str] = None
         base_commit: Optional[str] = None
         bootstrap_report: Optional[dict[str, Any]] = None
+        local_paths: list[str] = []
         if desk.kind == "code" and desk.repo_root and create_worktree and adapter.tool_kind != "interactive":
             managed = await asyncio.to_thread(
                 create_managed_worktree,
@@ -924,13 +950,12 @@ class WorkbenchService:
             wt_path = managed.worktree_path
             wt_branch = managed.branch_name
             base_commit = managed.base_commit
+            local_paths.extend(managed.included_files)
             if desk.execution_host == "local_sidecar":
-                try:
-                    bootstrap_report = await asyncio.to_thread(
-                        apply_safe_worktree_bootstrap, desk.repo_root, wt_path
-                    )
-                except Exception:
-                    bootstrap_report = None
+                bootstrap_report = await asyncio.to_thread(
+                    apply_safe_worktree_bootstrap, desk.repo_root, wt_path, included_files=managed.included_files
+                )
+                local_paths.extend(bootstrap_report["linkedSharedDirs"])
 
         default_view: ViewMode = (
             "browser"
@@ -944,6 +969,8 @@ class WorkbenchService:
             tool_kind=adapter.tool_kind,
             title=(title or adapter.name).strip() or adapter.name,
             worktree_path=wt_path,
+            created_worktree=wt_path is not None,
+            local_paths=local_paths,
             worktree_branch=wt_branch,
             base_commit=base_commit,
             view_mode=default_view,
@@ -1108,6 +1135,8 @@ class WorkbenchService:
 
         selected_annotations: list[DiffAnnotationRecord] = []
         if annotation_ids:
+            if adapter.tool_kind != "agent_cli":
+                raise WorkbenchSecurityError("只允许向结构化助手发送批注")
             all_anns = {a.id: a for a in self.store.list_annotations(owner_subject, session_id)}
             missing = [aid for aid in annotation_ids if aid not in all_anns]
             if missing:
@@ -1122,7 +1151,14 @@ class WorkbenchService:
         if not final_prompt:
             raise WorkbenchError("发送的指令不能为空")
 
-        handover_preamble = self._build_handover_preamble(owner_subject, session)
+        # 终端直接执行指令，绝不能将历史文字当作命令的一部分。
+        handover_preamble = (
+            self._build_handover_preamble(owner_subject, session) if adapter.tool_kind == "agent_cli" else ""
+        )
+        history_context = ""
+        if isinstance(adapter, AcpAgentAdapter):
+            history_context = "\n".join(self._recent_context(owner_subject, session))
+            tainted = tainted or self.store.session_has_taint(owner_subject, session_id)
         model_prompt = f"{handover_preamble}\n{final_prompt}" if handover_preamble else final_prompt
 
         turn_id = f"turn_{uuid.uuid4().hex[:16]}"
@@ -1151,6 +1187,7 @@ class WorkbenchService:
             desk.id,
             {
                 "event": "session.event",
+                "turnId": turn_id,
                 "sessionId": session_id,
                 "seq": prompt_ev.seq,
                 "eventType": prompt_ev.event_type,
@@ -1159,7 +1196,7 @@ class WorkbenchService:
         )
         self._broadcast(
             desk.id,
-            {"event": "session.state", "sessionId": session_id, "state": "running"},
+            {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "running"},
         )
 
         cwd = session.worktree_path or desk.working_dir
@@ -1192,6 +1229,7 @@ class WorkbenchService:
                 desk.id,
                 {
                     "event": "session.event",
+                    "turnId": turn_id,
                     "sessionId": session_id,
                     "seq": stored_ev.seq,
                     "eventType": stored_ev.event_type,
@@ -1202,10 +1240,13 @@ class WorkbenchService:
                 payload.get("mutatesFiles")
                 or str(payload.get("tool") or "").lower() in ("edit", "write", "bash", "shell", "file_change")
             ):
-                self._broadcast(
-                    desk.id,
-                    {"event": "diff.dirty", "sessionId": session_id},
-                )
+                self._notify_diff(session)
+
+        def _approve_action(kind: str) -> bool:
+            # ACP 的自动应答没有人工确认界面，命中确认门一律拒绝。
+            self._refresh_policy()
+            check = self.guard.check_action(kind, tainted=tainted, pre_authorized=True)
+            return check.allowed and not check.requires_confirm
 
         async def _execute_turn() -> dict[str, Any]:
             try:
@@ -1222,6 +1263,9 @@ class WorkbenchService:
                         native_session_id=session.native_session_id,
                         require_isolation=self.guard.policy.sandbox_required,
                         extra_env=bridge_env,
+                        allow_mcp=self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed,
+                        approve_action=_approve_action,
+                        history_context=history_context,
                         on_event=_on_engine_event,
                     ),
                     on_output=_on_chunk,
@@ -1230,7 +1274,7 @@ class WorkbenchService:
                 self.store.update_session(owner_subject, session_id, execution_state="cancelled")
                 self._broadcast(
                     desk.id,
-                    {"event": "session.state", "sessionId": session_id, "state": "cancelled"},
+                    {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "cancelled"},
                 )
                 raise
             except Exception as err:
@@ -1246,6 +1290,7 @@ class WorkbenchService:
                     desk.id,
                     {
                         "event": "session.event",
+                        "turnId": turn_id,
                         "sessionId": session_id,
                         "seq": err_ev.seq,
                         "eventType": err_ev.event_type,
@@ -1254,7 +1299,7 @@ class WorkbenchService:
                 )
                 self._broadcast(
                     desk.id,
-                    {"event": "session.state", "sessionId": session_id, "state": "failed"},
+                    {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "failed"},
                 )
                 return {"turnId": turn_id, "state": "failed", "error": str(err)[:500]}
 
@@ -1307,6 +1352,7 @@ class WorkbenchService:
                 desk.id,
                 {
                     "event": "session.event",
+                    "turnId": turn_id,
                     "sessionId": session_id,
                     "seq": reply_ev.seq,
                     "eventType": reply_ev.event_type,
@@ -1317,6 +1363,7 @@ class WorkbenchService:
                 desk.id,
                 {
                     "event": "session.state",
+                    "turnId": turn_id,
                     "sessionId": session_id,
                     "state": next_state,
                     "exitCode": outcome.exit_code,
@@ -1377,6 +1424,8 @@ class WorkbenchService:
         target_adapter = self.registry.get(target_tool_id)
         if target_adapter is None:
             raise WorkbenchError(f"目标工具未注册：{target_tool_id}")
+        if target_adapter.tool_kind != "agent_cli":
+            raise WorkbenchSecurityError("交接目标必须是结构化助手，不能向终端传递历史对话")
         self._require_tool(target_adapter.tool_id, target_adapter.tool_kind, desk)
 
         # 避免双写入者争抢同一 worktree：交接前停止原会话活动句柄
@@ -1393,15 +1442,7 @@ class WorkbenchService:
                 diff_summary = ""
 
         # 提取原会话最近 4 条用户/助手摘录（经 DLP 脱敏），让接手引擎无缝衔接上下文
-        source_events = self.store.list_events(owner_subject, source.id, after_seq=0, limit=100)
-        recent_context: list[str] = []
-        for ev in source_events:
-            if ev.event_type in ("user_prompt", "assistant_text"):
-                txt = str(ev.payload.get("text") or "").strip()
-                if txt:
-                    role = "User" if ev.event_type == "user_prompt" else source.tool_id
-                    recent_context.append(f"{role}: {self.guard.redact_for_audit(txt[:280])}")
-        recent_context = recent_context[-4:]
+        recent_context = self._recent_context(owner_subject, source)
 
         next_title = (title or f"{target_adapter.name}（接手 {source.title}）").strip()
         new_session = self.store.create_session(
@@ -1413,19 +1454,21 @@ class WorkbenchService:
             worktree_path=source.worktree_path,
             worktree_branch=source.worktree_branch,
             base_commit=source.base_commit,
-            view_mode="structured" if target_adapter.tool_kind == "agent_cli" else "terminal",
+            view_mode="structured",
+            source_session_id=source.id,
         )
         self.store.append_event(
             owner_subject=owner_subject,
             session_id=new_session.id,
             event_type="system",
+            tainted=self.store.session_has_taint(owner_subject, source.id),
             payload={
                 "kind": "handover",
                 "fromSessionId": source.id,
                 "fromToolId": source.tool_id,
                 "branch": source.worktree_branch,
                 "diffSummary": diff_summary,
-                "note": note.strip(),
+                "note": self.guard.redact_for_audit(note.strip()),
                 "recentContext": recent_context,
             },
         )
@@ -1720,17 +1763,55 @@ class WorkbenchService:
         )
         return spec.to_dict(trusted=False)
 
+    def _with_worktree(
+        self,
+        desk: DeskRecord,
+        session: ToolSessionRecord,
+        operation: Callable[[str, tuple[str, ...]], dict[str, Any]],
+    ) -> dict[str, Any]:
+        """工作线程中串行校验和执行，不能在主事件循环内等待 Git 互斥锁。"""
+        path, branch = session.worktree_path, session.worktree_branch
+        if desk.execution_host != "local_sidecar" or not desk.repo_root or not path or not branch:
+            raise WorkbenchSecurityError("此操作需要本机受管隔离工作树")
+        with locked_managed_worktree(desk.repo_root, path, branch):
+            local_paths = self.store.worktree_local_paths(desk.owner_subject, session, desk.repo_root)
+            return operation(path, local_paths)
+
+    def _notify_diff(self, session: ToolSessionRecord) -> None:
+        self._broadcast(session.desk_id, {
+            "event": "diff.dirty", "deskId": session.desk_id, "sessionId": session.id,
+        })
+
     async def run_session_bootstrap(self, owner_subject: str, session_id: str) -> dict[str, Any]:
         session = self.store.get_session(owner_subject, session_id)
         desk = self.store.get_desk(owner_subject, session.desk_id)
         if desk.execution_host == "server_hosted" or not desk.repo_root:
             raise WorkbenchSecurityError("服务器轻量托管模式不支持执行本地仓库引导脚本")
-        target_dir = session.worktree_path or desk.working_dir
+        target_dir = session.worktree_path
+        if not target_dir:
+            raise WorkbenchSecurityError("引导脚本只能在受管隔离工作树中运行")
         self._require_tool("terminal", "terminal", desk)
+        repo_root = desk.repo_root
+        spec = await asyncio.to_thread(inspect_repo_bootstrap, repo_root)
+        if spec.invalid_scripts:
+            raise WorkbenchError("引导脚本无效或超长，已停止执行")
+        if spec.setup_script.strip():
+            trust = self.store.get_repo_bootstrap_trust(spec.repo_root)
+            if trust is None or trust.get("scriptHash") != spec.script_hash:
+                raise WorkbenchSecurityError("该仓库引导脚本尚未获批或内容已变更，请先核对脚本内容并信任后再执行")
 
-        spec = await asyncio.to_thread(inspect_repo_bootstrap, desk.repo_root)
-        safe_res = await asyncio.to_thread(apply_safe_worktree_bootstrap, desk.repo_root, target_dir)
+        def apply_bootstrap(path: str, _: tuple[str, ...]) -> dict[str, Any]:
+            report = apply_safe_worktree_bootstrap(repo_root, path)
+            self.store.worktree_local_paths(
+                owner_subject, session, repo_root, add=report["linkedSharedDirs"]
+            )
+            if report["scriptHash"] != spec.script_hash:
+                raise WorkbenchConflict("引导脚本内容已变化，请刷新后重新核对")
+            return report
+
+        safe_res = await asyncio.to_thread(self._with_worktree, desk, session, apply_bootstrap)
         if not spec.setup_script.strip():
+            self._notify_diff(session)
             return {
                 "ranScript": False,
                 "exitCode": 0,
@@ -1776,7 +1857,7 @@ class WorkbenchService:
             resource_ref=f"session:{session.id}",
             metadata={"exit_code": outcome.exit_code, "duration_ms": duration_ms},
         )
-        self._broadcast(desk.id, {"event": "diff.dirty", "sessionId": session.id})
+        self._notify_diff(session)
         return {
             "ranScript": True,
             "exitCode": outcome.exit_code,
@@ -1811,14 +1892,11 @@ class WorkbenchService:
         desk = self.store.get_desk(owner_subject, session.desk_id)
         if desk.execution_host == "server_hosted":
             raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 Git 仓库操作")
-        target_dir = session.worktree_path or (desk.working_dir if desk.repo_root else None)
-        if not target_dir:
-            raise WorkbenchError("当前会话未关联本地 Git 工作树")
         return await asyncio.to_thread(
-            inspect_worktree_git,
-            target_dir,
-            base_commit=session.base_commit,
-            include_pr=include_pr,
+            self._with_worktree, desk, session,
+            lambda path, local: inspect_worktree_git(
+                path, base_commit=session.base_commit, include_pr=include_pr, excluded_paths=local
+            ),
         )
 
     async def git_commit_session(
@@ -1829,20 +1907,18 @@ class WorkbenchService:
         message: str,
         paths: Sequence[str] = (),
         stage_all: bool = True,
+        expected_paths: Optional[Sequence[str]] = None,
     ) -> dict[str, Any]:
         session = self.store.get_session(owner_subject, session_id)
         desk = self.store.get_desk(owner_subject, session.desk_id)
         if desk.execution_host == "server_hosted":
             raise WorkbenchSecurityError("服务器轻量托管模式不开放本地 Git 提交")
-        target_dir = session.worktree_path
-        if not target_dir:
-            raise WorkbenchError("仅受管隔离 Worktree 会话支持工作台内直接提交（保护主工作区）")
         res = await asyncio.to_thread(
-            commit_worktree_changes,
-            target_dir,
-            message=message,
-            paths=paths,
-            stage_all=stage_all,
+            self._with_worktree, desk, session,
+            lambda path, local: commit_worktree_changes(
+                path, message=message, paths=paths, stage_all=stage_all,
+                excluded_paths=local, expected_paths=expected_paths,
+            ),
         )
         self.store.append_audit(
             owner_subject=owner_subject,
@@ -1852,7 +1928,7 @@ class WorkbenchService:
             resource_ref=f"commit:{res['headCommit'][:12]}",
             metadata={"branch": res["branch"], "files": res["committedCount"]},
         )
-        self._broadcast(desk.id, {"event": "diff.dirty", "sessionId": session.id})
+        self._notify_diff(session)
         return res
 
     async def git_push_session(
@@ -1862,6 +1938,9 @@ class WorkbenchService:
         *,
         remote: str = "origin",
         confirmed: bool = False,
+        expected_branch: str = "",
+        expected_head: str = "",
+        expected_remote_url: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
         session = self.store.get_session(owner_subject, session_id)
@@ -1878,7 +1957,15 @@ class WorkbenchService:
         if gate.requires_confirm and not confirmed:
             raise WorkbenchConflict("高危动作需要人工显式确认后才能执行 git push（confirmed=true）")
 
-        res = await asyncio.to_thread(push_worktree_branch, target_dir, remote=remote)
+        if not expected_head or not expected_remote_url or expected_branch != session.worktree_branch:
+            raise WorkbenchConflict("推送目标未确认或已变化，请刷新后重新核对")
+        res = await asyncio.to_thread(
+            self._with_worktree, desk, session,
+            lambda path, _: push_worktree_branch(
+                path, remote=remote, expected_branch=expected_branch, expected_head=expected_head,
+                expected_remote_url=expected_remote_url,
+            ),
+        )
         self.store.append_audit(
             owner_subject=owner_subject,
             org_id=desk.org_id or "local",
@@ -1900,6 +1987,9 @@ class WorkbenchService:
         draft: bool = False,
         staging_bundle_id: Optional[str] = None,
         confirmed: bool = False,
+        expected_branch: str = "",
+        expected_head: str = "",
+        expected_remote_url: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
         session = self.store.get_session(owner_subject, session_id)
@@ -1916,26 +2006,38 @@ class WorkbenchService:
         if gate.requires_confirm and not confirmed:
             raise WorkbenchConflict("创建远端 Pull Request 需要人工显式确认（confirmed=true）")
 
+        if not expected_head or not expected_remote_url or expected_branch != session.worktree_branch:
+            raise WorkbenchConflict("PR 来源未确认或已变化，请刷新后重新核对")
+        original = None
+        if staging_bundle_id:
+            original = self.store.get_staging_bundle(owner_subject, staging_bundle_id)
+            if (
+                original.desk_id != desk.id or original.source_session_id != session_id
+                or original.branch_name != expected_branch or original.head_commit != expected_head
+                or original.push_state != "draft"
+            ):
+                raise WorkbenchConflict("交付包与当前会话、分支或提交不匹配，请重新生成")
+
         res = await asyncio.to_thread(
-            create_worktree_pr,
-            target_dir,
-            title=title,
-            body=body,
-            base_branch=base_branch or desk.base_branch,
-            draft=draft,
+            self._with_worktree, desk, session,
+            lambda path, _: create_worktree_pr(
+                path, title=title, body=body, base_branch=base_branch or desk.base_branch, draft=draft,
+                expected_branch=expected_branch, expected_head=expected_head, expected_remote_url=expected_remote_url,
+            ),
         )
         updated_bundle: Optional[dict[str, Any]] = None
-        if staging_bundle_id and res.get("url"):
+        if original:
             try:
+                if not res.get("url"):
+                    raise WorkbenchError("未获得 PR 地址")
                 bundle = self.store.update_staging_bundle(
-                    owner_subject,
-                    staging_bundle_id,
-                    push_state="pushed_pr",
-                    pushed_ref=res["url"],
+                    owner_subject, original.id, expected_bundle=original,
+                    push_state="pushed_pr", pushed_ref=res["url"],
                 )
                 updated_bundle = bundle.to_dict()
-            except WorkbenchError:
-                updated_bundle = None
+            except (WorkbenchError, WorkbenchNotFound):
+                # 已有远端副作用，不能把回填冲突当作创建失败让客户端重复开 PR。
+                res["bundleWarning"] = "PR 已创建，但交付包未回填。请核对现有 PR，勿重复创建。"
         self.store.append_audit(
             owner_subject=owner_subject,
             org_id=desk.org_id or "local",

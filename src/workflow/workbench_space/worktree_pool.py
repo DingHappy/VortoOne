@@ -8,15 +8,15 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 import re
 import threading
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 import uuid
 
 from src.agents.worktree import (
     checkout_personal_worktree,
-    include_local_files,
     personal_git,
     remove_worktree,
     require_personal_git,
@@ -142,7 +142,9 @@ def create_managed_worktree(
 
         try:
             checkout_personal_worktree(wt_path)
-            include_local_files(top, wt_path)
+            from src.workflow.workbench_space.bootstrap import copy_worktree_includes
+
+            copied = copy_worktree_includes(top, wt_path)
             record_worktree_binding(str(top), wid)
         except Exception:
             remove_worktree(top, wt_path, personal=True)
@@ -155,7 +157,30 @@ def create_managed_worktree(
         worktree_path=str(wt_path),
         branch_name=branch_name,
         base_commit=base_commit,
+        included_files=tuple(copied),
     )
+
+
+@contextmanager
+def locked_managed_worktree(repo_root: str, worktree_path: str, branch: str) -> Iterator[None]:
+    """与创建、清理共用仓库锁。目录残留时绝不能让 Git 退回父仓库。"""
+    top = Path(repo_root)
+    wt = Path(worktree_path)
+    with _repo_lock(repo_root):
+        if (
+            not wt.is_dir() or wt.resolve() != wt or wt.parent != _worktrees_root(top)
+            or not wt.name.startswith(WORKBENCH_PREFIX) or not branch.startswith(BRANCH_PREFIX)
+            or resolve_git_repo_root(wt) != wt
+        ):
+            raise WorkbenchConflict("隔离工作树已失效，请重新创建会话")
+        require_personal_git(top)
+        result = personal_git(top, "worktree", "list", "--porcelain", "-z", check=False)
+        for entry in result.stdout.split("\0\0") if result.returncode == 0 else ():
+            fields = entry.split("\0")
+            if fields[0] == f"worktree {wt}" and f"branch refs/heads/{branch}" in fields:
+                yield
+                return
+        raise WorkbenchConflict("工作树已移除或分支发生变化，请核对后重新操作")
 
 
 def worktree_status(worktree_path: str | Path) -> dict[str, Any]:
@@ -204,7 +229,9 @@ def worktree_status(worktree_path: str | Path) -> dict[str, Any]:
     }
 
 
-def list_managed_worktrees(repo_root: str | Path) -> list[dict[str, Any]]:
+def list_managed_worktrees(
+    repo_root: str | Path, *, paths: Optional[set[str]] = None
+) -> list[dict[str, Any]]:
     """列出属于本仓库、且位于 ``.vortoone/worktrees/wb-*`` 下的受管工作台工作树。"""
     top = resolve_git_repo_root(repo_root)
     wt_root = _worktrees_root(top)
@@ -212,7 +239,9 @@ def list_managed_worktrees(repo_root: str | Path) -> list[dict[str, Any]]:
         return []
     items: list[dict[str, Any]] = []
     for child in sorted(wt_root.iterdir()):
-        if not child.is_dir() or not child.name.startswith(WORKBENCH_PREFIX):
+        if paths is not None and str(child) not in paths:
+            continue
+        if child.is_symlink() or not child.is_dir() or not child.name.startswith(WORKBENCH_PREFIX):
             continue
         try:
             info = worktree_status(child)
@@ -255,15 +284,16 @@ def remove_managed_worktree(
     delete_branch: bool = False,
     branch_name: Optional[str] = None,
     discard_changes: bool = False,
+    lease: Optional[AbstractContextManager[None]] = None,
 ) -> None:
     """仅显式确认丢弃改动时才允许 Git 强制清理。Git 拒绝时绝不递归删除目录。"""
     top = resolve_git_repo_root(repo_root)
-    with _repo_lock(str(top)):
+    with _repo_lock(str(top)), (lease if lease is not None else nullcontext()):
         _, target = check_worktree_removal(top, worktree_path, discard_changes=discard_changes)
         if not target.exists():
             return
         detected_branch = branch_name
-        if delete_branch:
+        if delete_branch or lease is not None:
             actual = personal_git(target, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
             if not actual.startswith(BRANCH_PREFIX) or (detected_branch and detected_branch != actual):
                 raise WorkbenchSecurityError("只允许自动删除当前 vorto/wb-* 隔离分支")

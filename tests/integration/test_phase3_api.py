@@ -369,7 +369,9 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
     assert any(item["action"] == "oidc_identity_unbound" for item in audit_res.json()["items"])
 
 
-def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(tmp_path: Path, monkeypatch):
+def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(
+    tmp_path: Path, monkeypatch, isolated_personal_codex_git
+):
     """验证 Phase 5：
     1. 受控本机 Sidecar CORS 中间件仅精确放行 VORTOONE_SIDECAR_ALLOWED_ORIGINS 中的 https/回环源，
        拒绝 '*' 通配符、普通远程 http 源与未授权陌生源；
@@ -421,19 +423,23 @@ def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(tmp_path: Path
         assert "access-control-allow-origin" not in bad_res.headers
 
     # 2. 创建代码工作桌与 2 个隔离 Worktree 会话；删除会话 2（不删目录）使其成为孤立工作树
-    desk = client.post(
+    desk_res = client.post(
         "/api/workbench/desks",
         json={"title": "Compare Repo", "kind": "code", "workingDir": str(tmp_path)},
-    ).json()["desk"]
+    )
+    assert desk_res.status_code == 200, desk_res.text
+    desk = desk_res.json()["desk"]
 
-    s1 = client.post(
-        f"/api/workbench/desks/{desk['id']}/sessions",
-        json={"toolId": "builtin", "createWorktree": True},
-    ).json()["session"]
-    s2 = client.post(
-        f"/api/workbench/desks/{desk['id']}/sessions",
-        json={"toolId": "builtin", "createWorktree": True},
-    ).json()["session"]
+    def create_session():
+        response = client.post(
+            f"/api/workbench/desks/{desk['id']}/sessions",
+            json={"toolId": "builtin", "createWorktree": True},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["session"]
+
+    s1 = create_session()
+    s2 = create_session()
     assert s1["worktree_path"] and s2["worktree_path"]
     assert s1["worktree_path"] != s2["worktree_path"]
 
@@ -465,10 +471,12 @@ def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(tmp_path: Path
     assert after[0]["orphaned"] is False
 
     # 3. server_hosted 工作桌永远返回空 Worktree 清单
-    hosted = client.post(
+    hosted_res = client.post(
         "/api/workbench/desks",
         json={"title": "Hosted Desk", "kind": "general", "executionHost": "server_hosted"},
-    ).json()["desk"]
+    )
+    assert hosted_res.status_code == 200, hosted_res.text
+    hosted = hosted_res.json()["desk"]
     assert client.get(f"/api/workbench/desks/{hosted['id']}/worktrees").json()["worktrees"] == []
     assert client.post(
         f"/api/workbench/desks/{hosted['id']}/worktrees/prune",

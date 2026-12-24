@@ -6,11 +6,42 @@ import { AgentStructuredView } from "./AgentStructuredView";
 import { selectPrimaryTab } from "./review-helpers";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
 import { toolIcon } from "./tool-meta";
-import { useWorkbench } from "./WorkbenchProvider";
+import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 import { WorktreeFilesView } from "./WorktreeFilesView";
+
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : String(err);
+}
+
+type Pair = [WorkbenchSession, WorkbenchSession];
+type BroadcastDraft = {
+  text: string;
+  pending?: boolean;
+  retryIds?: string[];
+  error?: string;
+};
+
+function pairKey(pair: Pair) {
+  return JSON.stringify(pair.map((s) => s.id).sort());
+}
+
+function isIsolatedPair(desk: WorkbenchDesk, pair: Pair) {
+  // Server-managed paths are absolute and canonical. Handovers can share one worktree.
+  const normalize = (path: string | null) => path?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  const [left, right] = pair;
+  return desk.kind === "code" && desk.execution_host === "local_sidecar" && !!desk.repo_root &&
+    left.id !== right.id && left.tool_id !== right.tool_id &&
+    normalize(left.worktree_path) !== normalize(right.worktree_path) &&
+    pair.every((s) => {
+      const path = normalize(s.worktree_path);
+      return s.desk_id === desk.id && s.tool_kind === "agent_cli" && path &&
+        path !== normalize(desk.repo_root) && path !== normalize(desk.working_dir);
+    });
+}
 
 export interface DeskWorkspaceProps {
   desk: WorkbenchDesk;
+  initialSessionId?: string;
   /** Extension slots wired in PR-5 (Diff annotations, Browser preview, Context/Staging drawer). */
   renderDiff?: (
     session: WorkbenchSession | null,
@@ -29,19 +60,23 @@ export interface DeskWorkspaceProps {
   ) => React.ReactNode;
 }
 
-export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
+export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
-  const { client, socket, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState } =
-    useWorkbench();
+  const {
+    client, socket, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
+    launchPrompt, loadSessionDetail, bumpDiffRevision,
+  } = useWorkbench();
   const deskTools = toolsByHost[desk.execution_host];
   const compareAiTools = useMemo(
-    () => deskTools.filter((x) => x.tool_kind === "agent_cli" && x.policyAllowed),
-    [deskTools],
+    () => desk.kind === "code" && desk.execution_host === "local_sidecar" && desk.repo_root
+      ? deskTools.filter((x) => x.tool_kind === "agent_cli" && x.policyAllowed && x.status === "ready")
+      : [],
+    [deskTools, desk.kind, desk.execution_host, desk.repo_root],
   );
 
   const sessions = desk.sessions ?? [];
   const [primary, setPrimaryTab] = useReducer(selectPrimaryTab, {
-    sessionId: sessions[0]?.id ?? null,
+    sessionId: initialSessionId ?? sessions[0]?.id ?? null,
     showDiff: false,
   });
   const [secondaryTab, setSecondaryTab] = useState<WorkbenchTabId | null>("diff");
@@ -56,8 +91,18 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
   const [comparePrompt, setComparePrompt] = useState("");
   const [launchingCompare, setLaunchingCompare] = useState(false);
   const [compareErr, setCompareErr] = useState<string | null>(null);
-  const [broadcastInput, setBroadcastInput] = useState("");
-  const [broadcasting, setBroadcasting] = useState(false);
+  const [created, setCreated] = useState(new Map<string, WorkbenchSession>());
+  const [drafts, setDrafts] = useState<Record<string, BroadcastDraft>>({});
+
+  useEffect(() => socket.onFrame((frame) => {
+    if (frame.event !== "subscribed" || frame.deskId !== desk.id) return;
+    // Resubscription does not replay messages or the terminal state missed while offline.
+    for (const session of sessions) {
+      if (session.tool_kind !== "agent_cli") continue;
+      void loadSessionDetail(session.id);
+      bumpDiffRevision(session.id);
+    }
+  }), [desk.id, socket, sessions, loadSessionDetail, bumpDiffRevision]);
 
   // Phase 9: Worktree Files quick-jump target & Coordinator Fan-out dialog state
   const [editFilePath, setEditFilePath] = useState<string | null>(null);
@@ -144,9 +189,9 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     if (primaryTab === secondaryTab) return null;
     const left = sessions.find((s) => s.id === primaryTab);
     const right = sessions.find((s) => s.id === secondaryTab);
-    if (!left || !right || left.tool_kind !== "agent_cli" || right.tool_kind !== "agent_cli") return null;
+    if (!left || !right || !isIsolatedPair(desk, [left, right])) return null;
     return [left, right];
-  }, [splitMode, primaryTab, secondaryTab, sessions]);
+  }, [desk, splitMode, primaryTab, secondaryTab, sessions]);
 
   const activeDiffRev = activeSession ? (diffRevision[activeSession.id] ?? 0) : 0;
 
@@ -212,10 +257,34 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     [refreshDesks, updateSessionInState],
   );
 
+  const draft = splitPair ? drafts[pairKey(splitPair)] : undefined;
+  const saveDraft = (pair: Pair, next: BroadcastDraft) => {
+    setDrafts((prev) => ({ ...prev, [pairKey(pair)]: next }));
+  };
+
+  const sendToPair = async (pair: Pair, input: BroadcastDraft) => {
+    const text = input.text.trim();
+    if (!text || input.pending || !isIsolatedPair(desk, pair)) return;
+    const targets = pair.filter((s) => !input.retryIds || input.retryIds.includes(s.id));
+    if (targets.some(sessionBusy)) return;
+    saveDraft(pair, { ...input, pending: true });
+    const results = await Promise.allSettled(targets.map((s) => launchPrompt(s, text)));
+    const retryIds: string[] = [];
+    const errors: string[] = [];
+    results.forEach((result, i) => {
+      const target = targets[i];
+      if (result.status === "rejected" && target) {
+        retryIds.push(target.id);
+        errors.push(`${target.title} (${target.tool_id}): ${errorMessage(result.reason)}`);
+      }
+    });
+    saveDraft(pair, retryIds.length ? { text: input.text, retryIds, error: errors.join(" · ") } : { text: "" });
+  };
+
   const openCompareDialog = () => {
-    const readyFirst = [...compareAiTools].sort((a, b) => (a.status === "ready" ? -1 : 1) - (b.status === "ready" ? -1 : 1));
-    setLeftToolId(readyFirst[0]?.tool_id ?? "");
-    setRightToolId(readyFirst[1]?.tool_id ?? readyFirst[0]?.tool_id ?? "");
+    setLeftToolId(compareAiTools[0]?.tool_id ?? "");
+    setRightToolId(compareAiTools[1]?.tool_id ?? "");
+    setCreated(new Map());
     setCompareErr(null);
     setCompareOpen(true);
   };
@@ -278,63 +347,58 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     [splitMode],
   );
 
+  const canLaunch = leftToolId !== rightToolId &&
+    [leftToolId, rightToolId].every((id) => compareAiTools.some((tool) => tool.tool_id === id));
+
   const handleLaunchCompare = async (e: FormEvent) => {
     e.preventDefault();
-    if (!leftToolId || !rightToolId) return;
+    if (!canLaunch || launchingCompare) return;
     setLaunchingCompare(true);
     setCompareErr(null);
     try {
-      const isolate = desk.kind === "code";
-      const [leftRes, rightRes] = await Promise.all([
-        client.createSession(desk.id, { toolId: leftToolId, createWorktree: isolate }),
-        client.createSession(desk.id, { toolId: rightToolId, createWorktree: isolate }),
-      ]);
-      updateSessionInState(leftRes.session);
-      updateSessionInState(rightRes.session);
-      await refreshDesks();
-      setPrimaryTab(leftRes.session.id);
-      setSecondaryTab(rightRes.session.id);
-      setSplitMode(true);
-      const text = comparePrompt.trim();
-      if (text) {
-        await Promise.all([
-          client.sendPrompt(leftRes.session.id, { text, wait: false }),
-          client.sendPrompt(rightRes.session.id, { text, wait: false }),
-        ]);
+      // Keep successful sessions visible and reuse them on a partial creation retry.
+      const ids = [leftToolId, rightToolId];
+      const next = new Map(created);
+      const errors: string[] = [];
+      const results = await Promise.allSettled(ids.map(async (id) =>
+        created.get(id) ?? (await client.createSession(desk.id, { toolId: id, createWorktree: true })).session,
+      ));
+      results.forEach((result, i) => {
+        const id = ids[i]!;
+        if (result.status === "rejected") {
+          errors.push(`${id}: ${errorMessage(result.reason)}`);
+        } else if (!created.has(id)) {
+          next.set(id, result.value);
+          updateSessionInState(result.value);
+        }
+      });
+      setCreated(next);
+      const refreshed = await refreshDesks();
+      const current = refreshed.find((d) => d.id === desk.id)?.sessions ?? [];
+      const left = current.find((s) => s.id === next.get(leftToolId)?.id);
+      const right = current.find((s) => s.id === next.get(rightToolId)?.id);
+      if (errors.length) {
+        setCompareErr(errors.join(" · "));
+        return;
       }
-      setComparePrompt("");
+      if (!left || !right || !isIsolatedPair(desk, [left, right]) || sessionBusy(left) || sessionBusy(right)) {
+        setCompareErr(t("workbench.tabs.compareIsolationError"));
+        return;
+      }
+      setPrimaryTab(left.id);
+      setSecondaryTab(right.id);
+      setSplitMode(true);
       setCompareOpen(false);
-    } catch (err) {
-      setCompareErr(err instanceof Error ? err.message : String(err));
+      setComparePrompt("");
+      void sendToPair([left, right], { text: comparePrompt });
     } finally {
       setLaunchingCompare(false);
     }
   };
 
-  const handleBroadcastBoth = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!splitPair || !broadcastInput.trim()) return;
-    setBroadcasting(true);
-    try {
-      const text = broadcastInput.trim();
-      await Promise.all([
-        client.sendPrompt(splitPair[0].id, { text, wait: false }),
-        client.sendPrompt(splitPair[1].id, { text, wait: false }),
-      ]);
-      setBroadcastInput("");
-    } finally {
-      setBroadcasting(false);
-    }
-  };
-
-  const compareOptions = useMemo(
-    () =>
-      compareAiTools.map((tool) => ({
-        value: tool.tool_id,
-        label: tool.name,
-        description: tool.status === "ready" ? t("workbench.tabs.toolReady") : t("workbench.tabs.toolMissing"),
-      })),
-    [compareAiTools, t],
+  const compareOptions = compareAiTools.map((tool) => ({ value: tool.tool_id, label: tool.name }));
+  const broadcastBusy = !!draft?.pending || splitPair?.some((s) =>
+    (!draft?.retryIds || draft.retryIds.includes(s.id)) && sessionBusy(s),
   );
 
   const renderTabContent = (tab: WorkbenchTabId | null) => {
@@ -426,15 +490,18 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
           setSplitMode((v) => !v);
         }}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
-        onOpenCompare={openCompareDialog}
-        onOpenFanout={openFanoutDialog}
+        onOpenCompare={compareAiTools.length >= 2 ? openCompareDialog : undefined}
+        onOpenFanout={compareAiTools.length && client.localAvailable ? openFanoutDialog : undefined}
         onAddTool={handleAddTool}
         onCloseSession={handleCloseSession}
       />
 
       {splitPair && (
         <form
-          onSubmit={handleBroadcastBoth}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft && !broadcastBusy) void sendToPair(splitPair, draft);
+          }}
           style={{
             display: "flex",
             alignItems: "center",
@@ -446,18 +513,21 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
         >
           <Icon name="swap" size={14} />
           <Input
-            value={broadcastInput}
-            onChange={(e) => setBroadcastInput(e.target.value)}
+            value={draft?.text ?? ""}
+            readOnly={!!draft?.pending || !!draft?.retryIds}
+            onChange={(e) => saveDraft(splitPair, { text: e.target.value })}
             placeholder={t("workbench.tabs.compareBroadcastBar")}
             style={{ flex: 1 }}
           />
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={broadcasting || !broadcastInput.trim()}
-          >
-            {t("workbench.tabs.compareBroadcastSend")}
+          {draft?.error && <Alert tone="danger">{draft.error}</Alert>}
+          {draft?.retryIds && (
+            <Button type="button" variant="ghost" size="sm" disabled={draft.pending}
+              onClick={() => saveDraft(splitPair, { text: "" })}>
+              {t("workbench.tabs.compareDiscard")}
+            </Button>
+          )}
+          <Button type="submit" variant="primary" size="sm" disabled={broadcastBusy || !draft?.text.trim()}>
+            {draft?.retryIds ? t("workbench.tabs.compareRetry") : t("workbench.tabs.compareBroadcastSend")}
           </Button>
         </form>
       )}
@@ -485,7 +555,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
 
       <Dialog
         open={compareOpen}
-        onOpenChange={setCompareOpen}
+        onOpenChange={(open) => { if (!launchingCompare) setCompareOpen(open); }}
         title={t("workbench.tabs.compareTitle")}
         description={t("workbench.tabs.compareDesc")}
         closeLabel={t("workbench.newDesk.cancel")}
@@ -497,8 +567,9 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
             <Field label={t("workbench.tabs.compareLeftLabel")}>
               <Select
                 value={leftToolId}
+                disabled={launchingCompare || created.has(leftToolId)}
                 onValueChange={setLeftToolId}
-                options={compareOptions}
+                options={compareOptions.filter((o) => !created.has(rightToolId) || o.value !== rightToolId)}
                 size="sm"
                 aria-label={t("workbench.tabs.compareLeftLabel")}
               />
@@ -506,8 +577,9 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
             <Field label={t("workbench.tabs.compareRightLabel")}>
               <Select
                 value={rightToolId}
+                disabled={launchingCompare || created.has(rightToolId)}
                 onValueChange={setRightToolId}
-                options={compareOptions}
+                options={compareOptions.filter((o) => !created.has(leftToolId) || o.value !== leftToolId)}
                 size="sm"
                 aria-label={t("workbench.tabs.compareRightLabel")}
               />
@@ -515,6 +587,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
             <Field label={t("workbench.tabs.comparePromptLabel")}>
               <Textarea
                 value={comparePrompt}
+                disabled={launchingCompare}
                 onChange={(e) => setComparePrompt(e.target.value)}
                 placeholder={t("workbench.tabs.comparePromptPlaceholder")}
                 rows={3}
@@ -522,7 +595,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
             </Field>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setCompareOpen(false)}>
+            <Button type="button" variant="ghost" size="sm" disabled={launchingCompare} onClick={() => setCompareOpen(false)}>
               {t("workbench.newDesk.cancel")}
             </Button>
             <Button
@@ -530,9 +603,10 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
               variant="primary"
               size="sm"
               icon="swap"
-              disabled={launchingCompare || !leftToolId || !rightToolId}
+              disabled={launchingCompare || !canLaunch}
             >
-              {launchingCompare ? t("workbench.tabs.compareLaunching") : t("workbench.tabs.compareLaunch")}
+              {launchingCompare ? t("workbench.tabs.compareLaunching")
+                : created.size ? t("workbench.tabs.compareResume") : t("workbench.tabs.compareLaunch")}
             </Button>
           </DialogFooter>
         </form>
