@@ -1,7 +1,10 @@
 import { Button, Icon } from "@vortoone/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { AnnotatedDiffView } from "@/components/workbench/AnnotatedDiffView";
+import { BrowserToolPane } from "@/components/workbench/BrowserToolPane";
 import { DeskWorkspace } from "@/components/workbench/DeskWorkspace";
+import { WorkbenchContextDrawer } from "@/components/workbench/WorkbenchContextDrawer";
 import { useWorkbench } from "@/components/workbench/WorkbenchProvider";
 
 export const Route = createFileRoute("/workbench/$deskId")({
@@ -39,5 +42,20 @@ function WorkbenchDeskRoute() {
     );
   }
 
-  return <DeskWorkspace desk={desk} />;
+  return (
+    <DeskWorkspace
+      desk={desk}
+      renderDiff={(session, onSwitchToSession) => (
+        <AnnotatedDiffView session={session} onSwitchToSession={onSwitchToSession} />
+      )}
+      renderBrowser={(session) => <BrowserToolPane session={session} />}
+      renderDrawer={(currentDesk, session, onHandoverCreated) => (
+        <WorkbenchContextDrawer
+          desk={currentDesk}
+          session={session}
+          onHandoverCreated={onHandoverCreated}
+        />
+      )}
+    />
+  );
 }
