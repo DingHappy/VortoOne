@@ -36,6 +36,7 @@ import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthShell } from "@/components/AuthLayout";
 import { HostingSheet } from "@/components/HostingChoice";
+import { OidcSsoButtons } from "@/components/OidcSsoButtons";
 import { prepareBurst } from "@/components/Sky";
 import { LastUsed, lastSignIn, rememberSignIn, SocialButtons, useSocialProviders } from "@/components/SocialButtons";
 import { announceAccountChange } from "@/lib/accounts";
@@ -725,6 +726,8 @@ export function AuthPage({
                   />
                 </>
               )}
+
+              {step === "email" && <OidcSsoButtons returnTo={redirect ?? "/workbench"} />}
 
               {step === "password" && (
                 <button type="button" className="auth__quiet" onClick={() => go(canReset ? "forgot" : "forgotHere")}>

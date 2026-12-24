@@ -266,6 +266,32 @@ export interface WorkbenchPushResult {
   movedToReview: boolean;
 }
 
+export interface OidcPublicProvider {
+  id: string;
+  name: string;
+  issuer: string;
+}
+
+export interface OidcAdminProvider extends OidcPublicProvider {
+  clientId: string;
+  hasClientSecret: boolean;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksUri: string;
+  userinfoEndpoint: string;
+  scopes: string;
+  allowedDomains: string[];
+  autoProvision: boolean;
+  enabled: boolean;
+  updatedAt: number;
+}
+
+export interface OidcStartResult {
+  providerId: string;
+  state: string;
+  authorizationUrl: string;
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

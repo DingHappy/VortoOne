@@ -75,6 +75,9 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
             <span>{desk.title}</span>
           </span>
           <span className="wb-desk-row__meta">
+            {desk.execution_host === "server_hosted" && (
+              <Chip tone="info">{t("workbench.host.serverHosted")}</Chip>
+            )}
             <span>{subtitle}</span>
             {sessions.length > 0 && (
               <span

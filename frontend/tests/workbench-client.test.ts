@@ -250,4 +250,53 @@ describe("createWorkbenchClient HTTP methods", () => {
     await client.listAudit({ orgId: "local", limit: 20 });
     assert.equal(calls.length, 7);
   });
+
+  it("supports Phase 3 OIDC SSO endpoints and audit export URL generation", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      fetch: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push({ url, method });
+        if (url.endsWith("/api/auth/oidc/providers")) {
+          return new Response(
+            JSON.stringify({ providers: [{ id: "oidc_1", name: "Acme Okta", issuer: "https://sso.acme.example" }] }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/auth/oidc/start")) {
+          return new Response(
+            JSON.stringify({
+              providerId: "oidc_1",
+              state: "st_1",
+              authorizationUrl: "https://sso.acme.example/authorize?code_challenge_method=S256",
+            }),
+            { status: 200 },
+          );
+        }
+        if (method === "DELETE") return new Response(null, { status: 204 });
+        return new Response(JSON.stringify({ provider: { id: "oidc_1", hasClientSecret: true } }), { status: 201 });
+      },
+    });
+
+    assert.equal(
+      client.exportAuditUrl("csv", "acme"),
+      "http://127.0.0.1:4321/api/workbench/audit/export?format=csv&orgId=acme",
+    );
+    const pub = await client.listOidcProviders();
+    assert.equal(pub.providers[0]?.name, "Acme Okta");
+    const started = await client.startOidcLogin("oidc_1", "/workbench");
+    assert.match(started.authorizationUrl, /S256/);
+    await client.saveAdminOidcProvider({
+      name: "Acme Okta",
+      issuer: "https://sso.acme.example",
+      clientId: "cid",
+      authorizationEndpoint: "https://sso.acme.example/auth",
+      tokenEndpoint: "https://sso.acme.example/token",
+      jwksUri: "https://sso.acme.example/jwks",
+    });
+    await client.deleteAdminOidcProvider("oidc_1");
+    assert.equal(calls.length, 4);
+  });
 });

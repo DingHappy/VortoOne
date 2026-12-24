@@ -19510,6 +19510,10 @@
       "kindLabel": "工作台类型",
       "kindCode": "代码仓库",
       "kindGeneral": "通用目录",
+      "hostLabel": "运行环境",
+      "hostLocal": "本机 Sidecar（完整 CLI 与 Git）",
+      "hostHosted": "服务器轻量托管（免装环境）",
+      "hostHostedHint": "面向非研发成员的隔离托管工作区，内置助理与预览能力，不开放宿主机终端。",
       "dirLabel": "工作目录",
       "dirPlaceholder": "/path/to/your/project",
       "baseBranchLabel": "基线分支（可选）",
@@ -19657,7 +19661,14 @@
       "pushing": "推送中…",
       "pushedBadge": "已推送至企业空间",
       "pushedRef": "回执：{{ref}}",
-      "recentBundles": "近期暂存交付包"
+      "recentBundles": "近期暂存交付包",
+      "exportAuditJsonl": "导出审计 (JSONL)",
+      "exportAuditCsv": "导出审计 (CSV)"
+    },
+    "oidc": {
+      "signInWith": "使用 {{name}} 企业单点登录 (SSO)",
+      "starting": "正在前往 {{name}}…",
+      "failed": "无法发起企业单点登录。"
     }
   }
 }

@@ -352,9 +352,23 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
           {policyErr && <Alert tone="danger">{policyErr}</Alert>}
 
           {canEditPolicy && !editingPolicy && (
-            <Button variant="ghost" size="sm" icon="cog" block onClick={() => setEditingPolicy(true)}>
-              {t("workbench.drawer.policyEditTitle")}
-            </Button>
+            <>
+              <Button variant="ghost" size="sm" icon="cog" block onClick={() => setEditingPolicy(true)}>
+                {t("workbench.drawer.policyEditTitle")}
+              </Button>
+              <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                <Button variant="ghost" size="sm" icon="download" asChild>
+                  <a href={client.exportAuditUrl("jsonl", orgId)} download="workbench-audit.jsonl">
+                    {t("workbench.drawer.exportAuditJsonl")}
+                  </a>
+                </Button>
+                <Button variant="ghost" size="sm" icon="download" asChild>
+                  <a href={client.exportAuditUrl("csv", orgId)} download="workbench-audit.csv">
+                    {t("workbench.drawer.exportAuditCsv")}
+                  </a>
+                </Button>
+              </div>
+            </>
           )}
 
           {canEditPolicy && editingPolicy && (

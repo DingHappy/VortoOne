@@ -6,6 +6,9 @@
 
 import type { FetchLike } from "./http";
 import type {
+  OidcAdminProvider,
+  OidcPublicProvider,
+  OidcStartResult,
   WorkbenchAnnotation,
   WorkbenchAnnotationSide,
   WorkbenchAnnotationStatus,
@@ -384,6 +387,48 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
         "GET",
         `/api/workbench/desks/${encodeURIComponent(deskId)}/links`,
       );
+    },
+
+    exportAuditUrl(format: "jsonl" | "csv" = "jsonl", orgId?: string): string {
+      const origin = resolveWorkbenchOrigin(options.baseOrigin);
+      const q = new URLSearchParams({ format });
+      if (orgId) q.set("orgId", orgId);
+      return `${origin}/api/workbench/audit/export?${q.toString()}`;
+    },
+
+    listOidcProviders() {
+      return request<{ providers: OidcPublicProvider[] }>("GET", "/api/auth/oidc/providers");
+    },
+
+    startOidcLogin(providerId: string, returnTo = "/workbench") {
+      return request<OidcStartResult>("POST", "/api/auth/oidc/start", { providerId, returnTo });
+    },
+
+    listAdminOidcProviders() {
+      return request<{ providers: OidcAdminProvider[] }>("GET", "/api/auth/oidc/admin/providers");
+    },
+
+    saveAdminOidcProvider(input: {
+      id?: string;
+      name: string;
+      issuer: string;
+      clientId: string;
+      clientSecret?: string;
+      authorizationEndpoint?: string;
+      tokenEndpoint?: string;
+      jwksUri?: string;
+      userinfoEndpoint?: string;
+      scopes?: string;
+      allowedDomains?: string[];
+      autoProvision?: boolean;
+      enabled?: boolean;
+      discover?: boolean;
+    }) {
+      return request<{ provider: OidcAdminProvider }>("POST", "/api/auth/oidc/admin/providers", input);
+    },
+
+    deleteAdminOidcProvider(providerId: string) {
+      return request<void>("DELETE", `/api/auth/oidc/admin/providers/${encodeURIComponent(providerId)}`);
     },
   };
 }
