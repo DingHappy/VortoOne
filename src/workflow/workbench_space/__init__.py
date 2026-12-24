@@ -33,6 +33,7 @@ from src.workflow.workbench_space.policy_guard import (
     local_default_policy,
     parse_policy_envelope,
 )
+from src.workflow.workbench_space.service import WorkbenchService
 from src.workflow.workbench_space.store import (
     DEFAULT_PTY_LOG_MAX_BYTES,
     DEFAULT_PTY_TAIL_BYTES,
@@ -75,6 +76,7 @@ __all__ = [
     "WorkbenchError",
     "WorkbenchNotFound",
     "WorkbenchSecurityError",
+    "WorkbenchService",
     "WorkbenchStore",
     "WorktreeDiffSnapshot",
     "collect_worktree_diff",

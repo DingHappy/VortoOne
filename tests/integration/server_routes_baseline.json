@@ -568,12 +568,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/plan-sharing",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-policy",
     "methods": [
       "PUT"
@@ -583,6 +577,12 @@
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/memories",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/plan-sharing",
+    "methods": [
+      "PUT"
     ]
   },
   {
@@ -884,18 +884,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/secrets",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/secrets/set-aside",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/browser-profiles",
     "methods": [
       "GET"
@@ -1070,6 +1058,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
     "methods": [
       "GET"
@@ -1079,12 +1073,6 @@
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
-    "methods": [
-      "GET"
     ]
   },
   {
@@ -2788,102 +2776,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/connect",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/disconnect",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands/{command_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/continue",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/control-history",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/events",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/history",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/return-to-codex",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/runtime",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/shared",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/personal-codex-agent",
     "methods": [
       "GET"
@@ -3007,6 +2899,102 @@
     "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/usage",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/connect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/disconnect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/association",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/commands/{command_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/continue",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/control-history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/events",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/return-to-codex",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/runtime",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex/external/sessions/{ref}/shared",
+    "methods": [
+      "POST"
     ]
   },
   {
@@ -3431,6 +3419,18 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/secret-requests/{request_id}/vault",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/secrets",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/secrets/set-aside",
     "methods": [
       "POST"
     ]
@@ -4938,6 +4938,120 @@
     ]
   },
   {
+    "path": "/api/workbench/annotations/{annotation_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/workbench/annotations/{annotation_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/sessions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/staging",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/quotas",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/annotations",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/annotations",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/diff",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/handover",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/prompt",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/pty-tail",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/sessions/{session_id}/stop",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/tools",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/ws",
     "methods": []
   },
@@ -5021,6 +5135,10 @@
   },
   {
     "path": "/ws",
+    "methods": []
+  },
+  {
+    "path": "/ws/workbench",
     "methods": []
   }
 ]
