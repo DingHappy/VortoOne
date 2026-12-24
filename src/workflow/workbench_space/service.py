@@ -11,6 +11,11 @@ from __future__ import annotations
 import asyncio
 import base64
 from contextlib import asynccontextmanager
+import csv
+import hashlib
+import io
+import json
+import os
 from pathlib import Path
 import time
 from typing import Any, AsyncIterator, Optional, Sequence
@@ -174,6 +179,43 @@ class WorkbenchService:
     ) -> list[AuditLogRecord]:
         return self.store.list_audit(org_id=org_id, limit=limit)
 
+    def export_audit(
+        self,
+        *,
+        org_id: Optional[str] = None,
+        fmt: str = "jsonl",
+        limit: int = 500,
+    ) -> tuple[str, str]:
+        """导出元数据审计记录（JSONL 或 CSV，含 CSV 公式注入中和）。"""
+        rows = self.store.list_audit(org_id=org_id, limit=min(max(int(limit), 1), 1000))
+        if fmt == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(
+                ["id", "created_at", "org_id", "owner_subject", "action", "desk_id", "resource_ref", "metadata"]
+            )
+            for item in rows:
+                cells = [
+                    item.id,
+                    f"{item.created_at:.3f}",
+                    item.org_id,
+                    item.owner_subject,
+                    item.action,
+                    item.desk_id or "",
+                    item.resource_ref or "",
+                    json.dumps(item.metadata, ensure_ascii=False, separators=(",", ":")),
+                ]
+                safe_cells = [
+                    ("'" + c) if c and c[0] in ("=", "+", "-", "@", "\t", "\r") else c
+                    for c in cells
+                ]
+                writer.writerow(safe_cells)
+            return "text/csv; charset=utf-8", buf.getvalue()
+        if fmt == "jsonl":
+            lines = [json.dumps(item.to_dict(), ensure_ascii=False) for item in rows]
+            return "application/x-ndjson; charset=utf-8", ("\n".join(lines) + ("\n" if lines else ""))
+        raise WorkbenchError(f"不支持的审计导出格式：{fmt!r}（仅支持 jsonl 或 csv）")
+
     def list_enterprise_work(
         self,
         owner_subject: str,
@@ -326,7 +368,21 @@ class WorkbenchService:
     ) -> DeskRecord:
         resolved_repo: Optional[str] = None
         resolved_dir: str
-        if kind == "code":
+        effective_kind: DeskKind = kind
+        effective_branch = base_branch
+        if execution_host == "server_hosted":
+            owner_bucket = hashlib.sha256(owner_subject.encode("utf-8")).hexdigest()[:16]
+            hosted_dir = self.store.base_dir / "hosted" / owner_bucket / f"desk_{uuid.uuid4().hex[:12]}"
+            hosted_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(hosted_dir, 0o700)
+            except OSError:
+                pass
+            effective_kind = "general"
+            resolved_repo = None
+            effective_branch = None
+            resolved_dir = str(hosted_dir)
+        elif kind == "code":
             source = repo_root or working_dir
             if not source:
                 raise WorkbenchError("代码型工作桌必须指定 Git 仓库路径")
@@ -343,18 +399,27 @@ class WorkbenchService:
                 scratch = self.store.base_dir / "desks" / f"scratch_{uuid.uuid4().hex[:12]}"
                 scratch.mkdir(parents=True, exist_ok=True)
                 resolved_dir = str(scratch)
-        return self.store.create_desk(
+        desk = self.store.create_desk(
             owner_subject=owner_subject,
             title=title,
-            kind=kind,
+            kind=effective_kind,
             working_dir=resolved_dir,
             execution_host=execution_host,
             repo_root=resolved_repo,
-            base_branch=base_branch,
+            base_branch=effective_branch,
             org_id=org_id,
             linked_work_id=linked_work_id,
             policy_revision=self.guard.policy.revision,
         )
+        if execution_host == "server_hosted":
+            self.store.append_audit(
+                owner_subject=owner_subject,
+                org_id=org_id or "local",
+                action="hosted_desk_created",
+                desk_id=desk.id,
+                metadata={"execution_host": "server_hosted", "policy_revision": self.guard.policy.revision},
+            )
+        return desk
 
     def update_desk(
         self,

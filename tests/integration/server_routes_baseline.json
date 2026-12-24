@@ -4198,6 +4198,42 @@
     ]
   },
   {
+    "path": "/api/auth/oidc/admin/providers",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/admin/providers",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/admin/providers/{provider_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/callback",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/providers",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/start",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/auth/owner-claim",
     "methods": [
       "POST"
@@ -4951,6 +4987,12 @@
   },
   {
     "path": "/api/workbench/audit",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/audit/export",
     "methods": [
       "GET"
     ]

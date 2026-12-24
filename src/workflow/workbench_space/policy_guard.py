@@ -217,6 +217,13 @@ class PolicyGuard:
                 reason="服务器轻量托管模式不开放宿主机原始终端（请使用本机 Desktop Sidecar）",
                 policy_revision=self.policy.revision,
             )
+        if execution_host == "server_hosted" and tool_kind == "agent_cli" and tool_id != "builtin":
+            return PolicyCheckResult(
+                allowed=False,
+                requires_confirm=False,
+                reason="服务器轻量托管模式仅开放内置助理与安全预览工具；本机 CLI 引擎请切换至 Desktop Sidecar",
+                policy_revision=self.policy.revision,
+            )
         if tool_kind in ("agent_cli", "terminal") and tool_id != "builtin":
             if not sandbox_policy.shell_enabled():
                 return PolicyCheckResult(

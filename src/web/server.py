@@ -91,6 +91,7 @@ from src.web.routers.ai_apps import router as ai_apps_router
 from src.web.routers.computers import router as computers_router
 from src.web.routers.desktop_releases import router as desktop_releases_router
 from src.web.routers.workbench import router as workbench_router
+from src.web.routers.oidc import router as oidc_router
 
 for _router in (
     pages_router, ops_router, realtime_router,
@@ -98,7 +99,7 @@ for _router in (
     account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
     mobile_member_router, mobile_v2_router,
     app_relay_router, timeline_router, app_api_router,
-    ai_apps_router, computers_router, desktop_releases_router, workbench_router,
+    ai_apps_router, computers_router, desktop_releases_router, workbench_router, oidc_router,
 ):
     app.include_router(_router)
 _install_app_errors(app)

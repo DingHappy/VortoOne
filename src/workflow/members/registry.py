@@ -1121,6 +1121,30 @@ class MemberRegistry:
         state["members"][member_id] = record
         return member_id
 
+    def provision_external_member(
+        self,
+        *,
+        name: str,
+        email: str,
+        account: str,
+        issuer: str,
+        now: Optional[datetime] = None,
+    ) -> str:
+        """企业通用 OIDC 自动开通成员（仅授予 EVERYONE 身份组，绝不授予管理员或所有者权限）。"""
+        with self._change() as state:
+            if len(state["members"]) >= MAX_MEMBERS:
+                raise ValueError("成员数已到上限")
+            member_id = f"m_{uuid.uuid4().hex[:12]}"
+            state["members"][member_id] = {
+                "name": _name(name, "名字"),
+                "joined": _iso(now or _now()),
+                "invited_by": f"oidc:{str(issuer or '')[:120]}",
+                "email": login_name(email),
+                "account": str(account or ""),
+                "groups": [EVERYONE],
+            }
+            return member_id
+
     # ── 对单个 agent 单独定级别 ───────────────────────────────────────────────
 
     def audience(self, agent_id: str) -> Dict[str, Any]:

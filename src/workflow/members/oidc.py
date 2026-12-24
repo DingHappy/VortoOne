@@ -1,0 +1,741 @@
+"""企业通用 OIDC（OpenID Connect）单点登录引擎（ADR-043 Phase 3 / D4）。
+
+核心安全与工程约束：
+- 全量配置与一次性 PKCE 登录态落在 ``<state_dir(root)>/members/oidc.sqlite3``（SQLite WAL，0o600）；
+  ``client_secret`` 在配置了主密钥时经 AES-256-GCM 密文落盘，且绝不出现在公开或管理接口响应中。
+- 仅接受标准非对称签名算法（``RS256/RS384/RS512``、``ES256/ES384``、``EdDSA``），显式拒绝
+  ``alg=none`` 与对称 ``HS*`` 算法，防止算法混淆攻击。
+- 每次登录强制生成 PKCE S256 ``code_verifier``、随机 ``state``（原子单次消费防重放）与 ``nonce``。
+- 账号绑定统一对接 ``MemberAccounts.external_identity``；仅可登录为成员会话，绝不可获取所有者身份。
+"""
+
+from __future__ import annotations
+
+import base64
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import time
+from typing import Any, Awaitable, Callable, Iterator, Mapping, Optional, Sequence
+from urllib.parse import urlencode, urlparse
+import uuid
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa, utils
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import httpx
+
+from src.utils import secret_box
+from src.utils.state_dir import state_dir
+from src.workflow.members.accounts import MemberAccounts
+from src.workflow.members.registry import MemberRegistry, login_name
+
+STATE_TTL_SECONDS = 600
+_ALLOWED_ALGS = frozenset({"RS256", "RS384", "RS512", "ES256", "ES384", "EdDSA"})
+_SEAL_PREFIX = "vosec_oidc_v1:"
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS oidc_providers (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    issuer                  TEXT NOT NULL UNIQUE,
+    client_id               TEXT NOT NULL,
+    client_secret_sealed    TEXT NOT NULL DEFAULT '',
+    authorization_endpoint  TEXT NOT NULL,
+    token_endpoint          TEXT NOT NULL,
+    jwks_uri                TEXT NOT NULL,
+    userinfo_endpoint       TEXT NOT NULL DEFAULT '',
+    scopes                  TEXT NOT NULL DEFAULT 'openid profile email',
+    allowed_domains_json    TEXT NOT NULL DEFAULT '[]',
+    auto_provision          INTEGER NOT NULL DEFAULT 0,
+    enabled                 INTEGER NOT NULL DEFAULT 1,
+    updated_at              REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oidc_states (
+    state_hash      TEXT PRIMARY KEY,
+    provider_id     TEXT NOT NULL REFERENCES oidc_providers(id) ON DELETE CASCADE,
+    code_verifier   TEXT NOT NULL,
+    nonce           TEXT NOT NULL,
+    redirect_uri    TEXT NOT NULL,
+    return_to       TEXT NOT NULL DEFAULT '/workbench',
+    expires_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oidc_states_exp ON oidc_states(expires_at);
+"""
+
+
+class OidcError(ValueError):
+    """OIDC 配置或协议参数不合法。"""
+
+
+class OidcAuthError(PermissionError):
+    """OIDC 登录校验失败（签名、nonce、域名白名单或未绑定成员）。"""
+
+
+class OidcNotFound(LookupError):
+    """OIDC 提供方或登录态不存在。"""
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(raw: str) -> bytes:
+    pad = "=" * ((4 - len(raw) % 4) % 4)
+    return base64.urlsafe_b64decode((raw + pad).encode("ascii"))
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def pkce_s256_challenge(code_verifier: str) -> str:
+    return _b64url_encode(hashlib.sha256(code_verifier.encode("ascii")).digest())
+
+
+def _validate_url(url: str, label: str, *, allow_insecure_loopback: bool = False) -> str:
+    cleaned = str(url or "").strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme == "https" and parsed.netloc:
+        return cleaned
+    if (
+        allow_insecure_loopback
+        and parsed.scheme == "http"
+        and parsed.hostname in ("127.0.0.1", "localhost", "::1")
+    ):
+        return cleaned
+    raise OidcError(f"{label} 必须是有效的 https:// 地址")
+
+
+def _validate_return_to(raw: str) -> str:
+    cleaned = str(raw or "").strip() or "/workbench"
+    if not cleaned.startswith("/") or cleaned.startswith("//") or "\r" in cleaned or "\n" in cleaned:
+        return "/workbench"
+    return cleaned
+
+
+def _seal_secret(plaintext: str) -> str:
+    if not plaintext:
+        return ""
+    key = secret_box.load_key()
+    if key is None:
+        return plaintext
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), b"oidc_client_secret")
+    return _SEAL_PREFIX + _b64url_encode(nonce + ct)
+
+
+def _unseal_secret(stored: str) -> str:
+    if not stored:
+        return ""
+    if not stored.startswith(_SEAL_PREFIX):
+        return stored
+    key = secret_box.load_key()
+    if key is None:
+        raise OidcError("OIDC 客户端密钥已加密但当前未加载主密钥")
+    blob = _b64url_decode(stored[len(_SEAL_PREFIX) :])
+    nonce, ct = blob[:12], blob[12:]
+    return AESGCM(key).decrypt(nonce, ct, b"oidc_client_secret").decode("utf-8")
+
+
+def _jwk_to_public_key(jwk: Mapping[str, Any]) -> Any:
+    kty = str(jwk.get("kty") or "")
+    if kty == "RSA":
+        n = int.from_bytes(_b64url_decode(str(jwk["n"])), "big")
+        e = int.from_bytes(_b64url_decode(str(jwk["e"])), "big")
+        return rsa.RSAPublicNumbers(e, n).public_key()
+    if kty == "EC":
+        crv_name = str(jwk.get("crv") or "")
+        curve: ec.EllipticCurve
+        if crv_name == "P-256":
+            curve = ec.SECP256R1()
+        elif crv_name == "P-384":
+            curve = ec.SECP384R1()
+        else:
+            raise OidcAuthError(f"不支持的 EC 曲线：{crv_name!r}")
+        x = int.from_bytes(_b64url_decode(str(jwk["x"])), "big")
+        y = int.from_bytes(_b64url_decode(str(jwk["y"])), "big")
+        return ec.EllipticCurvePublicNumbers(x, y, curve).public_key()
+    if kty == "OKP" and str(jwk.get("crv") or "") == "Ed25519":
+        return ed25519.Ed25519PublicKey.from_public_bytes(_b64url_decode(str(jwk["x"])))
+    raise OidcAuthError(f"不支持的 JWK 密钥类型：{kty!r}")
+
+
+def _verify_jws_signature(alg: str, signing_input: bytes, sig: bytes, jwk: Mapping[str, Any]) -> None:
+    pub = _jwk_to_public_key(jwk)
+    try:
+        if alg == "RS256" and isinstance(pub, rsa.RSAPublicKey):
+            pub.verify(sig, signing_input, padding.PKCS1v15(), hashes.SHA256())
+            return
+        if alg == "RS384" and isinstance(pub, rsa.RSAPublicKey):
+            pub.verify(sig, signing_input, padding.PKCS1v15(), hashes.SHA384())
+            return
+        if alg == "RS512" and isinstance(pub, rsa.RSAPublicKey):
+            pub.verify(sig, signing_input, padding.PKCS1v15(), hashes.SHA512())
+            return
+        if alg in ("ES256", "ES384") and isinstance(pub, ec.EllipticCurvePublicKey):
+            coord_size = 32 if alg == "ES256" else 48
+            if len(sig) != coord_size * 2:
+                raise OidcAuthError("ECDSA 签名长度无效")
+            r = int.from_bytes(sig[:coord_size], "big")
+            s = int.from_bytes(sig[coord_size:], "big")
+            der_sig = utils.encode_dss_signature(r, s)
+            hash_alg: hashes.HashAlgorithm = hashes.SHA256() if alg == "ES256" else hashes.SHA384()
+            pub.verify(der_sig, signing_input, ec.ECDSA(hash_alg))
+            return
+        if alg == "EdDSA" and isinstance(pub, ed25519.Ed25519PublicKey):
+            pub.verify(sig, signing_input)
+            return
+    except InvalidSignature as err:
+        raise OidcAuthError("OIDC id_token 签名验证失败") from err
+    raise OidcAuthError(f"JWK 与签名算法不匹配：{alg}")
+
+
+def verify_id_token(
+    id_token: str,
+    *,
+    issuer: str,
+    client_id: str,
+    expected_nonce: str,
+    jwks: Mapping[str, Any],
+    now: Optional[float] = None,
+) -> dict[str, Any]:
+    """严格校验 OIDC id_token（非对称签名 + iss/aud/nonce/exp/sub 全部核验）。"""
+    parts = str(id_token or "").split(".")
+    if len(parts) != 3:
+        raise OidcAuthError("id_token 格式无效")
+    try:
+        header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
+        claims = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
+        signature = _b64url_decode(parts[2])
+    except Exception as err:
+        raise OidcAuthError("无法解码 id_token") from err
+
+    if not isinstance(header, dict) or not isinstance(claims, dict):
+        raise OidcAuthError("id_token 载荷必须为对象")
+
+    alg = str(header.get("alg") or "")
+    if alg not in _ALLOWED_ALGS:
+        raise OidcAuthError(f"拒绝不安全的 id_token 算法：{alg!r}")
+
+    keys = jwks.get("keys")
+    if not isinstance(keys, list) or not keys:
+        raise OidcAuthError("JWKS 缺少有效公钥")
+
+    kid = header.get("kid")
+    candidates = [k for k in keys if isinstance(k, Mapping) and (kid is None or k.get("kid") == kid)]
+    if not candidates:
+        raise OidcAuthError("未在 JWKS 中找到匹配的签名公钥")
+
+    signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
+    verified = False
+    for key in candidates:
+        try:
+            _verify_jws_signature(alg, signing_input, signature, key)
+            verified = True
+            break
+        except OidcAuthError:
+            continue
+    if not verified:
+        raise OidcAuthError("id_token 签名未通过 JWKS 校验")
+
+    # 标准 OIDC 核心声明校验
+    current = now if now is not None else time.time()
+    token_iss = str(claims.get("iss") or "").rstrip("/")
+    if token_iss != issuer.rstrip("/"):
+        raise OidcAuthError("id_token 签发者（iss）不匹配")
+
+    aud = claims.get("aud")
+    aud_list = [aud] if isinstance(aud, str) else (list(aud) if isinstance(aud, list) else [])
+    if client_id not in aud_list:
+        raise OidcAuthError("id_token 受众（aud）不包含当前 client_id")
+
+    token_nonce = str(claims.get("nonce") or "")
+    if not expected_nonce or not secrets.compare_digest(token_nonce, expected_nonce):
+        raise OidcAuthError("id_token nonce 校验失败")
+
+    exp = claims.get("exp")
+    if not isinstance(exp, (int, float)) or float(exp) <= current - 60:
+        raise OidcAuthError("id_token 已过期")
+
+    iat = claims.get("iat")
+    if isinstance(iat, (int, float)) and float(iat) > current + 300:
+        raise OidcAuthError("id_token 签发时间晚于当前时间")
+
+    sub = str(claims.get("sub") or "").strip()
+    if not sub:
+        raise OidcAuthError("id_token 缺少 sub 主体标识")
+
+    return claims
+
+
+async def discover_oidc_provider(
+    issuer: str, *, allow_insecure_loopback: bool = False, timeout: float = 8.0
+) -> dict[str, str]:
+    """拉取标准 ``/.well-known/openid-configuration`` 发现文档。"""
+    clean_issuer = _validate_url(issuer, "Issuer URL", allow_insecure_loopback=allow_insecure_loopback)
+    discovery_url = f"{clean_issuer}/.well-known/openid-configuration"
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        resp = await client.get(discovery_url)
+    if resp.status_code != 200:
+        raise OidcError(f"无法读取 OIDC 发现文档（HTTP {resp.status_code}）")
+    doc = resp.json()
+    if not isinstance(doc, Mapping):
+        raise OidcError("OIDC 发现文档格式无效")
+    return {
+        "issuer": _validate_url(
+            str(doc.get("issuer") or clean_issuer),
+            "issuer",
+            allow_insecure_loopback=allow_insecure_loopback,
+        ),
+        "authorization_endpoint": _validate_url(
+            str(doc.get("authorization_endpoint") or ""),
+            "authorization_endpoint",
+            allow_insecure_loopback=allow_insecure_loopback,
+        ),
+        "token_endpoint": _validate_url(
+            str(doc.get("token_endpoint") or ""),
+            "token_endpoint",
+            allow_insecure_loopback=allow_insecure_loopback,
+        ),
+        "jwks_uri": _validate_url(
+            str(doc.get("jwks_uri") or ""),
+            "jwks_uri",
+            allow_insecure_loopback=allow_insecure_loopback,
+        ),
+        "userinfo_endpoint": str(doc.get("userinfo_endpoint") or "").strip(),
+    }
+
+
+@dataclass(frozen=True)
+class OidcProviderRecord:
+    id: str
+    name: str
+    issuer: str
+    client_id: str
+    has_client_secret: bool
+    authorization_endpoint: str
+    token_endpoint: str
+    jwks_uri: str
+    userinfo_endpoint: str
+    scopes: str
+    allowed_domains: tuple[str, ...]
+    auto_provision: bool
+    enabled: bool
+    updated_at: float
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "issuer": self.issuer}
+
+    def to_admin_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "issuer": self.issuer,
+            "clientId": self.client_id,
+            "hasClientSecret": self.has_client_secret,
+            "authorizationEndpoint": self.authorization_endpoint,
+            "tokenEndpoint": self.token_endpoint,
+            "jwksUri": self.jwks_uri,
+            "userinfoEndpoint": self.userinfo_endpoint,
+            "scopes": self.scopes,
+            "allowedDomains": list(self.allowed_domains),
+            "autoProvision": self.auto_provision,
+            "enabled": self.enabled,
+            "updatedAt": self.updated_at,
+        }
+
+
+class OidcService:
+    """通用 OIDC 提供方配置、PKCE 状态机与成员账号绑定服务。"""
+
+    def __init__(self, root: str | Path) -> None:
+        self.root = str(Path(root).resolve())
+        self.db_path = state_dir(self.root) / "members" / "oidc.sqlite3"
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            else:
+                conn.execute("COMMIT")
+
+    def _init_db(self) -> None:
+        with closing(self._connect()) as conn:
+            conn.executescript(_SCHEMA_SQL)
+        try:
+            os.chmod(self.db_path, 0o600)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _row_to_provider(row: sqlite3.Row) -> OidcProviderRecord:
+        domains = json.loads(row["allowed_domains_json"] or "[]")
+        return OidcProviderRecord(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            issuer=str(row["issuer"]),
+            client_id=str(row["client_id"]),
+            has_client_secret=bool(row["client_secret_sealed"]),
+            authorization_endpoint=str(row["authorization_endpoint"]),
+            token_endpoint=str(row["token_endpoint"]),
+            jwks_uri=str(row["jwks_uri"]),
+            userinfo_endpoint=str(row["userinfo_endpoint"] or ""),
+            scopes=str(row["scopes"] or "openid profile email"),
+            allowed_domains=tuple(str(d).lower() for d in domains if isinstance(d, str) and d.strip()),
+            auto_provision=bool(row["auto_provision"]),
+            enabled=bool(row["enabled"]),
+            updated_at=float(row["updated_at"]),
+        )
+
+    def list_public_providers(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM oidc_providers WHERE enabled = 1 ORDER BY name ASC"
+            ).fetchall()
+            return [self._row_to_provider(r).to_public_dict() for r in rows]
+
+    def list_admin_providers(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT * FROM oidc_providers ORDER BY updated_at DESC").fetchall()
+            return [self._row_to_provider(r).to_admin_dict() for r in rows]
+
+    def upsert_provider(
+        self,
+        *,
+        provider_id: Optional[str] = None,
+        name: str,
+        issuer: str,
+        client_id: str,
+        client_secret: Optional[str] = None,
+        authorization_endpoint: str,
+        token_endpoint: str,
+        jwks_uri: str,
+        userinfo_endpoint: str = "",
+        scopes: str = "openid profile email",
+        allowed_domains: Sequence[str] = (),
+        auto_provision: bool = False,
+        enabled: bool = True,
+        allow_insecure_loopback: bool = False,
+    ) -> OidcProviderRecord:
+        clean_name = str(name or "").strip()
+        if not clean_name or len(clean_name) > 80:
+            raise OidcError("OIDC 提供方名称长度须为 1–80 字符")
+        clean_issuer = _validate_url(issuer, "issuer", allow_insecure_loopback=allow_insecure_loopback)
+        clean_cid = str(client_id or "").strip()
+        if not clean_cid or len(clean_cid) > 256:
+            raise OidcError("client_id 不能为空")
+        auth_ep = _validate_url(
+            authorization_endpoint, "authorization_endpoint", allow_insecure_loopback=allow_insecure_loopback
+        )
+        tok_ep = _validate_url(
+            token_endpoint, "token_endpoint", allow_insecure_loopback=allow_insecure_loopback
+        )
+        jwks = _validate_url(jwks_uri, "jwks_uri", allow_insecure_loopback=allow_insecure_loopback)
+        domains = sorted({str(d).strip().lower().lstrip("@") for d in allowed_domains if str(d).strip()})
+        pid = (provider_id or "").strip() or f"oidc_{uuid.uuid4().hex[:16]}"
+        now = time.time()
+
+        with self._tx() as conn:
+            existing = conn.execute(
+                "SELECT client_secret_sealed FROM oidc_providers WHERE id = ?", (pid,)
+            ).fetchone()
+            if client_secret is not None:
+                sealed = _seal_secret(client_secret.strip())
+            elif existing is not None:
+                sealed = str(existing["client_secret_sealed"])
+            else:
+                sealed = ""
+
+            conn.execute(
+                """
+                INSERT INTO oidc_providers (
+                    id, name, issuer, client_id, client_secret_sealed,
+                    authorization_endpoint, token_endpoint, jwks_uri, userinfo_endpoint,
+                    scopes, allowed_domains_json, auto_provision, enabled, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    issuer = excluded.issuer,
+                    client_id = excluded.client_id,
+                    client_secret_sealed = excluded.client_secret_sealed,
+                    authorization_endpoint = excluded.authorization_endpoint,
+                    token_endpoint = excluded.token_endpoint,
+                    jwks_uri = excluded.jwks_uri,
+                    userinfo_endpoint = excluded.userinfo_endpoint,
+                    scopes = excluded.scopes,
+                    allowed_domains_json = excluded.allowed_domains_json,
+                    auto_provision = excluded.auto_provision,
+                    enabled = excluded.enabled,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    pid,
+                    clean_name,
+                    clean_issuer,
+                    clean_cid,
+                    sealed,
+                    auth_ep,
+                    tok_ep,
+                    jwks,
+                    userinfo_endpoint.strip(),
+                    scopes.strip() or "openid profile email",
+                    json.dumps(domains, ensure_ascii=False),
+                    1 if auto_provision else 0,
+                    1 if enabled else 0,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM oidc_providers WHERE id = ?", (pid,)).fetchone()
+            assert row is not None
+            return self._row_to_provider(row)
+
+    def delete_provider(self, provider_id: str) -> None:
+        with self._tx() as conn:
+            cur = conn.execute("DELETE FROM oidc_providers WHERE id = ?", (provider_id,))
+            if cur.rowcount == 0:
+                raise OidcNotFound(f"OIDC 提供方不存在：{provider_id}")
+
+    def start_login(
+        self,
+        provider_id: str,
+        *,
+        redirect_uri: str,
+        return_to: str = "/workbench",
+        now: Optional[float] = None,
+    ) -> dict[str, str]:
+        current = now if now is not None else time.time()
+        with self._tx() as conn:
+            conn.execute("DELETE FROM oidc_states WHERE expires_at <= ?", (current,))
+            row = conn.execute(
+                "SELECT * FROM oidc_providers WHERE id = ? AND enabled = 1", (provider_id,)
+            ).fetchone()
+            if row is None:
+                raise OidcNotFound(f"OIDC 提供方未启用或不存在：{provider_id}")
+            provider = self._row_to_provider(row)
+
+            state = secrets.token_urlsafe(32)
+            nonce = secrets.token_urlsafe(24)
+            code_verifier = secrets.token_urlsafe(48)
+            safe_return = _validate_return_to(return_to)
+
+            conn.execute(
+                """
+                INSERT INTO oidc_states (
+                    state_hash, provider_id, code_verifier, nonce, redirect_uri, return_to, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    _sha256_hex(state),
+                    provider.id,
+                    code_verifier,
+                    nonce,
+                    redirect_uri,
+                    safe_return,
+                    current + STATE_TTL_SECONDS,
+                ),
+            )
+
+        query = urlencode(
+            {
+                "response_type": "code",
+                "client_id": provider.client_id,
+                "redirect_uri": redirect_uri,
+                "scope": provider.scopes,
+                "state": state,
+                "nonce": nonce,
+                "code_challenge": pkce_s256_challenge(code_verifier),
+                "code_challenge_method": "S256",
+            }
+        )
+        sep = "&" if "?" in provider.authorization_endpoint else "?"
+        return {
+            "providerId": provider.id,
+            "state": state,
+            "authorizationUrl": f"{provider.authorization_endpoint}{sep}{query}",
+        }
+
+    async def complete_login(
+        self,
+        *,
+        state: str,
+        code: str,
+        token_exchanger: Optional[Callable[[dict[str, str], str], Awaitable[dict[str, Any]]]] = None,
+        jwks_fetcher: Optional[Callable[[str], Awaitable[dict[str, Any]]]] = None,
+        now: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """消费一次性 state → 用 PKCE code_verifier 换 token → 验 JWKS 签名 → 绑定/登录成员账号。"""
+        current = now if now is not None else time.time()
+        clean_state = str(state or "").strip()
+        clean_code = str(code or "").strip()
+        if not clean_state or not clean_code:
+            raise OidcAuthError("缺少 OIDC state 或授权码")
+
+        with self._tx() as conn:
+            st_row = conn.execute(
+                "SELECT * FROM oidc_states WHERE state_hash = ?", (_sha256_hex(clean_state),)
+            ).fetchone()
+            if st_row is None:
+                raise OidcAuthError("OIDC 登录态不存在或已使用")
+            # 原子单次消费，彻底阻断重放
+            conn.execute("DELETE FROM oidc_states WHERE state_hash = ?", (_sha256_hex(clean_state),))
+            if float(st_row["expires_at"]) <= current:
+                raise OidcAuthError("OIDC 登录态已过期，请重新登录")
+            p_row = conn.execute(
+                "SELECT * FROM oidc_providers WHERE id = ? AND enabled = 1",
+                (st_row["provider_id"],),
+            ).fetchone()
+            if p_row is None:
+                raise OidcAuthError("OIDC 提供方已停用")
+            provider = self._row_to_provider(p_row)
+            client_secret = _unseal_secret(str(p_row["client_secret_sealed"] or ""))
+
+        form = {
+            "grant_type": "authorization_code",
+            "code": clean_code,
+            "redirect_uri": str(st_row["redirect_uri"]),
+            "client_id": provider.client_id,
+            "code_verifier": str(st_row["code_verifier"]),
+        }
+        if client_secret:
+            form["client_secret"] = client_secret
+
+        if token_exchanger is not None:
+            token_payload = await token_exchanger(form, provider.token_endpoint)
+        else:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
+                tok_resp = await http.post(provider.token_endpoint, data=form)
+            if tok_resp.status_code != 200:
+                raise OidcAuthError(f"OIDC 换取令牌失败（HTTP {tok_resp.status_code}）")
+            token_payload = tok_resp.json()
+
+        id_token = str(token_payload.get("id_token") or "")
+        if not id_token:
+            raise OidcAuthError("OIDC 响应缺少 id_token")
+
+        if jwks_fetcher is not None:
+            jwks = await jwks_fetcher(provider.jwks_uri)
+        else:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
+                jwks_resp = await http.get(provider.jwks_uri)
+            if jwks_resp.status_code != 200:
+                raise OidcAuthError(f"无法获取 JWKS 公钥集（HTTP {jwks_resp.status_code}）")
+            jwks = jwks_resp.json()
+
+        claims = verify_id_token(
+            id_token,
+            issuer=provider.issuer,
+            client_id=provider.client_id,
+            expected_nonce=str(st_row["nonce"]),
+            jwks=jwks,
+            now=current,
+        )
+        return self._resolve_member_session(provider, claims, return_to=str(st_row["return_to"]))
+
+    def _resolve_member_session(
+        self,
+        provider: OidcProviderRecord,
+        claims: Mapping[str, Any],
+        *,
+        return_to: str,
+    ) -> dict[str, Any]:
+        sub = str(claims["sub"]).strip()
+        raw_email = str(claims.get("email") or "").strip()
+        email = login_name(raw_email) if raw_email else ""
+        email_verified = claims.get("email_verified") is True
+        display_name = (
+            str(claims.get("name") or claims.get("preferred_username") or "").strip()
+            or (email.split("@")[0] if "@" in email else sub[:32])
+        )[:64]
+
+        if provider.allowed_domains:
+            domain = email.rsplit("@", 1)[-1].lower() if "@" in email else ""
+            if not domain or domain not in provider.allowed_domains:
+                raise OidcAuthError(f"邮箱域名不在企业允许的白名单内：{domain or '(empty)'}")
+
+        accounts = MemberAccounts(self.root)
+        registry = MemberRegistry(self.root)
+
+        # 1. 优先按已绑定的 (issuer, sub) 查找成员账号
+        existing = accounts.find_by_external_identity(provider.issuer, sub)
+        if existing is not None:
+            account_id = str(existing["id"])
+            member_id = str(existing.get("member") or "")
+            if not member_id:
+                raise OidcAuthError("该 OIDC 账号尚未关联有效的组织成员")
+            token = accounts.open_external_session(account_id, provider.issuer, sub)
+            return {
+                "accountId": account_id,
+                "memberId": member_id,
+                "email": existing.get("email") or email,
+                "name": existing.get("name") or display_name,
+                "sessionToken": token,
+                "returnTo": _validate_return_to(return_to),
+                "provisioned": False,
+            }
+
+        # 2. 尝试按已验证邮箱匹配既有成员并绑定 external_identity
+        if email and email_verified:
+            matched_aid = accounts.account_with_email(email)
+            if matched_aid:
+                acc = accounts.get(matched_aid)
+                mid = str((acc or {}).get("member") or "")
+                if mid:
+                    accounts.bind_external_identity(mid, provider.issuer, sub)
+                    token = accounts.open_external_session(matched_aid, provider.issuer, sub)
+                    return {
+                        "accountId": matched_aid,
+                        "memberId": mid,
+                        "email": email,
+                        "name": (acc or {}).get("name") or display_name,
+                        "sessionToken": token,
+                        "returnTo": _validate_return_to(return_to),
+                        "provisioned": False,
+                    }
+
+        # 3. 仅当管理员显式开启 auto_provision 且邮箱已验证时，自动开通 EVERYONE 身份组成员
+        if not provider.auto_provision:
+            raise OidcAuthError("当前组织未开启 OIDC 自动开通成员，请联系管理员邀请或绑定账号")
+        if not email or not email_verified:
+            raise OidcAuthError("OIDC 自动开通成员要求提供已验证邮箱（email_verified=true）")
+
+        account_id = accounts.create_external_only(email, display_name, provider.issuer, sub)
+        member_id = registry.provision_external_member(
+            name=display_name,
+            email=email,
+            account=account_id,
+            issuer=provider.issuer,
+        )
+        accounts.bind_member(account_id, member_id)
+        token = accounts.open_external_session(account_id, provider.issuer, sub)
+        return {
+            "accountId": account_id,
+            "memberId": member_id,
+            "email": email,
+            "name": display_name,
+            "sessionToken": token,
+            "returnTo": _validate_return_to(return_to),
+            "provisioned": True,
+        }

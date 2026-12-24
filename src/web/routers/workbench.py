@@ -463,6 +463,31 @@ async def list_audit(
     return {"items": [item.to_dict() for item in items]}
 
 
+@router.get("/api/workbench/audit/export")
+async def export_audit(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    format: Literal["jsonl", "csv"] = Query(default="jsonl"),
+    limit: int = Query(default=500, ge=1, le=1000),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可导出企业审计日志")
+    svc = _service(request.app)
+    try:
+        media_type, payload = svc.export_audit(org_id=orgId, fmt=format, limit=limit)
+    except Exception as error:
+        raise _translate_error(error) from None
+    ext = "csv" if format == "csv" else "jsonl"
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="workbench-audit.{ext}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/api/workbench/enterprise/work")
 async def list_enterprise_work_route(
     request: Request,

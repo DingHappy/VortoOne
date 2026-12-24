@@ -545,6 +545,45 @@ class MemberAccounts:
         with self._change() as state:
             return self._issue_session(state, account_id, now or _now())
 
+    def open_external_session(
+        self,
+        account_id: str,
+        issuer: str,
+        subject: str,
+        *,
+        now: Optional[datetime] = None,
+    ) -> str:
+        """为已核验外部 OIDC 身份的成员签发浏览器会话；若外部身份随后解绑，该会话自动失效。"""
+        clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
+        moment = now or _now()
+        with self._change() as state:
+            account = state["accounts"].get(str(account_id))
+            if not isinstance(account, dict) or self._past_due(account, moment):
+                raise LookupError("没有这个账号")
+            ext = account.get("external_identity")
+            if (
+                not isinstance(ext, dict)
+                or ext.get("issuer") != clean_issuer
+                or ext.get("subject") != clean_subject
+            ):
+                raise LookupError("外部身份未绑定到该账号")
+            self._drop_expired(state, moment)
+            mine = sorted(
+                (item.get("created") or "", key)
+                for key, item in state["sessions"].items()
+                if item.get("account") == str(account_id)
+            )
+            for _created, key in mine[: max(0, len(mine) - MAX_SESSIONS_EACH + 1)]:
+                del state["sessions"][key]
+            token = secrets.token_urlsafe(32)
+            state["sessions"][_digest(token)] = {
+                "account": str(account_id),
+                "created": _iso(moment),
+                "expires": _iso(moment + timedelta(days=SESSION_DAYS)),
+                "external_auth": {"issuer": clean_issuer, "subject": clean_subject},
+            }
+            return token
+
     @staticmethod
     def _password_generation(account: Dict[str, Any]) -> str:
         # Each changed password has a new salt, even if the person later goes back to an older password.
@@ -609,9 +648,18 @@ class MemberAccounts:
     @classmethod
     def _valid_session(cls, state: Dict[str, Any], key: str, moment: datetime) -> Optional[Dict[str, Any]]:
         item = state["sessions"].get(key)
-        if (item is None or str(item.get("expires") or "") <= _iso(moment)
-                or not _local_password(state["accounts"].get(item.get("account")))
-                or cls._past_due(state["accounts"][item["account"]], moment)):    # 注销到期：等着被移出
+        if item is None or str(item.get("expires") or "") <= _iso(moment):
+            return None
+        account = state["accounts"].get(item.get("account"))
+        if not isinstance(account, dict) or cls._past_due(account, moment):
+            return None
+        ext_auth = item.get("external_auth")
+        if isinstance(ext_auth, dict):
+            ext = account.get("external_identity")
+            if not isinstance(ext, dict) or ext != ext_auth:
+                return None
+            return item
+        if not _local_password(account):
             return None
         return item
 
