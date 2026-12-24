@@ -21,6 +21,7 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OwnerRouteImport } from './routes/owner'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as WorkbenchRouteImport } from './routes/workbench'
 import { Route as DesktopHandoverRouteImport } from './routes/desktop.handover'
 import { Route as DesktopJoinRouteImport } from './routes/desktop.join'
 import { Route as DesktopSignInRouteImport } from './routes/desktop.sign-in'
@@ -28,6 +29,8 @@ import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as DevGalleryRouteImport } from './routes/dev.gallery'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as OrgOrgIdRouteImport } from './routes/org.$orgId'
+import { Route as WorkbenchIndexRouteImport } from './routes/workbench.index'
+import { Route as WorkbenchDeskIdRouteImport } from './routes/workbench.$deskId'
 import { Route as OrgOrgIdIndexRouteImport } from './routes/org.$orgId.index'
 import { Route as OrgOrgIdApprovalsRouteImport } from './routes/org.$orgId.approvals'
 import { Route as OrgOrgIdCalendarRouteImport } from './routes/org.$orgId.calendar'
@@ -126,6 +129,11 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkbenchRoute = WorkbenchRouteImport.update({
+  id: '/workbench',
+  path: '/workbench',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DesktopHandoverRoute = DesktopHandoverRouteImport.update({
   id: '/desktop/handover',
   path: '/desktop/handover',
@@ -160,6 +168,16 @@ const OrgOrgIdRoute = OrgOrgIdRouteImport.update({
   id: '/org/$orgId',
   path: '/org/$orgId',
   getParentRoute: () => rootRouteImport,
+} as any)
+const WorkbenchIndexRoute = WorkbenchIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WorkbenchRoute,
+} as any)
+const WorkbenchDeskIdRoute = WorkbenchDeskIdRouteImport.update({
+  id: '/$deskId',
+  path: '/$deskId',
+  getParentRoute: () => WorkbenchRoute,
 } as any)
 const OrgOrgIdIndexRoute = OrgOrgIdIndexRouteImport.update({
   id: '/',
@@ -369,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/owner': typeof OwnerRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
+  '/workbench': typeof WorkbenchRouteWithChildren
   '/desktop/handover': typeof DesktopHandoverRoute
   '/desktop/join': typeof DesktopJoinRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
@@ -376,6 +395,8 @@ export interface FileRoutesByFullPath {
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
   '/org/$orgId': typeof OrgOrgIdRouteWithChildren
+  '/workbench/$deskId': typeof WorkbenchDeskIdRoute
+  '/workbench/': typeof WorkbenchIndexRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
   '/org/$orgId/codex-sessions': typeof OrgOrgIdCodexSessionsRoute
@@ -433,6 +454,8 @@ export interface FileRoutesByTo {
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/workbench/$deskId': typeof WorkbenchDeskIdRoute
+  '/workbench': typeof WorkbenchIndexRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
   '/org/$orgId/codex-sessions': typeof OrgOrgIdCodexSessionsRoute
@@ -485,6 +508,7 @@ export interface FileRoutesById {
   '/owner': typeof OwnerRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
+  '/workbench': typeof WorkbenchRouteWithChildren
   '/desktop/handover': typeof DesktopHandoverRoute
   '/desktop/join': typeof DesktopJoinRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
@@ -492,6 +516,8 @@ export interface FileRoutesById {
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
   '/org/$orgId': typeof OrgOrgIdRouteWithChildren
+  '/workbench/$deskId': typeof WorkbenchDeskIdRoute
+  '/workbench/': typeof WorkbenchIndexRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
   '/org/$orgId/codex-sessions': typeof OrgOrgIdCodexSessionsRoute
@@ -545,6 +571,7 @@ export interface FileRouteTypes {
     | '/owner'
     | '/reset-password'
     | '/signup'
+    | '/workbench'
     | '/desktop/handover'
     | '/desktop/join'
     | '/desktop/sign-in'
@@ -552,6 +579,8 @@ export interface FileRouteTypes {
     | '/dev/gallery'
     | '/invite/$token'
     | '/org/$orgId'
+    | '/workbench/$deskId'
+    | '/workbench/'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
     | '/org/$orgId/codex-sessions'
@@ -609,6 +638,8 @@ export interface FileRouteTypes {
     | '/desktop/signed-in'
     | '/dev/gallery'
     | '/invite/$token'
+    | '/workbench/$deskId'
+    | '/workbench'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
     | '/org/$orgId/codex-sessions'
@@ -660,6 +691,7 @@ export interface FileRouteTypes {
     | '/owner'
     | '/reset-password'
     | '/signup'
+    | '/workbench'
     | '/desktop/handover'
     | '/desktop/join'
     | '/desktop/sign-in'
@@ -667,6 +699,8 @@ export interface FileRouteTypes {
     | '/dev/gallery'
     | '/invite/$token'
     | '/org/$orgId'
+    | '/workbench/$deskId'
+    | '/workbench/'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
     | '/org/$orgId/codex-sessions'
@@ -719,6 +753,7 @@ export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
+  WorkbenchRoute: typeof WorkbenchRouteWithChildren
   DesktopHandoverRoute: typeof DesktopHandoverRoute
   DesktopJoinRoute: typeof DesktopJoinRoute
   DesktopSignInRoute: typeof DesktopSignInRoute
@@ -814,6 +849,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workbench': {
+      id: '/workbench'
+      path: '/workbench'
+      fullPath: '/workbench'
+      preLoaderRoute: typeof WorkbenchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/desktop/handover': {
       id: '/desktop/handover'
       path: '/desktop/handover'
@@ -862,6 +904,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/org/$orgId'
       preLoaderRoute: typeof OrgOrgIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/workbench/': {
+      id: '/workbench/'
+      path: '/'
+      fullPath: '/workbench/'
+      preLoaderRoute: typeof WorkbenchIndexRouteImport
+      parentRoute: typeof WorkbenchRoute
+    }
+    '/workbench/$deskId': {
+      id: '/workbench/$deskId'
+      path: '/$deskId'
+      fullPath: '/workbench/$deskId'
+      preLoaderRoute: typeof WorkbenchDeskIdRouteImport
+      parentRoute: typeof WorkbenchRoute
     }
     '/org/$orgId/': {
       id: '/org/$orgId/'
@@ -1125,6 +1181,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface WorkbenchRouteChildren {
+  WorkbenchDeskIdRoute: typeof WorkbenchDeskIdRoute
+  WorkbenchIndexRoute: typeof WorkbenchIndexRoute
+}
+
+const WorkbenchRouteChildren: WorkbenchRouteChildren = {
+  WorkbenchDeskIdRoute: WorkbenchDeskIdRoute,
+  WorkbenchIndexRoute: WorkbenchIndexRoute,
+}
+
+const WorkbenchRouteWithChildren = WorkbenchRoute._addFileChildren(
+  WorkbenchRouteChildren,
+)
+
 interface OrgOrgIdRouteChildren {
   OrgOrgIdApprovalsRoute: typeof OrgOrgIdApprovalsRoute
   OrgOrgIdCalendarRoute: typeof OrgOrgIdCalendarRoute
@@ -1226,6 +1296,7 @@ const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
+  WorkbenchRoute: WorkbenchRouteWithChildren,
   DesktopHandoverRoute: DesktopHandoverRoute,
   DesktopJoinRoute: DesktopJoinRoute,
   DesktopSignInRoute: DesktopSignInRoute,

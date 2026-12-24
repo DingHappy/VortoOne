@@ -1,0 +1,278 @@
+import {
+  advertisedWorkbenchHost,
+  createWorkbenchClient,
+  decodeBase64Utf8,
+  type WorkbenchAnnotation,
+  type WorkbenchClient,
+  type WorkbenchDesk,
+  type WorkbenchHostAdvertisement,
+  type WorkbenchPolicyEnvelope,
+  type WorkbenchSession,
+  type WorkbenchSessionEvent,
+  WorkbenchSocket,
+  type WorkbenchToolInfo,
+  type WorkbenchWsServerFrame,
+} from "@vortoone/client";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+
+const MAX_PTY_CHARS = 180_000;
+
+export interface WorkbenchContextValue {
+  client: WorkbenchClient;
+  socket: WorkbenchSocket;
+  hostInfo: WorkbenchHostAdvertisement | null;
+  desks: WorkbenchDesk[];
+  loadingDesks: boolean;
+  desksError: string | null;
+  tools: WorkbenchToolInfo[];
+  policy: WorkbenchPolicyEnvelope | null;
+  quotas: { items: unknown[]; alerts: unknown[]; error?: string } | null;
+  ptyOutput: Record<string, string>;
+  sessionEvents: Record<string, WorkbenchSessionEvent[]>;
+  sessionAnnotations: Record<string, WorkbenchAnnotation[]>;
+  diffRevision: Record<string, number>;
+  quotaAlertBySession: Record<string, string>;
+  refreshDesks: () => Promise<WorkbenchDesk[]>;
+  refreshTools: () => Promise<void>;
+  loadSessionDetail: (sessionId: string) => Promise<void>;
+  loadPtyTail: (sessionId: string) => Promise<void>;
+  clearPtyOutput: (sessionId: string) => void;
+  setSessionAnnotations: (sessionId: string, annotations: WorkbenchAnnotation[]) => void;
+  updateSessionInState: (session: WorkbenchSession) => void;
+}
+
+const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
+
+export function useWorkbench(): WorkbenchContextValue {
+  const ctx = useContext(WorkbenchContext);
+  if (!ctx) throw new Error("useWorkbench must be used inside WorkbenchProvider");
+  return ctx;
+}
+
+function appendPtyChunk(prev: string, chunk: string): string {
+  const next = prev + chunk;
+  return next.length > MAX_PTY_CHARS ? next.slice(next.length - MAX_PTY_CHARS) : next;
+}
+
+export function WorkbenchProvider({ children }: { children: ReactNode }) {
+  const [hostInfo, setHostInfo] = useState<WorkbenchHostAdvertisement | null>(() => advertisedWorkbenchHost());
+  const [desks, setDesks] = useState<WorkbenchDesk[]>([]);
+  const [loadingDesks, setLoadingDesks] = useState(true);
+  const [desksError, setDesksError] = useState<string | null>(null);
+  const [tools, setTools] = useState<WorkbenchToolInfo[]>([]);
+  const [policy, setPolicy] = useState<WorkbenchPolicyEnvelope | null>(null);
+  const [quotas, setQuotas] = useState<{ items: unknown[]; alerts: unknown[]; error?: string } | null>(null);
+  const [ptyOutput, setPtyOutput] = useState<Record<string, string>>({});
+  const [sessionEvents, setSessionEvents] = useState<Record<string, WorkbenchSessionEvent[]>>({});
+  const [sessionAnnotations, setSessionAnnotations] = useState<Record<string, WorkbenchAnnotation[]>>({});
+  const [diffRevision, setDiffRevision] = useState<Record<string, number>>({});
+  const [quotaAlertBySession, setQuotaAlertBySession] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const onHostChanged = () => setHostInfo(advertisedWorkbenchHost());
+    window.addEventListener("vortoone:workbench-host-changed", onHostChanged);
+    return () => window.removeEventListener("vortoone:workbench-host-changed", onHostChanged);
+  }, []);
+
+  const client = useMemo(() => createWorkbenchClient(), [hostInfo?.localOrigin]);
+  const socketRef = useRef<WorkbenchSocket | null>(null);
+  const socket = useMemo(() => {
+    socketRef.current?.close();
+    const s = new WorkbenchSocket();
+    socketRef.current = s;
+    return s;
+  }, [hostInfo?.localOrigin]);
+
+  const updateSessionInState = useCallback((updated: WorkbenchSession) => {
+    setDesks((prev) =>
+      prev.map((desk) => {
+        if (desk.id !== updated.desk_id) return desk;
+        const list = desk.sessions ?? [];
+        const exists = list.some((s) => s.id === updated.id);
+        return {
+          ...desk,
+          sessions: exists ? list.map((s) => (s.id === updated.id ? updated : s)) : [...list, updated],
+        };
+      }),
+    );
+  }, []);
+
+  const refreshDesks = useCallback(async () => {
+    try {
+      setDesksError(null);
+      const res = await client.listDesks();
+      setDesks(res.desks);
+      return res.desks;
+    } catch (err) {
+      setDesksError(err instanceof Error ? err.message : String(err));
+      return [];
+    } finally {
+      setLoadingDesks(false);
+    }
+  }, [client]);
+
+  const refreshTools = useCallback(async () => {
+    try {
+      const res = await client.listTools("local_sidecar");
+      setTools(res.tools);
+      setPolicy(res.policy);
+    } catch {
+      // Keep previous catalog on transient failure.
+    }
+  }, [client]);
+
+  const loadSessionDetail = useCallback(
+    async (sessionId: string) => {
+      try {
+        const res = await client.getSession(sessionId, { limit: 300 });
+        updateSessionInState(res.session);
+        setSessionEvents((prev) => ({ ...prev, [sessionId]: res.events }));
+        setSessionAnnotations((prev) => ({ ...prev, [sessionId]: res.annotations }));
+      } catch {
+        // Ignore transient session load failures.
+      }
+    },
+    [client, updateSessionInState],
+  );
+
+  const loadPtyTail = useCallback(
+    async (sessionId: string) => {
+      try {
+        const res = await client.getPtyTail(sessionId);
+        if (res.dataB64) {
+          const decoded = decodeBase64Utf8(res.dataB64);
+          setPtyOutput((prev) => ({ ...prev, [sessionId]: decoded }));
+        }
+      } catch {
+        // Ignore when no PTY buffer exists yet.
+      }
+    },
+    [client],
+  );
+
+  const clearPtyOutput = useCallback((sessionId: string) => {
+    setPtyOutput((prev) => ({ ...prev, [sessionId]: "" }));
+  }, []);
+
+  const setAnnotationsForSession = useCallback((sessionId: string, annotations: WorkbenchAnnotation[]) => {
+    setSessionAnnotations((prev) => ({ ...prev, [sessionId]: annotations }));
+  }, []);
+
+  useEffect(() => {
+    void refreshDesks();
+    void refreshTools();
+    void client
+      .getQuotas()
+      .then((q) => setQuotas(q))
+      .catch(() => null);
+  }, [client, refreshDesks, refreshTools]);
+
+  useEffect(() => {
+    socket.connect();
+    const unsub = socket.onFrame((frame: WorkbenchWsServerFrame) => {
+      if (frame.event === "pty.output") {
+        const decoded = decodeBase64Utf8(frame.dataB64);
+        setPtyOutput((prev) => ({
+          ...prev,
+          [frame.sessionId]: appendPtyChunk(prev[frame.sessionId] ?? "", decoded),
+        }));
+      } else if (frame.event === "session.event") {
+        const synthesized: WorkbenchSessionEvent = {
+          seq: frame.seq,
+          session_id: frame.sessionId,
+          turn_id: null,
+          event_type: frame.eventType,
+          payload: frame.payload,
+          tainted: false,
+          created_at: Date.now() / 1000,
+        };
+        setSessionEvents((prev) => {
+          const existing = prev[frame.sessionId] ?? [];
+          if (existing.some((e) => e.seq === synthesized.seq)) return prev;
+          return { ...prev, [frame.sessionId]: [...existing, synthesized] };
+        });
+        if (frame.eventType === "quota") {
+          const msg = typeof frame.payload.message === "string" ? frame.payload.message : "";
+          if (msg) {
+            setQuotaAlertBySession((prev) => ({ ...prev, [frame.sessionId]: msg }));
+          }
+        }
+      } else if (frame.event === "session.state") {
+        setDesks((prev) =>
+          prev.map((desk) => ({
+            ...desk,
+            sessions: (desk.sessions ?? []).map((s) =>
+              s.id === frame.sessionId
+                ? {
+                    ...s,
+                    execution_state: frame.state,
+                    last_exit_code: frame.exitCode ?? s.last_exit_code,
+                  }
+                : s,
+            ),
+          })),
+        );
+      } else if (frame.event === "diff.dirty") {
+        setDiffRevision((prev) => ({
+          ...prev,
+          [frame.sessionId]: (prev[frame.sessionId] ?? 0) + 1,
+        }));
+      }
+    });
+    return () => {
+      unsub();
+      socket.close();
+    };
+  }, [socket]);
+
+  const value = useMemo<WorkbenchContextValue>(
+    () => ({
+      client,
+      socket,
+      hostInfo,
+      desks,
+      loadingDesks,
+      desksError,
+      tools,
+      policy,
+      quotas,
+      ptyOutput,
+      sessionEvents,
+      sessionAnnotations,
+      diffRevision,
+      quotaAlertBySession,
+      refreshDesks,
+      refreshTools,
+      loadSessionDetail,
+      loadPtyTail,
+      clearPtyOutput,
+      setSessionAnnotations: setAnnotationsForSession,
+      updateSessionInState,
+    }),
+    [
+      client,
+      socket,
+      hostInfo,
+      desks,
+      loadingDesks,
+      desksError,
+      tools,
+      policy,
+      quotas,
+      ptyOutput,
+      sessionEvents,
+      sessionAnnotations,
+      diffRevision,
+      quotaAlertBySession,
+      refreshDesks,
+      refreshTools,
+      loadSessionDetail,
+      loadPtyTail,
+      clearPtyOutput,
+      setAnnotationsForSession,
+      updateSessionInState,
+    ],
+  );
+
+  return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
+}

@@ -2,6 +2,7 @@ import { meQuery } from "@vortoone/client";
 import { landingFor } from "@vortoone/client/lib/guards";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { guest, localDesktop } from "@/lib/desktop-guest";
+import { readLastSpace } from "@/lib/space-mode";
 import { showWorkspace } from "@/lib/start";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
@@ -41,6 +42,10 @@ export const Route = createFileRoute("/")({
     }
     if (search.open === "password") {
       throw redirect({ to: "/org/$orgId", params: { orgId: landing.orgId }, search: { account: "password" } as never });
+    }
+    // ADR-043: remember last visited space; brand-new users default to My Workbench (`/workbench`).
+    if (readLastSpace() === "workbench") {
+      throw redirect({ to: "/workbench" });
     }
     if (!preload) showWorkspace(null);
     throw redirect({ to: "/org/$orgId", params: { orgId: landing.orgId } });

@@ -33,6 +33,7 @@ import { HeaderSearchProvider } from "@/hooks/useWorkspaceSearch";
 import { useServerLocale } from "@/i18n";
 import { inDesktopApp } from "@/lib/desktop";
 import { notePlace } from "@/lib/return-to";
+import { rememberSpace } from "@/lib/space-mode";
 import { rememberPlace, showWorkspace } from "@/lib/start";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { RealtimeProvider } from "@/realtime/context";
@@ -69,6 +70,7 @@ function OrgLayout() {
   useEffect(() => {
     if (!membership) return;
     storage.set(STORAGE_KEYS.lastOrg, membership.id);
+    rememberSpace("enterprise");
     // Where "Onde você parou" opens, and the workspace on screen: its bare address now means Início (ADR 0108).
     showWorkspace(membership.id);
     rememberPlace(membership.id, path);
