@@ -724,6 +724,7 @@ async def live_guest(manager, wire, *, live=1):
     await guest.join(await direct_invite(manager), subject="2", owner=False, live=live)
     ready = await wire.next(guest)
     assert ready.get("delta") == (1 if type(live) is int and live == 1 else None)
+    assert ready.get("tasks") == (1 if type(live) is int and live == 1 else None)
     assert ready["rtc"] and ready.get("live") == (1 if type(live) is int and live == 1 else None)
     return guest
 
@@ -1040,6 +1041,37 @@ async def test_control_frame_limits_fail_before_issuing_an_unusable_invitation(d
             await direct_invite(manager)
         assert manager.invite is None and manager.record["devices"] == devices
         assert not manager.socket.sent
+
+
+@pytest.mark.parametrize("transport", ["ws", "dc"])
+async def test_live_guest_workbench_round_trip(direct_home, wire, transport):
+    from src.web import app_board
+
+    manager, _, owner, _, _ = direct_home
+    guest = await live_guest(manager, wire)
+    member_id = manager.record["devices"][guest.device]["member"]
+    if transport == "dc":
+        wire.release.set()
+        await guest.receive(guest.packet(OFFER))
+        assert (await wire.next(guest))["type"] == "rtc_answer"
+        await guest.receive(guest.packet({"op": "rtc_switch"}))
+        assert (await wire.next(guest))["result"]["ok"]
+        await wire.receive(guest.packet({"op": "channels"}))
+        assert (await wire.next(guest, "dc"))["result"]["channels"]
+
+    async def request(**data):
+        packet = guest.packet(data)
+        await (wire.receive(packet) if transport == "dc" else guest.receive(packet))
+        return await wire.next(guest, transport)
+
+    created = app_board.create(manager.root, owner, {"title": "提交材料", "assignee": {"type": "person", "id": member_id}})
+    page = (await request(op="tasks", scope="mine"))["result"]
+    assert page["viewerId"] == member_id and [row["id"] for row in page["tasks"]] == [created["id"]]
+    action = {"op": "task_action", "taskId": created["id"], "action": "start", "expectedUpdatedAt": created["updatedAt"]}
+    assert (await request(**action))["result"]["task"]["status"] == "in_progress"
+    assert await request(**action) == {"error": "unavailable"}
+    assert app_board.get(manager.root, owner, created["number"])["status"] == "in_progress"
+    await manager.halt()
 
 
 @pytest.mark.parametrize("transport", ["ws", "dc"])

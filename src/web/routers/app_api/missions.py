@@ -962,6 +962,12 @@ async def update_issue(org_id: str, issue_id: str, body: Dict[str, Any], request
                         edit=True, card=True)
 
 
+@router.post(_ORG + "/issues/{issue_id}/workbench-action", member=member_auth.ALLOW)
+async def issue_workbench_action(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
+    return await _board(org_id, request, lambda root, who: app_board.workbench_action(root, who, issue_id, body),
+                        edit=True, card=True)
+
+
 class _ChannelWorkDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     taskId: str = Field(min_length=1, max_length=100)

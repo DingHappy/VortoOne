@@ -637,6 +637,9 @@ class RelayHome:
         if (follow or follow_dm) and "cursor" in request:
             args["window"] = p.get("window") or relay_channels.LatestPage()
         try:
+            if (isinstance(request.get("op"), str) and request["op"] in relay_channels.TASK_OPS
+                    and (not live or not args.get("member_id"))):
+                raise ValueError("forbidden")
             result = await relay_channels.dispatch(self.root, self.record["channels"], request, **args)
             if follow or follow_dm:
                 p["window"] = args.get("window")
@@ -707,6 +710,8 @@ class RelayHome:
                 await self._close(client, "denied")
                 return
             ready["dm"] = 1
+            if p.get("live"):
+                ready["tasks"] = 1
             profile = await asyncio.to_thread(desktop_setup.preferences, self.root)
             if isinstance(profile.get("name"), str):
                 ready["workspace"] = profile["name"][:100]

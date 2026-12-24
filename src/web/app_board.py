@@ -18,6 +18,8 @@ from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
 from src.utils.ids import workspace_owner_id
 from src.workflow.members import inbox_events
+from src.workflow.members.registry import MemberRegistry
+from src.workflow.tasks.tasks import TASK_STATE_LOCK
 
 MAX_HANDOFF = 4000
 
@@ -205,6 +207,90 @@ def _blocked(board: Board, issue: dict, job: dict) -> dict | None:
     return {"reason": reason, "since": views._iso(task.updated if isinstance(task.updated, str) else None)}
 
 
+def _may_review(issue, who, assigned_by, approves):
+    me = _actor_of(who)
+    # An assignee cannot approve work sent by someone else, even with a general approval role.
+    if issue["assignee"] == me:
+        return assigned_by == me and issue["createdBy"] == me
+    return assigned_by == me or approves
+
+
+def _actions(issue, who, meta, edit, approves):
+    if not edit:
+        return []
+    assigned_by, protected = meta
+    actions = ["comment"]
+    if protected or (issue["assignee"] or {}).get("type") != "person":
+        return actions
+    stage = issue["status"]
+    if stage in ("todo", "in_progress") and issue["assignee"] == _actor_of(who):
+        actions += ["start" if stage == "todo" else "submit", "criterion"]
+    if stage == "in_review" and _may_review(issue, who, assigned_by, approves):
+        actions += ["accept", "return", "criterion"]
+    return actions
+
+
+def describe_workbench(board, who, rows, *, remote=False):
+    from src.web import app_members
+    if not rows:
+        return
+    edit = can_edit(board.root, who)
+    approves = not remote and app_members.may_approve(board.root, who)
+    meta = board.workbench_meta(rows)
+    for row in rows:
+        context = meta[row["id"]]
+        row["assignedBy"] = context[0]
+        row["workbenchActions"] = _actions(row, who, context, edit, approves)
+
+
+def apply_workbench_action(board, who, issue_id, body, *, remote_scope=None):
+    """The caller holds the current membership stable. A remote pairing never confers admin rights."""
+    from src.web import app_members
+    from src.workflow.board.store import WorkChanged
+    from src.workflow.members.registry import Refused
+
+    body = dict(body)
+    action = body.get("action")
+    base = {"action", "expectedUpdatedAt"}
+    if action == "criterion":
+        base |= {"text", "criterionId", "done"}
+        if (type(body.get("done")) is not bool or not isinstance(body.get("criterionId"), str)
+                or not isinstance(body.get("text"), str) or not body["text"]):
+            raise BoardError("验收项有误")
+    elif action in ("comment", "return") or (action == "submit" and "text" in body):
+        base.add("text")
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text) > 2000 or "\0" in text:
+            raise BoardError("请填写 1 至 2000 字反馈")
+        body["text"] = text.strip()
+    elif action not in ("start", "submit", "accept"):
+        raise BoardError("不支持的任务操作")
+    if set(body) != base or not isinstance(body.get("expectedUpdatedAt"), str) or not body["expectedUpdatedAt"]:
+        raise BoardError("请核对任务操作和版本")
+    edit = can_edit(board.root, who)
+    approves = remote_scope is None and app_members.may_approve(board.root, who)
+
+    def authorize(issue, meta):
+        _visible(board.root, who, issue)
+        if remote_scope is not None:
+            remote_scope(issue, body)
+        if issue["updatedAt"] != body["expectedUpdatedAt"]:
+            raise WorkChanged("任务已变化，请刷新后再操作")
+        if action not in _actions(issue, who, meta, edit, approves):
+            raise Refused("你不能对这项任务执行该操作")
+
+    return board.workbench_action(issue_id, _actor_of(who), body, authorize)
+
+
+def workbench_action(root, who, issue_id, body):
+    board = Board(root)
+    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
+        updated = apply_workbench_action(board, who, issue_id, body)
+    if message_channel(updated):
+        inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
+    return _view(board, _visible(root, who, updated), who, detail=True)
+
+
 def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Optional[Dict[str, Any]] = None,
           issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False) -> Dict[str, Any]:
     projects = projects if projects is not None else {item["id"]: item for item in board.projects()}
@@ -221,6 +307,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
         if parent is None or not can_see(parent, who):
             row["parentIssueId"] = None
     if detail:
+        describe_workbench(board, who, [row])
         row["subIssues"] = [{"id": child["id"], "number": child["number"], "title": child["title"],
                              "status": child["status"], "assignee": child["assignee"]}
                             for child in board.children(issue["id"]) if can_see(child, who)]
@@ -268,6 +355,7 @@ def listing(root: str, who: Principal, *, q: str = "", project_id: str = "") -> 
                 and needle != f"#{issue['number']}":
             continue
         rows.append(_view(board, issue, who, projects=projects, issues=issues))
+    describe_workbench(board, who, rows)
     candidates = {row["id"]: row for row in rows if row["status"] == "in_progress" and message_channel(row)}
     for issue_id, job in board.paused_message_tasks(list(candidates)).items():
         row = candidates[issue_id]
@@ -301,11 +389,33 @@ def create(root: str, who: Principal, body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+    from src.web import app_members
+    from src.workflow.members.registry import Refused
+
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
     if "assignee" in patch:
         _check_actor(root, patch["assignee"])
-    updated = board.update(issue_id, _actor_of(who), patch)
+
+    def authorize(current, meta, stage, reassigning):
+        _visible(root, who, current)
+        assigned_by, protected = meta
+        if protected or (current["assignee"] or {}).get("type") != "person":
+            return  # Existing dispatch and delivery rules still apply.
+        if _may_review(current, who, assigned_by, approves):
+            return
+        if reassigning or "criteria" in patch or "criterionChange" in patch:
+            raise Refused("只有下发人或验收人能改派任务或修改验收标准")
+        if stage and stage != current["status"]:
+            next_stage = {"todo": "in_progress", "in_progress": "in_review"}.get(current["status"])
+            if current["assignee"] != _actor_of(who) or stage != next_stage:
+                raise Refused("你不能更改这项任务的状态")
+
+    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
+        if not can_edit(root, who):
+            raise Refused("你没有编辑看板的权限")
+        approves = app_members.may_approve(root, who)
+        updated = board.update(issue_id, _actor_of(who), patch, authorize=authorize)
     if message_channel(updated):
         inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
     return _view(board, updated, who, detail=True)
@@ -338,9 +448,26 @@ def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[
 
 def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, done: Any, *,
                   expected_text: Any = None) -> Dict[str, Any]:
+    from src.web import app_members
+    from src.workflow.members.registry import Refused
+
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
-    issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who), expected_text=expected_text)
+
+    def authorize(current, meta):
+        _visible(root, who, current)
+        assigned_by, protected = meta
+        if (not protected and (current["assignee"] or {}).get("type") == "person"
+                and not _may_review(current, who, assigned_by, approves)
+                and "criterion" not in _actions(current, who, meta, True, approves)):
+            raise Refused("你不能勾选这项任务的验收标准")
+
+    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
+        if not can_edit(root, who):
+            raise Refused("你没有编辑看板的权限")
+        approves = app_members.may_approve(root, who)
+        issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who),
+                                    expected_text=expected_text, authorize=authorize)
     if message_channel(issue):
         inbox_events.notify_members(root, (workspace_owner_id(root), issue["createdBy"]["id"]))
     return _view(board, issue, who, detail=True)
@@ -380,6 +507,11 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     issue = _visible(root, who, board.issue(issue_id))
     if message_channel(issue):
         raise Refused("频道消息任务只使用频道内确认的分派入口")
+    # The legacy handoff changes the assignee, too. Check before starting any agent.
+    if (issue["assignee"] or {}).get("type") == "person":
+        assigned_by, protected = board.workbench_meta([issue])[issue_id]
+        if protected or not _may_review(issue, who, assigned_by, app_members.may_approve(root, who)):
+            raise Refused("只有下发人或验收人能改派任务")
     if not isinstance(agent_id, str):
         raise BoardError("要选一位 agent")
     staff_id = staff_of(root, agent_id)
@@ -400,7 +532,13 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     patch: Dict[str, Any] = {"assignee": {"type": "agent", "id": agent_id}}
     if issue["status"] == "todo":
         patch["status"] = "in_progress"
-    board.update(issue_id, author, patch)
+
+    def unchanged(current, meta, _stage, _reassigning):
+        from src.workflow.board.store import WorkChanged
+        if current["assignee"] != issue["assignee"] or meta[1]:
+            raise WorkChanged("负责人已变化，请刷新任务")
+
+    board.update(issue_id, author, patch, authorize=unchanged)
     board.record(issue_id, author, "agent_asked", "asked an agent to work on it",
                  {"agentId": agent_id, "taskId": str(task.get("id") or "")})
     return _view(board, board.issue(issue_id), who, detail=True)
