@@ -123,6 +123,7 @@ test("Diff keeps session B and a rejected delete keeps the desk and review visib
   fireEvent.click(await view.findByText("B"));
   fireEvent.click(view.getByText("Diff"));
   assert.ok(view.getByText("review-B"));
+  fireEvent.click(view.getByRole("button", { name: "Inspect & Stage" }));
   assert.ok(view.getByText("stage-B"));
   const remove = view.getByRole("button", { name: "Delete desk" });
   window.confirm = () => false;
@@ -149,7 +150,7 @@ test("a remote owner only sees hosted desks, even if a local sidecar is advertis
     requests.push(String(url));
     return Response.json({ desks: [desk, hosted], tools: [], items: [] });
   });
-  assert.ok(await view.findByText("Remote"));
+  assert.ok(await view.findByRole("link", { name: /Remote/ }));
   assert.equal(view.queryByText("Project"), null);
   assert.equal(view.queryByText("tool-A"), null);
   assert.ok(requests.includes("/api/workbench/tools?executionHost=server_hosted"));
@@ -276,7 +277,7 @@ test("general desks and shared handover worktrees cannot broadcast", async (t) =
     const sessions = [agent("A", "codex"), agent("B", "claude-code", kind === "code" ? "/wt/A" : "/wt/B")];
     const view = renderWorkspace(t, agentServer(sessions, { kind }));
     fireEvent.click(await view.findByText("Split view"));
-    fireEvent.click(view.getByText("Session B"), { shiftKey: true });
+    fireEvent.click(view.getByRole("tab", { name: /Session B/ }), { shiftKey: true });
     assert.equal(view.queryByPlaceholderText(/Broadcast prompt to both/), null);
     assert.equal(Boolean(view.queryByText("Compare")), kind === "code");
     assert.equal(Boolean(view.queryByText("Fan-out")), kind === "code");
@@ -753,4 +754,585 @@ test("coordinator privileges require explicit opt-in for each external agent", a
   assert.equal(creates[0]?.coordinator, true);
   assert.equal(creates[0]?.createWorktree, true);
   assert.equal(creates[1]?.coordinator, false);
+});
+
+// Existing scenarios exercise a regular desktop window with a docked inspector.
+window.happyDOM.setViewport({ width: 1440 });
+
+test("a Fleet diff link follows tabs, keeps file edits, and survives closing the linked session", async (t) => {
+  const sessions = [agent("A", "codex"), agent("B", "claude-code")];
+  const reviews: string[] = [];
+  const changes: Array<{ sessionId?: string; view?: string }> = [];
+  const previous = deskRoute.options.onStay;
+  deskRoute.update({ onStay: ({ search }) => { changes.push(search); } });
+  t.after(() => { deskRoute.update({ onStay: previous }); });
+  const originalConfirm = window.confirm;
+  let confirms = 0;
+  window.confirm = () => { confirms++; return false; };
+  t.after(() => { window.confirm = originalConfirm; });
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      if (path.endsWith("/annotations")) {
+        reviews.push(path);
+        return Response.json({ annotations: [] });
+      }
+      if (path.includes("/sessions/B?cleanupWorktree=")) {
+        sessions.pop();
+        return new Response(null, { status: 204 });
+      }
+      return editorFiles(path);
+    },
+  }), "/workbench/desk?sessionId=B&view=diff");
+  await view.findByText(/Working tree is clean/);
+  assert.deepEqual(reviews, ["/api/workbench/sessions/B/annotations"]);
+  const tab = (id: string) => view.getByRole("tab", { name: new RegExp("Session " + id) });
+  fireEvent.click(tab("B"));
+  await view.findByPlaceholderText(/Ask this tool/);
+  assert.equal(changes.at(-1)?.sessionId, "B");
+  assert.equal(changes.at(-1)?.view, undefined);
+  fireEvent.click(view.getByText("Files"));
+  fireEvent.click(await view.findByText("one.ts"));
+  const input = await view.findByLabelText("one.ts") as HTMLTextAreaElement;
+  assert.equal(input.value, "B-one.ts");
+  fireEvent.change(input, { target: { value: "draft B" } });
+  fireEvent.click(tab("A"));
+  await waitFor(() => assert.equal(changes.at(-1)?.sessionId, "A"));
+  assert.equal(confirms, 0);
+  fireEvent.click(tab("B"));
+  await waitFor(() => assert.equal(changes.at(-1)?.sessionId, "B"));
+  fireEvent.click(view.getByText("Files"));
+  const restored = await view.findByLabelText("one.ts") as HTMLTextAreaElement;
+  assert.equal(restored.value, "draft B");
+  fireEvent.change(restored, { target: { value: "B-one.ts" } });
+  fireEvent.click(tab("B").querySelector("button")!);
+  await waitFor(() => assert.equal(changes.at(-1)?.sessionId, "A"));
+  await waitFor(() => assert.equal(view.queryAllByRole("tab", { name: /Session B/ }).length, 0));
+  assert.equal(tab("A").getAttribute("aria-selected"), "true");
+  assert.equal(confirms, 0);
+});
+
+test("a review link cannot select a session owned by another desk", async (t) => {
+  const requests: string[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex"), { ...agent("B", "claude-code"), desk_id: "other" }], {
+    request(path) {
+      if (path.includes("/sessions/")) requests.push(path);
+    },
+  }), "/workbench/desk?sessionId=B&view=diff");
+  await view.findByText(/That session is no longer available/);
+  assert.deepEqual(requests, []);
+});
+
+test("the right pane can be promoted and handed over without duplicating or targeting its partner", async (t) => {
+  const handovers: string[] = [];
+  const b = { ...agent("B", "claude-code"), execution_state: "quota_limited", worktree_branch: "feature-B" };
+  const view = renderWorkspace(t, agentServer([agent("A", "codex"), b], {
+    request(path) {
+      if (path.endsWith("/annotations")) return Response.json({ annotations: [] });
+      if (path.endsWith("/handover")) {
+        handovers.push(path);
+        return Response.json({ detail: "Handover blocked" }, { status: 409 });
+      }
+    },
+  }), "/workbench/desk?sessionId=A");
+  fireEvent.click(await view.findByText("Split view"));
+  const tab = (id: string) => view.getByRole("tab", { name: new RegExp("Session " + id) });
+  const panes = () => [...view.container.querySelectorAll(".wb-panes > .wb-pane")].map((p) => p.getAttribute("data-session-id"));
+  fireEvent.click(tab("B"), { shiftKey: true });
+  await waitFor(() => assert.deepEqual(panes(), ["A", "B"]));
+  const originalPane = view.container.querySelector('.wb-panes > [data-session-id="B"]');
+  fireEvent.click(await view.findByText("Hand over engine"));
+  await waitFor(() => assert.deepEqual(panes(), ["B", "A"]));
+  assert.ok(originalPane?.isConnected);
+  await waitFor(() => assert.match(view.container.querySelector(".wb-drawer")!.textContent!, /feature-B/));
+  fireEvent.click(view.getByText("Hand over worktree"));
+  await view.findByText("Handover blocked");
+  assert.deepEqual(handovers, ["/api/workbench/sessions/B/handover"]);
+  fireEvent.click(tab("A"));
+  await waitFor(() => assert.deepEqual(panes(), ["A", "B"]));
+});
+
+test("a narrow general desk keeps its inspector closed and only splits into actual sessions", async (t) => {
+  window.happyDOM.setViewport({ width: 1100 });
+  t.after(() => { window.happyDOM.setViewport({ width: 1440 }); });
+  const reads: string[] = [];
+  const view = renderWorkspace(t, agentServer([agent("A", "codex"), agent("B", "claude-code")], {
+    kind: "general",
+    request(path) { if (path.endsWith("/diff")) reads.push(path); },
+  }), "/workbench/desk?sessionId=A&view=diff");
+  const split = await view.findByText("Split view");
+  const body = view.container.querySelector(".wb-body")!;
+  assert.equal(body.hasAttribute("data-drawer-open"), false);
+  assert.ok(!view.container.querySelector(".wb-drawer"));
+  assert.ok(!view.queryByText("Diff"));
+  fireEvent.keyDown(window, { altKey: true, key: "d" });
+  fireEvent.click(split);
+  assert.deepEqual([...body.querySelectorAll(".wb-panes > .wb-pane")].map((p) => p.getAttribute("data-session-id")), ["A", "B"]);
+  fireEvent.click(view.getByText("Inspect & Stage"));
+  assert.equal(body.getAttribute("data-drawer-open"), "true");
+  assert.ok(view.container.querySelector(".wb-drawer"));
+  assert.deepEqual(reads, []);
+});
+
+test("composer drafts and annotation choices survive tabs, Diff and a failed send while away", async (t) => {
+  const sessions = [agent("A", "codex"), agent("B", "claude-code")];
+  const prompts: unknown[] = [];
+  let respond!: (res: Response) => void;
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path, body) {
+      if (path.includes("/sessions/A?")) {
+        return Response.json({ session: sessions[0], annotations: [{ id: "note", status: "open" }], events: [] });
+      }
+      if (path.endsWith("/prompt")) {
+        prompts.push(body);
+        return new Promise<Response>((resolve) => { respond = resolve; });
+      }
+    },
+  }));
+  const tab = (name: RegExp) => fireEvent.click(view.getByRole("tab", { name }));
+  const input = () => view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+  const attach = /Include 1 open diff annotations/;
+  fireEvent.click(await view.findByRole("button", { name: attach }));
+  fireEvent.change(input(), { target: { value: "only A" } });
+  tab(/Session B/);
+  assert.equal(input().value, "");
+  fireEvent.change(input(), { target: { value: "only B" } });
+  tab(/Diff/);
+  assert.ok(view.getByText("review-B"));
+  tab(/Session B/);
+  assert.equal(input().value, "only B");
+  tab(/Session A/);
+  assert.equal(input().value, "only A");
+  assert.equal(view.getByRole("button", { name: attach }).getAttribute("aria-pressed"), "false");
+  assert.deepEqual(prompts, []);
+  fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
+  tab(/Session B/);
+  await act(async () => respond(Response.json({ detail: "Retry later" }, { status: 503 })));
+  assert.equal(view.queryByText("Retry later"), null);
+  assert.equal(input().value, "only B");
+  tab(/Session A/);
+  assert.ok(await view.findByText("Retry later"));
+  assert.equal(input().value, "only A");
+  fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+  fireEvent.change(input(), { target: { value: "another edit" } });
+  fireEvent.change(input(), { target: { value: "only A" } });
+  tab(/Session B/);
+  await act(async () => respond(Response.json({ turnId: "ok", state: "running" })));
+  tab(/Session A/);
+  assert.equal(input().value, "only A");
+  assert.deepEqual(prompts, Array(2).fill({ text: "only A", annotationIds: [], wait: false }));
+});
+
+test("composer suggestions fill but never send or replace a draft, with no terminal on hosted or built-in sessions", async (t) => {
+  for (const hosted of [false, true]) {
+    const session = { ...agent("A", hosted ? "codex" : "builtin"), view_mode: "terminal" };
+    const prompts: unknown[] = [];
+    const view = renderWorkspace(t, agentServer([session], {
+      request(path, body) {
+        if (path.endsWith("/desks")) return Response.json({
+          desks: [{ ...desk, kind: hosted ? "general" : "code", execution_host: hosted ? "server_hosted" : "local_sidecar", sessions: [session] }],
+        });
+        if (path.endsWith("/prompt")) prompts.push(body);
+      },
+    }));
+    const suggestion = "Help me plan the next steps";
+    const first = await view.findByRole("button", { name: suggestion });
+    assert.equal(view.container.querySelector(".wb-session-welcome h2")?.textContent, desk.title);
+    assert.equal(view.container.querySelector(".wb-pane__controls")?.textContent?.includes("Terminal"), false);
+    fireEvent.click(first);
+    const input = view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+    assert.equal(input.value, suggestion);
+    assert.equal(window.document.activeElement, input);
+    const next = view.getByRole("button", { name: "Create a checklist" });
+    fireEvent.click(next);
+    assert.equal(input.value, suggestion);
+    assert.deepEqual(prompts, []);
+    view.unmount();
+  }
+});
+
+test("composer scrolling follows live output only while the reader remains near the bottom", async (t) => {
+  const frame = fakeSocket(t);
+  const view = renderWorkspace(t, agentServer([agent("A", "codex")]));
+  await view.findByText("Explain the project structure");
+  const stream = view.container.querySelector(".wb-stream") as HTMLElement;
+  let height = 830;
+  Object.defineProperties(stream, {
+    clientHeight: { value: 800 },
+    scrollHeight: { get: () => height },
+  });
+  const append = (seq: number) => {
+    height += 100;
+    frame({ event: "session.event", sessionId: "A", eventType: "assistant_text", seq, payload: { text: "text-" + seq } });
+    assert.ok(view.getByText("text-" + seq));
+  };
+  // A short history can be within the threshold even when explicitly scrolled to the top.
+  stream.scrollTop = 0;
+  fireEvent.scroll(stream);
+  append(1);
+  assert.equal(stream.scrollTop, 0);
+  stream.scrollTop = 30;
+  fireEvent.scroll(stream);
+  append(2);
+  assert.equal(stream.scrollTop, 30);
+  stream.scrollTop = height - stream.clientHeight - 5;
+  fireEvent.scroll(stream);
+  append(3);
+  assert.ok(stream.scrollTop >= height - stream.clientHeight);
+});
+
+test("composer cleanup drops deleted sessions and ignores late completions without clearing other drafts", async () => {
+  const { SessionDrafts } = await import("../apps/web/src/components/workbench/session-drafts");
+  const drafts = new SessionDrafts();
+  drafts.edit("A", { prompt: "confidential", includeAnnotations: false });
+  drafts.edit("B", { prompt: "keep" });
+  let fail!: (reason: Error) => void;
+  const sent = drafts.send("A", () => new Promise<void>((_, reject) => { fail = reject; }));
+  drafts.retain(new Set(["B"]));
+  fail(new Error("old session"));
+  await sent;
+  assert.deepEqual(drafts.get("A"), { prompt: "", includeAnnotations: true });
+  assert.equal(drafts.get("B").prompt, "keep");
+  await drafts.send("B", async () => {});
+  assert.equal(drafts.get("B").prompt, "");
+});
+
+test("composer survives returning to the overview, retries history and releases a removed session", async (t) => {
+  const { AgentStructuredView } = await import("../apps/web/src/components/workbench/AgentStructuredView");
+  const session = agent("A", "codex");
+  const sessions = [session];
+  let online = false;
+  const original = globalThis.fetch;
+  globalThis.fetch = agentServer(sessions, {
+    request(path) {
+      if (!online && path.includes("/sessions/A?")) return Response.json({ detail: "History offline" }, { status: 503 });
+    },
+  });
+  const qc = new QueryClient();
+  qc.setQueryData(keys.me, { user: { name: "Owner" }, organizations: [] });
+  t.after(() => { cleanup(); qc.clear(); globalThis.fetch = original; });
+  function Switcher() {
+    const { desks, refreshDesks } = useWorkbench();
+    const [open, setOpen] = React.useState(true);
+    const current = desks[0]?.sessions?.[0];
+    return h(React.Fragment, null,
+      h("button", { onClick: () => setOpen(!open) }, open ? "Overview" : "Reopen"),
+      h("button", { onClick: () => void refreshDesks() }, "Reload desks"),
+      open && current && h(AgentStructuredView, { session: current, onRequestHandover() {} }),
+    );
+  }
+  const view = render(h(I18nextProvider, { i18n },
+    h(QueryClientProvider, { client: qc },
+      h(ApiProvider, { client: {} }, h(WorkbenchProvider, null, h(Switcher))),
+    ),
+  ));
+  assert.ok(await view.findByText("History offline"));
+  assert.equal(view.queryByText("Explain the project structure"), null);
+  online = true;
+  fireEvent.click(view.getByText("Retry"));
+  await view.findByText("Explain the project structure");
+  const input = () => view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+  fireEvent.change(input(), { target: { value: "unsent" } });
+  fireEvent.click(view.getByText("Overview"));
+  assert.equal(view.queryByPlaceholderText(/Ask this tool/), null);
+  fireEvent.click(view.getByText("Reopen"));
+  assert.equal(input().value, "unsent");
+  sessions.pop();
+  fireEvent.click(view.getByText("Reload desks"));
+  await waitFor(() => assert.equal(view.queryAllByPlaceholderText(/Ask this tool/).length, 0));
+  sessions.push(session);
+  fireEvent.click(view.getByText("Reload desks"));
+  assert.equal((await view.findByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement).value, "");
+});
+
+function overviewFixture() {
+  const sessions = [
+    { ...agent("A", "codex"), title: "Update manuals", execution_state: "waiting_user" },
+    { ...agent("B", "claude-code"), title: "Prepare invoices", execution_state: "finished" },
+    { ...agent("C", "gemini-cli"), title: "Sync portal", execution_state: "queued" },
+    { ...agent("D", "codex"), title: "Import users", execution_state: "idle" },
+  ];
+  const snapshot = {
+    summary: {
+      activeDesks: 1, totalSessions: 4, attentionCount: 1, runningCount: 1, reviewCount: 1, idleCount: 1,
+      totalInputTokens: 0, totalOutputTokens: 0, totalCostUsd: 0,
+    },
+    sessions: sessions.map((session, i) => ({
+      deskId: desk.id, deskTitle: desk.title, deskKind: desk.kind, executionHost: desk.execution_host,
+      sessionId: session.id, sessionTitle: session.title, executionState: session.execution_state,
+      toolId: session.tool_id, toolKind: session.tool_kind, linkedWorkId: null,
+      branch: ["docs/mobile", "feature/billing", "fix/dashboard", "feature/accounts"][i],
+      lane: ["attention", "review", "running", "idle"][i], latestSnippet: "", usage: {}, updatedAt: 1_800_000_000,
+      worktreeDirty: session.id === "B", changedFiles: session.id === "B" ? 2 : 0, openAnnotations: 0,
+    })),
+  };
+  return { sessions, snapshot };
+}
+
+test("Overview combines session and branch searches with status filters and distinguishes clear from reset", async (t) => {
+  const { sessions, snapshot } = overviewFixture();
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) { if (path.endsWith("/fleet")) return Response.json(snapshot); },
+  }), "/workbench");
+  const search = await view.findByRole("searchbox", { name: /Search desks/ }) as HTMLInputElement;
+  const type = (value: string) => fireEvent.change(search, { target: { value } });
+  const visible = () => view.queryAllByRole("article").map((row) =>
+    sessions.find((s) => row.textContent?.includes(s.title))?.id,
+  );
+  const filter = (name: RegExp) => view.getByRole("button", { name });
+  type("  INVOICES ");
+  assert.deepEqual(visible(), ["B"]);
+  type("fix/DASH");
+  assert.deepEqual(visible(), ["C"]);
+  fireEvent.click(filter(/^Running\s*1$/));
+  assert.deepEqual(visible(), ["C"]);
+  fireEvent.click(filter(/^Needs attention\s*1$/));
+  assert.deepEqual(visible(), []);
+  assert.ok(view.getByText("No matching sessions."));
+  fireEvent.click(filter(/^Clear search$/));
+  assert.equal(search.value, "");
+  assert.equal(filter(/^Needs attention\s*1$/).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(visible(), ["A"]);
+  fireEvent.click(filter(/^To review\s*1$/));
+  assert.deepEqual(visible(), ["B"]);
+  fireEvent.click(filter(/^Other\s*1$/));
+  assert.deepEqual(visible(), ["D"]);
+  type("manuals");
+  fireEvent.click(filter(/^Show all sessions$/));
+  assert.equal(search.value, "");
+  assert.equal(filter(/^All\s*4$/).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(visible().sort(), ["A", "B", "C", "D"]);
+});
+
+test("Overview preserves the last snapshot on a failed refresh and replaces it on retry", async (t) => {
+  const { sessions, snapshot } = overviewFixture();
+  let failed = false;
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      if (path.endsWith("/fleet")) return failed
+        ? Response.json({ detail: "Unavailable" }, { status: 503 })
+        : Response.json(snapshot);
+    },
+  }), "/workbench");
+  await view.findByText(/Prepare invoices/);
+  const refresh = () => fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  failed = true;
+  refresh();
+  await view.findByText(/Refresh failed/);
+  assert.equal(view.queryAllByRole("article").length, 4);
+  assert.ok(view.getByText(/Prepare invoices/));
+  failed = false;
+  snapshot.sessions[1]!.sessionTitle = "Invoices verified";
+  refresh();
+  await view.findByText(/Invoices verified/);
+  assert.equal(view.queryAllByText(/Refresh failed|Prepare invoices/).length, 0);
+});
+
+test("Overview opens the selected changed-file count directly in that session's Diff", async (t) => {
+  const { sessions, snapshot } = overviewFixture();
+  const reads: string[] = [];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      if (path.endsWith("/fleet")) return Response.json(snapshot);
+      if (path.endsWith("/annotations")) {
+        reads.push(path);
+        return Response.json({ annotations: [] });
+      }
+      if (path.endsWith("/diff")) {
+        reads.push(path);
+        const files = ["invoice.ts", "invoice.test.ts"].map((path) =>
+          ({ path, status: "modified", additions: 1, deletions: 0, hunks: [] }),
+        );
+        return Response.json({ diff: { files, total_additions: 2, total_deletions: 0 } });
+      }
+    },
+  }), "/workbench");
+  fireEvent.click(await view.findByRole("button", { name: "2 changed" }));
+  await view.findByTitle("invoice.test.ts");
+  assert.equal(view.getByRole("tab", { name: /Diff/ }).getAttribute("aria-selected"), "true");
+  assert.deepEqual([...new Set(reads)].sort(), ["/api/workbench/sessions/B/annotations", "/api/workbench/sessions/B/diff"]);
+  fireEvent.click(view.getByRole("tab", { name: /Prepare invoices/ }));
+  await view.findByPlaceholderText(/Ask this tool/);
+  assert.equal(view.getByRole("tab", { name: /Prepare invoices/ }).getAttribute("aria-selected"), "true");
+});
+
+const fileOnlyTool = {
+  tool_id: "builtin", name: "Built-in assistant", tool_kind: "agent_cli", capabilities: [],
+  status: "unavailable", policyAllowed: true,
+};
+
+test("Worktree files retry a failed checkout and open an editable session without a model or PTY", async (t) => {
+  const sessions: Agent[] = [];
+  const creates: unknown[] = [];
+  const calls: string[] = [];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path, body) {
+      calls.push(path);
+      if (path.includes("/tools?")) return Response.json({ tools: [fileOnlyTool] });
+      if (path === "/api/workbench/desks/desk/sessions") {
+        creates.push(body);
+        if (creates.length === 1) return Response.json({ detail: "Base branch unavailable" }, { status: 409 });
+        const session = { ...agent("checkout", "builtin"), title: "Project files" };
+        sessions.push(session);
+        return Response.json({ session });
+      }
+      return editorFiles(path);
+    },
+  }), "/workbench/desk");
+  const start = await view.findByRole("button", { name: "Create a worktree and open files" }) as HTMLButtonElement;
+  fireEvent.click(start);
+  await view.findByText("Base branch unavailable");
+  await waitFor(() => assert.equal(start.disabled, false));
+  fireEvent.click(start);
+  fireEvent.click(await view.findByText("one.ts"));
+  const editor = await view.findByLabelText("one.ts") as HTMLTextAreaElement;
+  assert.equal(editor.value, "checkout-one.ts");
+  assert.equal(editor.readOnly, false);
+  assert.equal(view.getByRole("tab", { name: "Files" }).getAttribute("aria-selected"), "true");
+  assert.equal(view.queryAllByText("Base branch unavailable").length, 0);
+  const expected = { toolId: "builtin", title: "Project files", createWorktree: true, coordinator: false, startPty: false };
+  assert.deepEqual(creates, [expected, expected]);
+  assert.deepEqual(calls.filter((path) => /\/(prompt|pty|chat|completions)\b/.test(path)), []);
+});
+
+test("Worktree files hide the checkout action when policy blocks the built-in tool", async (t) => {
+  const view = renderWorkspace(t, agentServer([], {
+    request(path) {
+      if (path.includes("/tools?")) return Response.json({ tools: [{ ...fileOnlyTool, policyAllowed: false }, tools[0]] });
+    },
+  }), "/workbench/desk");
+  // Wait for a ready tool from the same response before asserting the action is absent.
+  await view.findByRole("button", { name: "codex" });
+  assert.equal(view.queryAllByRole("button", { name: "Create a worktree and open files" }).length, 0);
+});
+
+test("Rail search filters projects, branches and tools, opens the first match and restores disclosure state", async (t) => {
+  const sessions = [
+    { ...agent("A", "codex"), title: "Prepare migration", worktree_branch: "fix/plans" },
+    { ...agent("B", "gemini-cli"), title: "Reconcile invoices", worktree_branch: "patch/payments" },
+  ];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      if (path.includes("/tools?")) return Response.json({
+        tools: tools.map((tool) => tool.tool_id === "gemini-cli" ? { ...tool, name: "Cloud assistant" } : tool),
+      });
+    },
+  }));
+  const input = await view.findByRole("searchbox", { name: "Search projects or sessions" }) as HTMLInputElement;
+  const search = (value: string) => fireEvent.change(input, { target: { value } });
+  const titles = () => view.queryAllByRole("link", { name: /Prepare migration|Reconcile invoices/ });
+  const toggle = () => view.getByRole("button", { name: "Toggle sessions in Project" });
+  await view.findByRole("button", { name: "Toggle sessions in Project" });
+  assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  assert.ok(document.activeElement === input);
+  search("  PROject ");
+  assert.equal(titles().length, 2);
+  search("PATCH/pay");
+  assert.equal(titles().length, 1);
+  assert.match(titles()[0]!.textContent!, /Reconcile invoices/);
+  search("cloud assi");
+  assert.equal(titles().length, 1);
+  const opened: string[] = [];
+  titles()[0]!.addEventListener("click", (event) => {
+    event.preventDefault();
+    opened.push((event.currentTarget as HTMLAnchorElement).getAttribute("href")!);
+  });
+  fireEvent.keyDown(input, { key: "Enter" });
+  assert.deepEqual(opened, ["/workbench/desk?sessionId=B"]);
+  assert.equal(input.value, "");
+  assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  fireEvent.click(toggle());
+  search("migrat");
+  assert.equal(titles().length, 1);
+  search("not in this tree");
+  assert.ok(view.getByText("No matching projects or sessions."));
+  fireEvent.keyDown(input, { key: "Escape" });
+  assert.equal(input.value, "");
+  assert.equal(toggle().getAttribute("aria-expanded"), "true");
+  assert.equal(titles().length, 2);
+});
+
+test("Rail search reveals archived file sessions and respects dialogs and consumed shortcuts", async (t) => {
+  const project = { ...desk, title: "Archive", status: "archived", base_branch: "release",
+    sessions: [{ ...agent("archiveFiles", "builtin"), title: "Project files" }] };
+  const view = renderWorkspace(t, async () => Response.json({
+    desks: [project], tools: [], items: [], links: [], bundles: [], diff: { files: [] }, events: [], annotations: [], entries: [],
+    session: project.sessions[0],
+  }));
+  const archived = await view.findByRole("button", { name: /Archived/ });
+  const input = view.getByRole("searchbox", { name: "Search projects or sessions" }) as HTMLInputElement;
+  archived.focus();
+  const consumed = new window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true });
+  consumed.preventDefault();
+  window.dispatchEvent(consumed);
+  assert.ok(document.activeElement === archived);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.appendChild(dialog);
+  try {
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    assert.ok(document.activeElement === archived);
+  } finally {
+    dialog.remove();
+  }
+  fireEvent.keyDown(window, { key: "K", metaKey: true });
+  assert.ok(document.activeElement === input);
+  fireEvent.change(input, { target: { value: "release" } });
+  assert.equal(archived.getAttribute("aria-expanded"), "true");
+  const link = view.getByRole("link", { name: /Project files/ });
+  assert.ok(link.querySelector('[role="img"][aria-label="Files"]'));
+  const target = new URL(link.getAttribute("href")!, window.location.href);
+  assert.equal(target.searchParams.get("sessionId"), "archiveFiles");
+  assert.equal(target.searchParams.get("view"), "files");
+  fireEvent.click(view.getByRole("button", { name: "Clear search" }));
+  assert.equal(archived.getAttribute("aria-expanded"), "false");
+  assert.equal(view.queryAllByRole("link", { name: /Project files/ }).length, 0);
+});
+
+test("reopening a managed file session restores the editor and supports resizable side-by-side review", async (t) => {
+  const session = { ...agent("code", "builtin"), title: "Project files" };
+  const view = renderWorkspace(t, agentServer([session], {
+    request(path) {
+      if (path.endsWith("/annotations")) return Response.json({ annotations: [] });
+      if (path.includes("/tools?")) return Response.json({ tools: [fileOnlyTool] });
+      return editorFiles(path);
+    },
+  }), "/workbench/desk?sessionId=code");
+  fireEvent.click(await view.findByText("one.ts"));
+  const editor = await view.findByLabelText("one.ts");
+  fireEvent.change(editor, { target: { value: "const value = 42;" } });
+  fireEvent.click(view.getByText("Split view"));
+  await view.findByText(/Working tree is clean/);
+  assert.equal((view.getByLabelText("one.ts") as HTMLTextAreaElement).value, "const value = 42;");
+  const divider = view.getByRole("separator", { name: "Resize panes" });
+  fireEvent.keyDown(divider, { key: "ArrowRight" });
+  assert.equal(divider.getAttribute("aria-valuenow"), "55");
+  fireEvent.keyDown(divider, { key: "Home" });
+  assert.equal(divider.getAttribute("aria-valuenow"), "30");
+  fireEvent.doubleClick(divider);
+  assert.equal(divider.getAttribute("aria-valuenow"), "50");
+  fireEvent.click(view.getByText("Single pane"));
+  fireEvent.click(view.getByRole("tab", { name: /Chat/ }));
+  await view.findByPlaceholderText(/Ask this tool a question/);
+  fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+  const search = await view.findByRole("textbox", { name: "Search files…" });
+  await waitFor(() => assert.equal(document.activeElement === search, true));
+  assert.equal((view.getByLabelText("one.ts") as HTMLTextAreaElement).value, "const value = 42;");
+});
+
+test("opening Diff directly fetches the patch once and updates the badge from that snapshot", async (t) => {
+  let calls = 0;
+  const view = renderWorkspace(t, agentServer([agent("code", "codex")], {
+    request(path) {
+      if (path.endsWith("/annotations")) return Response.json({ annotations: [] });
+      if (path.endsWith("/diff")) {
+        calls++;
+        return Response.json({ diff: { files: [
+          { path: "demo.ts", status: "modified", additions: 1, deletions: 0, hunks: [] },
+        ], total_additions: 1, total_deletions: 0 } });
+      }
+    },
+  }), "/workbench/desk?sessionId=code&view=diff");
+  await view.findByRole("tab", { name: /Diff\s*1/ });
+  assert.equal(calls, 1);
 });

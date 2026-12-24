@@ -1,6 +1,8 @@
 import { useMe } from "@vortoone/client";
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { NavDrawerProvider, NavScrim, NavToggle, useNavDrawer } from "@/components/NavDrawer";
 import { requireUser } from "@/app/guards";
 import { BootSplash } from "@/components/Sky";
 import { WorkbenchProvider } from "@/components/workbench/WorkbenchProvider";
@@ -26,7 +28,6 @@ export const Route = createFileRoute("/workbench")({
 function WorkbenchLayout() {
   const loaded = Route.useRouteContext();
   const me = useMe().data ?? loaded.me;
-  const deskMatch = useMatch({ from: "/workbench/$deskId", shouldThrow: false });
 
   useServerLocale(me.user);
   useEffect(() => {
@@ -34,11 +35,34 @@ function WorkbenchLayout() {
   }, []);
 
   return (
-    <WorkbenchProvider>
-      <div className="wb-shell" data-desktop={inDesktopApp() || undefined}>
-        <WorkbenchRail activeDeskId={deskMatch?.params.deskId} />
+    <WorkbenchProvider key={me.user.id}>
+      <NavDrawerProvider>
+        <WorkbenchShell />
+      </NavDrawerProvider>
+    </WorkbenchProvider>
+  );
+}
+
+function WorkbenchShell() {
+  const { t } = useTranslation();
+  const drawer = useNavDrawer();
+  const match = useMatch({ from: "/workbench/$deskId", shouldThrow: false });
+
+  return (
+    <div className="wb-shell" data-desktop={inDesktopApp() || undefined}>
+      <div className="wb-nav" {...drawer?.navProps}>
+        <WorkbenchRail activeDeskId={match?.params.deskId} activeSessionId={match?.search.sessionId} />
+      </div>
+      <NavScrim />
+      <div className="wb-content">
+        {drawer?.compact && (
+          <div className="wb-mobile-head">
+            <NavToggle />
+            <span>{t("workbench.space.personal")}</span>
+          </div>
+        )}
         <Outlet />
       </div>
-    </WorkbenchProvider>
+    </div>
   );
 }

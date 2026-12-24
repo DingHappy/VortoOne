@@ -37,13 +37,13 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
   const handoverOptions = useMemo(
     () =>
       tools
-        .filter((x) => x.tool_kind === "agent_cli" && x.policyAllowed && x.tool_id !== session?.tool_id)
+        .filter((x) => x.tool_kind === "agent_cli" && x.policyAllowed && x.status === "ready" && x.tool_id !== session?.tool_id)
         .map((x) => ({
           value: x.tool_id,
           label: x.name,
-          description: x.status,
+          description: t("workbench.tabs.toolReady"),
         })),
-    [tools, session?.tool_id],
+    [tools, session?.tool_id, t],
   );
 
   // Handover state
@@ -254,6 +254,8 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
         ? t("workbench.drawer.modeByos")
         : t("workbench.drawer.modeLocal");
 
+  const currentTool = tools.find((tool) => tool.tool_id === session?.tool_id)?.name ?? session?.tool_id;
+  const localCode = desk.kind === "code" && desk.execution_host === "local_sidecar" && client.localAvailable;
   const latestBundle = bundles.find((bundle) => bundle.source_session_id === (session?.id ?? null));
 
   return (
@@ -298,13 +300,19 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
         </section>
       )}
 
-      {/* 1. Worktree & Multi-Engine Handover */}
+      {(session || localCode) && (
       <section className="wb-drawer__card">
         <h3 className="wb-drawer__title">
-          <Icon name="gitPull" size={16} />
-          <span>{t("workbench.drawer.worktreeTitle")}</span>
+          <Icon name={localCode ? "gitPull" : "message"} size={16} />
+          <span>{t(localCode ? "workbench.drawer.worktreeTitle" : "workbench.drawer.currentSession")}</span>
         </h3>
+        {session && (
+          <div className="wb-drawer__session" title={session.title}>
+            {session.title}{currentTool !== session.title && " · " + currentTool}
+          </div>
+        )}
 
+        {localCode && <>
         <div className="wb-kv">
           <span className="wb-kv__k">{t("workbench.drawer.branch")}</span>
           <span className="wb-kv__v">{session?.worktree_branch || desk.base_branch || "—"}</span>
@@ -380,6 +388,8 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
           </div>
         )}
 
+        </>}
+
         {session && handoverOptions.length > 0 && (
           <>
             <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-2)" }}>
@@ -414,9 +424,10 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
           </>
         )}
       </section>
+      )}
 
       {/* 1.5 Phase 8: External IDE, Worktree Bootstrap (vorto.yaml/orca.yaml) & GitOps Ship */}
-      {desk.kind === "code" && desk.execution_host === "local_sidecar" && client.localAvailable && (
+      {localCode && (
         <WorkbenchShipPanel
           desk={desk}
           session={session}
@@ -427,14 +438,14 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
 
       {/* 2. Enterprise Policy Envelope (live read + admin config) */}
       {policy && (
-        <section className="wb-drawer__card">
-          <div className="wb-kv">
-            <h3 className="wb-drawer__title">
-              <Icon name="shield" size={16} />
-              <span>{t("workbench.drawer.policyTitle")}</span>
-            </h3>
+        <details className="wb-policy">
+          <summary className="wb-drawer__title">
+            <Icon name="shield" size={16} />
+            <span>{t("workbench.drawer.policyTitle")}</span>
             <Chip tone="neutral">{t("workbench.drawer.policyRevision", { rev: policy.revision })}</Chip>
-          </div>
+            <Icon name="chevronDown" size={14} />
+          </summary>
+          <div className="wb-policy__body">
           <div className="wb-kv">
             <span className="wb-kv__k">{t("workbench.drawer.modelMode")}</span>
             <span className="wb-kv__v">{modelModeLabel}</span>
@@ -538,7 +549,8 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
               </div>
             </div>
           )}
-        </section>
+          </div>
+        </details>
       )}
 
       {/* 3. Staged Delivery Bundle + One-Way Push to Enterprise Work */}

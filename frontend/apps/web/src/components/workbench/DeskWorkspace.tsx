@@ -1,9 +1,10 @@
 import { WorkbenchApiError, type WorkbenchDesk, type WorkbenchFanoutRequest, type WorkbenchSession } from "@vortoone/client";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Select, Textarea } from "@vortoone/ui";
-import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaneDivider } from "./PaneDivider";
 import { AgentStructuredView } from "./AgentStructuredView";
-import { selectPrimaryTab } from "./review-helpers";
+import { type PrimaryPane, selectPrimaryTab } from "./review-helpers";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
 import { toolIcon } from "./tool-meta";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
@@ -31,7 +32,7 @@ function isIsolatedPair(desk: WorkbenchDesk, pair: Pair) {
   const normalize = (path: string | null) => path?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
   const [left, right] = pair;
   return desk.kind === "code" && desk.execution_host === "local_sidecar" && !!desk.repo_root &&
-    left.id !== right.id && left.tool_id !== right.tool_id &&
+    left.id !== right.id && left.tool_id !== right.tool_id && left.tool_id !== "builtin" && right.tool_id !== "builtin" &&
     normalize(left.worktree_path) !== normalize(right.worktree_path) &&
     pair.every((s) => {
       const path = normalize(s.worktree_path);
@@ -42,12 +43,14 @@ function isIsolatedPair(desk: WorkbenchDesk, pair: Pair) {
 
 export interface DeskWorkspaceProps {
   desk: WorkbenchDesk;
-  initialSessionId?: string;
+  selection?: PrimaryPane;
+  onSelectionChange?: (selection: PrimaryPane) => Promise<void>;
   /** Extension slots wired in PR-5 (Diff annotations, Browser preview, Context/Staging drawer). */
   renderDiff?: (
     session: WorkbenchSession | null,
     onSwitchToSession: (sessionId: string) => void,
     onEditFile?: (filePath: string) => void,
+    onFileCount?: (count: number) => void,
   ) => React.ReactNode;
   renderBrowser?: (
     session: WorkbenchSession,
@@ -61,28 +64,29 @@ export interface DeskWorkspaceProps {
   ) => React.ReactNode;
 }
 
-export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
+export function DeskWorkspace({ desk, selection, onSelectionChange, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
   const {
-    client, socket, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
+    client, socket, toolsByHost, sessionDrafts, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState,
     launchPrompt, loadSessionDetail, bumpDiffRevision,
   } = useWorkbench();
   const deskTools = toolsByHost[desk.execution_host];
   const compareAiTools = useMemo(
     () => desk.kind === "code" && desk.execution_host === "local_sidecar" && desk.repo_root
-      ? deskTools.filter((x) => x.tool_kind === "agent_cli" && x.policyAllowed && x.status === "ready")
+      ? deskTools.filter((x) => x.tool_kind === "agent_cli" && x.tool_id !== "builtin" && x.policyAllowed && x.status === "ready")
       : [],
     [deskTools, desk.kind, desk.execution_host, desk.repo_root],
   );
 
   const sessions = desk.sessions ?? [];
-  const [primary, setPrimaryTab] = useReducer(selectPrimaryTab, {
-    sessionId: initialSessionId ?? sessions[0]?.id ?? null,
-    showDiff: false,
-  });
-  const [secondaryTab, setSecondaryTab] = useState<WorkbenchTabId | null>("diff");
-  const [splitMode, setSplitMode] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(Boolean(renderDrawer));
+  const [localSelection, setLocalSelection] = useState<PrimaryPane>({ sessionId: null, showDiff: false });
+  const primary = selection ?? localSelection;
+  const [splitSessions, setSplitSessions] = useState<string[]>([]);
+  const [splitRequested, setSplitMode] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    !!renderDrawer && desk.kind === "code" && sessions.length > 0 && !primary.showFiles && !primary.showDiff &&
+      (typeof window === "undefined" || window.innerWidth > 1100),
+  );
   const [changedFileCount, setChangedFileCount] = useState(0);
 
   // Dual-Engine Parallel Compare dialog & broadcast bar state
@@ -106,8 +110,12 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   }), [desk.id, socket, sessions, loadSessionDetail, bumpDiffRevision]);
 
   // Phase 9: Worktree Files quick-jump target & Coordinator Fan-out dialog state
-  const files = useWorktreeFiles();
-  const [editTarget, setEditTarget] = useState<{ sessionId: string; path: string } | null>(null);
+  const files = useWorktreeFiles(desk);
+  const [editTargets, setEditTargets] = useState<Record<string, string>>({});
+  const [findRequest, setFindRequest] = useState(0);
+  const rememberFile = useCallback((id: string, path: string) => {
+    setEditTargets((prev) => prev[id] === path ? prev : { ...prev, [id]: path });
+  }, []);
   const [fanoutOpen, setFanoutOpen] = useState(false);
   const [fanoutRows, setFanoutRows] = useState<Array<{ toolId: string; title: string; prompt: string }>>([
     { toolId: "", title: "", prompt: "" },
@@ -126,29 +134,78 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   }, [desk.id, socket]);
 
   const activeSession = sessions.find((s) => s.id === primary.sessionId) ?? sessions[0] ?? null;
-  const primaryTab: WorkbenchTabId | null = primary.showDiff
-    ? "diff"
-    : primary.showFiles && showFilesTab
-      ? "files"
-      : (activeSession?.id ?? null);
+  const activeId = activeSession?.id ?? null;
+  const reviewTab = showFilesTab && activeId ? (primary.showDiff ? "diff" : primary.showFiles && activeSession?.worktree_path ? "files" : null) : null;
+  const otherSession = sessions.find((s) => s.id !== activeId);
+  const canSplit = !!activeId && (showFilesTab || !!otherSession);
+  const splitMode = splitRequested && canSplit;
+  // File-only sessions can review and edit side by side even with no configured model.
+  const filePair = splitMode && !!reviewTab && activeSession?.tool_id === "builtin" && !!activeSession.worktree_path;
+  const primaryTab = filePair ? "diff" : splitMode ? activeId : reviewTab ?? activeId;
+  // Keep both panes mounted while the router moves focus between them. The
+  // other member of the pair is always the secondary, even during navigation.
+  const partner = splitSessions.find((id) => id !== activeId && sessions.some((s) => s.id === id));
+  const secondaryTab = filePair ? "files" : reviewTab ?? partner ?? (showFilesTab ? "diff" : otherSession?.id ?? null);
+
+  // Async creates/deletes from a previous desk must not navigate the user back to it.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!canSplit) setSplitMode(false);
+  }, [canSplit]);
+
+  const setPrimaryTab = useCallback((tab: WorkbenchTabId | null) => {
+    if (!mounted.current) return;
+    if ((tab === "files" || tab === "diff") && !showFilesTab) return;
+    if (tab === "files" && !activeSession?.worktree_path) return;
+    if (tab === "files" || tab === "diff") setDrawerOpen(false);
+    // Promoting the right pane swaps its position with the left. Review actions
+    // always target the primary session, even if the review itself is on the right.
+    if (splitMode && activeId && tab && tab === secondaryTab && tab !== "files" && tab !== "diff") {
+      setSplitSessions([activeId, tab]);
+    }
+    const next = selectPrimaryTab({ sessionId: activeId, showDiff: false }, tab);
+    if (onSelectionChange) return onSelectionChange(next);
+    setLocalSelection(next);
+  }, [activeId, activeSession?.worktree_path, splitMode, secondaryTab, showFilesTab, onSelectionChange]);
+
+  const setSecondaryTab = (tab: WorkbenchTabId) => {
+    if (tab === "diff" || tab === "files") {
+      void setPrimaryTab(tab);
+    } else if (tab === activeId) {
+      if (secondaryTab && !reviewTab && secondaryTab !== "diff") void setPrimaryTab(secondaryTab);
+    } else if (activeId) {
+      setSplitSessions([tab, activeId]);
+      if (reviewTab) void setPrimaryTab(activeId);
+    }
+  };
+  const toggleSplit = useCallback(() => {
+    if (!canSplit) return;
+    if (!splitMode) setDrawerOpen(false);
+    setSplitMode((v) => !v);
+  }, [canSplit, splitMode]);
 
   // Workbench keyboard shortcuts: ⌘\ split, ⌘. drawer, Alt+1..9 tabs, Alt+D diff, Alt+F files
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "\\") {
         e.preventDefault();
-        setSplitMode((v) => {
-          if (!v && (primary.showDiff || primary.showFiles)) {
-            setPrimaryTab(activeSession?.id ?? null);
-            setSecondaryTab(primary.showFiles ? "files" : "diff");
-          }
-          return !v;
-        });
+        toggleSplit();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ".") {
         e.preventDefault();
         setDrawerOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p" &&
+          showFilesTab && activeSession?.worktree_path && !document.querySelector('[role="dialog"]')) {
+        e.preventDefault();
+        setFindRequest((n) => n + 1);
+        void setPrimaryTab("files");
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -163,12 +220,12 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
           }
           return;
         }
-        if (e.key.toLowerCase() === "d") {
+        if (e.key.toLowerCase() === "d" && showFilesTab) {
           e.preventDefault();
           setPrimaryTab("diff");
           return;
         }
-        if (e.key.toLowerCase() === "f" && showFilesTab) {
+        if (e.key.toLowerCase() === "f" && showFilesTab && activeSession?.worktree_path) {
           e.preventDefault();
           setPrimaryTab("files");
         }
@@ -176,7 +233,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sessions, primary.showDiff, primary.showFiles, activeSession?.id, showFilesTab]);
+  }, [sessions, activeSession?.worktree_path, setPrimaryTab, toggleSplit, showFilesTab]);
 
   const splitPair = useMemo<[WorkbenchSession, WorkbenchSession] | null>(() => {
     if (
@@ -197,13 +254,16 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     return [left, right];
   }, [desk, splitMode, primaryTab, secondaryTab, sessions]);
 
+  useEffect(() => setChangedFileCount(0), [activeId]);
+  const diffVisible = !!renderDiff && (primaryTab === "diff" || (splitMode && secondaryTab === "diff"));
   const activeDiffRev = activeSession ? (diffRevision[activeSession.id] ?? 0) : 0;
 
   useEffect(() => {
-    if (!activeSession) {
+    if (!activeSession || !showFilesTab) {
       setChangedFileCount(0);
       return;
     }
+    if (diffVisible) return;
     let cancelled = false;
     void client
       .getSessionDiff(activeSession.id)
@@ -216,43 +276,92 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     return () => {
       cancelled = true;
     };
-  }, [client, activeSession?.id, activeDiffRev]);
+  }, [client, activeSession?.id, activeDiffRev, showFilesTab, diffVisible]);
 
   const openAnnotationCount = useMemo(() => {
     if (!activeSession) return 0;
     return (sessionAnnotations[activeSession.id] ?? []).filter((a) => a.status === "open").length;
   }, [activeSession, sessionAnnotations]);
 
+  const [starting, setStarting] = useState(false);
+  const [toolError, setToolError] = useState<string | null>(null);
+  const allowFileSession = showFilesTab && !!desk.repo_root && !sessions.some((s) => s.worktree_path) &&
+    deskTools.some((tool) => tool.tool_id === "builtin" && tool.policyAllowed);
+
+  // A managed checkout is tied to a session. The built-in session can own
+  // files independently of chat availability. No prompt or PTY is launched.
+  const openFiles = async () => {
+    if (starting || !allowFileSession) return;
+    setStarting(true);
+    setToolError(null);
+    try {
+      const { session } = await client.createSession(desk.id, {
+        toolId: "builtin", title: t("workbench.tabs.fileSession"),
+        createWorktree: true, coordinator: false, startPty: false,
+      });
+      if (!mounted.current) return;
+      updateSessionInState(session);
+      if (!session.worktree_path) throw new Error(t("workbench.tabs.fileUnavailable"));
+      setDrawerOpen(false);
+      const next = { sessionId: session.id, showFiles: true, showDiff: false };
+      if (onSelectionChange) await onSelectionChange(next);
+      else setLocalSelection(next);
+    } catch (err) {
+      setToolError(errorMessage(err));
+    } finally {
+      await refreshDesks();
+      setStarting(false);
+    }
+  };
+
   const handleAddTool = useCallback(
     async (toolId: string, createWorktree: boolean, coordinator = false) => {
-      const res = await client.createSession(desk.id, {
-        toolId,
-        createWorktree,
-        coordinator,
-        startPty: toolId === "terminal",
-      });
-      updateSessionInState(res.session);
-      await refreshDesks();
-      setPrimaryTab(res.session.id);
+      if (starting) return;
+      setStarting(true);
+      setToolError(null);
+      try {
+        const res = await client.createSession(desk.id, {
+          toolId, createWorktree, coordinator, startPty: toolId === "terminal",
+        });
+        updateSessionInState(res.session);
+        await refreshDesks();
+        await setPrimaryTab(res.session.id);
+      } catch (err) {
+        setToolError(errorMessage(err));
+      } finally {
+        setStarting(false);
+      }
     },
-    [client, desk.id, refreshDesks, updateSessionInState],
+    [client, desk.id, refreshDesks, updateSessionInState, setPrimaryTab, starting],
   );
+
+  const currentPane = useRef({ activeId, sessions, setPrimaryTab });
+  useEffect(() => {
+    currentPane.current = { activeId, sessions, setPrimaryTab };
+  }, [activeId, sessions, setPrimaryTab]);
 
   const handleCloseSession = useCallback(
     async (sessionId: string) => {
       if (files.drafts.some((file) => file.sessionId === sessionId) && !window.confirm(t("workbench.files.discardAll"))) return;
-      await client.deleteSession(sessionId, { cleanupWorktree: false });
+      if (sessionDrafts.get(sessionId).prompt && !window.confirm(t("workbench.tabs.draftClose"))) return;
+      setToolError(null);
+      try {
+        await client.deleteSession(sessionId, { cleanupWorktree: false });
+      } catch (err) {
+        setToolError(errorMessage(err));
+        return;
+      }
       files.release(sessionId);
+      // Update the deep link before removing its session from the list. A user
+      // may have switched to another tab while DELETE was still in flight.
+      const current = currentPane.current;
+      if (current.activeId === sessionId) {
+        const next = current.sessions.find((s) => s.id !== sessionId);
+        await current.setPrimaryTab(next?.id ?? null);
+      }
       await refreshDesks();
-      if (activeSession?.id === sessionId) {
-        const next = sessions.find((s) => s.id !== sessionId);
-        setPrimaryTab(next?.id ?? null);
-      }
-      if (secondaryTab === sessionId) {
-        setSecondaryTab("diff");
-      }
     },
-    [client, sessions, activeSession?.id, secondaryTab, refreshDesks, files.drafts, files.release, t],
+    [client, refreshDesks, files.drafts, files.release, sessionDrafts, t],
   );
 
   const handleHandoverCreated = useCallback(
@@ -261,7 +370,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
       setPrimaryTab(created.id);
       void refreshDesks();
     },
-    [refreshDesks, updateSessionInState],
+    [refreshDesks, updateSessionInState, setPrimaryTab],
   );
 
   const draft = splitPair ? drafts[pairKey(splitPair)] : undefined;
@@ -341,8 +450,8 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
       setSpawnedIds(ids);
       await refreshDesks();
       if (ids[0]) setPrimaryTab(ids[0]);
-      if (ids[1]) {
-        setSecondaryTab(ids[1]);
+      if (ids[0] && ids[1]) {
+        setSplitSessions([ids[1], ids[0]]);
         setSplitMode(true);
       }
       if (res.failed.length) {
@@ -370,14 +479,10 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
   const handleEditFileFromDiff = useCallback(
     (filePath: string) => {
       if (!activeSession) return;
-      setEditTarget({ sessionId: activeSession.id, path: filePath });
-      if (splitMode) {
-        setSecondaryTab("files");
-      } else {
-        setPrimaryTab("files");
-      }
+      rememberFile(activeSession.id, filePath);
+      void setPrimaryTab("files");
     },
-    [splitMode, activeSession],
+    [activeSession, rememberFile, setPrimaryTab],
   );
 
   const canLaunch = leftToolId !== rightToolId &&
@@ -419,7 +524,7 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         return;
       }
       setPrimaryTab(left.id);
-      setSecondaryTab(right.id);
+      setSplitSessions([right.id, left.id]);
       setSplitMode(true);
       setCompareOpen(false);
       setComparePrompt("");
@@ -439,19 +544,29 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
       const quickTools = deskTools.filter((tool) => tool.policyAllowed && tool.status === "ready").slice(0, 5);
       return (
         <div className="wb-empty">
-          <Icon name="plug" size={20} />
-          <h2 className="wb-empty__title">{t("workbench.tabs.emptySessionTitle")}</h2>
-          <p className="wb-empty__hint">{t("workbench.tabs.emptySessionHint")}</p>
+          <span className="wb-start__icon"><Icon name={showFilesTab ? "repo" : "plug"} size={20} /></span>
+          <h2 className="wb-empty__title">{desk.title}</h2>
+          {allowFileSession ? (
+            <>
+              <p className="wb-empty__hint">{t("workbench.tabs.browseHint")}</p>
+              <Button variant="primary" icon="file" disabled={starting} onClick={() => void openFiles()}>
+                {t("workbench.tabs.browseRepo")}
+              </Button>
+            </>
+          ) : (
+            <p className="wb-empty__hint">{t("workbench.tabs.emptySessionHint")}</p>
+          )}
           {quickTools.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", justifyContent: "center" }}>
               {quickTools.map((tool) => (
                 <Button
                   key={tool.tool_id}
+                  disabled={starting}
                   variant={tool.tool_kind === "agent_cli" ? "default" : "ghost"}
                   size="sm"
                   icon={toolIcon(tool.tool_id)}
                   onClick={() =>
-                    void handleAddTool(tool.tool_id, desk.kind === "code" && tool.tool_kind === "agent_cli")
+                    void handleAddTool(tool.tool_id, desk.kind === "code" && tool.tool_kind === "agent_cli" && tool.tool_id !== "builtin")
                   }
                 >
                   {tool.name}
@@ -472,7 +587,8 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         return renderDiff(
           activeSession,
           (sessionId) => setPrimaryTab(sessionId),
-          showFilesTab ? handleEditFileFromDiff : undefined,
+          showFilesTab && activeSession?.worktree_path ? handleEditFileFromDiff : undefined,
+          setChangedFileCount,
         );
       }
       return (
@@ -489,7 +605,10 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
           key={activeSession?.id}
           session={activeSession}
           files={files}
-          initialFilePath={editTarget?.sessionId === activeSession?.id ? editTarget?.path : undefined}
+          initialFilePath={activeId ? editTargets[activeId] : undefined}
+          onOpenPath={rememberFile}
+          findRequest={findRequest}
+          onFindHandled={() => setFindRequest(0)}
           onSwitchToSession={(sessionId) => setPrimaryTab(sessionId)}
         />
       );
@@ -499,7 +618,16 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
     if (session.tool_id === "browser" && renderBrowser) {
       return renderBrowser(session, agentSessions, (sessionId) => setPrimaryTab(sessionId));
     }
-    return <AgentStructuredView key={session.id} session={session} onRequestHandover={() => setDrawerOpen(true)} />;
+    return (
+      <AgentStructuredView
+        key={session.id}
+        session={session}
+        onRequestHandover={async () => {
+          if (activeId !== session.id) await setPrimaryTab(session.id);
+          setDrawerOpen(true);
+        }}
+      />
+    );
   };
 
   return (
@@ -511,25 +639,22 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         secondaryTab={secondaryTab}
         splitMode={splitMode}
         drawerOpen={drawerOpen}
-        showFilesTab={showFilesTab}
+        showFilesTab={showFilesTab && !!activeSession?.worktree_path}
+        showDiffTab={showFilesTab && !!activeSession}
         openAnnotationCount={openAnnotationCount}
         changedFileCount={changedFileCount}
         onSelectPrimary={setPrimaryTab}
         onSelectSecondary={setSecondaryTab}
-        onToggleSplit={() => {
-          if (!splitMode && (primary.showDiff || primary.showFiles)) {
-            setPrimaryTab(activeSession?.id ?? null);
-            setSecondaryTab(primary.showFiles ? "files" : "diff");
-          }
-          setSplitMode((v) => !v);
-        }}
+        onToggleSplit={toggleSplit}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onOpenCompare={compareAiTools.length >= 2 ? openCompareDialog : undefined}
         onOpenFanout={canFanout ? openFanoutDialog : undefined}
+        onOpenFiles={allowFileSession && sessions.length > 0 && !starting ? openFiles : undefined}
         onAddTool={handleAddTool}
         onCloseSession={handleCloseSession}
       />
 
+      {toolError && <Alert tone="danger">{toolError}</Alert>}
       {splitPair && (
         <form
           onSubmit={(e) => {
@@ -566,21 +691,16 @@ export function DeskWorkspace({ desk, initialSessionId, renderDiff, renderBrowse
         </form>
       )}
 
-      <div className="wb-body">
+      <div className="wb-body" data-drawer-open={(drawerOpen && !!renderDrawer) || undefined}>
         <div className="wb-panes" data-split={splitMode || undefined}>
-          <div className="wb-pane">{renderTabContent(primaryTab)}</div>
-          {splitMode && (
-            <div className="wb-pane">
-              {secondaryTab ? (
-                renderTabContent(secondaryTab)
-              ) : (
-                <div className="wb-empty">
-                  <p className="wb-empty__hint">{t("workbench.session.splitRightEmpty")}</p>
-                  <Button variant="ghost" size="sm" onClick={() => setSecondaryTab("diff")}>
-                    {t("workbench.tabs.diffTab")}
-                  </Button>
-                </div>
-              )}
+          <div key={primaryTab} className="wb-pane" data-primary="true" data-session-id={activeId}>
+            {renderTabContent(primaryTab)}
+          </div>
+          {splitMode && secondaryTab && <PaneDivider />}
+          {splitMode && secondaryTab && (
+            <div key={secondaryTab} className="wb-pane"
+              data-session-id={secondaryTab === "files" || secondaryTab === "diff" ? activeId : secondaryTab}>
+              {renderTabContent(secondaryTab)}
             </div>
           )}
         </div>

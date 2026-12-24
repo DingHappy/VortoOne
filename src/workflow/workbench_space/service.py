@@ -2145,8 +2145,8 @@ class WorkbenchService:
                     lane = "attention"
                 elif sess.execution_state in ("running", "queued"):
                     lane = "running"
-                elif sess.execution_state == "finished" and (
-                    open_anns > 0 or wt_dirty or bool(sess.native_session_id)
+                elif sess.execution_state in ("idle", "finished") and (
+                    wt_dirty or open_anns > 0 or (sess.execution_state == "finished" and sess.native_session_id)
                 ):
                     lane = "review"
                 else:

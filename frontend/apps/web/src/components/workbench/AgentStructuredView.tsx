@@ -1,9 +1,11 @@
 import type { WorkbenchSession, WorkbenchSessionEvent } from "@vortoone/client";
-import { Button, Chip, Icon, Segmented, Textarea } from "@vortoone/ui";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { codeAndBoldParts, parseMarkdown } from "@vortoone/client/lib/markdown";
+import { Button, Icon, Segmented, Textarea, shortcut } from "@vortoone/ui";
+import { type FormEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { CodeBlock } from "@/components/CodeBlock";
 import { RawTerminalView } from "./RawTerminalView";
-import { sessionStateKey, sessionStateTone, toolIcon } from "./tool-meta";
+import { sessionStateKey, shortPath, toolIcon } from "./tool-meta";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
 export interface AgentStructuredViewProps {
@@ -25,11 +27,41 @@ function formatUsagePill(usage: WorkbenchSession["usage"]): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+// Tool output is plain text. Format prose and fenced code locally without
+// resolving links, attachments or mentions against the enterprise workspace.
+const AssistantReply = memo(function AssistantReply({ text }: { text: string }) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  return (
+    <div className="wb-event__body wb-reply">
+      {parseMarkdown(text, { breaks: true, ranges: true }).map((block) => {
+        const [start, end] = block.range;
+        if (block.type === "code") return <CodeBlock key={start} lang={block.lang} text={block.text} />;
+        const heading = block.type === "heading";
+        const content = heading ? block.text : lines.slice(start, end).join("\n");
+        return (
+          <p key={start} className={heading ? "wb-reply__heading" : undefined}>
+            {codeAndBoldParts(content).map((part, index) => {
+              if (part.mark === "code") return <code key={index} className="ac-inlinecode">{part.text}</code>;
+              if (part.mark === "bold") return <strong key={index}>{part.text}</strong>;
+              return part.text;
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
+});
+
 export function AgentStructuredView({ session, onRequestHandover }: AgentStructuredViewProps) {
   const { t } = useTranslation();
   const {
     client,
+    desks,
+    toolsByHost,
+    refreshTools,
     sessionEvents,
+    sessionDrafts,
+    sessionLoadErrors,
     sessionAnnotations,
     quotaAlertBySession,
     loadSessionDetail,
@@ -37,34 +69,57 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
     updateSessionInState,
   } = useWorkbench();
 
+  const desk = desks.find((d) => d.id === session.desk_id);
+  const hosted = !client.localAvailable || desk?.execution_host !== "local_sidecar";
+  const builtin = session.tool_id === "builtin" || session.tool_id === "vorto-assistant";
+  const tool = desk && toolsByHost[desk.execution_host].find((item) => item.tool_id === session.tool_id);
+  const toolName = tool?.name || session.tool_id;
+  const unavailable = !!tool && (!tool.policyAllowed || tool.status !== "ready");
+  const codeDesk = !hosted && desk.kind === "code" && !builtin;
+  const canUseTerminal = !hosted && !builtin;
+  const localPath = session.worktree_path || desk?.working_dir;
+  const contextLabel = builtin
+    ? t("workbench.session.chatContext")
+    : hosted
+      ? t("workbench.host.serverHosted")
+      : session.worktree_branch || shortPath(localPath) || desk.title;
+  const placeholder = t(builtin ? "workbench.session.chatPlaceholder" : "workbench.session.promptPlaceholder");
   const isTerminalOnly = session.tool_kind === "terminal" || session.tool_id === "terminal";
   const [viewMode, setViewMode] = useState<"structured" | "terminal">(
-    isTerminalOnly || session.view_mode === "terminal" ? "terminal" : "structured",
+    session.view_mode === "terminal" ? "terminal" : "structured",
   );
-  const [prompt, setPrompt] = useState("");
-  const [includeAnnotations, setIncludeAnnotations] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const showTerminal = canUseTerminal && (isTerminalOnly || viewMode === "terminal");
+  const { prompt, includeAnnotations, pending, error } = useSyncExternalStore(
+    sessionDrafts.subscribe,
+    () => sessionDrafts.get(session.id),
+  );
+  const sending = Boolean(pending);
+  const sendLabel = t(sending ? "workbench.session.sending" : "workbench.session.send");
+  const loadError = sessionLoadErrors[session.id];
+  const [stopError, setStopError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const streamRef = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
 
   useEffect(() => {
-    setViewMode(
-      session.tool_kind === "terminal" || session.tool_id === "terminal" || session.view_mode === "terminal"
-        ? "terminal"
-        : "structured",
-    );
     void loadSessionDetail(session.id);
-  }, [session.id, session.tool_id, session.tool_kind, session.view_mode, loadSessionDetail]);
+  }, [session.id, loadSessionDetail]);
 
-  const events = sessionEvents[session.id] ?? [];
-  const openAnnotations = (sessionAnnotations[session.id] ?? []).filter((a) => a.status === "open");
+  const events = sessionEvents[session.id];
+  const openAnnotations = builtin ? [] : (sessionAnnotations[session.id] ?? []).filter((a) => a.status === "open");
   const rateLimited = session.execution_state === "quota_limited" || Boolean(quotaAlertBySession[session.id]);
   const isRunning = sessionBusy(session);
   const usagePill = useMemo(() => formatUsagePill(session.usage), [session.usage]);
 
-  useEffect(() => {
-    streamEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [events.length]);
+  // Remember the reader's position before the next frame changes scrollHeight.
+  useLayoutEffect(() => {
+    follow.current = true;
+  }, [session.id, showTerminal]);
+
+  useLayoutEffect(() => {
+    const stream = streamRef.current;
+    if (stream && follow.current) stream.scrollTop = stream.scrollHeight;
+  }, [events, isRunning, showTerminal]);
 
   // A disconnected or unavailable socket must not leave the composer locked forever.
   useEffect(() => {
@@ -83,169 +138,82 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
 
   const handleSend = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (isRunning || sending) return;
+    if (unavailable || isRunning || sending) return;
     const text = prompt.trim();
     const annIds = includeAnnotations ? openAnnotations.map((a) => a.id) : [];
     if (!text && annIds.length === 0) return;
 
-    setSending(true);
-    setError(null);
-    try {
-      await launchPrompt(session, text || t("workbench.diff.defaultFixPrompt"), annIds);
-      setPrompt((current) => current === prompt ? "" : current);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSending(false);
-    }
+    setStopError(null);
+    await sessionDrafts.send(session.id, () =>
+      launchPrompt(session, text || t("workbench.diff.defaultFixPrompt"), annIds),
+    );
   };
 
   const handleStop = async () => {
+    setStopError(null);
     try {
       const res = await client.stopSession(session.id, false);
       updateSessionInState(res.session);
-    } catch {
-      // Ignore stop errors.
+    } catch (err) {
+      setStopError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const renderEvent = (ev: WorkbenchSessionEvent) => {
     const payload = ev.payload as Record<string, unknown>;
 
-    // 1. Cross-Engine Handover Context Banner
+    const key = `${ev.session_id}-${ev.seq}`;
     if (ev.event_type === "system" && payload.kind === "handover") {
       const fromTool = String(payload.fromToolId || "engine");
       const branch = typeof payload.branch === "string" ? payload.branch : "";
       const diffSummary = typeof payload.diffSummary === "string" ? payload.diffSummary : "";
       const note = typeof payload.note === "string" ? payload.note : "";
       return (
-        <article key={`${ev.session_id}-${ev.seq}`} className="wb-event" data-kind="system">
+        <article key={key} className="wb-event" data-kind="system">
           <header className="wb-event__head">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="swap" size={14} />
-              <strong>{t("workbench.session.handoverCardTitle", { from: fromTool })}</strong>
-            </span>
-            <span>#{ev.seq}</span>
+            <Icon name="swap" size={14} />
+            <strong>{t("workbench.session.handoverCardTitle", { from: fromTool })}</strong>
+            <span className="wb-event__seq">#{ev.seq}</span>
           </header>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--text-xs)", color: "var(--ink2)" }}>
-            {branch && (
-              <span>
-                Branch: <code style={{ fontFamily: "var(--font-mono)" }}>{branch}</code>
-              </span>
-            )}
-            {diffSummary && <span>{diffSummary}</span>}
-            {note && <span>{note}</span>}
-          </div>
+          {branch && <code className="wb-event__branch"><Icon name="gitPull" size={14} />{branch}</code>}
+          {diffSummary && <span>{diffSummary}</span>}
+          {note && <span>{note}</span>}
         </article>
       );
     }
 
-    // 2. Collapsible Thinking / Reasoning block
-    if (ev.event_type === "thinking") {
-      const text = String(payload.text || "");
+    const thinking = ev.event_type === "thinking";
+    const result = ev.event_type === "tool_result";
+    if (thinking || result || ev.event_type === "tool_call") {
+      const failed = result && Boolean(payload.isError);
+      const summary = typeof payload.summary === "string" ? payload.summary : "";
+      const detail = thinking || result
+        ? String(payload.text || "")
+        : payload.input != null ? JSON.stringify(payload.input, null, 2) : "";
+      const label = thinking ? t("workbench.session.thinkingLabel")
+        : result ? t("workbench.session.toolResultLabel") : t("workbench.session.toolCallLabel");
       return (
-        <details key={`${ev.session_id}-${ev.seq}`} className="wb-event" data-kind="thinking">
-          <summary
-            className="wb-event__head"
-            style={{ cursor: "pointer", listStyle: "none", marginBottom: 0 }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="brainAgent" size={14} />
-              <span>{t("workbench.session.thinkingLabel")}</span>
-            </span>
-            <span>#{ev.seq}</span>
+        <details key={key} className="wb-event" data-kind={ev.event_type}>
+          <summary className="wb-event__head">
+            <Icon name="chevronRight" size={14} className="wb-event__chevron" />
+            <Icon name={thinking ? "brainAgent" : failed ? "alert" : result ? "check" : "codeBlock"} size={14} />
+            <span className="wb-event__tool">{thinking ? label : String(payload.tool || label)}</span>
+            {summary && <span className="wb-event__summary" title={summary}>{summary}</span>}
+            {result ? (
+              <span className="wb-event__result" data-failed={failed}>
+                {failed ? t("workbench.session.toolFailed") : t("workbench.session.toolOk")}
+              </span>
+            ) : (
+              <span className="wb-event__seq">{thinking || !payload.tool ? `#${ev.seq}` : label}</span>
+            )}
           </summary>
-          <pre className="wb-event__body" style={{ marginTop: "var(--space-2)", color: "var(--muted)" }}>
-            {text}
-          </pre>
-        </details>
-      );
-    }
-
-    // 3. Collapsible Structured Tool Call card
-    if (ev.event_type === "tool_call") {
-      const toolName = String(payload.tool || "tool");
-      const summary = String(payload.summary || "");
-      const detailsJson = payload.input ? JSON.stringify(payload.input, null, 2) : "";
-      return (
-        <details key={`${ev.session_id}-${ev.seq}`} className="wb-event" data-kind="tool_call">
-          <summary
-            className="wb-event__head"
-            style={{ cursor: "pointer", listStyle: "none", marginBottom: 0 }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Icon name="codeBlock" size={14} />
-              <code style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }}>{toolName}</code>
-              {summary && (
-                <span
-                  style={{
-                    color: "var(--muted)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: 340,
-                  }}
-                  title={summary}
-                >
-                  {summary}
-                </span>
-              )}
-            </span>
-            <Chip tone="neutral">{t("workbench.session.toolCallLabel")}</Chip>
-          </summary>
-          {detailsJson && (
-            <pre className="wb-event__body wb-event__body--mono" style={{ marginTop: "var(--space-2)" }}>
-              {detailsJson}
-            </pre>
+          {detail && (
+            <pre className={thinking ? "wb-event__body" : "wb-event__body wb-event__body--mono"}>{detail}</pre>
           )}
         </details>
       );
     }
 
-    // 4. Collapsible Tool Result card
-    if (ev.event_type === "tool_result") {
-      const toolName = String(payload.tool || t("workbench.session.toolResultLabel"));
-      const summary = String(payload.summary || "");
-      const outText = String(payload.text || "");
-      const isErr = Boolean(payload.isError);
-      return (
-        <details key={`${ev.session_id}-${ev.seq}`} className="wb-event" data-kind="tool_result">
-          <summary
-            className="wb-event__head"
-            style={{ cursor: "pointer", listStyle: "none", marginBottom: 0 }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Icon name={isErr ? "alert" : "check"} size={14} />
-              <code style={{ fontFamily: "var(--font-mono)" }}>{toolName}</code>
-              {summary && (
-                <span
-                  style={{
-                    color: "var(--muted)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: 320,
-                  }}
-                  title={summary}
-                >
-                  {summary}
-                </span>
-              )}
-            </span>
-            <Chip tone={isErr ? "waiting" : "done"}>
-              {isErr ? t("workbench.session.toolFailed") : t("workbench.session.toolOk")}
-            </Chip>
-          </summary>
-          {outText && (
-            <pre className="wb-event__body wb-event__body--mono" style={{ marginTop: "var(--space-2)" }}>
-              {outText}
-            </pre>
-          )}
-        </details>
-      );
-    }
-
-    // 5. Standard user prompt / assistant reply / system message
     const body =
       typeof payload.text === "string" && payload.text
         ? payload.text
@@ -254,42 +222,39 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
           : typeof payload.message === "string" && payload.message
             ? payload.message
             : JSON.stringify(payload, null, 2);
-    const roleLabel =
-      ev.event_type === "user_prompt"
-        ? t("workbench.session.you")
-        : ev.event_type === "system" || ev.event_type === "quota"
-          ? t("workbench.session.system")
-          : session.title;
-    const isMono = ev.event_type === "assistant_text";
+    const user = ev.event_type === "user_prompt";
+    const assistant = ev.event_type === "assistant_text";
     return (
-      <article key={`${ev.session_id}-${ev.seq}`} className="wb-event" data-kind={ev.event_type}>
+      <article key={key} className="wb-event" data-kind={ev.event_type}>
         <header className="wb-event__head">
-          <span>{roleLabel}</span>
-          <span>#{ev.seq}</span>
+          {!user && <Icon name={assistant ? toolIcon(session.tool_id) : "alert"} size={14} />}
+          <span>{user ? t("workbench.session.you") : assistant ? toolName : t("workbench.session.system")}</span>
+          <span className="wb-event__seq">#{ev.seq}</span>
         </header>
-        <pre className={isMono ? "wb-event__body wb-event__body--mono" : "wb-event__body"}>{body}</pre>
+        {assistant ? <AssistantReply text={body} /> : <pre className="wb-event__body">{body}</pre>}
       </article>
     );
   };
 
   return (
-    <div className="wb-pane">
+    <div className="wb-pane wb-chat">
       <div className="wb-pane__head">
         <div className="wb-pane__title">
           <Icon name={toolIcon(session.tool_id)} size={16} />
-          <span>{session.title}</span>
-          <Chip tone={sessionStateTone(session.execution_state)}>
+          <span title={session.title}>{session.title}</span>
+          <span className="wb-chat__state">
+            <span className="wb-dot" data-status={session.execution_state} />
             {t(sessionStateKey(session.execution_state))}
-          </Chip>
-          {usagePill && <Chip tone="neutral">{usagePill}</Chip>}
-          {session.worktree_branch && (
+          </span>
+          {usagePill && <span className="wb-chat__usage">{usagePill}</span>}
+          {showTerminal && session.worktree_branch && (
             <span className="wb-pane__branch" title={session.worktree_path ?? undefined}>
               {session.worktree_branch}
             </span>
           )}
         </div>
         <div className="wb-pane__controls">
-          {!isTerminalOnly && (
+          {canUseTerminal && !isTerminalOnly && (
             <Segmented<"structured" | "terminal">
               value={viewMode}
               onValueChange={setViewMode}
@@ -318,74 +283,128 @@ export function AgentStructuredView({ session, onRequestHandover }: AgentStructu
         </div>
       )}
 
-      {viewMode === "terminal" ? (
+      {stopError && <div className="wb-rate-banner" role="alert">{stopError}</div>}
+      {showTerminal ? (
         <RawTerminalView session={session} />
       ) : (
         <>
-          <div className="wb-stream">
-            {events.length === 0 ? (
-              <div className="wb-empty">
-                <Icon name={toolIcon(session.tool_id)} size={20} />
-                <p className="wb-empty__hint">{t("workbench.session.noEvents")}</p>
+          <div
+            className="wb-stream"
+            ref={streamRef}
+            onScroll={({ currentTarget: stream }) => {
+              const range = stream.scrollHeight - stream.clientHeight;
+              follow.current = range <= 0 || (stream.scrollTop > 0 && range - stream.scrollTop <= 48);
+            }}
+          >
+            {loadError && (
+              <div className="wb-rate-banner" role="alert">
+                <span>{loadError}</span>
+                <Button size="sm" onClick={() => void loadSessionDetail(session.id)}>
+                  {t("workbench.session.reload")}
+                </Button>
               </div>
-            ) : (
-              events.map(renderEvent)
             )}
+            {events?.length === 0 && !loadError && !isRunning && (
+              <section className="wb-session-welcome">
+                <span className="wb-session-welcome__icon">
+                  <Icon name={toolIcon(session.tool_id)} size={20} />
+                </span>
+                <h2>{desk?.title ?? session.title}</h2>
+                <p>{builtin ? t("workbench.tabs.chatOnly") : codeDesk ? t("workbench.session.codeIntro") : t("workbench.session.noEvents")}</p>
+                <div className="wb-session-welcome__prompts">
+                  {(codeDesk
+                    ? [t("workbench.session.explainProject"), t("workbench.session.reviewChanges"), t("workbench.session.suggestTests")]
+                    : [t("workbench.session.makePlan"), t("workbench.session.summarize"), t("workbench.session.makeChecklist")]
+                  ).map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      disabled={!!prompt || sending}
+                      onClick={() => {
+                        if (sessionDrafts.get(session.id).prompt) return;
+                        sessionDrafts.edit(session.id, { prompt: suggestion });
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {events?.map(renderEvent)}
             {isRunning && (
-              <div
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: "var(--text-xs)",
-                  color: "var(--muted)",
-                  padding: "var(--space-1) var(--space-2)",
-                }}
-              >
-                <span className="wb-dot" data-status="running" />
-                <span>{t("workbench.session.streamingActive")}</span>
+              <div className="wb-chat__activity" role="status">
+                <Icon name="spinner" size={14} />
+                {t("workbench.session.streamingActive")}
               </div>
             )}
-            <div ref={streamEndRef} />
           </div>
 
           <form className="wb-composer" onSubmit={handleSend}>
-            {error && <div style={{ color: "var(--danger)", fontSize: "var(--text-xs)" }}>{error}</div>}
-            {openAnnotations.length > 0 && (
-              <div className="wb-composer__bar">
+            {unavailable && (
+              <div className="wb-composer__bar wb-chat__notice" role="status">
+                <Icon name="alert" size={14} />
+                <span>{t(builtin && tool.policyAllowed ? "workbench.tabs.noModel" : "workbench.tabs.toolOff")}</span>
+                <Button type="button" variant="link" size="sm" onClick={() => void refreshTools()}>
+                  {t("workbench.launchpad.rescan")}
+                </Button>
+              </div>
+            )}
+            {error && <div className="wb-chat__notice" role="alert">{error}</div>}
+            <div className="wb-chat__editor">
+              {openAnnotations.length > 0 && (
                 <button
                   type="button"
                   className="wb-composer__attach"
                   data-checked={includeAnnotations}
-                  onClick={() => setIncludeAnnotations((v) => !v)}
+                  aria-pressed={includeAnnotations}
+                  onClick={() => sessionDrafts.edit(session.id, { includeAnnotations: !includeAnnotations })}
                 >
-                  <Icon name="edit" size={14} />
+                  <Icon name={includeAnnotations ? "check" : "edit"} size={14} />
                   <span>{t("workbench.session.attachAnnotations", { count: openAnnotations.length })}</span>
                 </button>
+              )}
+              <Textarea
+                ref={inputRef}
+                autoGrow
+                value={prompt}
+                onChange={(e) => sessionDrafts.edit(session.id, { prompt: e.target.value })}
+                placeholder={placeholder}
+                aria-label={placeholder}
+                rows={2}
+                onKeyDown={(e) => {
+                  if (!e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+              />
+              <div className="wb-chat__toolbar">
+                <span className="wb-chat__tool" title={toolName}>
+                  <Icon name={toolIcon(session.tool_id)} size={16} />
+                  <span>{toolName}</span>
+                </span>
+                <span
+                  className="wb-chat__context"
+                  title={builtin ? t("workbench.tabs.chatOnly") : hosted ? contextLabel : localPath || contextLabel}
+                >
+                  <Icon name={builtin ? "message" : hosted ? "cloud" : session.worktree_branch ? "gitPull" : "computer"} size={14} />
+                  <span>{contextLabel}</span>
+                </span>
+                <kbd aria-hidden="true">{shortcut("↵")}</kbd>
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  className="wb-chat__send"
+                  title={sendLabel + " (" + shortcut("Enter") + ")"}
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                  disabled={unavailable || sending || isRunning || (!prompt.trim() && (!includeAnnotations || openAnnotations.length === 0))}
+                >
+                  <Icon name={sending ? "spinner" : "send"} size={18} />
+                  <span className="ac-visually-hidden">{sendLabel}</span>
+                </button>
               </div>
-            )}
-            <div className="wb-composer__row">
-              <div className="wb-composer__input">
-                <Textarea
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder={t("workbench.session.promptPlaceholder")}
-                  rows={2}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                      e.preventDefault();
-                      void handleSend();
-                    }
-                  }}
-                />
-              </div>
-              <Button
-                type="submit"
-                icon="send"
-                disabled={sending || isRunning || (!prompt.trim() && (!includeAnnotations || openAnnotations.length === 0))}
-              >
-                {sending ? t("workbench.session.sending") : t("workbench.session.send")}
-              </Button>
             </div>
           </form>
         </>

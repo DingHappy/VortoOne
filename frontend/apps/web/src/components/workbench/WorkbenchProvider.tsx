@@ -20,6 +20,7 @@ import {
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { resolveEnterpriseOrgId } from "@/lib/space-mode";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { SessionDrafts } from "./session-drafts";
 
 const MAX_PTY_CHARS = 180_000;
 const EVENT_PAGE_SIZE = 300;
@@ -60,6 +61,8 @@ export interface WorkbenchContextValue {
   quotas: { items: unknown[]; alerts: unknown[]; error?: string } | null;
   ptyOutput: Record<string, string>;
   sessionEvents: Record<string, WorkbenchSessionEvent[]>;
+  sessionDrafts: SessionDrafts;
+  sessionLoadErrors: Record<string, string>;
   sessionAnnotations: Record<string, WorkbenchAnnotation[]>;
   diffRevision: Record<string, number>;
   quotaAlertBySession: Record<string, string>;
@@ -112,6 +115,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [quotas, setQuotas] = useState<{ items: unknown[]; alerts: unknown[]; error?: string } | null>(null);
   const [ptyOutput, setPtyOutput] = useState<Record<string, string>>({});
   const [sessionEvents, setSessionEvents] = useState<Record<string, WorkbenchSessionEvent[]>>({});
+  const [sessionDrafts] = useState(() => new SessionDrafts());
+  const [sessionLoadErrors, setSessionLoadErrors] = useState<Record<string, string>>({});
   const [sessionAnnotations, setSessionAnnotations] = useState<Record<string, WorkbenchAnnotation[]>>({});
   const [diffRevision, setDiffRevision] = useState<Record<string, number>>({});
   const [quotaAlertBySession, setQuotaAlertBySession] = useState<Record<string, string>>({});
@@ -147,13 +152,18 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     );
   }, [sessionSync]);
 
+  const listRevision = useRef(0);
   const refreshDesks = useCallback(async () => {
+    const revision = ++listRevision.current;
     try {
       setDesksError(null);
       const revisions = new Map([...syncById.current].map(([id, sync]) => [id, sync.revision]));
       const res = await client.listDesks();
       // Never attach the remote UI to an existing shell on the enterprise server.
       const desks = res.desks.filter((desk) => client.localAvailable || desk.execution_host === "server_hosted");
+      // Only the latest successful list can invalidate drafts, never a failed or superseded fetch.
+      if (revision !== listRevision.current) return desks;
+      sessionDrafts.retain(new Set(desks.flatMap((desk) => (desk.sessions ?? []).map((s) => s.id))));
       // A desk refresh may have started before a prompt or its terminal frame.
       const changed = new Set([...syncById.current].filter(([id, sync]) =>
         sync.pending || sync.revision !== (revisions.get(id) ?? 0),
@@ -168,12 +178,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       });
       return desks;
     } catch (err) {
-      setDesksError(err instanceof Error ? err.message : String(err));
+      if (revision === listRevision.current) setDesksError(err instanceof Error ? err.message : String(err));
       return [];
     } finally {
-      setLoadingDesks(false);
+      if (revision === listRevision.current) setLoadingDesks(false);
     }
-  }, [client]);
+  }, [client, sessionDrafts]);
 
   const refreshTools = useCallback(async () => {
     try {
@@ -257,14 +267,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
           if (res.events.length < EVENT_PAGE_SIZE || lastSeq <= afterSeq) {
             if (sync.revision === revision && !sync.pending) {
               updateSessionInState(res.session);
+              if (!res.events.length) {
+                setSessionEvents((prev) => prev[sessionId] ? prev : { ...prev, [sessionId]: [] });
+              }
               setAnnotationsForSession(sessionId, res.annotations);
+              setSessionLoadErrors((prev) => {
+                if (!prev[sessionId]) return prev;
+                const next = { ...prev };
+                delete next[sessionId];
+                return next;
+              });
             }
             break;
           }
           afterSeq = lastSeq;
         }
-      } catch {
-        // Ignore transient session load failures.
+      } catch (err) {
+        if (sync.revision === revision) {
+          const message = err instanceof Error ? err.message : String(err);
+          setSessionLoadErrors((prev) => ({ ...prev, [sessionId]: message }));
+        }
       }
     },
     [client, sessionSync, setAnnotationsForSession, updateSessionInState],
@@ -447,6 +469,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotas,
       ptyOutput,
       sessionEvents,
+      sessionDrafts,
+      sessionLoadErrors,
       sessionAnnotations,
       diffRevision,
       quotaAlertBySession,
@@ -479,6 +503,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotas,
       ptyOutput,
       sessionEvents,
+      sessionDrafts,
+      sessionLoadErrors,
       sessionAnnotations,
       diffRevision,
       quotaAlertBySession,

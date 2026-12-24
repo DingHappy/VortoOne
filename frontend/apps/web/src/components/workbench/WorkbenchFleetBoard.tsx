@@ -1,25 +1,28 @@
 import type { WorkbenchFleetLane, WorkbenchFleetOverview, WorkbenchFleetSessionCard } from "@vortoone/client";
-import { Alert, Button, Chip, Icon } from "@vortoone/ui";
-import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { relativeTime } from "@vortoone/client/lib/format";
+import { Alert, Button, Chip, Icon, SearchField } from "@vortoone/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toolIcon } from "./tool-meta";
+import { sessionStateKey, toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
 type FilterLane = "all" | WorkbenchFleetLane;
 
 function formatTokens(total: number): string {
-  if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M`;
-  if (total >= 1_000) return `${(total / 1_000).toFixed(1)}k`;
+  if (total >= 1_000_000) return (total / 1_000_000).toFixed(1) + "M";
+  if (total >= 1_000) return (total / 1_000).toFixed(1) + "k";
   return String(total);
 }
 
 export function WorkbenchFleetBoard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { client, desks, refreshDesks } = useWorkbench();
+  const { client, desks, refreshDesks, tools } = useWorkbench();
   const [fleet, setFleet] = useState<WorkbenchFleetOverview | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterLane>("all");
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -30,22 +33,25 @@ export function WorkbenchFleetBoard() {
     setLoading(true);
     try {
       const data = await client.getFleet();
-      if (id === requestId.current) setFleet(data);
+      if (id !== requestId.current) return;
+      setFleet(data);
+      setLoadFailed(false);
     } catch {
-      // Non-fatal: keep previous snapshot on transient failure.
+      if (id === requestId.current) setLoadFailed(true);
     } finally {
       if (id === requestId.current) setLoading(false);
     }
   }, [client]);
 
+  // Updates in other windows and live events can change both the rail and the overview.
   useEffect(() => {
     void loadFleet();
+    return () => { requestId.current++; };
   }, [loadFleet, desks]);
 
-  // Opening Fleet directly does not subscribe the socket to every desk.
   useEffect(() => {
     const refresh = () => {
-      if (!document.hidden) void loadFleet();
+      if (!document.hidden) void refreshDesks();
     };
     const timer = setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
@@ -53,13 +59,7 @@ export function WorkbenchFleetBoard() {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [loadFleet]);
-
-  const filteredSessions = useMemo(() => {
-    if (!fleet) return [];
-    if (filter === "all") return fleet.sessions;
-    return fleet.sessions.filter((card) => card.lane === filter);
-  }, [fleet, filter]);
+  }, [refreshDesks]);
 
   const handleStop = async (card: WorkbenchFleetSessionCard) => {
     setActionError(null);
@@ -74,180 +74,147 @@ export function WorkbenchFleetBoard() {
     }
   };
 
-  const openSession = async (card: WorkbenchFleetSessionCard) => {
+  const openSession = async (card: WorkbenchFleetSessionCard, view?: "diff") => {
     setActionError(null);
     const belongsToDesk = (list: typeof desks) => list.some((desk) =>
-      desk.id === card.deskId && desk.sessions?.some((s) => s.id === card.sessionId && s.desk_id === desk.id),
+      desk.id === card.deskId && desk.status === "active" &&
+      desk.sessions?.some((s) => s.id === card.sessionId && s.desk_id === desk.id),
     );
     if (!belongsToDesk(desks) && !belongsToDesk(await refreshDesks())) {
       setActionError(t("workbench.fleet.sessionUnavailable"));
-      void loadFleet();
       return;
     }
     await navigate({
       to: "/workbench/$deskId",
       params: { deskId: card.deskId },
-      search: { sessionId: card.sessionId },
+      search: { sessionId: card.sessionId, view },
     });
   };
 
-  const laneLabel = (lane: WorkbenchFleetLane) => {
-    if (lane === "attention") return t("workbench.fleet.laneAttention");
-    if (lane === "running") return t("workbench.fleet.laneRunning");
-    if (lane === "review") return t("workbench.fleet.laneReview");
-    return t("workbench.fleet.laneIdle");
-  };
-
-  const laneTone = (lane: WorkbenchFleetLane): "waiting" | "info" | "done" | "neutral" => {
-    if (lane === "attention") return "waiting";
-    if (lane === "running") return "info";
-    if (lane === "review") return "done";
-    return "neutral";
-  };
-
+  const sessions = fleet?.sessions ?? [];
   const summary = fleet?.summary;
   const totalTokens = (summary?.totalInputTokens ?? 0) + (summary?.totalOutputTokens ?? 0);
+  const keyword = query.trim().toLowerCase();
+  const matches = (...fields: string[]) => !keyword || fields.some((field) => field?.toLowerCase().includes(keyword));
+  const visible = sessions.filter((card) =>
+    (filter === "all" || card.lane === filter) &&
+    matches(card.deskTitle, card.sessionTitle, card.toolId, card.branch, card.latestSnippet),
+  );
+  const activeDesks = desks.filter((desk) => desk.status === "active");
+  const emptyDesks = activeDesks.filter((desk) => !desk.sessions?.length && matches(desk.title, desk.base_branch ?? ""));
+  const lanes: [FilterLane, string, number][] = [
+    ["all", t("workbench.fleet.all"), sessions.length],
+    ["attention", t("workbench.fleet.laneAttention"), summary?.attentionCount ?? 0],
+    ["running", t("workbench.fleet.laneRunning"), summary?.runningCount ?? 0],
+    ["review", t("workbench.fleet.laneReview"), summary?.reviewCount ?? 0],
+    ["idle", t("workbench.fleet.laneIdle"), summary?.idleCount ?? 0],
+  ];
+  const reset = () => { setFilter("all"); setQuery(""); };
 
   return (
     <section className="wb-fleet" aria-label={t("workbench.fleet.title")}>
-      <div className="wb-fleet__head">
+      <header className="wb-fleet__head">
         <div>
-          <h1 className="wb-empty__title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Icon name="grid" size={18} />
-            <span>{t("workbench.fleet.title")}</span>
-          </h1>
-          <p className="wb-empty__hint" style={{ marginTop: 4 }}>
-            {t("workbench.fleet.subtitle")}
+          <h1>{t("workbench.fleet.title")}</h1>
+          <p>
+            {t("workbench.fleet.subtitle", { count: activeDesks.length, sessions: sessions.length })}
+            {totalTokens > 0 && <span> · {formatTokens(totalTokens)} tokens</span>}
+            {!!summary?.totalCostUsd && <span> · ${summary.totalCostUsd.toFixed(3)}</span>}
           </p>
         </div>
-        <Button variant="ghost" size="sm" icon="refresh" disabled={loading} onClick={() => void loadFleet()}>
+        <Button icon="refresh" variant="ghost" size="sm" disabled={loading}
+          onClick={() => { setActionError(null); void refreshDesks(); }}>
           {t("workbench.fleet.refresh")}
         </Button>
-      </div>
-
+      </header>
       {actionError && <Alert tone="danger">{actionError}</Alert>}
-      {summary && (
-        <div className="wb-fleet__kpis">
-          <div className="wb-fleet__kpi" data-tone={summary.attentionCount > 0 ? "attention" : undefined}>
-            <span className="wb-fleet__kpi-label">{t("workbench.fleet.kpiAttention")}</span>
-            <span className="wb-fleet__kpi-value">{summary.attentionCount}</span>
+      {loadFailed && <Alert tone="danger">{fleet ? t("workbench.fleet.stale") : t("workbench.fleet.loadFailed")}</Alert>}
+      {loading && !fleet && <p role="status">{t("workbench.launchpad.loading")}</p>}
+      {fleet && (
+        <>
+          <div className="wb-fleet__toolbar">
+            {sessions.length > 0 && (
+              <div className="wb-fleet__filters" role="group" aria-label={t("workbench.fleet.filter")}>
+                {lanes.map(([key, label, count]) => (
+                  <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {label}<span>{count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <SearchField
+              size="sm"
+              placeholder={t("workbench.fleet.search")}
+              aria-label={t("workbench.fleet.search")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              clearLabel={t("workbench.fleet.clear")}
+              onClear={() => setQuery("")}
+            />
           </div>
-          <div className="wb-fleet__kpi" data-tone={summary.runningCount > 0 ? "running" : undefined}>
-            <span className="wb-fleet__kpi-label">{t("workbench.fleet.kpiRunning")}</span>
-            <span className="wb-fleet__kpi-value">{summary.runningCount}</span>
-          </div>
-          <div className="wb-fleet__kpi">
-            <span className="wb-fleet__kpi-label">{t("workbench.fleet.kpiReview")}</span>
-            <span className="wb-fleet__kpi-value">{summary.reviewCount}</span>
-          </div>
-          <div className="wb-fleet__kpi">
-            <span className="wb-fleet__kpi-label">{t("workbench.fleet.kpiUsage")}</span>
-            <span className="wb-fleet__kpi-value">
-              {formatTokens(totalTokens)}
-              {summary.totalCostUsd > 0 ? ` · $${summary.totalCostUsd.toFixed(3)}` : ""}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {summary && summary.totalSessions > 0 && (
-        <div className="wb-fleet__filters">
-          <Button
-            size="sm"
-            variant={filter === "all" ? "primary" : "ghost"}
-            onClick={() => setFilter("all")}
-          >
-            {t("workbench.fleet.filterAll", { count: summary.totalSessions })}
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "attention" ? "primary" : "ghost"}
-            onClick={() => setFilter("attention")}
-          >
-            {t("workbench.fleet.filterAttention", { count: summary.attentionCount })}
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "running" ? "primary" : "ghost"}
-            onClick={() => setFilter("running")}
-          >
-            {t("workbench.fleet.filterRunning", { count: summary.runningCount })}
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "review" ? "primary" : "ghost"}
-            onClick={() => setFilter("review")}
-          >
-            {t("workbench.fleet.filterReview", { count: summary.reviewCount })}
-          </Button>
-        </div>
-      )}
-
-      {filteredSessions.length === 0 ? (
-        <p className="wb-rail__empty">
-          {summary && summary.totalSessions > 0
-            ? t("workbench.fleet.emptyFiltered")
-            : t("workbench.fleet.emptySessions")}
-        </p>
-      ) : (
-        <div className="wb-fleet__grid">
-          {filteredSessions.map((card) => (
-            <article key={card.sessionId} className="wb-fleet__card" data-lane={card.lane}>
-              <div className="wb-fleet__card-head">
-                <span className="wb-fleet__card-title">
-                  <span className="wb-dot" data-status={card.executionState} />
-                  <Icon name={toolIcon(card.toolId)} size={14} />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {card.deskTitle}
-                  </span>
+          <div className="wb-fleet__list">
+            {visible.map((card) => {
+              const toolName = tools.find((tool) => tool.tool_id === card.toolId)?.name ?? card.toolId;
+              const canReview = card.deskKind === "code" && card.executionHost === "local_sidecar" &&
+                (card.changedFiles > 0 || card.openAnnotations > 0 || card.worktreeDirty);
+              const fileSession = card.toolId === "builtin" && !!card.branch && card.deskKind === "code";
+              const date = card.updatedAt ? new Date(card.updatedAt * 1000).toISOString() : null;
+              return (
+                <article key={card.sessionId} className="wb-fleet__row">
+                  <button type="button" className="wb-fleet__open" onClick={() => void openSession(card)}>
+                    <span className="wb-fleet__icon"><Icon name={fileSession ? "file" : toolIcon(card.toolId)} size={20} /></span>
+                    <span className="wb-fleet__description">
+                      <strong title={card.deskTitle}>{card.deskTitle}</strong>
+                      <span>{[card.sessionTitle || toolName, card.branch ||
+                        (card.executionHost === "server_hosted" ? t("workbench.host.serverHosted") : ""), card.latestSnippet]
+                        .filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="wb-fleet__state">
+                      <Chip tone={card.lane === "attention" ? "waiting" : card.lane === "running" ? "info" :
+                        card.lane === "review" ? "done" : "neutral"}>
+                        {card.lane === "review" ? t("workbench.fleet.laneReview") : t(sessionStateKey(card.executionState))}
+                      </Chip>
+                      {date && <time dateTime={date}>{relativeTime(t, i18n.language, date)}</time>}
+                    </span>
+                    <span className="wb-fleet__go">{t("workbench.fleet.openDesk")}<Icon name="chevronRight" size={14} /></span>
+                  </button>
+                  <div className="wb-fleet__actions">
+                    {canReview && (
+                      <Button variant="ghost" icon="gitPull" size="sm" onClick={() => void openSession(card, "diff")}>
+                        {card.changedFiles ? t("workbench.fleet.changedFiles", { count: card.changedFiles })
+                          : t("workbench.tabs.diffTab")}
+                        {card.openAnnotations > 0 && " · " + t("workbench.fleet.openAnnotations", { count: card.openAnnotations })}
+                      </Button>
+                    )}
+                    {card.lane === "running" && (
+                      <Button variant="ghost" size="sm" icon="stop" disabled={stoppingId !== null}
+                        onClick={() => void handleStop(card)}>
+                        {t("workbench.fleet.stopSession")}
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {filter === "all" && emptyDesks.map((desk) => (
+              <Link key={desk.id} className="wb-fleet__open" to="/workbench/$deskId" params={{ deskId: desk.id }}>
+                <span className="wb-fleet__icon"><Icon name={desk.kind === "code" ? "repo" : "layers"} size={20} /></span>
+                <span className="wb-fleet__description">
+                  <strong>{desk.title}</strong>
+                  <span>{t("workbench.fleet.emptySessions")}</span>
                 </span>
-                <Chip tone={laneTone(card.lane)}>{laneLabel(card.lane)}</Chip>
+                <Icon name="chevronRight" size={16} />
+              </Link>
+            ))}
+            {visible.length === 0 && (filter !== "all" || emptyDesks.length === 0) && (
+              <div className="wb-empty" role="status">
+                <Icon name="search" size={20} />
+                <p>{t("workbench.fleet.emptyFiltered")}</p>
+                <Button size="sm" onClick={reset}>{t("workbench.fleet.reset")}</Button>
               </div>
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-                <Chip tone="neutral">{card.sessionTitle}</Chip>
-                {card.branch && <Chip tone="info">{card.branch}</Chip>}
-                {card.changedFiles > 0 && (
-                  <Chip tone="waiting">{t("workbench.fleet.changedFiles", { count: card.changedFiles })}</Chip>
-                )}
-                {card.openAnnotations > 0 && (
-                  <Chip tone="info">{t("workbench.fleet.openAnnotations", { count: card.openAnnotations })}</Chip>
-                )}
-              </div>
-
-              {card.latestSnippet && <p className="wb-fleet__snippet">{card.latestSnippet}</p>}
-
-              <div className="wb-fleet__card-foot">
-                <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)", fontFamily: "var(--font-mono)" }}>
-                  {card.executionHost === "server_hosted"
-                    ? t("workbench.host.serverHosted")
-                    : card.toolId}
-                </span>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {card.lane === "running" && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="stop"
-                      disabled={stoppingId === card.sessionId}
-                      onClick={() => void handleStop(card)}
-                    >
-                      {t("workbench.fleet.stopSession")}
-                    </Button>
-                  )}
-                  <Button
-                    variant="default"
-                    size="sm"
-                    icon="arrowRight"
-                    onClick={() => void openSession(card)}
-                  >
-                    {t("workbench.fleet.openDesk")}
-                  </Button>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

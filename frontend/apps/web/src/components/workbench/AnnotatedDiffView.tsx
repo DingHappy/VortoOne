@@ -5,9 +5,11 @@ import type {
   WorkbenchFileDiff,
   WorkbenchSession,
 } from "@vortoone/client";
+import { highlightCode } from "@vortoone/client/lib/code";
 import { Alert, Button, Chip, type ChipTone, Icon, Textarea } from "@vortoone/ui";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { fileLanguage } from "./tool-meta";
 import { countAnnotationsByFile, type LineSelection, selectDiffLine } from "./review-helpers";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
 
@@ -15,7 +17,16 @@ export interface AnnotatedDiffViewProps {
   session: WorkbenchSession | null;
   onSwitchToSession: (sessionId: string) => void;
   onEditFile?: (filePath: string) => void;
+  onFileCount?: (count: number) => void;
 }
+
+const DiffCode = memo(function DiffCode({ text, lang }: { text: string; lang: string }) {
+  // Keep prose and very long generated lines cheap, and never inject source as HTML.
+  if (!lang || lang === "md" || text.length > 2000 || text.includes("\n")) return <>{text}</>;
+  return <>{highlightCode(text, lang)[0]?.map((token, index) => (
+    <span key={index} className={`code-tok code-tok--${token.kind}`}>{token.text}</span>
+  ))}</>;
+});
 
 function statusBadge(status: WorkbenchFileDiff["status"]): string {
   switch (status) {
@@ -58,7 +69,7 @@ function annotationStatusKey(status: WorkbenchAnnotationStatus) {
   }
 }
 
-export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: AnnotatedDiffViewProps) {
+export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile, onFileCount }: AnnotatedDiffViewProps) {
   const { t } = useTranslation();
   const {
     client,
@@ -81,11 +92,13 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
   const rev = sessionId ? (diffRevision[sessionId] ?? 0) : 0;
   const annotations: WorkbenchAnnotation[] = sessionId ? (sessionAnnotations[sessionId] ?? []) : [];
 
+  const request = useRef(0);
   const loadDiffAndAnnotations = useCallback(async () => {
     if (!sessionId) {
       setSnapshot(null);
       return;
     }
+    const id = ++request.current;
     setLoading(true);
     setError(null);
     try {
@@ -93,6 +106,8 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
         client.getSessionDiff(sessionId),
         client.listAnnotations(sessionId),
       ]);
+      if (id !== request.current) return;
+      onFileCount?.(diffRes.diff.files.length);
       setSnapshot(diffRes.diff);
       setSessionAnnotations(sessionId, annRes.annotations);
       setSelectedPath((prev) => {
@@ -100,16 +115,17 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
         return diffRes.diff.files[0]?.path ?? null;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === request.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [client, sessionId, setSessionAnnotations]);
+  }, [client, sessionId, setSessionAnnotations, onFileCount]);
 
   useEffect(() => {
     setSelection(null);
     setCommentText("");
     void loadDiffAndAnnotations();
+    return () => { request.current++; };
   }, [loadDiffAndAnnotations, rev]);
 
   const countsByFile = useMemo(() => countAnnotationsByFile(annotations), [annotations]);
@@ -119,6 +135,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
     [snapshot, selectedPath],
   );
 
+  const lang = fileLanguage(currentFile?.path ?? "");
   const fileAnnotations = useMemo(() => {
     if (!currentFile) return [];
     return annotations.filter((a) => a.file_path === currentFile.path);
@@ -219,7 +236,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
           )}
         </div>
         <div className="wb-pane__controls">
-          {onEditFile && currentFile && (
+          {onEditFile && currentFile && currentFile.status !== "deleted" && (
             <Button variant="ghost" size="sm" icon="edit" onClick={() => onEditFile(currentFile.path)}>
               {t("workbench.files.editFromDiff")}
             </Button>
@@ -227,7 +244,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
           <Button variant="ghost" size="sm" icon="refresh" onClick={() => void loadDiffAndAnnotations()}>
             {t("workbench.diff.refresh")}
           </Button>
-          {openAnnotations.length > 0 && (
+          {openAnnotations.length > 0 && session.tool_kind === "agent_cli" && session.tool_id !== "builtin" && (
             <Button
               variant="primary"
               size="sm"
@@ -255,7 +272,10 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
         </div>
       )}
 
-      {!loading && (!snapshot || snapshot.files.length === 0) ? (
+      {!snapshot ? (
+        loading && <div className="wb-empty" role="status"><Icon name="spinner" /></div>
+      ) : snapshot.files.length === 0 ? (
+        !error &&
         <div className="wb-empty">
           <Icon name="check" size={20} />
           <p className="wb-empty__hint">{t("workbench.diff.clean")}</p>
@@ -350,7 +370,7 @@ export function AnnotatedDiffView({ session, onSwitchToSession, onEditFile }: An
                               <span className="wb-diff__ln">{line.old_lineno ?? ""}</span>
                               <span className="wb-diff__ln">{line.new_lineno ?? ""}</span>
                               <span className="wb-diff__sign">{sign}</span>
-                              <span className="wb-diff__code">{line.text}</span>
+                              <span className="wb-diff__code"><DiffCode lang={lang} text={line.text} /></span>
                             </div>
 
                             {lineAnns.map((ann) => (

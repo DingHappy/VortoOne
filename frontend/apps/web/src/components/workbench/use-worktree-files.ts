@@ -1,5 +1,5 @@
 import { useBlocker } from "@tanstack/react-router";
-import { WorkbenchApiError } from "@vortoone/client";
+import { WorkbenchApiError, type WorkbenchDesk } from "@vortoone/client";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkbench } from "./WorkbenchProvider";
@@ -25,8 +25,8 @@ export function isDirty(file: FileDraft) {
   return file.content !== file.saved;
 }
 
-/** Keep edits in memory across tabs and panes. Route changes require an explicit discard. */
-export function useWorktreeFiles() {
+/** Edits survive same-desk view changes. Leaving the mounted desk requires an explicit discard. */
+export function useWorktreeFiles(desk: WorkbenchDesk) {
   const { t } = useTranslation();
   const { client, bumpDiffRevision } = useWorkbench();
   const [files, setFiles] = useState(new Map<string, FileDraft>());
@@ -67,7 +67,13 @@ export function useWorktreeFiles() {
   }, []);
   useBlocker({
     disabled: drafts.length === 0,
-    shouldBlockFn: () => !window.confirm(t("workbench.files.discardAll")),
+    shouldBlockFn: ({ current, next }) => {
+      if (current.pathname === next.pathname && next.routeId === "/workbench/$deskId") {
+        const { sessionId } = next.search;
+        if (!sessionId || desk.sessions?.some((s) => s.id === sessionId && s.desk_id === desk.id)) return false;
+      }
+      return !window.confirm(t("workbench.files.discardAll"));
+    },
   });
 
   const read = useCallback(async (sessionId: string, path: string, reload = false) => {

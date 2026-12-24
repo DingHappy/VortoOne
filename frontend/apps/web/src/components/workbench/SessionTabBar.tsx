@@ -20,7 +20,7 @@ import {
 } from "@vortoone/ui";
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toolIcon } from "./tool-meta";
+import { toolIcon, toolStatusKey } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
 export type WorkbenchTabId = string | "diff" | "files";
@@ -33,6 +33,7 @@ export interface SessionTabBarProps {
   splitMode: boolean;
   drawerOpen: boolean;
   showFilesTab?: boolean;
+  showDiffTab?: boolean;
   openAnnotationCount: number;
   changedFileCount: number;
   onSelectPrimary: (tab: WorkbenchTabId) => void;
@@ -40,6 +41,7 @@ export interface SessionTabBarProps {
   onToggleSplit: () => void;
   onToggleDrawer: () => void;
   onOpenCompare?: () => void;
+  onOpenFiles?: () => Promise<void>;
   onOpenFanout?: () => void;
   onAddTool: (toolId: string, createWorktree: boolean, coordinator?: boolean) => Promise<void>;
   onCloseSession: (sessionId: string) => Promise<void>;
@@ -53,6 +55,7 @@ export function SessionTabBar({
   splitMode,
   drawerOpen,
   showFilesTab = false,
+  showDiffTab = desk.kind === "code" && desk.execution_host === "local_sidecar",
   openAnnotationCount,
   changedFileCount,
   onSelectPrimary,
@@ -60,6 +63,7 @@ export function SessionTabBar({
   onToggleSplit,
   onToggleDrawer,
   onOpenCompare,
+  onOpenFiles,
   onOpenFanout,
   onAddTool,
   onCloseSession,
@@ -68,7 +72,7 @@ export function SessionTabBar({
   const { client, canEditPolicy, refreshTools } = useWorkbench();
   const sessions = desk.sessions ?? [];
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [createWorktree, setCreateWorktree] = useState(desk.kind === "code" && sessions.length > 0);
+  const [createWorktree, setCreateWorktree] = useState(desk.kind === "code");
   const [adding, setAdding] = useState(false);
   const [coordinator, setCoordinator] = useState(false);
   const canCoordinate = client.localAvailable && desk.kind === "code" && desk.execution_host === "local_sidecar" && !!desk.repo_root;
@@ -162,11 +166,8 @@ export function SessionTabBar({
   };
 
   const renderToolRow = (tool: WorkbenchToolInfo) => {
-    const badgeLabel = !tool.policyAllowed
-      ? t("workbench.tabs.toolBlocked")
-      : tool.status === "ready"
-        ? t("workbench.tabs.toolReady")
-        : t("workbench.tabs.toolMissing");
+    const badgeLabel = t(toolStatusKey(tool));
+    const ready = tool.status === "ready" && tool.policyAllowed;
     const tone = !tool.policyAllowed ? "waiting" : tool.status === "ready" ? "done" : "neutral";
     const summary = isZh ? tool.summary_zh : tool.summary_en;
     const isAcp = tool.capabilities.includes("acp");
@@ -175,13 +176,13 @@ export function SessionTabBar({
         key={tool.tool_id}
         type="button"
         className="wb-tool-picker__item"
-        disabled={!tool.policyAllowed || adding}
+        disabled={!ready || adding}
         title={!tool.policyAllowed ? tool.policyReason : summary}
         onClick={async () => {
           setAdding(true);
           try {
             const grant = canCoordinate && coordinator && tool.tool_kind === "agent_cli" && tool.tool_id !== "builtin";
-            await onAddTool(tool.tool_id, grant || (desk.kind === "code" && createWorktree && tool.tool_kind === "agent_cli"), grant);
+            await onAddTool(tool.tool_id, grant || (desk.kind === "code" && createWorktree && tool.tool_kind === "agent_cli" && tool.tool_id !== "builtin"), grant);
             setPickerOpen(false);
           } finally {
             setAdding(false);
@@ -215,7 +216,7 @@ export function SessionTabBar({
               data-secondary={isSecondary || undefined}
               onClick={(e) => handleTabClick(session.id, e.shiftKey)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (e.currentTarget === e.target && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
                   handleTabClick(session.id, e.shiftKey);
                 }
@@ -223,7 +224,10 @@ export function SessionTabBar({
             >
               <span className="wb-dot" data-status={session.execution_state} />
               <Icon name={toolIcon(session.tool_id)} size={14} />
-              <span>{session.title}</span>
+              <span className="wb-tab__title" title={session.title}>
+                {session.tool_id === "builtin" && session.worktree_path && session.title === t("workbench.tabs.fileSession")
+                  ? t("workbench.tabs.switchToChat") : session.title}
+              </span>
               <button
                 type="button"
                 className="wb-tab__close"
@@ -239,26 +243,28 @@ export function SessionTabBar({
           );
         })}
 
-        <button
-          type="button"
-          className="wb-tab"
-          role="tab"
-          aria-selected={primaryTab === "diff" || (splitMode && secondaryTab === "diff")}
-          data-active={primaryTab === "diff" || undefined}
-          data-secondary={(splitMode && secondaryTab === "diff") || undefined}
-          onClick={(e) => {
-            if (splitMode && primaryTab !== "diff") {
-              onSelectSecondary("diff");
-            } else {
-              handleTabClick("diff", e.shiftKey);
-            }
-          }}
-        >
-          <Icon name="gitPull" size={14} />
-          <span>{t("workbench.tabs.diffTab")}</span>
-          {changedFileCount > 0 && <Chip tone="neutral">{changedFileCount}</Chip>}
-          {openAnnotationCount > 0 && <Chip tone="info">{openAnnotationCount}</Chip>}
-        </button>
+        {showDiffTab && (
+          <button
+            type="button"
+            className="wb-tab"
+            role="tab"
+            aria-selected={primaryTab === "diff" || (splitMode && secondaryTab === "diff")}
+            data-active={primaryTab === "diff" || undefined}
+            data-secondary={(splitMode && secondaryTab === "diff") || undefined}
+            onClick={(e) => {
+              if (splitMode && primaryTab !== "diff") {
+                onSelectSecondary("diff");
+              } else {
+                handleTabClick("diff", e.shiftKey);
+              }
+            }}
+          >
+            <Icon name="gitPull" size={14} />
+            <span>{t("workbench.tabs.diffTab")}</span>
+            {changedFileCount > 0 && <Chip tone="neutral">{changedFileCount}</Chip>}
+            {openAnnotationCount > 0 && <Chip tone="info">{openAnnotationCount}</Chip>}
+          </button>
+        )}
 
         {showFilesTab && (
           <button
@@ -277,7 +283,7 @@ export function SessionTabBar({
             }}
           >
             <Icon name="file" size={14} />
-            <span>{t("workbench.files.tabLabel")}</span>
+            <span title={t("workbench.tabs.findFile") + " (⌘/Ctrl + P)"}>{t("workbench.files.tabLabel")}</span>
           </button>
         )}
 
@@ -291,8 +297,9 @@ export function SessionTabBar({
           side="bottom"
           align="start"
           trigger={
-            <Button variant="ghost" size="sm" icon="plus">
-              {t("workbench.tabs.addTool")}
+            <Button variant="ghost" size="sm" icon="plus" aria-label={t("workbench.tabs.addTool")}
+              title={t("workbench.tabs.addTool")}>
+              <span className="wb-add-label">{t("workbench.tabs.addTool")}</span>
             </Button>
           }
         >
@@ -303,6 +310,12 @@ export function SessionTabBar({
             </div>
             <div className="wb-tool-picker__group">
               <div className="wb-tool-picker__heading">{t("workbench.tabs.utilityToolsGroup")}</div>
+              {onOpenFiles && (
+                <Button block variant="ghost" size="sm" icon="file" disabled={adding}
+                  onClick={() => { setPickerOpen(false); void onOpenFiles(); }}>
+                  {t("workbench.tabs.browseRepo")}
+                </Button>
+              )}
               {utilityTools.map(renderToolRow)}
             </div>
             {desk.kind === "code" && (
@@ -311,7 +324,7 @@ export function SessionTabBar({
                 <span>{t("workbench.tabs.createWorktree")}</span>
               </label>
             )}
-            {canCoordinate && aiTools.some((tool) => tool.policyAllowed && tool.tool_id !== "builtin") && (
+            {canCoordinate && aiTools.some((tool) => tool.policyAllowed && tool.status === "ready" && tool.tool_id !== "builtin") && (
               <label className="wb-tool-picker__option" htmlFor="wb-new-coordinator">
                 <Checkbox id="wb-new-coordinator" checked={coordinator} onCheckedChange={setCoordinator} />
                 <span>{t("workbench.fanout.coordinatorGrant")}</span>
@@ -339,7 +352,8 @@ export function SessionTabBar({
             {t("workbench.tabs.compareAction")}
           </Button>
         )}
-        <Button
+        {(sessions.length >= 2 || (showDiffTab && sessions.length > 0)) && <Button
+          aria-pressed={splitMode}
           variant={splitMode ? "default" : "ghost"}
           size="sm"
           icon="grid"
@@ -347,8 +361,9 @@ export function SessionTabBar({
           onClick={onToggleSplit}
         >
           {splitMode ? t("workbench.tabs.splitOff") : t("workbench.tabs.splitOn")}
-        </Button>
+        </Button>}
         <Button
+          aria-expanded={drawerOpen}
           variant={drawerOpen ? "default" : "ghost"}
           size="sm"
           icon="sidebar"

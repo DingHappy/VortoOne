@@ -1,4 +1,4 @@
-import type { WorkbenchSessionState } from "@vortoone/client";
+import type { WorkbenchSessionState, WorkbenchToolInfo } from "@vortoone/client";
 import type { ChipTone, IconName } from "@vortoone/ui";
 
 export function toolIcon(toolId: string): IconName {
@@ -80,8 +80,24 @@ export function sessionStateKey(state: WorkbenchSessionState):
 /** Formats a folder path down to its short basename for rail subtitles. */
 export function shortPath(fullPath: string | null | undefined): string {
   if (!fullPath) return "";
-  const cleaned = fullPath.replace(/\/+$/, "");
+  const cleaned = fullPath.replaceAll("\\", "/").replace(/\/+$/, "");
   if (!cleaned) return "";
   const parts = cleaned.split("/");
   return parts[parts.length - 1] || cleaned;
+}
+
+/** Keep blocked tools distinct from missing executables and an unconfigured model. */
+export function toolStatusKey(tool: WorkbenchToolInfo) {
+  if (tool.status === "shell_disabled") return "workbench.tabs.toolShellDisabled";
+  if (!tool.policyAllowed) return "workbench.tabs.toolBlocked";
+  if (tool.status === "ready") return "workbench.tabs.toolReady";
+  if (tool.status === "cli_missing") return "workbench.tabs.toolMissing";
+  return tool.tool_id === "builtin" ? "workbench.tabs.toolSetup" : "workbench.tabs.toolUnavailable";
+}
+
+export function fileLanguage(path: string): string {
+  const file = path.split("/").pop()?.toLowerCase() ?? "";
+  if (file === "dockerfile") return file;
+  const ext = file.slice(file.lastIndexOf(".") + 1);
+  return file.includes(".") && /^(?:[a-z0-9+#]{1,8})$/.test(ext) && !["txt", "log", "csv", "rst"].includes(ext) ? ext : "";
 }
