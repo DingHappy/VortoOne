@@ -19637,7 +19637,27 @@
       "bundleReady": "暂存交付包已生成",
       "verifyPassed": "验证通过（exit 0）",
       "verifyFailed": "验证未通过（exit {{code}}）",
-      "submitPhase2": "提交到企业频道（第二阶段）"
+      "submitPhase2": "提交到企业频道（第二阶段）",
+      "linkedWorkTitle": "已拉取的企业上下文",
+      "openInEnterprise": "在企业空间查看",
+      "noEnterpriseWork": "暂无可认领的进行中企业工作项。",
+      "pullToDesk": "认领到工具台",
+      "pulling": "拉取中…",
+      "openLinkedDesk": "打开工作台",
+      "openInWorkbench": "在我的工具台处理",
+      "policyRevision": "策略 v{{rev}}",
+      "policyEditTitle": "调整企业治理策略",
+      "policySave": "保存策略",
+      "policySaving": "保存中…",
+      "policySaved": "策略已更新至 v{{rev}}。",
+      "policyGatewayProvider": "企业统一网关标识",
+      "pushTargetLabel": "目标企业工作项",
+      "pushMoveReview": "交付后自动流转至「待验收」",
+      "pushAction": "推送可验证交付卡到企业工作项",
+      "pushing": "推送中…",
+      "pushedBadge": "已推送至企业空间",
+      "pushedRef": "回执：{{ref}}",
+      "recentBundles": "近期暂存交付包"
     }
   }
 }

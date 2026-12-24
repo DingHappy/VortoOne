@@ -1,5 +1,5 @@
-import { useMe, type WorkbenchDesk } from "@vortoone/client";
-import { Button, Icon } from "@vortoone/ui";
+import { useMe, type WorkbenchDesk, type WorkbenchEnterpriseWorkItem } from "@vortoone/client";
+import { Button, Chip, Icon } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,10 +18,12 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe().data;
-  const { desks, loadingDesks, hostInfo, client, refreshDesks } = useWorkbench();
+  const { desks, loadingDesks, hostInfo, enterpriseWork, client, refreshDesks, refreshEnterpriseWork } =
+    useWorkbench();
 
   const [newDeskOpen, setNewDeskOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [pullingId, setPullingId] = useState<string | null>(null);
 
   const activeDesks = desks.filter((d) => d.status === "active");
   const archivedDesks = desks.filter((d) => d.status === "archived");
@@ -30,15 +32,33 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
   const toggleArchive = async (desk: WorkbenchDesk) => {
     const nextStatus = desk.status === "archived" ? "active" : "archived";
     await client.updateDesk(desk.id, { status: nextStatus });
-    await refreshDesks();
+    await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
   };
 
   const handleDelete = async (desk: WorkbenchDesk) => {
     if (typeof window !== "undefined" && !window.confirm(t("workbench.rail.deleteConfirm"))) return;
     await client.deleteDesk(desk.id, { cleanupWorktrees: true, force: true });
-    await refreshDesks();
+    await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
     if (activeDeskId === desk.id) {
       void navigate({ to: "/workbench" });
+    }
+  };
+
+  const handlePullWork = async (item: WorkbenchEnterpriseWorkItem) => {
+    if (item.linkedDeskId) {
+      void navigate({ to: "/workbench/$deskId", params: { deskId: item.linkedDeskId } });
+      return;
+    }
+    setPullingId(item.id);
+    try {
+      const pulled = await client.pullEnterpriseWork({
+        workId: item.id,
+        orgId: orgId ?? item.orgId ?? "local",
+      });
+      await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
+      void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });
+    } finally {
+      setPullingId(null);
     }
   };
 
@@ -51,7 +71,7 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
       <div key={desk.id} className="wb-desk-row" data-active={isActive || undefined}>
         <Link to="/workbench/$deskId" params={{ deskId: desk.id }} className="wb-desk-row__main">
           <span className="wb-desk-row__title">
-            <Icon name={desk.kind === "code" ? "repo" : "layers"} size={14} />
+            <Icon name={desk.linked_work_id ? "issues" : desk.kind === "code" ? "repo" : "layers"} size={14} />
             <span>{desk.title}</span>
           </span>
           <span className="wb-desk-row__meta">
@@ -140,8 +160,37 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
           <div className="wb-rail__card-title">
             <Icon name="issues" size={14} />
             <span>{t("workbench.rail.assignedTitle")}</span>
+            <span style={{ marginLeft: "auto" }}>{enterpriseWork.length}</span>
           </div>
-          <p className="wb-rail__card-hint">{t("workbench.rail.assignedHint")}</p>
+          {enterpriseWork.length === 0 ? (
+            <p className="wb-rail__card-hint">{t("workbench.drawer.noEnterpriseWork")}</p>
+          ) : (
+            <div className="wb-work-list">
+              {enterpriseWork.slice(0, 6).map((item) => (
+                <div key={item.id} className="wb-work-item">
+                  <div className="wb-work-item__head">
+                    <span className="wb-work-item__title" title={item.title}>
+                      #{item.number} {item.title}
+                    </span>
+                    <Chip tone={item.status === "in_review" ? "done" : "neutral"}>{item.status}</Chip>
+                  </div>
+                  <Button
+                    variant={item.linkedDeskId ? "ghost" : "default"}
+                    size="sm"
+                    icon={item.linkedDeskId ? "arrowRight" : "download"}
+                    disabled={pullingId === item.id}
+                    onClick={() => void handlePullWork(item)}
+                  >
+                    {pullingId === item.id
+                      ? t("workbench.drawer.pulling")
+                      : item.linkedDeskId
+                        ? t("workbench.drawer.openLinkedDesk")
+                        : t("workbench.drawer.pullToDesk")}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           {orgId && (
             <Button
               variant="ghost"

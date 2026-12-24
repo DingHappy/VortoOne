@@ -211,6 +211,61 @@ export interface WorkbenchHostAdvertisement {
   mode: "local_sidecar" | "same_origin";
 }
 
+export interface WorkbenchEnterpriseWorkItem {
+  id: string;
+  number: number;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  assignee: { type: string; id: string } | null;
+  labels: string[];
+  dueDate: string | null;
+  criteria: Array<{ text: string; done?: boolean }>;
+  channelId: string | null;
+  updated: string | null;
+  orgId: string;
+  linkedDeskId: string | null;
+}
+
+export interface WorkbenchEnterpriseLink {
+  id: string;
+  desk_id: string;
+  org_id: string;
+  resource_type: "work" | "channel_thread" | "wiki_page";
+  resource_id: string;
+  title: string;
+  snapshot: Record<string, unknown>;
+  pulled_at: number;
+}
+
+export interface WorkbenchAuditEntry {
+  id: string;
+  owner_subject: string;
+  org_id: string;
+  action: string;
+  desk_id: string | null;
+  resource_ref: string | null;
+  metadata: Record<string, unknown>;
+  created_at: number;
+}
+
+export interface WorkbenchPullResult {
+  desk: WorkbenchDesk;
+  link: WorkbenchEnterpriseLink;
+  contextPath: string;
+  reused: boolean;
+}
+
+export interface WorkbenchPushResult {
+  bundle: WorkbenchStagingBundle;
+  workId: string;
+  workNumber: number | null;
+  commentId: string;
+  pushedRef: string;
+  movedToReview: boolean;
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

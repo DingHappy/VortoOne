@@ -5,6 +5,7 @@ import {
   type WorkbenchAnnotation,
   type WorkbenchClient,
   type WorkbenchDesk,
+  type WorkbenchEnterpriseWorkItem,
   type WorkbenchHostAdvertisement,
   type WorkbenchPolicyEnvelope,
   type WorkbenchSession,
@@ -26,6 +27,8 @@ export interface WorkbenchContextValue {
   desksError: string | null;
   tools: WorkbenchToolInfo[];
   policy: WorkbenchPolicyEnvelope | null;
+  canEditPolicy: boolean;
+  enterpriseWork: WorkbenchEnterpriseWorkItem[];
   quotas: { items: unknown[]; alerts: unknown[]; error?: string } | null;
   ptyOutput: Record<string, string>;
   sessionEvents: Record<string, WorkbenchSessionEvent[]>;
@@ -34,6 +37,8 @@ export interface WorkbenchContextValue {
   quotaAlertBySession: Record<string, string>;
   refreshDesks: () => Promise<WorkbenchDesk[]>;
   refreshTools: () => Promise<void>;
+  refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
+  savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
   loadPtyTail: (sessionId: string) => Promise<void>;
   clearPtyOutput: (sessionId: string) => void;
@@ -61,6 +66,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [desksError, setDesksError] = useState<string | null>(null);
   const [tools, setTools] = useState<WorkbenchToolInfo[]>([]);
   const [policy, setPolicy] = useState<WorkbenchPolicyEnvelope | null>(null);
+  const [canEditPolicy, setCanEditPolicy] = useState(false);
+  const [enterpriseWork, setEnterpriseWork] = useState<WorkbenchEnterpriseWorkItem[]>([]);
   const [quotas, setQuotas] = useState<{ items: unknown[]; alerts: unknown[]; error?: string } | null>(null);
   const [ptyOutput, setPtyOutput] = useState<Record<string, string>>({});
   const [sessionEvents, setSessionEvents] = useState<Record<string, WorkbenchSessionEvent[]>>({});
@@ -113,13 +120,41 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const refreshTools = useCallback(async () => {
     try {
-      const res = await client.listTools("local_sidecar");
-      setTools(res.tools);
-      setPolicy(res.policy);
+      const [toolRes, polRes] = await Promise.all([
+        client.listTools("local_sidecar"),
+        client.getPolicy().catch(() => null),
+      ]);
+      setTools(toolRes.tools);
+      setPolicy(polRes?.policy ?? toolRes.policy);
+      setCanEditPolicy(Boolean(polRes?.canEdit));
     } catch {
       // Keep previous catalog on transient failure.
     }
   }, [client]);
+
+  const refreshEnterpriseWork = useCallback(
+    async (orgId?: string) => {
+      try {
+        const res = await client.listEnterpriseWork({ orgId: orgId || "local", limit: 30 });
+        setEnterpriseWork(res.items);
+        return res.items;
+      } catch {
+        return [];
+      }
+    },
+    [client],
+  );
+
+  const savePolicy = useCallback(
+    async (nextPolicy: WorkbenchPolicyEnvelope, orgId = "") => {
+      const res = await client.updatePolicy(nextPolicy, orgId);
+      setPolicy(res.policy);
+      setCanEditPolicy(res.canEdit);
+      await refreshTools();
+      return res.policy;
+    },
+    [client, refreshTools],
+  );
 
   const loadSessionDetail = useCallback(
     async (sessionId: string) => {
@@ -161,11 +196,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshDesks();
     void refreshTools();
+    void refreshEnterpriseWork();
     void client
       .getQuotas()
       .then((q) => setQuotas(q))
       .catch(() => null);
-  }, [client, refreshDesks, refreshTools]);
+  }, [client, refreshDesks, refreshTools, refreshEnterpriseWork]);
 
   useEffect(() => {
     socket.connect();
@@ -235,6 +271,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       desksError,
       tools,
       policy,
+      canEditPolicy,
+      enterpriseWork,
       quotas,
       ptyOutput,
       sessionEvents,
@@ -243,6 +281,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotaAlertBySession,
       refreshDesks,
       refreshTools,
+      refreshEnterpriseWork,
+      savePolicy,
       loadSessionDetail,
       loadPtyTail,
       clearPtyOutput,
@@ -258,6 +298,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       desksError,
       tools,
       policy,
+      canEditPolicy,
+      enterpriseWork,
       quotas,
       ptyOutput,
       sessionEvents,
@@ -266,6 +308,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotaAlertBySession,
       refreshDesks,
       refreshTools,
+      refreshEnterpriseWork,
+      savePolicy,
       loadSessionDetail,
       loadPtyTail,
       clearPtyOutput,

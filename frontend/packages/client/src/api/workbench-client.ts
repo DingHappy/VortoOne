@@ -9,13 +9,18 @@ import type {
   WorkbenchAnnotation,
   WorkbenchAnnotationSide,
   WorkbenchAnnotationStatus,
+  WorkbenchAuditEntry,
   WorkbenchDesk,
   WorkbenchDeskKind,
   WorkbenchDeskStatus,
   WorkbenchDiffSnapshot,
+  WorkbenchEnterpriseLink,
+  WorkbenchEnterpriseWorkItem,
   WorkbenchExecutionHost,
   WorkbenchHostAdvertisement,
   WorkbenchPolicyEnvelope,
+  WorkbenchPullResult,
+  WorkbenchPushResult,
   WorkbenchSession,
   WorkbenchSessionEvent,
   WorkbenchStagingBundle,
@@ -313,6 +318,71 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
         "POST",
         `/api/workbench/desks/${encodeURIComponent(deskId)}/staging`,
         input,
+      );
+    },
+
+    listStagingBundles(deskId: string) {
+      return request<{ bundles: WorkbenchStagingBundle[] }>(
+        "GET",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/staging`,
+      );
+    },
+
+    pushStagingBundle(
+      deskId: string,
+      bundleId: string,
+      input: { targetWorkId?: string; moveToReview?: boolean; allowFailedEvidence?: boolean } = {},
+    ) {
+      return request<WorkbenchPushResult>(
+        "POST",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/staging/${encodeURIComponent(bundleId)}/push`,
+        input,
+      );
+    },
+
+    getPolicy() {
+      return request<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("GET", "/api/workbench/policy");
+    },
+
+    updatePolicy(policy: WorkbenchPolicyEnvelope, orgId = "") {
+      return request<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("PUT", "/api/workbench/policy", {
+        policy,
+        orgId,
+      });
+    },
+
+    listAudit(opts: { orgId?: string; limit?: number } = {}) {
+      const q = new URLSearchParams();
+      if (opts.orgId) q.set("orgId", opts.orgId);
+      if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+      const suffix = q.toString() ? `?${q.toString()}` : "";
+      return request<{ items: WorkbenchAuditEntry[] }>("GET", `/api/workbench/audit${suffix}`);
+    },
+
+    listEnterpriseWork(opts: { orgId?: string; includeDone?: boolean; limit?: number } = {}) {
+      const q = new URLSearchParams();
+      if (opts.orgId) q.set("orgId", opts.orgId);
+      if (opts.includeDone) q.set("includeDone", "true");
+      if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+      const suffix = q.toString() ? `?${q.toString()}` : "";
+      return request<{ items: WorkbenchEnterpriseWorkItem[] }>("GET", `/api/workbench/enterprise/work${suffix}`);
+    },
+
+    pullEnterpriseWork(input: {
+      workId: string;
+      orgId?: string;
+      workingDir?: string;
+      repoRoot?: string;
+      baseBranch?: string;
+      executionHost?: WorkbenchExecutionHost;
+    }) {
+      return request<WorkbenchPullResult>("POST", "/api/workbench/enterprise/pull", input);
+    },
+
+    listDeskLinks(deskId: string) {
+      return request<{ links: WorkbenchEnterpriseLink[] }>(
+        "GET",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/links`,
       );
     },
   };

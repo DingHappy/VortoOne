@@ -156,4 +156,98 @@ describe("createWorkbenchClient HTTP methods", () => {
     assert.equal(calls[0]?.url, "http://127.0.0.1:4321/api/workbench/desks");
     assert.equal(calls[2]?.method, "DELETE");
   });
+
+  it("supports Phase 2 enterprise Pull, Push, Policy, and Audit endpoints", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      fetch: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push({ url, method });
+        if (url.endsWith("/api/workbench/policy") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              canEdit: true,
+              policy: {
+                schemaVersion: 1,
+                orgId: "local",
+                memberId: "",
+                revision: 1,
+                models: { mode: "local_default", allowedProviders: [], monthlyBudgetUsd: null },
+                tools: {
+                  allowedToolKinds: ["agent_cli", "terminal", "interactive"],
+                  allowedHarnesses: ["claude-code"],
+                  allowedMcpServers: [],
+                  allowUnlistedLocalMcp: true,
+                },
+                security: {
+                  enforceTaintTracking: true,
+                  requireConfirmFor: [],
+                  dlpRedactPatterns: [],
+                  sandboxRequired: false,
+                },
+                audit: { reportMetadataOnly: true, capturePromptContent: false },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/workbench/enterprise/work")) {
+          return new Response(
+            JSON.stringify({ items: [{ id: "iss_1", number: 42, title: "Fix auth", linkedDeskId: null }] }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/workbench/enterprise/pull")) {
+          return new Response(
+            JSON.stringify({
+              desk: { id: "desk_42", title: "#42 Fix auth", status: "active" },
+              link: { id: "lnk_1", resource_id: "iss_1", title: "#42 Fix auth" },
+              contextPath: "/tmp/ENTERPRISE_CONTEXT.md",
+              reused: false,
+            }),
+            { status: 201 },
+          );
+        }
+        if (url.includes("/staging/stg_1/push")) {
+          return new Response(
+            JSON.stringify({
+              bundle: { id: "stg_1", push_state: "pushed_enterprise", pushed_ref: "work:iss_1#comment:c1" },
+              workId: "iss_1",
+              workNumber: 42,
+              commentId: "c1",
+              pushedRef: "work:iss_1#comment:c1",
+              movedToReview: true,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ items: [], links: [], bundles: [] }), { status: 200 });
+      },
+    });
+
+    const pol = await client.getPolicy();
+    assert.equal(pol.canEdit, true);
+    assert.equal(pol.policy.revision, 1);
+
+    const work = await client.listEnterpriseWork({ orgId: "local" });
+    assert.equal(work.items[0]?.number, 42);
+
+    const pulled = await client.pullEnterpriseWork({ workId: "iss_1", orgId: "local" });
+    assert.equal(pulled.desk.id, "desk_42");
+    assert.equal(pulled.reused, false);
+
+    const pushed = await client.pushStagingBundle("desk_42", "stg_1", {
+      targetWorkId: "iss_1",
+      moveToReview: true,
+    });
+    assert.equal(pushed.bundle.push_state, "pushed_enterprise");
+    assert.equal(pushed.movedToReview, true);
+
+    await client.listDeskLinks("desk_42");
+    await client.listStagingBundles("desk_42");
+    await client.listAudit({ orgId: "local", limit: 20 });
+    assert.equal(calls.length, 7);
+  });
 });
