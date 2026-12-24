@@ -1,7 +1,7 @@
 import { keys, type OrgSummary } from "@vortoone/client";
 import { Button, Card, CardHeader, Dialog, DialogBody, Input } from "@vortoone/ui";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
@@ -97,6 +97,21 @@ export function useRelayAccess(relay: Relay, onUpdated?: () => void) {
   });
 
   const state = status.data;
+  // Instant invitations complete on the member's device. The next host
+  // snapshot reports the new pairing even without a local approval click.
+  const pairedMembers = useRef<{ orgId: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const devices = state.devices.filter((device) => device.kind === "member").map((device) => device.id);
+    const previous = pairedMembers.current;
+    pairedMembers.current = { orgId: org.id, ids: new Set(devices) };
+    if (previous?.orgId === org.id && devices.some((id) => !previous.ids.has(id))) {
+      for (const queryKey of [keys.members(org.id), keys.team(org.id), keys.people(org.id), keys.channels(org.id)]) {
+        void qc.invalidateQueries({ queryKey });
+      }
+      toast.show(t("invites.quick.paired"));
+    }
+  }, [org.id, qc, state, t, toast]);
   const currentInvite = !status.isError && invitationActive(state, invite);
   useEffect(() => {
     if (!invite) return;
@@ -218,9 +233,7 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
               </a>
             </div>
           </div>
-          <p className="small muted">{zh
-            ? "这台电脑需要保持在线。成员可访问所选频道，并在桌面端与频道成员私聊。不能调用智能体。"
-            : "Keep this computer online. Members can use shared channels and desktop DMs without agent access."}</p>
+          <p className="small muted">{t("invites.direct.relayHint")}</p>
           {state.channels.length ? (
             <>
               <div className="official-relay__channels">
@@ -279,6 +292,7 @@ function RelayControls({ relay, zh }: { relay: Relay; zh: boolean }) {
             <h3>{zh ? "邀请成员" : "Invite a member"}</h3>
             <p>{zh ? "请对方用自己的 VortoOne 账号接受邀请，再由你核对对方的邮箱和配对码后批准。"
               : "Ask your colleague to accept using their own VortoOne account. Then verify their email and pairing code before approving."}</p>
+            <p className="small muted">{t("invites.direct.relayHint")}</p>
             <Button size="sm" variant="primary" disabled={busy} onClick={() => issue("member")}>
               {zh ? "生成成员邀请链接" : "Generate member invite link"}
             </Button>

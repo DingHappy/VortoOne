@@ -27,6 +27,8 @@ import {
   type Page,
 } from "@/lib/desktop-sync";
 import { useDesktopReceipts } from "@/hooks/useDesktopReceipts";
+import { DesktopGuestTasks } from "./DesktopGuestTasks";
+import "../components/workbench/task-workspace.css";
 import "./DesktopJoinPage.css";
 
 type Words = (zh: string, en: string) => string;
@@ -335,21 +337,70 @@ function JoinForm({
   );
 }
 
+type GuestProps = {
+  t: Words;
+  workspace: Workspace;
+  version: string;
+  notice?: Notice;
+  retry: () => void;
+};
+
+function GuestWorkspace(props: GuestProps) {
+  const { workspace, t, retry } = props;
+  const connected = ready(workspace);
+  const [supported, setSupported] = useState(!!workspace.tasks);
+  const [messages, showMessages] = useState(false);
+  useEffect(() => {
+    if (connected) setSupported(!!workspace.tasks);
+  }, [connected, workspace.tasks]);
+  // Retain the current tab through a reconnect, but never offer writes
+  // until the new connection has advertised support for tasks.
+  const available = workspace.paired && (connected ? workspace.tasks : supported);
+  const tasks = !!available && !messages;
+  return (
+    <div className="guest-room">
+      {available && (
+        <div className="guest-tabs task-tabs" role="group" aria-label={t("工作区视图", "Workspace view")}>
+          <button aria-pressed={tasks} onClick={() => showMessages(false)}>
+            <Icon name="issues" size={16} />
+            {t("团队协作台", "Team workspace")}
+          </button>
+          <button aria-pressed={!tasks} onClick={() => showMessages(true)}>
+            <Icon name="members" size={16} />
+            {t("消息", "Messages")}
+            {!!workspace.pending && <small>{workspace.pending}</small>}
+          </button>
+        </div>
+      )}
+      <div className="guest-room-content">
+        {available && (
+          <DesktopGuestTasks
+            workspace={workspace}
+            active={tasks}
+            online={connected}
+            t={t}
+            retry={retry}
+            offlineReason={["busy", "payment"].includes(workspace.state) ? errorText(workspace.state, t) : undefined}
+          />
+        )}
+        <Conversations {...props} active={!tasks} />
+      </div>
+    </div>
+  );
+}
+
 function Conversations({
   t,
   workspace,
   version,
   notice,
   retry,
-}: {
-  t: Words;
-  workspace: Workspace;
-  version: string;
-  notice?: Notice;
-  retry: () => void;
-}) {
+  active,
+}: GuestProps & { active: boolean }) {
   const { route, dm, state, code, delta, generation, receipts } = workspace;
-  const online = ready(workspace);
+  // Keep unsent drafts when switching tabs. A hidden conversation must
+  // neither fetch messages nor acknowledge them as read.
+  const online = active && ready(workspace);
   const [channels, setChannels] = useState<Item[]>([]);
   const [channel, setChannel] = useState("");
   const [people, setPeople] = useState<(Item & { unread?: number })[]>([]);
@@ -373,7 +424,7 @@ function Conversations({
   const applyBox = (next: OutboxView) =>
     setBox((old) => (old && old.version > next.version ? old : next));
   const canQueue = workspace.paired && !workspace.storageError;
-  const cached = !online && workspace.paired;
+  const cached = active && !online && workspace.paired;
   const showRoom = online || (cached && channels.length > 0);
   const pending = (box?.items ?? []).filter(
     (item) =>
@@ -385,7 +436,7 @@ function Conversations({
     (item) => item.failed && !pending.includes(item),
   );
   useEffect(() => {
-    if (!workspace.paired) {
+    if (!active || !workspace.paired) {
       setBox(undefined);
       return;
     }
@@ -406,7 +457,7 @@ function Conversations({
     return () => {
       done = true;
     };
-  }, [route, workspace.paired, workspace.outboxVersion, online, generation]);
+  }, [route, workspace.paired, workspace.outboxVersion, online, generation, active]);
   useEffect(() => {
     if (!cached || !box) return;
     const next = box.channels.some((c) => c.id === channel)
@@ -734,6 +785,7 @@ function Conversations({
       setSending(false);
     }
   };
+  if (!active) return null;
   return (
     <>
       <aside className="guest-sidebar">
@@ -1129,10 +1181,10 @@ export function DesktopJoinPage() {
             )}
           </div>
         ) : (
-          <Conversations
+          <GuestWorkspace
             t={t}
             key={selected.route}
-            workspace={selected}
+            workspace={problem === "offline" ? { ...selected, state: "offline" } : selected}
             version={data?.version ?? ""}
             notice={data?.notice}
             retry={() => void act("retry", selected.route)}

@@ -7,7 +7,7 @@ import { Alert, Button, Icon, SearchField, useNow, ymd } from "@vortoone/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
-import { TaskPanels } from "./TaskPanels";
+import { TaskHandoff } from "./TaskHandoff";
 import { TASK_VIEWS } from "./TaskViews";
 import { LayoutEditor } from "./LayoutEditor";
 import {
@@ -108,14 +108,15 @@ function TaskBoard({
       ? (target ?? (selected ? visible.find((i) => i.id === selected) : visible[0]))
       : undefined;
   const activity = useIssueActivity(org.id, issue?.id);
-  const updates = activity.isError ? [] : (activity.data ?? []);
+  const updates = activity.isError || activity.isPlaceholderData ? [] : (activity.data ?? []);
   const assigned = issue && activity.isSuccess && assignment(issue, updates);
   const who = (actor: Actor | null) => (actor ? dir.authorName(actor) : t("workbench.board.unassigned"));
   const params = { orgId: org.id, number: String(issue?.number) };
-  useBoardRefresh(!preview, () => {
+  function refresh() {
     void issues.refetch({ cancelRefetch: false });
     if (issue) void activity.refetch({ cancelRefetch: false });
-  });
+  }
+  useBoardRefresh(!preview, refresh);
 
   function switchTo(next: Scope) {
     setChoice(next);
@@ -193,6 +194,9 @@ function TaskBoard({
             <h2>{current.title}</h2>
           </div>
           <div className="task-controls">
+            <Button className="task-refresh" size="sm" variant="ghost" icon="refresh"
+              aria-label={t("workbench.board.refresh")} title={t("workbench.board.refresh")}
+              loading={issues.isFetching || activity.isFetching} onClick={refresh} />
             <Link
               to="/org/$orgId/issues"
               params={{ orgId: org.id }}
@@ -299,8 +303,8 @@ function TaskBoard({
                   <h3>{issue.title}</h3>
                   <div className="task-facts">
                     <span>
-                      {t(assigned ? "workbench.board.assigned" : "workbench.board.creator")}
-                      <b>{who(assigned ? assigned.author : issue.createdBy)}</b>
+                      {t(issue.assignedBy || assigned ? "workbench.board.assigned" : "workbench.board.creator")}
+                      <b>{who(issue.assignedBy ?? (assigned ? assigned.author : issue.createdBy))}</b>
                     </span>
                     {assigned && (
                       <span>
@@ -347,7 +351,14 @@ function TaskBoard({
                       )}
                     </div>
                   )}
-                  <TaskPanels
+                  <TaskHandoff
+                    enabled={!preview && !org.deletion}
+                    onTransition={(next) => {
+                      if (!taskMatches(next, scope, userId) || !matchesFilters(next, current.filters, today)) {
+                        select(null);
+                        showDetails(false);
+                      }
+                    }}
                     order={current.panels}
                     host={{
                       orgId: org.id,

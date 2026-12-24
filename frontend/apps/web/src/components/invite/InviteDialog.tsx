@@ -105,8 +105,10 @@ export function InviteDialogProvider({ children }: { children: ReactNode }) {
   const { org, me } = useOrg();
   const invites = can(org, "invite_people");
   const held = usePlanHold() !== null;
-  const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
   const chooseRoute = needsInviteRoute(!!localRelay(org), invites);
+  // The local desktop has no hosted billing endpoint. The direct invitation
+  // dialog checks seats separately if the owner chooses a hosted address.
+  const full = membersFull(useWorkspaceLimits(org.id, !chooseRoute).data) !== null;
   const [route, setRoute] = useState<"choose" | "relay" | null>(null);
   const [intent, setIntent] = useState<InviteRequest>();
   const [request, setRequest] = useState<(InviteRequest & { n: number }) | null>(null);

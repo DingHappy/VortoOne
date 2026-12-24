@@ -9,6 +9,10 @@ export function useBoardRefresh(enabled: boolean, refresh: () => void) {
   useEffect(() => {
     if (!enabled) return;
     const timer = setInterval(tick, 30_000);
-    return () => clearInterval(timer);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
   }, [enabled]);
 }

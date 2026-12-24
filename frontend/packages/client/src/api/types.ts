@@ -4688,7 +4688,17 @@ export interface IssueWork {
   reason?: "failed" | "canceled" | "budget";
 }
 
+export type WorkbenchAction = { expectedUpdatedAt: string } & (
+  | { action: "start" | "accept" }
+  | { action: "submit"; text?: string }
+  | { action: "return" | "comment"; text: string }
+  | { action: "criterion"; criterionId: string; text: string; done: boolean }
+);
+
 export interface Issue {
+  /** The host decides which operations the current identity may perform. Absent on older servers. */
+  workbenchActions?: WorkbenchAction["action"][];
+  assignedBy?: Actor | null;
   id: string;
   /** Per organization: #131. */
   number: number;

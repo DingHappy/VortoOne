@@ -10,6 +10,8 @@ export interface TaskPanelHost {
   readonly orgId: string;
   readonly issue: Issue;
   readonly who: (actor: Actor | null) => string;
+  readonly onCheck?: (criterion: Issue["criteria"][number]) => void;
+  readonly pending?: boolean;
   readonly activity: {
     readonly rows: readonly IssueActivity[];
     readonly loading: boolean;
@@ -51,7 +53,7 @@ function checked(issue: Issue) {
   return issue.criteria.filter((c) => c.done).length;
 }
 
-function Criteria({ issue, who }: TaskPanelHost) {
+function Criteria({ issue, who, onCheck, pending }: TaskPanelHost) {
   const { t } = useTranslation();
   if (!issue.criteria.length) return <p>{t("workbench.board.noCriteria")}</p>;
   return (
@@ -59,7 +61,9 @@ function Criteria({ issue, who }: TaskPanelHost) {
       <progress value={checked(issue)} max={issue.criteria.length} aria-label={t("workbench.board.criteria")} />
       {issue.criteria.map((c) => (
         <div key={c.id} className="task-check" data-done={c.done}>
-          <Icon name={c.done ? "stageDone" : "stageTodo"} size={16} />
+          {onCheck ? (
+            <input type="checkbox" aria-label={c.text} disabled={pending} checked={c.done} onChange={() => onCheck(c)} />
+          ) : <Icon name={c.done ? "stageDone" : "stageTodo"} size={16} />}
           <span>{c.text}</span>
           {c.doneBy && <small>{who(c.doneBy)}</small>}
         </div>

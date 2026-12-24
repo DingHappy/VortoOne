@@ -1,4 +1,4 @@
-import { createRequester } from "@vortoone/client";
+import { createRequester, type IssuePriority, type IssueStatus } from "@vortoone/client";
 import { isLoopback } from "@vortoone/client/lib/server";
 import { inDesktopApp } from "@/lib/desktop";
 
@@ -7,6 +7,7 @@ export type Workspace = {
   name: string;
   state: string;
   paired: boolean;
+  tasks?: boolean;
   dm: boolean;
   delta: boolean;
   generation: string;
@@ -47,6 +48,34 @@ export type Message = {
   mine: boolean;
 };
 export type Invitation = { route: string; invite: string };
+
+// Remote members use the negotiated desktop protocol. These IDs and actions
+// belong to the selected host, never to this computer's local organization.
+export type GuestAction = "start" | "submit" | "return" | "accept" | "comment" | "criterion";
+type GuestActor = { id: string; type: "person" | "agent"; name: string };
+export type GuestTask = {
+  id: string;
+  number: number;
+  title: string;
+  status: IssueStatus;
+  priority: IssuePriority;
+  dueDate: string | null;
+  createdBy: GuestActor;
+  assignedBy: GuestActor | null;
+  assignee: GuestActor | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: GuestAction[];
+};
+export type GuestTaskList = { tasks: GuestTask[]; viewerId: string; before?: string };
+export type GuestTaskDetail = {
+  viewerId: string;
+  task: GuestTask & {
+    description: string;
+    criteria: { id: string; text: string; done: boolean; hidden?: boolean }[];
+  };
+  comments: { id: string; author: GuestActor; text: string; createdAt: string }[];
+};
 
 export function localDesktop() {
   return inDesktopApp() && isLoopback(location.origin);
@@ -92,8 +121,9 @@ export async function exchange<T>(
   route: string,
   op: string,
   fields: Record<string, string> = {},
+  signal?: AbortSignal,
 ) {
   return (
-    await guest<{ result: T }>("request", { route, request: { op, ...fields } })
+    await guest<{ result: T }>("request", { route, request: { op, ...fields } }, signal)
   ).result;
 }

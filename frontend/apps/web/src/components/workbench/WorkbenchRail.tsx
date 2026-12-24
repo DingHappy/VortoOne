@@ -198,7 +198,7 @@ export function WorkbenchRail({ sessions, activeDeskId, activeSessionId }: Workb
         <SpaceModeSwitcher active="workbench" orgId={orgId} />
         {orgId && <>
           <Link to="/org/$orgId/team" params={{ orgId }} search={{ workspace: true }} className="wb-overview-link">
-            <Icon name="members" size={16} /><span>{t("workbench.board.teamView")}</span>
+            <Icon name="members" size={16} /><span>{t("home.summary.board")}</span>
           </Link>
           <Link to="/workbench" search={{ orgId }} className="wb-overview-link" data-active={!activeDeskId && !sessions || undefined}>
             <Icon name="issues" size={16} /><span>{t("workbench.board.myTasks")}</span>

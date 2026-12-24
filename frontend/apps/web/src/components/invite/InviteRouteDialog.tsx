@@ -128,6 +128,7 @@ function QuickInvite({ access, scoped, locked }: {
       <section className="official-relay__group">
         <h3>{t("invites.quick.title")}</h3>
         <p>{t("invites.quick.access")}</p>
+        <p>{t("invites.quick.tasks")}</p>
         {canRegisterFromInvite(state) && <p>{t("invites.quick.signup")}</p>}
         {scoped && <p className="official-relay__warning" role="note">{t("invites.quick.scoped")}</p>}
         {shared.length > 0 && <p>{t("invites.quick.shared", { names: shared.join(" · ") })}</p>}

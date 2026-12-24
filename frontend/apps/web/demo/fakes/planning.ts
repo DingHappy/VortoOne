@@ -639,6 +639,9 @@ export function createMockPlanning(
           }),
         );
       },
+      workbenchAction: async () => {
+        throw new ApiError(501, "unavailable", "Team task actions are unavailable in this preview");
+      },
       reviewChannelWork: async () => {
         throw new ApiError(501, "unavailable", "Channel task review is unavailable in this preview");
       },

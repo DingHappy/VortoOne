@@ -34,6 +34,8 @@ import { TaskWorkspace } from "@/components/workbench/TaskWorkspace";
 import "./team.css";
 import { CreateAgentButton } from "@/components/new-agent/NewAgentDialog";
 
+import { canCreateTask, CreateTeamTask } from "./NewIssueDialog";
+
 const VIEWS = ["workspace", "list", "duties", "chart", "map", "sectors", "usage"] as const;
 type TeamView = (typeof VIEWS)[number];
 const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView);
@@ -92,11 +94,15 @@ export function TeamPage({ workspace }: { workspace?: boolean }) {
   const maker = makesAgents(org);
   // Only agent creation moves into the empty state. People can join before the first agent exists.
   const makes = maker && <CreateAgentButton />;
-  const headerCreate = !noAgents && makes;
+  const [creating, setCreating] = useState(false);
+  const canCreate = canCreateTask(org);
+  const headerCreate = view === "workspace" ? (
+    canCreate && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{t("issues.new")}</Button>
+  ) : !noAgents && makes;
   return (
     <div className="page team">
       <PageHeader
-        title={t("team.title")}
+        title={t(view === "workspace" ? "home.summary.board" : "team.title")}
         count={
           !!data &&
           [
@@ -131,6 +137,7 @@ export function TeamPage({ workspace }: { workspace?: boolean }) {
           }))}
         />
       </PageHeader>
+      {creating && canCreate && <CreateTeamTask key={org.id} onClose={() => setCreating(false)} />}
       {view === "workspace" && <TaskWorkspace org={org} userId={me.user.id} surface="team" />}
       {view !== "workspace" && view !== "usage" &&
         (team.isLoading || (data && agents.length > 0 && !lookupFailed && lookups.some((q) => q.isPending))) && (

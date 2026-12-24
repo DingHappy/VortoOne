@@ -102,11 +102,12 @@ function setup(
     preview?: boolean;
     surface?: "team" | "personal";
     list?: () => Promise<Issue[]>;
+    workbenchAction?: (org: string, id: string, input: unknown) => Promise<Issue>;
     activity?: (orgId: string, id: string) => Promise<unknown[]>;
     get?: (orgId: string, number: number) => Promise<Issue>;
   } = {},
 ) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity }, mutations: { gcTime: Infinity } } });
   const org = { id: "team", name: "Group", role: "member", permissions: [] };
   const layout: WorkspaceLayout = {
     version: 1,
@@ -131,6 +132,7 @@ function setup(
   const client = {
     issues: {
       get: options.get,
+      workbenchAction: options.workbenchAction,
       list: options.list ?? (async () => issues),
       activity: options.activity ?? (async () => []),
     },
@@ -423,4 +425,77 @@ test("blocked tasks show localized reasons without rendering raw detail text", (
   assert.equal(screen.container.querySelectorAll(".task-row").length, 1);
   assert.ok(screen.container.textContent!.includes(en.work.blocked.waiting_input));
   assert.doesNotMatch(screen.container.textContent!, /waiting_input|Private prompt/);
+});
+
+test("the team board starts, checks and delivers a task with the host revision and exact criterion text", async (t) => {
+  const criterion = { id: "a", text: "Check deliverables", done: false, doneBy: null };
+  const pending = task(10, { status: "todo", workbenchActions: ["start"], criteria: [criterion] });
+  const active = task(10, { status: "in_progress", updatedAt: "v2", workbenchActions: ["criterion", "submit"], criteria: [criterion] });
+  const checked = { ...active, updatedAt: "v3", criteria: [{ ...criterion, done: true, doneBy: owner }] };
+  const final = task(10, { updatedAt: "v4", workbenchActions: ["comment"] });
+  const sent: unknown[] = [];
+  let current = pending;
+  const { screen } = setup(t, [pending], {
+    layout: { panels: ["criteria"] },
+    surface: "team",
+    list: async () => [current],
+    workbenchAction: async (org, id, input) => {
+      assert.equal(org, "team");
+      assert.equal(id, pending.id);
+      sent.push(input);
+      return (current = [active, checked, final][sent.length - 1]!);
+    },
+  });
+  const button = (name: string) => screen.getByRole("button", { name });
+  fireEvent.click(button("Start work"));
+  fireEvent.click(await screen.findByRole("checkbox", { name: criterion.text }));
+  await waitFor(() => assert.ok((screen.getByRole("checkbox") as HTMLInputElement).checked));
+  fireEvent.change(screen.getByLabelText("Delivery and feedback", { selector: "textarea" }), { target: { value: "  Delivered  " } });
+  fireEvent.click(button("Submit for review"));
+  await screen.findByText("Post feedback");
+  assert.deepEqual(sent, [
+    { action: "start", expectedUpdatedAt: pending.updatedAt },
+    { action: "criterion", expectedUpdatedAt: "v2", done: true, text: criterion.text, criterionId: "a" },
+    { action: "submit", expectedUpdatedAt: "v3", text: "Delivered" },
+  ]);
+});
+
+test("a review needs a reason to return and a fresh confirmation after the task changes", async (t) => {
+  let current = task(4, { workbenchActions: ["return", "accept", "comment"] });
+  const sent: unknown[] = [];
+  const { screen, replace } = setup(t, [current], {
+    list: async () => [current],
+    workbenchAction: async (_, __, input) => {
+      sent.push(input);
+      return (current = { ...current, status: "done", workbenchActions: [] });
+    },
+  });
+  const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+  const note = screen.getByLabelText("Delivery and feedback", { selector: "textarea" });
+  assert.ok(button("Return for changes").disabled);
+  fireEvent.change(note, { target: { value: "Fix the last item" } });
+  assert.ok(!button("Return for changes").disabled);
+  await replace([current = { ...current, updatedAt: "v2" }]);
+  await screen.findByText("Keep draft for this version");
+  assert.ok(button("Return for changes").disabled);
+  fireEvent.click(button("Keep draft for this version"));
+  assert.equal((note as HTMLTextAreaElement).value, "Fix the last item");
+  fireEvent.change(note, { target: { value: "" } });
+  fireEvent.click(button("Accept work"));
+  assert.ok(button("Confirm and complete"));
+  await replace([current = { ...current, updatedAt: "v3" }]);
+  await screen.findByText("Accept work");
+  fireEvent.click(button("Accept work"));
+  assert.equal(sent.length, 0);
+  fireEvent.click(button("Confirm and complete"));
+  await waitFor(() => assert.deepEqual(sent, [{ action: "accept", expectedUpdatedAt: "v3" }]));
+});
+
+test("a proposed layout cannot submit, accept, comment or change acceptance criteria", (t) => {
+  const { screen } = setup(t, [task(5, {
+    criteria: [{ id: "a", text: "Review me", done: false, doneBy: null }],
+    workbenchActions: ["accept", "submit", "comment", "criterion"],
+  })], { preview: true, layout: { panels: ["criteria"] } });
+  assert.ok(screen.getByText("Review me"));
+  assert.equal(screen.container.querySelector(".task-handoff, input[type=checkbox]"), null);
 });

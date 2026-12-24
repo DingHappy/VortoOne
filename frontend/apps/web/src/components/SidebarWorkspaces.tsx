@@ -15,7 +15,7 @@ type Workspace = "home" | "issues" | "calendar" | "routines" | "wiki";
  */
 const WORKSPACES = {
   home: { to: "/org/$orgId/home", icon: "home", name: "shell.home", also: ["waiting", "approvals", "proposals"] },
-  issues: { to: "/org/$orgId/issues", icon: "issues", name: "issues.title", also: ["threads"] },
+  issues: { to: "/org/$orgId/team", icon: "grid", name: "home.summary.board", also: ["issues", "threads"] },
   calendar: { to: "/org/$orgId/calendar", icon: "calendar", name: "shell.calendar", also: [] },
   routines: { to: "/org/$orgId/routines", icon: "routines", name: "shell.routines", also: [] },
   wiki: { to: "/org/$orgId/wiki", icon: "book", name: "shell.knowledge", also: ["drive"] },
@@ -51,6 +51,7 @@ export function SidebarWorkspaces({
       <Link
         key={id}
         to={w.to}
+        search={id === "issues" ? { workspace: true } : undefined}
         params={{ orgId: org.id }}
         className="sidebar__item"
         // The name is on the row: only the rail, which hides it, says it on hover.

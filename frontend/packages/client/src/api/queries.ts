@@ -122,6 +122,7 @@ import type {
   IssueColumn,
   IssueInput,
   IssuePatch,
+  WorkbenchAction,
   IssueProjectRef,
   IssueStatus,
   IssuesView,
@@ -4265,6 +4266,7 @@ export function useIssueAction(orgId: string) {
     mutationFn: (
       action:
         | { type: "create"; input: IssueInput }
+        | { type: "workbench"; id: string; input: WorkbenchAction }
         | { type: "update"; id: string; patch: IssuePatch }
         | { type: "delete"; id: string }
         | { type: "criterion"; id: string; criterionId: string; done: boolean; expectedText: string }
@@ -4275,6 +4277,8 @@ export function useIssueAction(orgId: string) {
       switch (action.type) {
         case "create":
           return api.issues.create(orgId, action.input);
+        case "workbench":
+          return api.issues.workbenchAction(orgId, action.id, action.input);
         case "update":
           return api.issues.update(orgId, action.id, action.patch);
         case "delete":

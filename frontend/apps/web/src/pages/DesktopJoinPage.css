@@ -342,3 +342,162 @@
   cursor: pointer;
   color: var(--danger);
 }
+
+.guest-room,
+.guest-room-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.guest-room {
+  flex-direction: column;
+}
+
+.guest-tabs {
+  align-self: flex-start;
+  gap: 4px;
+  margin: 0 6px 10px;
+}
+
+.guest-tabs button[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: var(--e1);
+  background: var(--pane);
+}
+
+.guest-tasks.task-workspace {
+  width: 100%;
+  padding: 0;
+}
+
+.guest-tasks .task-list {
+  padding: 12px;
+}
+
+.guest-tasks .task-tabs button {
+  padding: 6px;
+  font-size: var(--text-sm);
+}
+
+.guest-tasks .task-tabs button:last-child {
+  flex-grow: 0;
+}
+
+.guest-tasks .task-row {
+  display: flex;
+  text-align: left;
+  padding: 12px;
+}
+
+.guest-tasks .task-row[aria-pressed="true"] {
+  background: var(--agent-soft);
+}
+
+.guest-tasks .task-row small {
+  align-items: center;
+}
+
+.guest-tasks .task-row .task-stage {
+  margin: 0;
+}
+
+.guest-tasks .task-detail {
+  position: relative;
+  padding-top: 24px;
+}
+
+.guest-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.guest-task-head > button:last-child {
+  position: absolute;
+  top: 18px;
+  right: 12px;
+  color: var(--muted);
+}
+
+.guest-tasks .task-meta {
+  padding-right: 36px;
+}
+
+.guest-tasks button.task-back {
+  display: none;
+}
+
+.guest-tasks p.task-text {
+  font-size: inherit;
+  color: var(--ink2);
+}
+
+.guest-tasks p[role] {
+  padding: 8px 0;
+  margin-right: 32px;
+}
+
+.guest-tasks .task-detail [role="status"] {
+  color: var(--ok);
+}
+
+.guest-tasks input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--ok);
+}
+
+.guest-task-form {
+  display: grid;
+  gap: 10px;
+  background: var(--plate-soft);
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  margin-top: 16px;
+}
+
+.guest-task-form label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.guest-task-form textarea {
+  width: 100%;
+  min-width: 0;
+  background: var(--pane);
+  border: 1px solid var(--line2);
+  border-radius: var(--control-r-sm);
+  padding: 10px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.guest-task-form > div {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guest-task-form button.guest-primary {
+  white-space: normal;
+}
+
+.guest-task-comment {
+  margin-bottom: 12px;
+}
+
+@container task (max-width: 710px) {
+  .guest-tasks button.task-back {
+    display: flex;
+    color: var(--agent);
+    padding: 0;
+  }
+
+  .guest-tasks .task-event {
+    flex-wrap: wrap;
+  }
+}

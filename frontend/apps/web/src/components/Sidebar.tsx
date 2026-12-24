@@ -567,8 +567,8 @@ export function Sidebar() {
         </>
       )}
       <MenuSeparator />
-      <MenuItem icon="agent" onSelect={() => void navigate({ to: "/org/$orgId/team", params: { orgId } })}>
-        {t("sidebarTabs.team")}
+      <MenuItem icon="agent" onSelect={() => void navigate({ to: "/org/$orgId/team", params: { orgId }, search: { workspace: false } })}>
+        {t("workbench.board.members")}
       </MenuItem>
       {agentGroups.length > 0 && (
         <MenuItem
@@ -721,7 +721,7 @@ export function Sidebar() {
           );
         })}
         {listsAllAgents(org) && team.length > shownAgents.length && (
-          <Link to="/org/$orgId/team" params={{ orgId }} className="sidebar__item sidebar__see-all">
+          <Link to="/org/$orgId/team" params={{ orgId }} search={{ workspace: false }} className="sidebar__item sidebar__see-all">
             <Icon name="agent" />
             <span className="sidebar__item-label">
               {t("sidebarAgents.more", { count: team.length - shownAgents.length })}
@@ -730,9 +730,9 @@ export function Sidebar() {
         )}
         {/* Team view (UI 2.0): its row went with the tools; the agents' tab leads there. */}
         {tabbed && (
-          <Link to="/org/$orgId/team" params={{ orgId }} className="sidebar__item sidebar__see-all">
+          <Link to="/org/$orgId/team" params={{ orgId }} search={{ workspace: false }} className="sidebar__item sidebar__see-all">
             <Icon name="agent" />
-            <span className="sidebar__item-label">{t("sidebarTabs.team")}</span>
+            <span className="sidebar__item-label">{t("workbench.board.members")}</span>
           </Link>
         )}
         {/* New agent right under the agents, in a personal workspace (ADR 0159) and a team's (ADR 0164); the rail's

@@ -7,7 +7,6 @@ import {
   useChannels,
   useComputerSetup,
   useDms,
-  useIssueColumns,
   useIssues,
   useMissionList,
   useNotificationAction,
@@ -71,7 +70,7 @@ import { TYPED_VALUES } from "@/i18n";
 import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
-import { NewIssueDialog } from "./NewIssueDialog";
+import { CreateTeamTask } from "./NewIssueDialog";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
@@ -364,15 +363,9 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
       )}
       {modelOpen && <OnboardingModelDialog orgId={org.id} onClose={() => setModelOpen(false)} />}
       {aiOpen && <DesktopAiSetupDialog onClose={() => setAiOpen(false)} />}
-      {taskOpen && <FirstDesktopTask onClose={() => setTaskOpen(false)} />}
+      {taskOpen && <CreateTeamTask onClose={() => setTaskOpen(false)} />}
     </>
   );
-}
-
-function FirstDesktopTask({ onClose }: { onClose: () => void }) {
-  const { org } = useOrg();
-  const columns = useIssueColumns(org.id);
-  return <NewIssueDialog open columnId={null} columns={columns.data ?? []} onClose={onClose} />;
 }
 
 /** "Ao abrir o app": Início, where I left off, or one of my channels (ADR 0108). */
