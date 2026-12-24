@@ -1,0 +1,1103 @@
+"""个人工具聚合空间 SQLite WAL 持久化层（ADR-043 D5）。
+
+设计约束：
+- 全量状态落在 ``<state_dir(root)>/workbench/workbench.sqlite3``（0o600，WAL + foreign_keys），
+  不新增 JSON 文件与 ``fcntl`` 全局锁。
+- 所有读写显式绑定 ``owner_subject``，保证 Phase 3 开启 ``server_hosted`` 后天然按主体隔离。
+- 原始 PTY 字节流不入库，独立滚动存于 ``pty_logs/<session_id>.log``（上限 4 MB，重连读尾 128 KB）。
+- 进程重启恢复时，遗留的活动态会话一律转为 ``unknown``，绝不自动重放副作用。
+"""
+
+from __future__ import annotations
+
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import time
+from typing import Any, Iterator, Mapping, Optional, Sequence
+import uuid
+
+from src.utils.state_dir import state_dir
+from src.workflow.workbench_space.models import (
+    ACTIVE_SESSION_STATES,
+    ANNOTATION_SIDES,
+    ANNOTATION_STATUSES,
+    DESK_KINDS,
+    DESK_STATUSES,
+    ENTERPRISE_RESOURCE_TYPES,
+    EXECUTION_HOSTS,
+    SESSION_STATES,
+    STAGING_PUSH_STATES,
+    TOOL_KINDS,
+    VIEW_MODES,
+    AnnotationSide,
+    AnnotationStatus,
+    DeskKind,
+    DeskRecord,
+    DeskStatus,
+    DiffAnnotationRecord,
+    EnterpriseLinkRecord,
+    EnterpriseResourceType,
+    ExecutionHost,
+    SessionEventRecord,
+    SessionExecutionState,
+    StagingBundleRecord,
+    StagingPushState,
+    ToolKind,
+    ToolSessionRecord,
+    ViewMode,
+    WorkbenchConflict,
+    WorkbenchError,
+    WorkbenchNotFound,
+)
+
+SCHEMA_VERSION = 1
+DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
+DEFAULT_PTY_TAIL_BYTES = 128 * 1024
+_SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS desks (
+    id              TEXT PRIMARY KEY,
+    owner_subject   TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('code', 'general')),
+    execution_host  TEXT NOT NULL DEFAULT 'local_sidecar'
+                    CHECK (execution_host IN ('local_sidecar', 'server_hosted')),
+    repo_root       TEXT,
+    base_branch     TEXT,
+    working_dir     TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    org_id          TEXT,
+    linked_work_id  TEXT,
+    policy_revision INTEGER NOT NULL DEFAULT 0,
+    created_at      REAL NOT NULL,
+    updated_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_desks_owner ON desks(owner_subject, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS tool_sessions (
+    id                  TEXT PRIMARY KEY,
+    desk_id             TEXT NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+    tool_id             TEXT NOT NULL,
+    tool_kind           TEXT NOT NULL CHECK (tool_kind IN ('agent_cli', 'terminal', 'interactive')),
+    title               TEXT NOT NULL,
+    worktree_path       TEXT,
+    worktree_branch     TEXT,
+    base_commit         TEXT,
+    native_session_id   TEXT,
+    view_mode           TEXT NOT NULL DEFAULT 'structured'
+                        CHECK (view_mode IN ('structured', 'terminal', 'browser')),
+    execution_state     TEXT NOT NULL DEFAULT 'idle'
+                        CHECK (execution_state IN ('idle', 'queued', 'running', 'waiting_user', 'quota_limited', 'finished', 'failed', 'cancelled', 'unknown')),
+    execution_ref_json  TEXT,
+    usage_json          TEXT,
+    last_exit_code      INTEGER,
+    created_at          REAL NOT NULL,
+    updated_at          REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tool_sessions_desk ON tool_sessions(desk_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS session_events (
+    seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id      TEXT NOT NULL REFERENCES tool_sessions(id) ON DELETE CASCADE,
+    turn_id         TEXT,
+    event_type      TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    tainted         INTEGER NOT NULL DEFAULT 0,
+    created_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_events_sid ON session_events(session_id, seq);
+
+CREATE TABLE IF NOT EXISTS diff_annotations (
+    id              TEXT PRIMARY KEY,
+    desk_id         TEXT NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+    session_id      TEXT NOT NULL REFERENCES tool_sessions(id) ON DELETE CASCADE,
+    file_path       TEXT NOT NULL,
+    side            TEXT NOT NULL CHECK (side IN ('old', 'new')),
+    start_line      INTEGER NOT NULL,
+    end_line        INTEGER NOT NULL,
+    line_snippet    TEXT NOT NULL,
+    comment         TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'sent', 'resolved', 'outdated')),
+    sent_turn_id    TEXT,
+    created_at      REAL NOT NULL,
+    updated_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_diff_annotations_session ON diff_annotations(session_id, status);
+
+CREATE TABLE IF NOT EXISTS staging_bundles (
+    id                  TEXT PRIMARY KEY,
+    desk_id             TEXT NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+    source_session_id   TEXT REFERENCES tool_sessions(id) ON DELETE SET NULL,
+    summary             TEXT NOT NULL DEFAULT '',
+    branch_name         TEXT,
+    head_commit         TEXT,
+    diff_stat_json      TEXT,
+    evidence_json       TEXT NOT NULL DEFAULT '[]',
+    selected_items_json TEXT NOT NULL DEFAULT '[]',
+    push_state          TEXT NOT NULL DEFAULT 'draft'
+                        CHECK (push_state IN ('draft', 'pushed_pr', 'pushed_enterprise')),
+    pushed_ref          TEXT,
+    created_at          REAL NOT NULL,
+    updated_at          REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_staging_bundles_desk ON staging_bundles(desk_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS enterprise_links (
+    id              TEXT PRIMARY KEY,
+    desk_id         TEXT NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+    org_id          TEXT NOT NULL,
+    resource_type   TEXT NOT NULL CHECK (resource_type IN ('work', 'channel_thread', 'wiki_page')),
+    resource_id     TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    snapshot_json   TEXT NOT NULL,
+    pulled_at       REAL NOT NULL,
+    UNIQUE(desk_id, org_id, resource_type, resource_id)
+);
+"""
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:24]}"
+
+
+def _nonempty(value: str, label: str, *, max_len: int = 200) -> str:
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        raise WorkbenchError(f"{label}不能为空")
+    if len(cleaned) > max_len:
+        raise WorkbenchError(f"{label}长度不能超过 {max_len} 字符")
+    return cleaned
+
+
+def _json_dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _json_loads_dict(raw: Optional[str]) -> Optional[dict[str, Any]]:
+    if not raw:
+        return None
+    parsed = json.loads(raw)
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _json_loads_list(raw: Optional[str]) -> list[Any]:
+    if not raw:
+        return []
+    parsed = json.loads(raw)
+    return parsed if isinstance(parsed, list) else []
+
+
+def _chmod_private(path: Path) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+class WorkbenchStore:
+    """SQLite WAL 驱动的个人工具聚合空间存储。"""
+
+    def __init__(self, root: str | Path) -> None:
+        self.root = str(Path(root).resolve())
+        self.base_dir = state_dir(self.root) / "workbench"
+        self.db_path = self.base_dir / "workbench.sqlite3"
+        self.pty_logs_dir = self.base_dir / "pty_logs"
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            else:
+                conn.execute("COMMIT")
+
+    @contextmanager
+    def _read(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._connect()) as conn:
+            yield conn
+
+    def _init_db(self) -> None:
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as conn:
+            conn.executescript(_SCHEMA_SQL)
+            row = conn.execute(
+                "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?)",
+                    (str(SCHEMA_VERSION),),
+                )
+            else:
+                found = int(row["value"])
+                if found != SCHEMA_VERSION:
+                    raise WorkbenchError(
+                        f"不兼容的工作台存储版本：发现 v{found}，当前支持 v{SCHEMA_VERSION}"
+                    )
+        _chmod_private(self.db_path)
+
+    # ── 行映射 ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _desk(row: sqlite3.Row) -> DeskRecord:
+        return DeskRecord(
+            id=str(row["id"]),
+            owner_subject=str(row["owner_subject"]),
+            title=str(row["title"]),
+            kind=row["kind"],
+            execution_host=row["execution_host"],
+            repo_root=row["repo_root"],
+            base_branch=row["base_branch"],
+            working_dir=str(row["working_dir"]),
+            status=row["status"],
+            org_id=row["org_id"],
+            linked_work_id=row["linked_work_id"],
+            policy_revision=int(row["policy_revision"]),
+            created_at=float(row["created_at"]),
+            updated_at=float(row["updated_at"]),
+        )
+
+    @staticmethod
+    def _session(row: sqlite3.Row) -> ToolSessionRecord:
+        return ToolSessionRecord(
+            id=str(row["id"]),
+            desk_id=str(row["desk_id"]),
+            tool_id=str(row["tool_id"]),
+            tool_kind=row["tool_kind"],
+            title=str(row["title"]),
+            worktree_path=row["worktree_path"],
+            worktree_branch=row["worktree_branch"],
+            base_commit=row["base_commit"],
+            native_session_id=row["native_session_id"],
+            view_mode=row["view_mode"],
+            execution_state=row["execution_state"],
+            execution_ref=_json_loads_dict(row["execution_ref_json"]),
+            usage=_json_loads_dict(row["usage_json"]),
+            last_exit_code=row["last_exit_code"],
+            created_at=float(row["created_at"]),
+            updated_at=float(row["updated_at"]),
+        )
+
+    @staticmethod
+    def _event(row: sqlite3.Row) -> SessionEventRecord:
+        payload = _json_loads_dict(row["payload_json"])
+        return SessionEventRecord(
+            seq=int(row["seq"]),
+            session_id=str(row["session_id"]),
+            turn_id=row["turn_id"],
+            event_type=str(row["event_type"]),
+            payload=payload if payload is not None else {},
+            tainted=bool(row["tainted"]),
+            created_at=float(row["created_at"]),
+        )
+
+    @staticmethod
+    def _annotation(row: sqlite3.Row) -> DiffAnnotationRecord:
+        return DiffAnnotationRecord(
+            id=str(row["id"]),
+            desk_id=str(row["desk_id"]),
+            session_id=str(row["session_id"]),
+            file_path=str(row["file_path"]),
+            side=row["side"],
+            start_line=int(row["start_line"]),
+            end_line=int(row["end_line"]),
+            line_snippet=str(row["line_snippet"]),
+            comment=str(row["comment"]),
+            status=row["status"],
+            sent_turn_id=row["sent_turn_id"],
+            created_at=float(row["created_at"]),
+            updated_at=float(row["updated_at"]),
+        )
+
+    @staticmethod
+    def _staging(row: sqlite3.Row) -> StagingBundleRecord:
+        evidence = tuple(
+            item for item in _json_loads_list(row["evidence_json"]) if isinstance(item, dict)
+        )
+        selected = tuple(
+            str(item) for item in _json_loads_list(row["selected_items_json"]) if isinstance(item, str)
+        )
+        return StagingBundleRecord(
+            id=str(row["id"]),
+            desk_id=str(row["desk_id"]),
+            source_session_id=row["source_session_id"],
+            summary=str(row["summary"]),
+            branch_name=row["branch_name"],
+            head_commit=row["head_commit"],
+            diff_stat=_json_loads_dict(row["diff_stat_json"]),
+            evidence=evidence,
+            selected_items=selected,
+            push_state=row["push_state"],
+            pushed_ref=row["pushed_ref"],
+            created_at=float(row["created_at"]),
+            updated_at=float(row["updated_at"]),
+        )
+
+    @staticmethod
+    def _link(row: sqlite3.Row) -> EnterpriseLinkRecord:
+        snapshot = _json_loads_dict(row["snapshot_json"])
+        return EnterpriseLinkRecord(
+            id=str(row["id"]),
+            desk_id=str(row["desk_id"]),
+            org_id=str(row["org_id"]),
+            resource_type=row["resource_type"],
+            resource_id=str(row["resource_id"]),
+            title=str(row["title"]),
+            snapshot=snapshot if snapshot is not None else {},
+            pulled_at=float(row["pulled_at"]),
+        )
+
+    def _require_desk_row(
+        self, conn: sqlite3.Connection, owner_subject: str, desk_id: str
+    ) -> sqlite3.Row:
+        row = conn.execute(
+            "SELECT * FROM desks WHERE id = ? AND owner_subject = ?",
+            (desk_id, owner_subject),
+        ).fetchone()
+        if row is None:
+            raise WorkbenchNotFound(f"工作桌不存在或无权访问：{desk_id}")
+        return row
+
+    def _require_session_row(
+        self, conn: sqlite3.Connection, owner_subject: str, session_id: str
+    ) -> sqlite3.Row:
+        row = conn.execute(
+            """
+            SELECT s.*
+            FROM tool_sessions s
+            JOIN desks d ON d.id = s.desk_id
+            WHERE s.id = ? AND d.owner_subject = ?
+            """,
+            (session_id, owner_subject),
+        ).fetchone()
+        if row is None:
+            raise WorkbenchNotFound(f"工具会话不存在或无权访问：{session_id}")
+        return row
+
+    # ── Desks ──────────────────────────────────────────────────────────────
+
+    def create_desk(
+        self,
+        *,
+        owner_subject: str,
+        title: str,
+        kind: DeskKind,
+        working_dir: str,
+        execution_host: ExecutionHost = "local_sidecar",
+        repo_root: Optional[str] = None,
+        base_branch: Optional[str] = None,
+        org_id: Optional[str] = None,
+        linked_work_id: Optional[str] = None,
+        policy_revision: int = 0,
+    ) -> DeskRecord:
+        owner = _nonempty(owner_subject, "主体标识", max_len=128)
+        clean_title = _nonempty(title, "工作桌名称", max_len=120)
+        if kind not in DESK_KINDS:
+            raise WorkbenchError(f"不支持的工作桌类型：{kind!r}")
+        if execution_host not in EXECUTION_HOSTS:
+            raise WorkbenchError(f"不支持的运行位置：{execution_host!r}")
+        clean_dir = _nonempty(working_dir, "工作目录", max_len=1024)
+        if kind == "code" and not (repo_root and repo_root.strip()):
+            raise WorkbenchError("代码型工作桌必须提供 repo_root")
+        now = time.time()
+        desk_id = _new_id("desk")
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO desks (
+                    id, owner_subject, title, kind, execution_host, repo_root, base_branch,
+                    working_dir, status, org_id, linked_work_id, policy_revision, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
+                """,
+                (
+                    desk_id,
+                    owner,
+                    clean_title,
+                    kind,
+                    execution_host,
+                    repo_root.strip() if repo_root else None,
+                    base_branch.strip() if base_branch else None,
+                    clean_dir,
+                    org_id.strip() if org_id else None,
+                    linked_work_id.strip() if linked_work_id else None,
+                    int(policy_revision),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM desks WHERE id = ?", (desk_id,)).fetchone()
+            assert row is not None
+            return self._desk(row)
+
+    def get_desk(self, owner_subject: str, desk_id: str) -> DeskRecord:
+        with self._read() as conn:
+            return self._desk(self._require_desk_row(conn, owner_subject, desk_id))
+
+    def list_desks(
+        self, owner_subject: str, *, status: Optional[DeskStatus] = None
+    ) -> list[DeskRecord]:
+        if status is not None and status not in DESK_STATUSES:
+            raise WorkbenchError(f"无效的工作桌状态：{status!r}")
+        with self._read() as conn:
+            if status is None:
+                rows = conn.execute(
+                    "SELECT * FROM desks WHERE owner_subject = ? ORDER BY updated_at DESC",
+                    (owner_subject,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM desks WHERE owner_subject = ? AND status = ? ORDER BY updated_at DESC",
+                    (owner_subject, status),
+                ).fetchall()
+            return [self._desk(row) for row in rows]
+
+    def update_desk(
+        self,
+        owner_subject: str,
+        desk_id: str,
+        *,
+        title: Optional[str] = None,
+        status: Optional[DeskStatus] = None,
+        policy_revision: Optional[int] = None,
+    ) -> DeskRecord:
+        updates: dict[str, Any] = {}
+        if title is not None:
+            updates["title"] = _nonempty(title, "工作桌名称", max_len=120)
+        if status is not None:
+            if status not in DESK_STATUSES:
+                raise WorkbenchError(f"无效的工作桌状态：{status!r}")
+            updates["status"] = status
+        if policy_revision is not None:
+            updates["policy_revision"] = int(policy_revision)
+        with self._tx() as conn:
+            row = self._require_desk_row(conn, owner_subject, desk_id)
+            if not updates:
+                return self._desk(row)
+            updates["updated_at"] = time.time()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(
+                f"UPDATE desks SET {cols} WHERE id = ? AND owner_subject = ?",
+                (*updates.values(), desk_id, owner_subject),
+            )
+            updated = self._require_desk_row(conn, owner_subject, desk_id)
+            return self._desk(updated)
+
+    def delete_desk(self, owner_subject: str, desk_id: str, *, force: bool = False) -> None:
+        session_ids: list[str] = []
+        with self._tx() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            rows = conn.execute(
+                "SELECT id, execution_state FROM tool_sessions WHERE desk_id = ?",
+                (desk_id,),
+            ).fetchall()
+            if not force:
+                active = [r["id"] for r in rows if r["execution_state"] in ACTIVE_SESSION_STATES]
+                if active:
+                    raise WorkbenchConflict("工作桌仍有运行中或等待确认的会话，请先停止再删除")
+            session_ids = [str(r["id"]) for r in rows]
+            conn.execute(
+                "DELETE FROM desks WHERE id = ? AND owner_subject = ?",
+                (desk_id, owner_subject),
+            )
+        for sid in session_ids:
+            self._remove_pty_log(sid)
+
+    # ── Tool Sessions ──────────────────────────────────────────────────────
+
+    def create_session(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        tool_id: str,
+        tool_kind: ToolKind,
+        title: str,
+        worktree_path: Optional[str] = None,
+        worktree_branch: Optional[str] = None,
+        base_commit: Optional[str] = None,
+        native_session_id: Optional[str] = None,
+        view_mode: ViewMode = "structured",
+    ) -> ToolSessionRecord:
+        clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
+        if tool_kind not in TOOL_KINDS:
+            raise WorkbenchError(f"不支持的工具类别：{tool_kind!r}")
+        if view_mode not in VIEW_MODES:
+            raise WorkbenchError(f"不支持的视图模式：{view_mode!r}")
+        clean_title = _nonempty(title, "会话标题", max_len=120)
+        now = time.time()
+        session_id = _new_id("ts")
+        with self._tx() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            conn.execute(
+                """
+                INSERT INTO tool_sessions (
+                    id, desk_id, tool_id, tool_kind, title, worktree_path, worktree_branch,
+                    base_commit, native_session_id, view_mode, execution_state, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)
+                """,
+                (
+                    session_id,
+                    desk_id,
+                    clean_tool,
+                    tool_kind,
+                    clean_title,
+                    worktree_path,
+                    worktree_branch,
+                    base_commit,
+                    native_session_id,
+                    view_mode,
+                    now,
+                    now,
+                ),
+            )
+            conn.execute("UPDATE desks SET updated_at = ? WHERE id = ?", (now, desk_id))
+            row = conn.execute("SELECT * FROM tool_sessions WHERE id = ?", (session_id,)).fetchone()
+            assert row is not None
+            return self._session(row)
+
+    def get_session(self, owner_subject: str, session_id: str) -> ToolSessionRecord:
+        with self._read() as conn:
+            return self._session(self._require_session_row(conn, owner_subject, session_id))
+
+    def list_sessions(self, owner_subject: str, desk_id: str) -> list[ToolSessionRecord]:
+        with self._read() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            rows = conn.execute(
+                "SELECT * FROM tool_sessions WHERE desk_id = ? ORDER BY created_at ASC",
+                (desk_id,),
+            ).fetchall()
+            return [self._session(row) for row in rows]
+
+    def update_session(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        title: Optional[str] = None,
+        native_session_id: Optional[str] = None,
+        view_mode: Optional[ViewMode] = None,
+        execution_state: Optional[SessionExecutionState] = None,
+        execution_ref: Optional[Mapping[str, Any]] = None,
+        usage: Optional[Mapping[str, Any]] = None,
+        last_exit_code: Optional[int] = None,
+    ) -> ToolSessionRecord:
+        updates: dict[str, Any] = {}
+        if title is not None:
+            updates["title"] = _nonempty(title, "会话标题", max_len=120)
+        if native_session_id is not None:
+            updates["native_session_id"] = native_session_id.strip() or None
+        if view_mode is not None:
+            if view_mode not in VIEW_MODES:
+                raise WorkbenchError(f"不支持的视图模式：{view_mode!r}")
+            updates["view_mode"] = view_mode
+        if execution_state is not None:
+            if execution_state not in SESSION_STATES:
+                raise WorkbenchError(f"不支持的会话状态：{execution_state!r}")
+            updates["execution_state"] = execution_state
+        if execution_ref is not None:
+            updates["execution_ref_json"] = _json_dumps(dict(execution_ref))
+        if usage is not None:
+            updates["usage_json"] = _json_dumps(dict(usage))
+        if last_exit_code is not None:
+            updates["last_exit_code"] = int(last_exit_code)
+        with self._tx() as conn:
+            row = self._require_session_row(conn, owner_subject, session_id)
+            if not updates:
+                return self._session(row)
+            now = time.time()
+            updates["updated_at"] = now
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(
+                f"UPDATE tool_sessions SET {cols} WHERE id = ?",
+                (*updates.values(), session_id),
+            )
+            conn.execute("UPDATE desks SET updated_at = ? WHERE id = ?", (now, row["desk_id"]))
+            updated = self._require_session_row(conn, owner_subject, session_id)
+            return self._session(updated)
+
+    def delete_session(self, owner_subject: str, session_id: str, *, force: bool = False) -> None:
+        with self._tx() as conn:
+            row = self._require_session_row(conn, owner_subject, session_id)
+            if not force and row["execution_state"] in ACTIVE_SESSION_STATES:
+                raise WorkbenchConflict("会话仍在运行或等待确认，请先停止再删除")
+            conn.execute("DELETE FROM tool_sessions WHERE id = ?", (session_id,))
+        self._remove_pty_log(session_id)
+
+    def mark_interrupted_sessions_unknown(self) -> int:
+        """进程重启恢复：将上次遗留的运行/排队/等待态保守标记为 unknown，不自动重放。"""
+        now = time.time()
+        placeholders = ",".join("?" for _ in ACTIVE_SESSION_STATES)
+        with self._tx() as conn:
+            cursor = conn.execute(
+                f"UPDATE tool_sessions SET execution_state = 'unknown', updated_at = ? "
+                f"WHERE execution_state IN ({placeholders})",
+                (now, *sorted(ACTIVE_SESSION_STATES)),
+            )
+            return int(cursor.rowcount)
+
+    # ── Session Events ─────────────────────────────────────────────────────
+
+    def append_event(
+        self,
+        *,
+        owner_subject: str,
+        session_id: str,
+        event_type: str,
+        payload: Mapping[str, Any],
+        turn_id: Optional[str] = None,
+        tainted: bool = False,
+    ) -> SessionEventRecord:
+        clean_type = _nonempty(event_type, "事件类型", max_len=64)
+        now = time.time()
+        with self._tx() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            cursor = conn.execute(
+                """
+                INSERT INTO session_events (session_id, turn_id, event_type, payload_json, tainted, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, turn_id, clean_type, _json_dumps(dict(payload)), int(bool(tainted)), now),
+            )
+            seq = int(cursor.lastrowid or 0)
+            return SessionEventRecord(
+                seq=seq,
+                session_id=session_id,
+                turn_id=turn_id,
+                event_type=clean_type,
+                payload=dict(payload),
+                tainted=bool(tainted),
+                created_at=now,
+            )
+
+    def list_events(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        limit: int = 200,
+    ) -> list[SessionEventRecord]:
+        capped = max(1, min(int(limit), 1000))
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            rows = conn.execute(
+                """
+                SELECT * FROM session_events
+                WHERE session_id = ? AND seq > ?
+                ORDER BY seq ASC
+                LIMIT ?
+                """,
+                (session_id, int(after_seq), capped),
+            ).fetchall()
+            return [self._event(row) for row in rows]
+
+    # ── Diff Annotations ───────────────────────────────────────────────────
+
+    def create_annotation(
+        self,
+        *,
+        owner_subject: str,
+        session_id: str,
+        file_path: str,
+        side: AnnotationSide,
+        start_line: int,
+        end_line: int,
+        line_snippet: str,
+        comment: str,
+    ) -> DiffAnnotationRecord:
+        if side not in ANNOTATION_SIDES:
+            raise WorkbenchError(f"无效的批注侧：{side!r}")
+        clean_path = _nonempty(file_path, "文件路径", max_len=512).replace("\\", "/")
+        if clean_path.startswith("/") or ".." in Path(clean_path).parts:
+            raise WorkbenchError("批注路径必须为工作树内相对路径")
+        if int(start_line) < 1 or int(end_line) < int(start_line):
+            raise WorkbenchError("批注行号范围无效")
+        clean_comment = _nonempty(comment, "批注内容", max_len=4000)
+        snippet = str(line_snippet or "")[:4000]
+        now = time.time()
+        ann_id = _new_id("ann")
+        with self._tx() as conn:
+            session_row = self._require_session_row(conn, owner_subject, session_id)
+            desk_id = str(session_row["desk_id"])
+            conn.execute(
+                """
+                INSERT INTO diff_annotations (
+                    id, desk_id, session_id, file_path, side, start_line, end_line,
+                    line_snippet, comment, status, sent_turn_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)
+                """,
+                (
+                    ann_id,
+                    desk_id,
+                    session_id,
+                    clean_path,
+                    side,
+                    int(start_line),
+                    int(end_line),
+                    snippet,
+                    clean_comment,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM diff_annotations WHERE id = ?", (ann_id,)).fetchone()
+            assert row is not None
+            return self._annotation(row)
+
+    def list_annotations(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        status: Optional[AnnotationStatus] = None,
+    ) -> list[DiffAnnotationRecord]:
+        if status is not None and status not in ANNOTATION_STATUSES:
+            raise WorkbenchError(f"无效的批注状态：{status!r}")
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            if status is None:
+                rows = conn.execute(
+                    "SELECT * FROM diff_annotations WHERE session_id = ? ORDER BY created_at ASC",
+                    (session_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM diff_annotations WHERE session_id = ? AND status = ? ORDER BY created_at ASC",
+                    (session_id, status),
+                ).fetchall()
+            return [self._annotation(row) for row in rows]
+
+    def update_annotation(
+        self,
+        owner_subject: str,
+        annotation_id: str,
+        *,
+        comment: Optional[str] = None,
+        status: Optional[AnnotationStatus] = None,
+        sent_turn_id: Optional[str] = None,
+    ) -> DiffAnnotationRecord:
+        updates: dict[str, Any] = {}
+        if comment is not None:
+            updates["comment"] = _nonempty(comment, "批注内容", max_len=4000)
+        if status is not None:
+            if status not in ANNOTATION_STATUSES:
+                raise WorkbenchError(f"无效的批注状态：{status!r}")
+            updates["status"] = status
+        if sent_turn_id is not None:
+            updates["sent_turn_id"] = sent_turn_id.strip() or None
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT a.* FROM diff_annotations a
+                JOIN desks d ON d.id = a.desk_id
+                WHERE a.id = ? AND d.owner_subject = ?
+                """,
+                (annotation_id, owner_subject),
+            ).fetchone()
+            if row is None:
+                raise WorkbenchNotFound(f"批注不存在或无权访问：{annotation_id}")
+            if not updates:
+                return self._annotation(row)
+            updates["updated_at"] = time.time()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(
+                f"UPDATE diff_annotations SET {cols} WHERE id = ?",
+                (*updates.values(), annotation_id),
+            )
+            updated = conn.execute(
+                "SELECT * FROM diff_annotations WHERE id = ?", (annotation_id,)
+            ).fetchone()
+            assert updated is not None
+            return self._annotation(updated)
+
+    def delete_annotation(self, owner_subject: str, annotation_id: str) -> None:
+        with self._tx() as conn:
+            cursor = conn.execute(
+                """
+                DELETE FROM diff_annotations
+                WHERE id = ? AND desk_id IN (SELECT id FROM desks WHERE owner_subject = ?)
+                """,
+                (annotation_id, owner_subject),
+            )
+            if cursor.rowcount == 0:
+                raise WorkbenchNotFound(f"批注不存在或无权访问：{annotation_id}")
+
+    def mark_annotations_status(
+        self,
+        owner_subject: str,
+        session_id: str,
+        annotation_ids: Sequence[str],
+        *,
+        status: AnnotationStatus,
+        sent_turn_id: Optional[str] = None,
+    ) -> list[DiffAnnotationRecord]:
+        if status not in ANNOTATION_STATUSES:
+            raise WorkbenchError(f"无效的批注状态：{status!r}")
+        ids = [aid for aid in annotation_ids if aid]
+        if not ids:
+            return []
+        now = time.time()
+        placeholders = ",".join("?" for _ in ids)
+        with self._tx() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            if sent_turn_id is not None:
+                conn.execute(
+                    f"UPDATE diff_annotations SET status = ?, sent_turn_id = ?, updated_at = ? "
+                    f"WHERE session_id = ? AND id IN ({placeholders})",
+                    (status, sent_turn_id, now, session_id, *ids),
+                )
+            else:
+                conn.execute(
+                    f"UPDATE diff_annotations SET status = ?, updated_at = ? "
+                    f"WHERE session_id = ? AND id IN ({placeholders})",
+                    (status, now, session_id, *ids),
+                )
+            rows = conn.execute(
+                f"SELECT * FROM diff_annotations WHERE session_id = ? AND id IN ({placeholders}) ORDER BY created_at ASC",
+                (session_id, *ids),
+            ).fetchall()
+            return [self._annotation(row) for row in rows]
+
+    # ── Staging Bundles ────────────────────────────────────────────────────
+
+    def create_staging_bundle(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        source_session_id: Optional[str] = None,
+        summary: str = "",
+        branch_name: Optional[str] = None,
+        head_commit: Optional[str] = None,
+        diff_stat: Optional[Mapping[str, Any]] = None,
+        evidence: Sequence[Mapping[str, Any]] = (),
+        selected_items: Sequence[str] = (),
+    ) -> StagingBundleRecord:
+        now = time.time()
+        bundle_id = _new_id("stg")
+        with self._tx() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            if source_session_id is not None:
+                srow = self._require_session_row(conn, owner_subject, source_session_id)
+                if str(srow["desk_id"]) != desk_id:
+                    raise WorkbenchError("来源会话不属于当前工作桌")
+            conn.execute(
+                """
+                INSERT INTO staging_bundles (
+                    id, desk_id, source_session_id, summary, branch_name, head_commit,
+                    diff_stat_json, evidence_json, selected_items_json, push_state, pushed_ref,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NULL, ?, ?)
+                """,
+                (
+                    bundle_id,
+                    desk_id,
+                    source_session_id,
+                    str(summary or "")[:8000],
+                    branch_name,
+                    head_commit,
+                    _json_dumps(dict(diff_stat)) if diff_stat is not None else None,
+                    _json_dumps([dict(item) for item in evidence]),
+                    _json_dumps([str(item) for item in selected_items]),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM staging_bundles WHERE id = ?", (bundle_id,)).fetchone()
+            assert row is not None
+            return self._staging(row)
+
+    def list_staging_bundles(self, owner_subject: str, desk_id: str) -> list[StagingBundleRecord]:
+        with self._read() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            rows = conn.execute(
+                "SELECT * FROM staging_bundles WHERE desk_id = ? ORDER BY updated_at DESC",
+                (desk_id,),
+            ).fetchall()
+            return [self._staging(row) for row in rows]
+
+    def update_staging_bundle(
+        self,
+        owner_subject: str,
+        bundle_id: str,
+        *,
+        summary: Optional[str] = None,
+        selected_items: Optional[Sequence[str]] = None,
+        push_state: Optional[StagingPushState] = None,
+        pushed_ref: Optional[str] = None,
+    ) -> StagingBundleRecord:
+        updates: dict[str, Any] = {}
+        if summary is not None:
+            updates["summary"] = str(summary)[:8000]
+        if selected_items is not None:
+            updates["selected_items_json"] = _json_dumps([str(item) for item in selected_items])
+        if push_state is not None:
+            if push_state not in STAGING_PUSH_STATES:
+                raise WorkbenchError(f"无效的交付推送状态：{push_state!r}")
+            updates["push_state"] = push_state
+        if pushed_ref is not None:
+            updates["pushed_ref"] = pushed_ref.strip() or None
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT b.* FROM staging_bundles b
+                JOIN desks d ON d.id = b.desk_id
+                WHERE b.id = ? AND d.owner_subject = ?
+                """,
+                (bundle_id, owner_subject),
+            ).fetchone()
+            if row is None:
+                raise WorkbenchNotFound(f"暂存交付包不存在或无权访问：{bundle_id}")
+            if not updates:
+                return self._staging(row)
+            updates["updated_at"] = time.time()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(
+                f"UPDATE staging_bundles SET {cols} WHERE id = ?",
+                (*updates.values(), bundle_id),
+            )
+            updated = conn.execute(
+                "SELECT * FROM staging_bundles WHERE id = ?", (bundle_id,)
+            ).fetchone()
+            assert updated is not None
+            return self._staging(updated)
+
+    # ── Enterprise Links (Phase 2 写入，Phase 1 预留契约) ──────────────────
+
+    def upsert_enterprise_link(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        org_id: str,
+        resource_type: EnterpriseResourceType,
+        resource_id: str,
+        title: str,
+        snapshot: Mapping[str, Any],
+    ) -> EnterpriseLinkRecord:
+        if resource_type not in ENTERPRISE_RESOURCE_TYPES:
+            raise WorkbenchError(f"不支持的企业上下文类型：{resource_type!r}")
+        clean_org = _nonempty(org_id, "组织 ID", max_len=128)
+        clean_res = _nonempty(resource_id, "资源 ID", max_len=128)
+        clean_title = _nonempty(title, "资源标题", max_len=200)
+        now = time.time()
+        link_id = _new_id("lnk")
+        with self._tx() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            conn.execute(
+                """
+                INSERT INTO enterprise_links (
+                    id, desk_id, org_id, resource_type, resource_id, title, snapshot_json, pulled_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(desk_id, org_id, resource_type, resource_id)
+                DO UPDATE SET title = excluded.title,
+                              snapshot_json = excluded.snapshot_json,
+                              pulled_at = excluded.pulled_at
+                """,
+                (
+                    link_id,
+                    desk_id,
+                    clean_org,
+                    resource_type,
+                    clean_res,
+                    clean_title,
+                    _json_dumps(dict(snapshot)),
+                    now,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT * FROM enterprise_links
+                WHERE desk_id = ? AND org_id = ? AND resource_type = ? AND resource_id = ?
+                """,
+                (desk_id, clean_org, resource_type, clean_res),
+            ).fetchone()
+            assert row is not None
+            return self._link(row)
+
+    def list_enterprise_links(self, owner_subject: str, desk_id: str) -> list[EnterpriseLinkRecord]:
+        with self._read() as conn:
+            self._require_desk_row(conn, owner_subject, desk_id)
+            rows = conn.execute(
+                "SELECT * FROM enterprise_links WHERE desk_id = ? ORDER BY pulled_at DESC",
+                (desk_id,),
+            ).fetchall()
+            return [self._link(row) for row in rows]
+
+    # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
+
+    def pty_log_path(self, session_id: str) -> Path:
+        if not _SAFE_ID_RE.fullmatch(session_id):
+            raise WorkbenchError("无效的会话标识")
+        return self.pty_logs_dir / f"{session_id}.log"
+
+    def append_pty_log(
+        self,
+        session_id: str,
+        chunk: bytes,
+        *,
+        max_bytes: int = DEFAULT_PTY_LOG_MAX_BYTES,
+    ) -> None:
+        if not chunk:
+            return
+        path = self.pty_log_path(session_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "ab") as fh:
+            fh.write(chunk)
+        _chmod_private(path)
+        size = path.stat().st_size
+        if size > max_bytes:
+            # 保留最新尾部（原子替换，防止截断写一半损坏）
+            with open(path, "rb") as fh:
+                fh.seek(-max_bytes, os.SEEK_END)
+                tail = fh.read()
+            tmp = path.with_suffix(".log.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(tail)
+            _chmod_private(tmp)
+            os.replace(tmp, path)
+
+    def read_pty_tail(
+        self, session_id: str, *, max_bytes: int = DEFAULT_PTY_TAIL_BYTES
+    ) -> bytes:
+        path = self.pty_log_path(session_id)
+        if not path.is_file():
+            return b""
+        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            if size > max_bytes:
+                fh.seek(-max_bytes, os.SEEK_END)
+            return fh.read()
+
+    def _remove_pty_log(self, session_id: str) -> None:
+        try:
+            path = self.pty_log_path(session_id)
+            if path.exists():
+                path.unlink()
+        except (WorkbenchError, OSError):
+            pass

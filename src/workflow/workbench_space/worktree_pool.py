@@ -1,0 +1,262 @@
+"""受管 Worktree 池（ADR-043 Phase 1）。
+
+让同一工作桌下的多个工具会话（例如并行 Claude Code 与 Codex）各自拥有独立的
+``.vortoone/worktrees/wb-<id>`` 隔离副本与 ``vorto/wb-<id>`` 分支，绝不碰主工作区。
+所有 Git 操作经 ``personal_git`` + ``require_personal_git`` 隔离钩子与外部驱动，
+并按仓库根加进程内串行锁避免并行建删 worktree 争抢 ``.git`` 元数据。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import threading
+from typing import Any, Optional
+import uuid
+
+from src.agents.worktree import (
+    checkout_personal_worktree,
+    include_local_files,
+    personal_git,
+    remove_worktree,
+    require_personal_git,
+)
+from src.agents.worktree_bindings import record_worktree_binding
+from src.utils.state_dir import STATE_DIRNAMES, ensure_state_gitignore, state_dir
+from src.workflow.workbench_space.models import (
+    ManagedWorktree,
+    WorkbenchError,
+    WorkbenchSecurityError,
+)
+
+WORKBENCH_PREFIX = "wb-"
+BRANCH_PREFIX = "vorto/wb-"
+_SAFE_HINT_RE = re.compile(r"[^a-z0-9-]+")
+
+_LOCKS_GUARD = threading.Lock()
+_REPO_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _repo_lock(repo_root: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        lock = _REPO_LOCKS.get(repo_root)
+        if lock is None:
+            lock = threading.Lock()
+            _REPO_LOCKS[repo_root] = lock
+        return lock
+
+
+def _worktrees_root(repo_root: str | Path) -> Path:
+    return (state_dir(repo_root) / "worktrees").resolve()
+
+
+def resolve_git_repo_root(path: str | Path) -> Path:
+    """核验并规范化本地 Git 仓库根目录，拒绝含恶意外部 Git 助手的仓库。"""
+    candidate = Path(path).expanduser().resolve()
+    if not candidate.is_dir():
+        raise WorkbenchError(f"仓库目录不存在：{candidate}")
+    res = personal_git(candidate, "rev-parse", "--show-toplevel", check=False)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise WorkbenchError(f"指定目录不是有效的 Git 仓库：{candidate}")
+    top = Path(res.stdout.strip()).resolve()
+    require_personal_git(top)
+    return top
+
+
+def resolve_within_worktree(worktree_path: str | Path, relative_path: str) -> Path:
+    """将相对路径严格限定在 worktree 目录内，阻止路径穿越、符号链接逃逸与 .git 篡改。"""
+    if not isinstance(relative_path, str) or not relative_path.strip() or "\x00" in relative_path:
+        raise WorkbenchSecurityError("无效的目标路径")
+    raw = relative_path.strip().replace("\\", "/")
+    if raw.startswith("/") or Path(raw).is_absolute():
+        raise WorkbenchSecurityError("不允许使用绝对路径越出隔离工作树")
+    parts = Path(raw).parts
+    if any(part in ("..", "") for part in parts):
+        raise WorkbenchSecurityError("不允许包含父目录跳转（..）")
+    if parts and (parts[0] == ".git" or parts[0] in STATE_DIRNAMES):
+        raise WorkbenchSecurityError("不允许访问 Git 元数据或 VortoOne 私有状态目录")
+
+    root = Path(worktree_path).resolve()
+    if not root.is_dir():
+        raise WorkbenchError(f"工作树目录不存在：{root}")
+
+    # 逐级检查符号链接目标，防止通过软链跳出 worktree
+    current = root
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            target = current.resolve()
+            try:
+                target.relative_to(root)
+            except ValueError as error:
+                raise WorkbenchSecurityError("拒绝通过符号链接访问工作树之外的路径") from error
+
+    resolved = (root / raw).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as error:
+        raise WorkbenchSecurityError("目标路径越出隔离工作树范围") from error
+    return resolved
+
+
+def create_managed_worktree(
+    repo_root: str | Path,
+    *,
+    session_hint: str = "",
+    base_ref: str = "HEAD",
+) -> ManagedWorktree:
+    """在 ``.vortoone/worktrees/wb-*`` 下创建一个带独立 ``vorto/wb-*`` 分支的隔离工作树。"""
+    top = resolve_git_repo_root(repo_root)
+    slug = _SAFE_HINT_RE.sub("-", (session_hint or "").lower()).strip("-")[:16]
+    token = uuid.uuid4().hex[:8]
+    wid = f"{WORKBENCH_PREFIX}{slug}-{token}" if slug else f"{WORKBENCH_PREFIX}{token}"
+    branch_name = f"{BRANCH_PREFIX}{slug}-{token}" if slug else f"{BRANCH_PREFIX}{token}"
+
+    with _repo_lock(str(top)):
+        ensure_state_gitignore(str(top))
+        ref_check = personal_git(top, "rev-parse", "--verify", f"{base_ref}^{{commit}}", check=False)
+        if ref_check.returncode != 0 or not ref_check.stdout.strip():
+            raise WorkbenchError(f"无法解析基准分支或提交：{base_ref}")
+        base_commit = ref_check.stdout.strip()
+
+        wt_root = _worktrees_root(top)
+        wt_root.mkdir(parents=True, exist_ok=True)
+        wt_path = (wt_root / wid).resolve()
+        if wt_path.exists():
+            raise WorkbenchError("目标隔离工作树已存在，未覆盖")
+
+        add = personal_git(
+            top,
+            "worktree",
+            "add",
+            "--no-checkout",
+            "-b",
+            branch_name,
+            str(wt_path),
+            base_commit,
+            check=False,
+        )
+        if add.returncode != 0:
+            raise WorkbenchError((add.stderr or "创建隔离工作树失败").strip()[:300])
+
+        try:
+            checkout_personal_worktree(wt_path)
+            include_local_files(top, wt_path)
+            record_worktree_binding(str(top), wid)
+        except Exception:
+            remove_worktree(top, wt_path, personal=True)
+            personal_git(top, "branch", "-D", branch_name, check=False)
+            raise
+
+    return ManagedWorktree(
+        worktree_id=wid,
+        repo_root=str(top),
+        worktree_path=str(wt_path),
+        branch_name=branch_name,
+        base_commit=base_commit,
+    )
+
+
+def worktree_status(worktree_path: str | Path) -> dict[str, Any]:
+    """只读读取工作树当前分支、HEAD 提交与改动概况。"""
+    wt = Path(worktree_path).resolve()
+    if not wt.is_dir():
+        raise WorkbenchError(f"工作树目录不存在：{wt}")
+    require_personal_git(wt)
+
+    head = personal_git(wt, "rev-parse", "HEAD", check=False).stdout.strip()
+    branch = personal_git(wt, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
+    porcelain = personal_git(wt, "status", "--porcelain=v1", "-z", check=False).stdout or ""
+
+    staged = 0
+    unstaged = 0
+    untracked = 0
+    entries = [item for item in porcelain.split("\0") if item]
+    idx = 0
+    while idx < len(entries):
+        entry = entries[idx]
+        idx += 1
+        if len(entry) < 3:
+            continue
+        x, y = entry[0], entry[1]
+        if x in ("R", "C") or y in ("R", "C"):
+            idx += 1  # porcelain -z 对重命名多吐一个原路径项
+        if x == "?" and y == "?":
+            untracked += 1
+        else:
+            if x != " ":
+                staged += 1
+            if y != " ":
+                unstaged += 1
+
+    return {
+        "worktree_path": str(wt),
+        "branch": branch,
+        "head_commit": head,
+        "dirty": bool(staged or unstaged or untracked),
+        "staged": staged,
+        "unstaged": unstaged,
+        "untracked": untracked,
+    }
+
+
+def list_managed_worktrees(repo_root: str | Path) -> list[dict[str, Any]]:
+    """列出属于本仓库、且位于 ``.vortoone/worktrees/wb-*`` 下的受管工作台工作树。"""
+    top = resolve_git_repo_root(repo_root)
+    wt_root = _worktrees_root(top)
+    if not wt_root.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    for child in sorted(wt_root.iterdir()):
+        if not child.is_dir() or not child.name.startswith(WORKBENCH_PREFIX):
+            continue
+        try:
+            info = worktree_status(child)
+            info["worktree_id"] = child.name
+            items.append(info)
+        except Exception:
+            items.append(
+                {
+                    "worktree_id": child.name,
+                    "worktree_path": str(child.resolve()),
+                    "branch": "",
+                    "head_commit": "",
+                    "dirty": False,
+                    "unreadable": True,
+                }
+            )
+    return items
+
+
+def remove_managed_worktree(
+    repo_root: str | Path,
+    worktree_path: str | Path,
+    *,
+    delete_branch: bool = False,
+    branch_name: Optional[str] = None,
+) -> None:
+    """安全移除受管工作树；严格拒绝删除主工作区或非受管目录。"""
+    top = resolve_git_repo_root(repo_root)
+    wt_root = _worktrees_root(top)
+    target = Path(worktree_path).resolve()
+
+    if target == top:
+        raise WorkbenchSecurityError("禁止删除主仓库工作区")
+    try:
+        rel = target.relative_to(wt_root)
+    except ValueError as error:
+        raise WorkbenchSecurityError("只允许清理 .vortoone/worktrees 下的受管工作树") from error
+    if len(rel.parts) != 1 or not rel.parts[0].startswith(WORKBENCH_PREFIX):
+        raise WorkbenchSecurityError("目标目录不是受管个人工作台工作树（wb-*）")
+
+    with _repo_lock(str(top)):
+        detected_branch = branch_name
+        if delete_branch and not detected_branch and target.is_dir():
+            res = personal_git(target, "rev-parse", "--abbrev-ref", "HEAD", check=False)
+            if res.returncode == 0:
+                detected_branch = res.stdout.strip()
+        remove_worktree(top, target, personal=True)
+        if delete_branch and detected_branch:
+            if not detected_branch.startswith(BRANCH_PREFIX):
+                raise WorkbenchSecurityError("只允许自动删除 vorto/wb-* 隔离分支")
+            personal_git(top, "branch", "-D", detected_branch, check=False)

@@ -122,6 +122,7 @@ files = [
     "src/agents/tool_arguments.py", # 本机显式参数约束的纯校验
     "src/agents/backends",         # Agent 核心控制合同与协议适配
     "src/gateway/turn_bindings.py", # 各端回合回调换绑点：未绑定时确认必须拒绝
+    "src/workflow/workbench_space", # 个人工具聚合空间底座（ADR-043 Phase 1）
 ]
 follow_imports = "silent"
 ignore_missing_imports = true      # 可选依赖（openai/yaml…）无 stub，不为此挂门禁
