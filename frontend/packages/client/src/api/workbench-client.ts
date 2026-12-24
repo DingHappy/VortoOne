@@ -28,6 +28,11 @@ import type {
   WorkbenchEnterpriseWorkItem,
   WorkbenchExecutionHost,
   WorkbenchExternalIde,
+  WorkbenchFanoutResult,
+  WorkbenchFanoutTaskInput,
+  WorkbenchFileContent,
+  WorkbenchFileTree,
+  WorkbenchFileWriteResult,
   WorkbenchFleetOverview,
   WorkbenchGitCommitResult,
   WorkbenchGitPrCreateResult,
@@ -688,6 +693,49 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
         "POST",
         `/api/workbench/sessions/${encodeURIComponent(sessionId)}/git/pr`,
         input,
+      );
+    },
+
+    // Phase 9: Worktree Files Quick-Editor & Coordinator Fan-out
+    listSessionFiles(
+      sessionId: string,
+      opts: { dir?: string; query?: string; limit?: number } = {},
+    ) {
+      const q = new URLSearchParams();
+      if (opts.dir) q.set("dir", opts.dir);
+      if (opts.query) q.set("query", opts.query);
+      if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+      const suffix = q.toString() ? `?${q.toString()}` : "";
+      return request<WorkbenchFileTree>(
+        "GET",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/files${suffix}`,
+      );
+    },
+
+    readSessionFile(sessionId: string, path: string) {
+      const q = new URLSearchParams({ path });
+      return request<WorkbenchFileContent>(
+        "GET",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/files/content?${q.toString()}`,
+      );
+    },
+
+    writeSessionFile(
+      sessionId: string,
+      input: { path: string; content: string; expectedSha256?: string },
+    ) {
+      return request<WorkbenchFileWriteResult>(
+        "PUT",
+        `/api/workbench/sessions/${encodeURIComponent(sessionId)}/files/content`,
+        input,
+      );
+    },
+
+    fanoutDeskWorkers(deskId: string, tasks: WorkbenchFanoutTaskInput[]) {
+      return request<WorkbenchFanoutResult>(
+        "POST",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/fanout`,
+        { tasks },
       );
     },
   };

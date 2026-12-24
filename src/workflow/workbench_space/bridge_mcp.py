@@ -17,9 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
 import threading
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
-from src.workflow.workbench_space.models import WorkbenchNotFound
+from src.workflow.workbench_space.models import WorkbenchError, WorkbenchNotFound
 from src.workflow.workbench_space.policy_guard import PolicyGuard
 from src.workflow.workbench_space.store import WorkbenchStore
 
@@ -57,6 +57,42 @@ BRIDGE_TOOLS: tuple[dict[str, Any], ...] = (
     },
 )
 
+ORCHESTRATION_BRIDGE_TOOLS: tuple[dict[str, Any], ...] = (
+    {
+        "name": "workbench_list_sessions",
+        "description": "List sibling agent sessions inside this same personal desk (status, tool, branch, open annotations).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "workbench_read_session_summary",
+        "description": "Read the sanitized progress summary of one sibling session inside this desk (read-only).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string", "description": "Target sibling session ID inside this desk."},
+            },
+            "required": ["session_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "workbench_fanout_worker",
+        "description": "Spawn one policy-checked worker agent session in its own isolated Git worktree inside this desk.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tool_id": {"type": "string", "description": "Target engine ID (e.g. codex, claude-code, gemini-cli, antigravity)."},
+                "title": {"type": "string", "description": "Short worker task title."},
+                "prompt": {"type": "string", "description": "Clear subtask instruction for the worker."},
+            },
+            "required": ["tool_id", "prompt"],
+            "additionalProperties": False,
+        },
+    },
+)
+
+FanoutWorkerCallback = Callable[[str, str, str], dict[str, Any]]
+
 
 @dataclass(frozen=True)
 class BridgeMcpScope:
@@ -90,10 +126,25 @@ class BridgeMcpHandler:
         store: WorkbenchStore,
         guard: PolicyGuard,
         scope: BridgeMcpScope,
+        *,
+        enable_orchestration: bool = False,
+        fanout_runner: Optional[FanoutWorkerCallback] = None,
     ) -> None:
         self.store = store
         self.guard = guard
         self.scope = scope
+        self._enable_orchestration = enable_orchestration
+        self._fanout_runner = fanout_runner
+
+    def _exposed_tools(self) -> list[dict[str, Any]]:
+        if not self._enable_orchestration:
+            return list(BRIDGE_TOOLS)
+        tools = list(BRIDGE_TOOLS)
+        for item in ORCHESTRATION_BRIDGE_TOOLS:
+            if item["name"] == "workbench_fanout_worker" and self._fanout_runner is None:
+                continue
+            tools.append(item)
+        return tools
 
     def handle_jsonrpc(
         self,
@@ -133,7 +184,7 @@ class BridgeMcpHandler:
             return 200, {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {"tools": list(BRIDGE_TOOLS)},
+                "result": {"tools": self._exposed_tools()},
             }
 
         if method == "tools/call":
@@ -212,12 +263,78 @@ class BridgeMcpHandler:
                     {"bundle_id": bundle.id, "push_state": bundle.push_state, "summary": bundle.summary},
                 )
 
+            if name == "workbench_list_sessions" and self._enable_orchestration:
+                sessions = self.store.list_sessions(self.scope.owner_subject, self.scope.desk_id)
+                out = []
+                for sess in sessions:
+                    anns = self.store.list_annotations(self.scope.owner_subject, sess.id)
+                    out.append(
+                        {
+                            "session_id": sess.id,
+                            "tool_id": sess.tool_id,
+                            "tool_kind": sess.tool_kind,
+                            "title": sess.title,
+                            "branch": sess.worktree_branch or "",
+                            "execution_state": sess.execution_state,
+                            "open_annotations": sum(1 for a in anns if a.status == "open"),
+                            "updated_at": sess.updated_at,
+                        }
+                    )
+                return self._tool_ok(req_id, {"sessions": out})
+
+            if name == "workbench_read_session_summary" and self._enable_orchestration:
+                target_sid = str(arguments.get("session_id") or "").strip()
+                if not target_sid:
+                    return self._tool_err(req_id, "session_id is required")
+                sess = self.store.get_session(self.scope.owner_subject, target_sid)
+                if sess.desk_id != self.scope.desk_id:
+                    return self._tool_err(req_id, "Cannot access sessions outside this desk")
+                recent = self.store.list_recent_events(self.scope.owner_subject, sess.id, limit=12)
+                excerpts: list[dict[str, Any]] = []
+                for ev in recent:
+                    if ev.event_type in ("user_prompt", "assistant_text", "quota", "system", "tool_result"):
+                        raw_txt = str(
+                            ev.payload.get("error")
+                            or ev.payload.get("message")
+                            or ev.payload.get("text")
+                            or ev.payload.get("summary")
+                            or ""
+                        ).strip()
+                        if raw_txt:
+                            excerpts.append(
+                                {
+                                    "seq": ev.seq,
+                                    "type": ev.event_type,
+                                    "text": self.guard.redact_for_audit(raw_txt)[:400],
+                                }
+                            )
+                return self._tool_ok(
+                    req_id,
+                    {
+                        "session_id": sess.id,
+                        "tool_id": sess.tool_id,
+                        "title": sess.title,
+                        "branch": sess.worktree_branch or "",
+                        "execution_state": sess.execution_state,
+                        "recent_excerpts": excerpts[-6:],
+                    },
+                )
+
+            if name == "workbench_fanout_worker" and self._enable_orchestration and self._fanout_runner is not None:
+                tool_id = str(arguments.get("tool_id") or "").strip()
+                title = str(arguments.get("title") or "").strip()[:120]
+                prompt = str(arguments.get("prompt") or "").strip()[:8000]
+                if not tool_id or not prompt:
+                    return self._tool_err(req_id, "tool_id and prompt are required")
+                spawned = self._fanout_runner(tool_id, title, prompt)
+                return self._tool_ok(req_id, spawned)
+
             return 200, {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "error": {"code": -32601, "message": f"Unknown bridge tool: {name!r}"},
             }
-        except WorkbenchNotFound as err:
+        except (WorkbenchNotFound, WorkbenchError) as err:
             return self._tool_err(req_id, str(err))
 
     @staticmethod

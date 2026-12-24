@@ -1,5 +1,5 @@
 import type { WorkbenchSession } from "@vortoone/client";
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ClipboardEvent, Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseAnsi, stripAnsi } from "./ansi";
 import { useWorkbench } from "./WorkbenchProvider";
@@ -8,25 +8,60 @@ export interface RawTerminalViewProps {
   session: WorkbenchSession;
 }
 
+const FN_KEYS: Record<string, string> = {
+  F1: "\x1bOP",
+  F2: "\x1bOQ",
+  F3: "\x1bOR",
+  F4: "\x1bOS",
+  F5: "\x1b[15~",
+  F6: "\x1b[17~",
+  F7: "\x1b[18~",
+  F8: "\x1b[19~",
+  F9: "\x1b[20~",
+  F10: "\x1b[21~",
+  F11: "\x1b[23~",
+  F12: "\x1b[24~",
+};
+
 function keyToAnsi(e: KeyboardEvent<HTMLDivElement>): string | null {
   if (e.metaKey) return null;
-  if (e.ctrlKey) {
+  if (e.ctrlKey && !e.altKey) {
     const lower = e.key.toLowerCase();
-    if (lower === "c") return "\x03";
-    if (lower === "d") return "\x04";
-    if (lower === "l") return "\x0c";
-    if (lower === "z") return "\x1a";
+    if (lower.length === 1 && lower >= "a" && lower <= "z") {
+      return String.fromCharCode(lower.charCodeAt(0) - 96);
+    }
+    if (e.key === "[") return "\x1b";
+    if (e.key === "\\") return "\x1c";
+    if (e.key === "]") return "\x1d";
     return null;
   }
+  if (e.altKey && !e.ctrlKey) {
+    if (e.key === "ArrowLeft") return "\x1bb";
+    if (e.key === "ArrowRight") return "\x1bf";
+    if (e.key === "Backspace") return "\x1b\x7f";
+    if (e.key.length === 1) return `\x1b${e.key}`;
+    return null;
+  }
+  if (e.key in FN_KEYS) return FN_KEYS[e.key] ?? null;
   switch (e.key) {
     case "Enter":
       return "\r";
     case "Backspace":
       return "\x7f";
+    case "Delete":
+      return "\x1b[3~";
     case "Tab":
-      return "\t";
+      return e.shiftKey ? "\x1b[Z" : "\t";
     case "Escape":
       return "\x1b";
+    case "Home":
+      return "\x1b[H";
+    case "End":
+      return "\x1b[F";
+    case "PageUp":
+      return "\x1b[5~";
+    case "PageDown":
+      return "\x1b[6~";
     case "ArrowUp":
       return "\x1b[A";
     case "ArrowDown":
@@ -44,23 +79,55 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
   const { t } = useTranslation();
   const { socket, ptyOutput, loadPtyTail, clearPtyOutput } = useWorkbench();
   const screenRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [copied, setCopied] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [matchCursor, setMatchCursor] = useState(0);
 
   const raw = ptyOutput[session.id] ?? "";
   const spans = useMemo(() => parseAnsi(raw), [raw]);
+
+  const normalizedQuery = searchOpen ? searchQuery.trim().toLowerCase() : "";
+
+  const totalMatches = useMemo(() => {
+    if (!normalizedQuery) return 0;
+    let total = 0;
+    for (const span of spans) {
+      const lower = span.text.toLowerCase();
+      let pos = 0;
+      while ((pos = lower.indexOf(normalizedQuery, pos)) !== -1) {
+        total += 1;
+        pos += normalizedQuery.length;
+      }
+    }
+    return total;
+  }, [spans, normalizedQuery]);
+
+  const activeMatchIndex = totalMatches > 0 ? ((matchCursor % totalMatches) + totalMatches) % totalMatches : 0;
 
   // Load initial scrollback tail when attaching to this session.
   useEffect(() => {
     void loadPtyTail(session.id);
   }, [session.id, loadPtyTail]);
 
-  // Auto-scroll to bottom on new PTY output.
+  // Auto-scroll to bottom on new PTY output when not actively searching scrollback.
   useEffect(() => {
+    if (normalizedQuery) return;
     const el = screenRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [raw]);
+  }, [raw, normalizedQuery]);
+
+  // Scroll current match into view when navigating search results.
+  useEffect(() => {
+    if (!normalizedQuery || totalMatches === 0) return;
+    const mark = screenRef.current?.querySelector('[data-current="true"]');
+    if (mark && typeof mark.scrollIntoView === "function") {
+      mark.scrollIntoView({ block: "center" });
+    }
+  }, [normalizedQuery, totalMatches, activeMatchIndex]);
 
   // Sync terminal cols/rows on resize.
   useEffect(() => {
@@ -77,7 +144,17 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
     return () => ro.disconnect();
   }, [session.id, socket]);
 
+  const openSearch = () => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") return;
     if (e.metaKey && e.key.toLowerCase() === "c") return;
     if (e.ctrlKey && e.key.toLowerCase() === "c") {
@@ -109,11 +186,16 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
     }
   };
 
+  let runningMatchIdx = 0;
+
   return (
     <div className="wb-term">
       <div className="wb-term__bar">
         <span>{t("workbench.session.terminalHint")}</span>
         <div className="wb-term__actions">
+          <button type="button" className="wb-term__btn" onClick={openSearch}>
+            {t("workbench.terminalSearch.button")}
+          </button>
           <button
             type="button"
             className="wb-term__btn"
@@ -133,6 +215,65 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
           </button>
         </div>
       </div>
+
+      {searchOpen && (
+        <div className="wb-term__search">
+          <input
+            ref={searchInputRef}
+            type="text"
+            className="wb-term__search-input"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setMatchCursor(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearchOpen(false);
+                screenRef.current?.focus();
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                setMatchCursor((c) => (e.shiftKey ? c - 1 : c + 1));
+              }
+            }}
+            placeholder={t("workbench.terminalSearch.placeholder")}
+            aria-label={t("workbench.terminalSearch.placeholder")}
+          />
+          <span style={{ color: "var(--muted)", fontFamily: "var(--font-mono)" }}>
+            {totalMatches > 0
+              ? t("workbench.terminalSearch.matches", { current: activeMatchIndex + 1, total: totalMatches })
+              : t("workbench.terminalSearch.noMatches")}
+          </span>
+          <button
+            type="button"
+            className="wb-term__btn"
+            disabled={totalMatches === 0}
+            onClick={() => setMatchCursor((c) => c - 1)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="wb-term__btn"
+            disabled={totalMatches === 0}
+            onClick={() => setMatchCursor((c) => c + 1)}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className="wb-term__btn"
+            onClick={() => {
+              setSearchOpen(false);
+              setSearchQuery("");
+              screenRef.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: interactive PTY terminal emulator surface */}
       <div
         ref={screenRef}
@@ -150,10 +291,55 @@ export function RawTerminalView({ session }: RawTerminalViewProps) {
           if (span.dim) classes.push("wb-ansi-dim");
           if (span.underline) classes.push("wb-ansi-underline");
           if (span.fg) classes.push(`wb-ansi-fg-${span.fg}`);
+          const cls = classes.length ? classes.join(" ") : undefined;
+
+          if (!normalizedQuery) {
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: ordered terminal output chunks
+              <span key={idx} className={cls}>
+                {span.text}
+              </span>
+            );
+          }
+
+          const lower = span.text.toLowerCase();
+          const parts: Array<{ text: string; hitIdx: number | null }> = [];
+          let cursor = 0;
+          let found = lower.indexOf(normalizedQuery, cursor);
+          while (found !== -1) {
+            if (found > cursor) {
+              parts.push({ text: span.text.slice(cursor, found), hitIdx: null });
+            }
+            parts.push({
+              text: span.text.slice(found, found + normalizedQuery.length),
+              hitIdx: runningMatchIdx,
+            });
+            runningMatchIdx += 1;
+            cursor = found + normalizedQuery.length;
+            found = lower.indexOf(normalizedQuery, cursor);
+          }
+          if (cursor < span.text.length) {
+            parts.push({ text: span.text.slice(cursor), hitIdx: null });
+          }
+
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: ordered terminal output chunks
-            <span key={idx} className={classes.length ? classes.join(" ") : undefined}>
-              {span.text}
+            <span key={idx} className={cls}>
+              {parts.map((part, pIdx) =>
+                part.hitIdx === null ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: search highlight segment
+                  <Fragment key={pIdx}>{part.text}</Fragment>
+                ) : (
+                  <mark
+                    // biome-ignore lint/suspicious/noArrayIndexKey: search highlight segment
+                    key={pIdx}
+                    className="wb-ansi-match"
+                    data-current={part.hitIdx === activeMatchIndex ? "true" : undefined}
+                  >
+                    {part.text}
+                  </mark>
+                ),
+              )}
             </span>
           );
         })}

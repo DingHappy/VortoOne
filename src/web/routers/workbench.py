@@ -230,6 +230,26 @@ class GitCreatePrBody(BaseModel):
     tainted: bool = False
 
 
+class WriteWorktreeFileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    path: str = Field(min_length=1, max_length=512)
+    content: str = Field(max_length=524288)
+    expectedSha256: Optional[str] = Field(default=None, max_length=128)
+
+
+class FanoutTaskItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    toolId: str = Field(min_length=1, max_length=64)
+    title: str = Field(default="", max_length=120)
+    prompt: str = Field(min_length=1, max_length=16000)
+    createWorktree: bool = True
+
+
+class FanoutWorkersBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tasks: list[FanoutTaskItem] = Field(min_length=1, max_length=4)
+
+
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
@@ -889,6 +909,77 @@ async def session_git_pr(request: Request, session_id: str, body: GitCreatePrBod
             staging_bundle_id=body.stagingBundleId,
             confirmed=body.confirmed,
             tainted=body.tainted,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── Phase 9: Worktree 文件树/快速编辑 & Coordinator Fan-out 并行派发 ───────
+
+
+@router.get("/api/workbench/sessions/{session_id}/files", member=member_auth.ALLOW)
+async def list_session_files(
+    request: Request,
+    session_id: str,
+    dir: str = Query(default="", max_length=512),
+    query: str = Query(default="", max_length=128),
+    limit: int = Query(default=500, ge=1, le=500),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可浏览本地仓库文件树")
+    svc = _service(request.app)
+    try:
+        return await svc.list_session_files(
+            _owner_subject(request), session_id, subdir=dir, query=query, limit=limit
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/sessions/{session_id}/files/content", member=member_auth.ALLOW)
+async def read_session_file(
+    request: Request,
+    session_id: str,
+    path: str = Query(min_length=1, max_length=512),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可读取本地仓库文件")
+    svc = _service(request.app)
+    try:
+        return await svc.read_session_file(_owner_subject(request), session_id, path=path)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.put("/api/workbench/sessions/{session_id}/files/content", member=member_auth.ALLOW)
+async def write_session_file(
+    request: Request, session_id: str, body: WriteWorktreeFileBody
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可保存本地仓库文件")
+    svc = _service(request.app)
+    try:
+        return await svc.write_session_file(
+            _owner_subject(request),
+            session_id,
+            path=body.path,
+            content=body.content,
+            expected_sha256=body.expectedSha256,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/fanout", member=member_auth.ALLOW)
+async def fanout_desk_workers(
+    request: Request, desk_id: str, body: FanoutWorkersBody
+):
+    svc = _service(request.app)
+    try:
+        return await svc.fanout_desk_workers(
+            owner_subject=_owner_subject(request),
+            desk_id=desk_id,
+            tasks=[item.model_dump() for item in body.tasks],
         )
     except Exception as error:
         raise _translate_error(error) from None

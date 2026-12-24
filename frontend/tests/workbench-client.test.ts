@@ -685,5 +685,36 @@ describe("createWorkbenchClient HTTP methods", () => {
     });
     await remoteFleetClient.getFleet("local_sidecar");
     assert.deepEqual(remoteFleetUrls, ["https://workspace.example/api/workbench/fleet?executionHost=server_hosted"]);
+
+    // Phase 9: Worktree Files quick-editor & Coordinator Fan-out
+    const p9Calls: string[] = [];
+    const p9Client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        p9Calls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        return Response.json({
+          dir: "",
+          query: "",
+          entries: [{ path: "src/app.py", name: "app.py", kind: "file", size: 12, dirty: false }],
+          truncated: false,
+          path: "src/app.py",
+          content: "print(1)\n",
+          sha256: "abc",
+          lineCount: 2,
+          spawned: [],
+        });
+      },
+    });
+    await p9Client.listSessionFiles("sess_1", { dir: "src", query: "app" });
+    await p9Client.readSessionFile("sess_1", "src/app.py");
+    await p9Client.writeSessionFile("sess_1", { path: "src/app.py", content: "print(2)\n", expectedSha256: "abc" });
+    await p9Client.fanoutDeskWorkers("desk_1", [{ toolId: "codex", title: "Tests", prompt: "write tests" }]);
+    assert.deepEqual(p9Calls, [
+      "GET http://127.0.0.1:4321/api/workbench/sessions/sess_1/files?dir=src&query=app",
+      "GET http://127.0.0.1:4321/api/workbench/sessions/sess_1/files/content?path=src%2Fapp.py",
+      "PUT http://127.0.0.1:4321/api/workbench/sessions/sess_1/files/content",
+      "POST http://127.0.0.1:4321/api/workbench/desks/desk_1/fanout",
+    ]);
   });
 });

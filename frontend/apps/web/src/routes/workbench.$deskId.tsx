@@ -46,10 +46,21 @@ function WorkbenchDeskRoute() {
     <DeskWorkspace
       key={desk.id}
       desk={desk}
-      renderDiff={(session, onSwitchToSession) => (
-        <AnnotatedDiffView key={session?.id} session={session} onSwitchToSession={onSwitchToSession} />
+      renderDiff={(session, onSwitchToSession, onEditFile) => (
+        <AnnotatedDiffView
+          key={session?.id}
+          session={session}
+          onSwitchToSession={onSwitchToSession}
+          onEditFile={onEditFile}
+        />
       )}
-      renderBrowser={(session) => <BrowserToolPane session={session} />}
+      renderBrowser={(session, agentSessions, onSwitchToSession) => (
+        <BrowserToolPane
+          session={session}
+          agentSessions={agentSessions}
+          onSwitchToSession={onSwitchToSession}
+        />
+      )}
       renderDrawer={(currentDesk, session, onHandoverCreated) => (
         <WorkbenchContextDrawer
           key={session?.id}

@@ -18,7 +18,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Any, AsyncIterator, Callable, Optional, Sequence
+from typing import Any, AsyncIterator, Callable, Mapping, Optional, Sequence
 import uuid
 
 from src.agents.backends.execution import ExecutionState
@@ -89,6 +89,11 @@ from src.workflow.workbench_space.policy_guard import (
 from src.workflow.workbench_space.store import (
     DEFAULT_PTY_TAIL_BYTES,
     WorkbenchStore,
+)
+from src.workflow.workbench_space.worktree_files import (
+    list_worktree_files,
+    read_worktree_file,
+    write_worktree_file,
 )
 from src.workflow.workbench_space.worktree_pool import (
     check_worktree_removal,
@@ -499,11 +504,13 @@ class WorkbenchService:
         )
 
     def create_bridge_mcp(
-        self, owner_subject: str, desk_id: str
+        self, owner_subject: str, desk_id: str, *, enable_orchestration: bool = False
     ) -> tuple[BridgeMcpScope, BridgeMcpHandler]:
         self.store.get_desk(owner_subject, desk_id)
         scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk_id)
-        return scope, BridgeMcpHandler(self.store, self.guard, scope)
+        return scope, BridgeMcpHandler(
+            self.store, self.guard, scope, enable_orchestration=enable_orchestration
+        )
 
     def ensure_desk_bridge_server(
         self, owner_subject: str, desk: DeskRecord
@@ -517,7 +524,40 @@ class WorkbenchService:
         if existing is not None:
             existing.close()
         scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk.id)
-        server = BridgeMcpLoopbackServer(BridgeMcpHandler(self.store, self.guard, scope)).start()
+        try:
+            loop: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        def _fanout_sync(tool_id: str, title: str, prompt: str) -> dict[str, Any]:
+            if loop is None or loop.is_closed():
+                raise WorkbenchError("工作台异步事件循环不可用，无法通过 BridgeMcp 派发子会话")
+            fut = asyncio.run_coroutine_threadsafe(
+                self.fanout_desk_workers(
+                    owner_subject=owner_subject,
+                    desk_id=desk.id,
+                    tasks=[
+                        {
+                            "toolId": tool_id,
+                            "title": title,
+                            "prompt": prompt,
+                            "createWorktree": desk.kind == "code",
+                        }
+                    ],
+                ),
+                loop,
+            )
+            res = fut.result(timeout=30.0)
+            return res["spawned"][0]
+
+        handler = BridgeMcpHandler(
+            self.store,
+            self.guard,
+            scope,
+            enable_orchestration=True,
+            fanout_runner=_fanout_sync if loop is not None else None,
+        )
+        server = BridgeMcpLoopbackServer(handler).start()
         self._bridge_servers[desk.id] = server
         return server
 
@@ -2023,6 +2063,149 @@ class WorkbenchService:
             },
             "sessions": cards,
         }
+
+    # ── Phase 9: Worktree 文件树/快速编辑 & Coordinator Fan-out 并行派发 ─────
+
+    MAX_FANOUT_WORKERS_PER_DESK = 6
+
+    async def list_session_files(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        subdir: str = "",
+        query: str = "",
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地仓库文件树")
+        target_dir = session.worktree_path or (desk.working_dir if desk.repo_root else None)
+        if not target_dir:
+            raise WorkbenchError("当前会话未关联本地代码工作树")
+        return await asyncio.to_thread(
+            list_worktree_files, target_dir, subdir=subdir, query=query, limit=limit
+        )
+
+    async def read_session_file(
+        self, owner_subject: str, session_id: str, *, path: str
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地仓库文件读取")
+        target_dir = session.worktree_path or (desk.working_dir if desk.repo_root else None)
+        if not target_dir:
+            raise WorkbenchError("当前会话未关联本地代码工作树")
+        return await asyncio.to_thread(read_worktree_file, target_dir, path)
+
+    async def write_session_file(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        path: str,
+        content: str,
+        expected_sha256: Optional[str] = None,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if desk.execution_host == "server_hosted":
+            raise WorkbenchSecurityError("服务器轻量托管模式不开放本地仓库文件保存")
+        target_dir = session.worktree_path
+        if not target_dir:
+            raise WorkbenchError("仅受管隔离 Worktree 会话支持在线快速编辑保存（保护主工作区）")
+        res = await asyncio.to_thread(
+            write_worktree_file,
+            target_dir,
+            path,
+            content=content,
+            expected_sha256=expected_sha256,
+        )
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="worktree_file_edited",
+            desk_id=desk.id,
+            resource_ref=f"file:{res['path']}",
+            metadata={"session_id": session.id, "size": res["size"]},
+        )
+        self._broadcast(desk.id, {"event": "diff.dirty", "sessionId": session.id})
+        return res
+
+    async def fanout_desk_workers(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        tasks: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Coordinator Fan-out：在当前工作桌内一次性按隔离 Worktree 并行拉起多个子 Agent 会话。"""
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if not tasks or len(tasks) > 4:
+            raise WorkbenchError("单次并行派发任务数须在 1 到 4 之间")
+
+        existing = self.store.list_sessions(owner_subject, desk.id)
+        existing_ai = [s for s in existing if s.tool_kind == "agent_cli"]
+        if len(existing_ai) + len(tasks) > self.MAX_FANOUT_WORKERS_PER_DESK:
+            raise WorkbenchConflict(
+                f"当前工作桌 Agent 会话数量已接近安全上限（最多 {self.MAX_FANOUT_WORKERS_PER_DESK} 个），请先清理已完成会话"
+            )
+
+        # 全量预检所有子任务的工具引擎与策略护栏（任一不通过则全部不创建，保持原子性）
+        validated: list[tuple[str, str, str, bool]] = []
+        for idx, item in enumerate(tasks):
+            tid = str(item.get("toolId") or "").strip()
+            prompt = str(item.get("prompt") or "").strip()
+            title = str(item.get("title") or "").strip()[:120]
+            create_wt = bool(item.get("createWorktree", desk.kind == "code"))
+            if not tid or not prompt:
+                raise WorkbenchError(f"第 {idx + 1} 个子任务缺少工具引擎或指令内容")
+            adapter = self.registry.get(tid)
+            if adapter is None:
+                raise WorkbenchError(f"未注册的工具：{tid}")
+            if adapter.tool_kind != "agent_cli":
+                raise WorkbenchError(f"Fan-out 仅支持 AI Agent 引擎：{tid}")
+            self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+            validated.append((adapter.tool_id, title or f"{adapter.name} #{idx + 1}", prompt, create_wt))
+
+        spawned: list[dict[str, Any]] = []
+        for tid, title, prompt, create_wt in validated:
+            sess = await self.create_session(
+                owner_subject=owner_subject,
+                desk_id=desk.id,
+                tool_id=tid,
+                title=title,
+                create_worktree=create_wt and desk.execution_host == "local_sidecar",
+            )
+            turn = await self.send_prompt(
+                owner_subject=owner_subject,
+                session_id=sess.id,
+                text=prompt,
+                wait=False,
+            )
+            spawned.append(
+                {
+                    "session": sess.to_dict(),
+                    "sessionId": sess.id,
+                    "toolId": sess.tool_id,
+                    "title": sess.title,
+                    "branch": sess.worktree_branch or "",
+                    "turnId": turn.get("turnId") or "",
+                    "state": turn.get("state") or "running",
+                }
+            )
+
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id=desk.org_id or "local",
+            action="fanout_spawned",
+            desk_id=desk.id,
+            resource_ref=f"desk:{desk.id}",
+            metadata={"count": len(spawned), "tools": [s["toolId"] for s in spawned]},
+        )
+        return {"spawned": spawned}
 
     async def shutdown(self) -> None:
         """服务关闭时确定性终止所有活动 PTY、回合任务与临时回环 BridgeMcp 服务。"""

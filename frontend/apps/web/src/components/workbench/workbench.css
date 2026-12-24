@@ -1217,6 +1217,122 @@
   font-size: var(--text-xs);
 }
 
+/* ── Worktree Files Explorer & Quick Editor (Phase 9) ──────────────────── */
+.wb-files {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.wb-files__tree {
+  width: 248px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wb-files__search {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 6px;
+}
+
+.wb-files__list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-files__editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.wb-files__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  flex-wrap: wrap;
+}
+
+.wb-files__textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+/* ── Terminal Search Bar & Browser Design Mode (Phase 9) ────────────────── */
+.wb-term__search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--sunken);
+  font-size: var(--text-xs);
+}
+
+.wb-term__search-input {
+  flex: 1 1 auto;
+  min-width: 120px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.wb-ansi-match {
+  background: color-mix(in srgb, var(--warn) 38%, transparent);
+  color: var(--ink);
+  border-radius: 2px;
+}
+
+.wb-ansi-match[data-current="true"] {
+  background: var(--warn);
+  color: var(--bg);
+}
+
+.wb-design-panel {
+  flex: none;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--sunken);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 @media (max-width: 960px) {
   .wb-rail { width: 220px; }
   .wb-drawer { width: 280px; }

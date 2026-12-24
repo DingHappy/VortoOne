@@ -567,6 +567,57 @@ export interface WorkbenchFleetOverview {
   sessions: WorkbenchFleetSessionCard[];
 }
 
+export interface WorkbenchFileEntry {
+  path: string;
+  name: string;
+  kind: "dir" | "file";
+  size: number;
+  dirty: boolean;
+}
+
+export interface WorkbenchFileTree {
+  dir: string;
+  query: string;
+  entries: WorkbenchFileEntry[];
+  truncated: boolean;
+}
+
+export interface WorkbenchFileContent {
+  path: string;
+  content: string;
+  size: number;
+  sha256: string;
+  lineCount: number;
+}
+
+export interface WorkbenchFileWriteResult {
+  path: string;
+  size: number;
+  sha256: string;
+  lineCount: number;
+}
+
+export interface WorkbenchFanoutTaskInput {
+  toolId: string;
+  title?: string;
+  prompt: string;
+  createWorktree?: boolean;
+}
+
+export interface WorkbenchFanoutSpawned {
+  session: WorkbenchSession;
+  sessionId: string;
+  toolId: string;
+  title: string;
+  branch: string;
+  turnId: string;
+  state: string;
+}
+
+export interface WorkbenchFanoutResult {
+  spawned: WorkbenchFanoutSpawned[];
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

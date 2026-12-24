@@ -19884,6 +19884,58 @@
       "prCreatedNotice": "Pull Request 已创建",
       "ghMissing": "请先安装 GitHub CLI（gh）并执行 `gh auth login` 后即可直出 PR。",
       "existingPr": "Pull Request #{{number}}"
+    },
+    "files": {
+      "tabLabel": "文件",
+      "searchPlaceholder": "搜索 Worktree 文件名…",
+      "parentDir": "..",
+      "emptyDir": "该工作树下暂无匹配文件。",
+      "selectPrompt": "从左侧文件树选择文件即可查看或快速微调代码。",
+      "unsavedChip": "未保存",
+      "savedNotice": "已保存（{{lines}} 行）",
+      "saveAction": "保存 (⌘S)",
+      "savingAction": "保存中…",
+      "reloadAction": "重新加载",
+      "conflictHint": "编辑期间该文件已在磁盘上被修改（可能来自后台 Agent），请先重新加载再保存以免覆盖。",
+      "askAgentAction": "发给 Agent",
+      "askAgentPlaceholder": "针对 {{path}} 给当前 Agent 下达指令…",
+      "askAgentSend": "发送",
+      "editFromDiff": "快速编辑",
+      "readOnlyNotice": "在线快速保存仅对独立受管 Worktree 会话开放，以保护主工作区。"
+    },
+    "fanout": {
+      "buttonLabel": "并行派发",
+      "dialogTitle": "Coordinator 并行派发（Fan-out）",
+      "dialogDesc": "一次性把 1–4 个子任务并行分派到各自独立的 Git Worktree 与多平台 Agent 引擎同步执行。",
+      "addSubtask": "添加子任务",
+      "removeSubtask": "删除",
+      "engineLabel": "执行引擎",
+      "titleLabel": "子任务标题",
+      "titlePlaceholder": "例如：后端单测",
+      "promptLabel": "子任务指令",
+      "promptPlaceholder": "清晰描述这个隔离 Worker 需要实现或验证的内容…",
+      "launchAction": "启动 {{count}} 个并行 Worker",
+      "launchingAction": "派发中…"
+    },
+    "designMode": {
+      "toggle": "设计拾取",
+      "activeHint": "同源预览下可直接点选页面元素；跨端口预览可复制拾取脚本或粘贴 DOM/选择器信息后一键发给 Agent。",
+      "copyHelper": "复制拾取脚本",
+      "helperCopied": "已复制脚本",
+      "selectorLabel": "元素选择器 / DOM 片段",
+      "selectorPlaceholder": "例如：button.checkout-btn 或粘贴的 HTML 与样式…",
+      "noteLabel": "希望 Agent 如何修改？",
+      "notePlaceholder": "例如：修复移动端按钮对齐与间距问题…",
+      "targetSessionLabel": "目标 Agent 会话",
+      "sendAction": "发送 UI 上下文给 Agent",
+      "sentNotice": "已发送设计上下文至 {{title}}",
+      "noAgentSession": "请先在当前工作桌打开至少一个 AI Agent 标签页。"
+    },
+    "terminalSearch": {
+      "button": "搜索",
+      "placeholder": "搜索终端滚动输出…",
+      "matches": "{{current}} / {{total}}",
+      "noMatches": "0 匹配"
     }
   }
 }

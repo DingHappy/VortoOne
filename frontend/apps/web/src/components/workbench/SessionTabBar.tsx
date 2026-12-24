@@ -23,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
 
-export type WorkbenchTabId = string | "diff";
+export type WorkbenchTabId = string | "diff" | "files";
 
 export interface SessionTabBarProps {
   desk: WorkbenchDesk;
@@ -32,6 +32,7 @@ export interface SessionTabBarProps {
   secondaryTab: WorkbenchTabId | null;
   splitMode: boolean;
   drawerOpen: boolean;
+  showFilesTab?: boolean;
   openAnnotationCount: number;
   changedFileCount: number;
   onSelectPrimary: (tab: WorkbenchTabId) => void;
@@ -39,6 +40,7 @@ export interface SessionTabBarProps {
   onToggleSplit: () => void;
   onToggleDrawer: () => void;
   onOpenCompare?: () => void;
+  onOpenFanout?: () => void;
   onAddTool: (toolId: string, createWorktree: boolean) => Promise<void>;
   onCloseSession: (sessionId: string) => Promise<void>;
 }
@@ -50,6 +52,7 @@ export function SessionTabBar({
   secondaryTab,
   splitMode,
   drawerOpen,
+  showFilesTab = false,
   openAnnotationCount,
   changedFileCount,
   onSelectPrimary,
@@ -57,6 +60,7 @@ export function SessionTabBar({
   onToggleSplit,
   onToggleDrawer,
   onOpenCompare,
+  onOpenFanout,
   onAddTool,
   onCloseSession,
 }: SessionTabBarProps) {
@@ -253,6 +257,27 @@ export function SessionTabBar({
           {openAnnotationCount > 0 && <Chip tone="info">{openAnnotationCount}</Chip>}
         </button>
 
+        {showFilesTab && (
+          <button
+            type="button"
+            className="wb-tab"
+            role="tab"
+            aria-selected={primaryTab === "files" || (splitMode && secondaryTab === "files")}
+            data-active={primaryTab === "files" || undefined}
+            data-secondary={(splitMode && secondaryTab === "files") || undefined}
+            onClick={(e) => {
+              if (splitMode && primaryTab !== "files") {
+                onSelectSecondary("files");
+              } else {
+                handleTabClick("files", e.shiftKey);
+              }
+            }}
+          >
+            <Icon name="file" size={14} />
+            <span>{t("workbench.files.tabLabel")}</span>
+          </button>
+        )}
+
         <Popover
           open={pickerOpen}
           onOpenChange={setPickerOpen}
@@ -292,6 +317,11 @@ export function SessionTabBar({
       </div>
 
       <div className="wb-tabbar__actions">
+        {onOpenFanout && aiTools.some((x) => x.policyAllowed) && (
+          <Button variant="ghost" size="sm" icon="layers" onClick={onOpenFanout}>
+            {t("workbench.fanout.buttonLabel")}
+          </Button>
+        )}
         {onOpenCompare && aiTools.filter((x) => x.policyAllowed).length >= 2 && (
           <Button variant="ghost" size="sm" icon="swap" onClick={onOpenCompare}>
             {t("workbench.tabs.compareAction")}
