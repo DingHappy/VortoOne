@@ -361,3 +361,110 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
     assert ids_after[0]["activeExternalSessions"] == 0
     audit_res = owner_client.get("/api/workbench/audit?limit=20", headers=owner_headers)
     assert any(item["action"] == "oidc_identity_unbound" for item in audit_res.json()["items"])
+
+
+def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(tmp_path: Path, monkeypatch):
+    """验证 Phase 5：
+    1. 受控本机 Sidecar CORS 中间件仅精确放行 VORTOONE_SIDECAR_ALLOWED_ORIGINS 中的 https/回环源，
+       拒绝 '*' 通配符、普通远程 http 源与未授权陌生源；
+    2. 代码工作桌的受管 Worktree 清单准确标注关联/孤立与脏状态，prune 仅清理干净的孤立工作树；
+    3. server_hosted 工作桌不触碰宿主机 Worktree。
+    """
+    import subprocess
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
+    monkeypatch.setenv(
+        "VORTOONE_SIDECAR_ALLOWED_ORIGINS",
+        "https://workspace.acme.example,*,http://evil.remote,http://127.0.0.1:5173",
+    )
+    app = web_server.app
+    if hasattr(app.state, "workbench_services"):
+        app.state.workbench_services.clear()
+
+    # 初始化本地 Git 仓库
+    subprocess.run(["git", "init", "-b", "main"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "dev@acme.example"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Dev"], cwd=tmp_path, check=True)
+    (tmp_path / "README.md").write_text("# Demo\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    client = TestClient(app)
+
+    # 1. 受信任企业 HTTPS 源站：OPTIONS 预检与 GET 均获精确 CORS 头
+    pre_ok = client.options(
+        "/api/workbench/desks",
+        headers={"Origin": "https://workspace.acme.example"},
+    )
+    assert pre_ok.status_code == 204
+    assert pre_ok.headers["access-control-allow-origin"] == "https://workspace.acme.example"
+    assert pre_ok.headers["access-control-allow-credentials"] == "true"
+    assert "Origin" in pre_ok.headers["vary"]
+
+    health_ok = client.get(
+        "/api/health",
+        headers={"Origin": "https://workspace.acme.example"},
+    )
+    assert health_ok.status_code == 200
+    assert health_ok.headers["access-control-allow-origin"] == "https://workspace.acme.example"
+
+    # 恶意源与被忽略的明文远程 HTTP 源均不得拿到 Access-Control-Allow-Origin
+    for bad_origin in ("https://evil.example", "http://evil.remote"):
+        bad_res = client.get("/api/health", headers={"Origin": bad_origin})
+        assert "access-control-allow-origin" not in bad_res.headers
+
+    # 2. 创建代码工作桌与 2 个隔离 Worktree 会话；删除会话 2（不删目录）使其成为孤立工作树
+    desk = client.post(
+        "/api/workbench/desks",
+        json={"title": "Compare Repo", "kind": "code", "workingDir": str(tmp_path)},
+    ).json()["desk"]
+
+    s1 = client.post(
+        f"/api/workbench/desks/{desk['id']}/sessions",
+        json={"toolId": "builtin", "createWorktree": True},
+    ).json()["session"]
+    s2 = client.post(
+        f"/api/workbench/desks/{desk['id']}/sessions",
+        json={"toolId": "builtin", "createWorktree": True},
+    ).json()["session"]
+    assert s1["worktree_path"] and s2["worktree_path"]
+    assert s1["worktree_path"] != s2["worktree_path"]
+
+    # 仅保留 s1 并在 s1 中写入未提交改动；删除 s2 但保留其干净目录形成孤立 Worktree
+    (Path(s1["worktree_path"]) / "notes.txt").write_text("wip\n", encoding="utf-8")
+    del_s2 = client.delete(f"/api/workbench/sessions/{s2['id']}?cleanupWorktree=false")
+    assert del_s2.status_code == 204
+
+    listed = client.get(f"/api/workbench/desks/{desk['id']}/worktrees")
+    assert listed.status_code == 200
+    wts = listed.json()["worktrees"]
+    assert len(wts) == 2
+    orphans = [w for w in wts if w["orphaned"]]
+    attached = [w for w in wts if not w["orphaned"]]
+    assert len(orphans) == 1 and orphans[0]["dirty"] is False
+    assert len(attached) == 1 and attached[0]["dirty"] is True
+
+    pruned = client.post(
+        f"/api/workbench/desks/{desk['id']}/worktrees/prune",
+        json={"deleteBranches": True, "force": False},
+    )
+    assert pruned.status_code == 200
+    assert pruned.json()["removed"] == [orphans[0]["worktree_id"]]
+    assert pruned.json()["skippedDirty"] == []
+
+    # 清理后仅剩仍在使用的 s1 工作树
+    after = client.get(f"/api/workbench/desks/{desk['id']}/worktrees").json()["worktrees"]
+    assert len(after) == 1
+    assert after[0]["orphaned"] is False
+
+    # 3. server_hosted 工作桌永远返回空 Worktree 清单
+    hosted = client.post(
+        "/api/workbench/desks",
+        json={"title": "Hosted Desk", "kind": "general", "executionHost": "server_hosted"},
+    ).json()["desk"]
+    assert client.get(f"/api/workbench/desks/{hosted['id']}/worktrees").json()["worktrees"] == []
+    assert client.post(
+        f"/api/workbench/desks/{hosted['id']}/worktrees/prune",
+        json={},
+    ).json() == {"removed": [], "skippedDirty": []}

@@ -5094,6 +5094,18 @@
     ]
   },
   {
+    "path": "/api/workbench/desks/{desk_id}/worktrees",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/worktrees/prune",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/workbench/enterprise/pull",
     "methods": [
       "POST"

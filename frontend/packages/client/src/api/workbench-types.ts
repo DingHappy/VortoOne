@@ -386,6 +386,25 @@ export interface WorkbenchSidecarHealth {
   error?: string;
 }
 
+export interface WorkbenchManagedWorktree {
+  worktree_id: string;
+  worktree_path: string;
+  branch: string;
+  head_commit: string;
+  dirty: boolean;
+  staged?: number;
+  unstaged?: number;
+  untracked?: number;
+  unreadable?: boolean;
+  orphaned: boolean;
+  attachedSessions: Array<{
+    sessionId: string;
+    deskId: string;
+    title: string;
+    toolId: string;
+  }>;
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }

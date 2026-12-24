@@ -79,6 +79,7 @@ from src.workflow.workbench_space.store import (
 from src.workflow.workbench_space.worktree_pool import (
     check_worktree_removal,
     create_managed_worktree,
+    list_managed_worktrees,
     remove_managed_worktree,
     resolve_git_repo_root,
     worktree_status,
@@ -629,6 +630,69 @@ class WorkbenchService:
         if bridge_srv is not None:
             bridge_srv.close()
 
+    async def list_desk_worktrees(self, owner_subject: str, desk_id: str) -> list[dict[str, Any]]:
+        """列出当前代码工作桌所在仓库的全部受管 Worktree（标注关联会话与是否孤立）。"""
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            return []
+        raw = await asyncio.to_thread(list_managed_worktrees, desk.repo_root)
+        # 收集当前主体全部工作桌中正在引用这些 worktree 的会话，避免跨工作桌误判为孤立
+        by_path: dict[str, list[dict[str, str]]] = {}
+        for d in self.store.list_desks(owner_subject):
+            for s in self.store.list_sessions(owner_subject, d.id):
+                if s.worktree_path:
+                    key = str(Path(s.worktree_path).resolve())
+                    by_path.setdefault(key, []).append(
+                        {"sessionId": s.id, "deskId": d.id, "title": s.title, "toolId": s.tool_id}
+                    )
+        enriched: list[dict[str, Any]] = []
+        for item in raw:
+            norm = str(Path(item["worktree_path"]).resolve())
+            attached = by_path.get(norm, [])
+            enriched.append(
+                {
+                    **item,
+                    "attachedSessions": attached,
+                    "orphaned": len(attached) == 0,
+                }
+            )
+        return enriched
+
+    async def prune_orphan_worktrees(
+        self,
+        owner_subject: str,
+        desk_id: str,
+        *,
+        delete_branches: bool = False,
+        force: bool = False,
+    ) -> dict[str, list[str]]:
+        """安全清理当前代码工作桌仓库中无任何会话引用的孤立受管 Worktree（默认跳过含未提交改动的脏工作树）。"""
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            return {"removed": [], "skippedDirty": []}
+        items = await self.list_desk_worktrees(owner_subject, desk_id)
+        removed: list[str] = []
+        skipped_dirty: list[str] = []
+        for item in items:
+            if not item.get("orphaned"):
+                continue
+            wid = str(item.get("worktree_id") or "")
+            if item.get("dirty") and not force:
+                skipped_dirty.append(wid)
+                continue
+            try:
+                await asyncio.to_thread(
+                    remove_managed_worktree,
+                    desk.repo_root,
+                    item["worktree_path"],
+                    delete_branch=delete_branches,
+                    branch_name=item.get("branch") or None,
+                    discard_changes=force,
+                )
+                removed.append(wid)
+            except (WorkbenchConflict, WorkbenchError, WorkbenchSecurityError):
+                skipped_dirty.append(wid)
+        return {"removed": removed, "skippedDirty": skipped_dirty}
     # ── Tool Sessions ──────────────────────────────────────────────────────
 
     async def create_session(

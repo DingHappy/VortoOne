@@ -19544,7 +19544,18 @@
       "emptyDeskTitle": "选择或新建一个工作台",
       "emptyDeskHint": "在一个界面里并行驱动 Claude Code、Codex、OpenCode、Gemini CLI、Qwen Code、原生终端、行级 Diff 批注与本地预览浏览器。",
       "emptySessionTitle": "当前工作台还没有打开的工具会话",
-      "emptySessionHint": "点击上方「添加工具」即可启动 AI CLI、终端或本地预览浏览器。"
+      "emptySessionHint": "点击上方「添加工具」即可启动 AI CLI、终端或本地预览浏览器。",
+      "compareAction": "双引擎对比",
+      "compareTitle": "双引擎并行对比",
+      "compareDesc": "在各自隔离的 Git Worktree 中并行拉起两款 AI 引擎左右分屏，可选同步下发同一指令对比实现与 Diff。",
+      "compareLeftLabel": "左侧引擎",
+      "compareRightLabel": "右侧引擎",
+      "comparePromptLabel": "同步下发指令（可选）",
+      "comparePromptPlaceholder": "例如：重构鉴权中间件并补全单元测试，保持向后兼容",
+      "compareLaunch": "启动双引擎分屏对比",
+      "compareLaunching": "启动中…",
+      "compareBroadcastBar": "同步发给左右双引擎并行执行…",
+      "compareBroadcastSend": "双发"
     },
     "session": {
       "viewStructured": "结构化",
@@ -19674,12 +19685,21 @@
       "workStatusInProgress": "进行中",
       "workStatusInReview": "待验收",
       "workStatusDone": "已完成",
-      "bridgeIsolatedHint": "隔离通道 (Bridge MCP)：本机 CLI 仅可读取已拉取上下文与写暂存笔记，不接触企业登录凭证。"
+      "bridgeIsolatedHint": "隔离通道 (Bridge MCP)：本机 CLI 仅可读取已拉取上下文与写暂存笔记，不接触企业登录凭证。",
+      "worktreesHeading": "受管 Worktree 池",
+      "worktreeOrphan": "孤立",
+      "worktreeDirty": "{{count}} 处改动",
+      "worktreeClean": "干净",
+      "pruneOrphans": "清理 {{count}} 个孤立 Worktree",
+      "pruningOrphans": "清理中…",
+      "prunedResult": "已清理 {{removed}} 个孤立 Worktree，跳过 {{skipped}} 个含未提交改动。"
     },
     "launchpad": {
       "toolsStripTitle": "本机已探测工具",
       "quickLocalTitle": "本地代码工作台",
       "quickLocalDesc": "在本机并行运行 Claude Code、Codex、OpenCode、隔离 Git Worktree、行级 Diff 批注与交互式 PTY 终端。",
+      "quickCompareTitle": "双引擎并行对比工作台",
+      "quickCompareDesc": "同一代码仓库并行运行两款 AI CLI（如 Claude Code 对比 Codex），左右分屏对照改动并择优验证交付。",
       "quickHostedTitle": "轻量托管工作区",
       "quickHostedDesc": "免安装环境的隔离个人空间，面向方案撰写、调研与预览，内置助理即可开工。",
       "quickCreate": "立即创建"

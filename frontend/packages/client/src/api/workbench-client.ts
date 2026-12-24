@@ -25,6 +25,7 @@ import type {
   WorkbenchEnterpriseWorkItem,
   WorkbenchExecutionHost,
   WorkbenchHostAdvertisement,
+  WorkbenchManagedWorktree,
   WorkbenchPolicyEnvelope,
   WorkbenchPullResult,
   WorkbenchPushResult,
@@ -224,6 +225,21 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       if (opts.force !== undefined) q.set("force", String(opts.force));
       const suffix = q.toString() ? `?${q.toString()}` : "";
       return request<void>("DELETE", `/api/workbench/desks/${encodeURIComponent(deskId)}${suffix}`);
+    },
+
+    listDeskWorktrees(deskId: string) {
+      return request<{ worktrees: WorkbenchManagedWorktree[] }>(
+        "GET",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/worktrees`,
+      );
+    },
+
+    pruneDeskWorktrees(deskId: string, input: { deleteBranches?: boolean; force?: boolean } = {}) {
+      return request<{ removed: string[]; skippedDirty: string[] }>(
+        "POST",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/worktrees/prune`,
+        input,
+      );
     },
 
     createSession(

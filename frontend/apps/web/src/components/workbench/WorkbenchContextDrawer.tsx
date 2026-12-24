@@ -2,6 +2,7 @@ import type {
   WorkbenchAuditEntry,
   WorkbenchDesk,
   WorkbenchEnterpriseLink,
+  WorkbenchManagedWorktree,
   WorkbenchModelPolicyMode,
   WorkbenchSession,
   WorkbenchStagingBundle,
@@ -51,8 +52,11 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
   const [handoverMsg, setHandoverMsg] = useState<string | null>(null);
   const [handoverErr, setHandoverErr] = useState<string | null>(null);
 
-  // Linked enterprise context & staging bundles
+  // Linked enterprise context, managed worktrees & staging bundles
   const [links, setLinks] = useState<WorkbenchEnterpriseLink[]>([]);
+  const [worktrees, setWorktrees] = useState<WorkbenchManagedWorktree[]>([]);
+  const [pruningWorktrees, setPruningWorktrees] = useState(false);
+  const [pruneMsg, setPruneMsg] = useState<string | null>(null);
   const [bundles, setBundles] = useState<WorkbenchStagingBundle[]>([]);
   const [summary, setSummary] = useState("");
   const [verifyCmd, setVerifyCmd] = useState("");
@@ -79,18 +83,41 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
 
   const loadDeskArtifacts = useCallback(async () => {
     try {
-      const [linksRes, bundlesRes, auditRes] = await Promise.all([
+      const [linksRes, bundlesRes, worktreesRes, auditRes] = await Promise.all([
         client.listDeskLinks(desk.id),
         client.listStagingBundles(desk.id),
+        desk.kind === "code" && desk.execution_host === "local_sidecar"
+          ? client.listDeskWorktrees(desk.id).catch(() => ({ worktrees: [] }))
+          : Promise.resolve({ worktrees: [] }),
         canEditPolicy ? client.listAudit({ orgId, limit: 6 }).catch(() => null) : Promise.resolve(null),
       ]);
       setLinks(linksRes.links);
       setBundles(bundlesRes.bundles);
+      setWorktrees(worktreesRes.worktrees);
       if (auditRes) setAuditEntries(auditRes.items);
     } catch {
       // Non-fatal on transient errors.
     }
-  }, [client, desk.id, canEditPolicy, orgId]);
+  }, [client, desk.id, desk.kind, desk.execution_host, canEditPolicy, orgId]);
+
+  const handlePruneOrphans = async () => {
+    setPruningWorktrees(true);
+    setPruneMsg(null);
+    try {
+      const res = await client.pruneDeskWorktrees(desk.id, { deleteBranches: false, force: false });
+      setPruneMsg(
+        t("workbench.drawer.prunedResult", {
+          removed: res.removed.length,
+          skipped: res.skippedDirty.length,
+        }),
+      );
+      await loadDeskArtifacts();
+    } catch (err) {
+      setHandoverErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPruningWorktrees(false);
+    }
+  };
 
   useEffect(() => {
     setTargetWorkId(desk.linked_work_id ?? "");
@@ -291,6 +318,66 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
           <span className="wb-kv__k">{t("workbench.drawer.baseCommit")}</span>
           <span className="wb-kv__v">{session?.base_commit ? session.base_commit.slice(0, 10) : "—"}</span>
         </div>
+
+        {worktrees.length > 0 && (
+          <div
+            style={{
+              borderTop: "1px solid var(--line)",
+              paddingTop: "var(--space-2)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-2)",
+            }}
+          >
+            <div className="wb-kv">
+              <span className="wb-kv__k">{t("workbench.drawer.worktreesHeading")}</span>
+              <span className="wb-kv__v">{worktrees.length}</span>
+            </div>
+            {worktrees.map((wt) => {
+              const changed = (wt.staged ?? 0) + (wt.unstaged ?? 0) + (wt.untracked ?? 0);
+              return (
+                <div key={wt.worktree_id} className="wb-kv" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <code
+                    style={{
+                      fontSize: "var(--text-xs)",
+                      fontFamily: "var(--font-mono)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                    title={wt.worktree_path}
+                  >
+                    {wt.branch || wt.worktree_id}
+                  </code>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <Chip tone={wt.dirty ? "waiting" : "done"}>
+                      {wt.dirty
+                        ? t("workbench.drawer.worktreeDirty", { count: Math.max(1, changed) })
+                        : t("workbench.drawer.worktreeClean")}
+                    </Chip>
+                    {wt.orphaned && <Chip tone="neutral">{t("workbench.drawer.worktreeOrphan")}</Chip>}
+                  </div>
+                </div>
+              );
+            })}
+            {pruneMsg && <Alert tone="neutral">{pruneMsg}</Alert>}
+            {worktrees.some((wt) => wt.orphaned) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                block
+                disabled={pruningWorktrees}
+                onClick={() => void handlePruneOrphans()}
+              >
+                {pruningWorktrees
+                  ? t("workbench.drawer.pruningOrphans")
+                  : t("workbench.drawer.pruneOrphans", {
+                      count: worktrees.filter((wt) => wt.orphaned).length,
+                    })}
+              </Button>
+            )}
+          </div>
+        )}
 
         {session && handoverOptions.length > 0 && (
           <>

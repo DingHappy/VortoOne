@@ -19,6 +19,7 @@ export interface SessionTabBarProps {
   onSelectSecondary: (tab: WorkbenchTabId) => void;
   onToggleSplit: () => void;
   onToggleDrawer: () => void;
+  onOpenCompare?: () => void;
   onAddTool: (toolId: string, createWorktree: boolean) => Promise<void>;
   onCloseSession: (sessionId: string) => Promise<void>;
 }
@@ -36,6 +37,7 @@ export function SessionTabBar({
   onSelectSecondary,
   onToggleSplit,
   onToggleDrawer,
+  onOpenCompare,
   onAddTool,
   onCloseSession,
 }: SessionTabBarProps) {
@@ -185,10 +187,27 @@ export function SessionTabBar({
       </div>
 
       <div className="wb-tabbar__actions">
-        <Button variant={splitMode ? "default" : "ghost"} size="sm" icon="grid" onClick={onToggleSplit}>
+        {onOpenCompare && aiTools.filter((x) => x.policyAllowed).length >= 2 && (
+          <Button variant="ghost" size="sm" icon="swap" onClick={onOpenCompare}>
+            {t("workbench.tabs.compareAction")}
+          </Button>
+        )}
+        <Button
+          variant={splitMode ? "default" : "ghost"}
+          size="sm"
+          icon="grid"
+          title={`${splitMode ? t("workbench.tabs.splitOff") : t("workbench.tabs.splitOn")} (⌘\\)`}
+          onClick={onToggleSplit}
+        >
           {splitMode ? t("workbench.tabs.splitOff") : t("workbench.tabs.splitOn")}
         </Button>
-        <Button variant={drawerOpen ? "default" : "ghost"} size="sm" icon="sidebar" onClick={onToggleDrawer}>
+        <Button
+          variant={drawerOpen ? "default" : "ghost"}
+          size="sm"
+          icon="sidebar"
+          title={`${t("workbench.tabs.drawerToggle")} (⌘.)`}
+          onClick={onToggleDrawer}
+        >
           {t("workbench.tabs.drawerToggle")}
         </Button>
       </div>

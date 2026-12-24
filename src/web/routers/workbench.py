@@ -174,6 +174,12 @@ class UpdatePolicyBody(BaseModel):
     orgId: str = Field(default="", max_length=128)
 
 
+class PruneWorktreesBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    deleteBranches: bool = False
+    force: bool = False
+
+
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
@@ -253,6 +259,30 @@ async def delete_desk(
             discard_changes=discardChanges,
         )
         return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/worktrees", member=member_auth.ALLOW)
+async def list_desk_worktrees(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        worktrees = await svc.list_desk_worktrees(_owner_subject(request), desk_id)
+        return {"worktrees": worktrees}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/worktrees/prune", member=member_auth.ALLOW)
+async def prune_desk_worktrees(request: Request, desk_id: str, body: PruneWorktreesBody):
+    svc = _service(request.app)
+    try:
+        return await svc.prune_orphan_worktrees(
+            _owner_subject(request),
+            desk_id,
+            delete_branches=body.deleteBranches,
+            force=body.force,
+        )
     except Exception as error:
         raise _translate_error(error) from None
 

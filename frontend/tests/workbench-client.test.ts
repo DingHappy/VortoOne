@@ -516,5 +516,42 @@ describe("createWorkbenchClient HTTP methods", () => {
     assert.equal(down.reachable, false);
     assert.equal(down.latencyMs, null);
     assert.match(down.error ?? "", /ECONNREFUSED/);
+
+    // Phase 5: managed worktree pool list & prune stay on local sidecar
+    const wtCalls: string[] = [];
+    const wtClient = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        wtCalls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        if (String(input).endsWith("/worktrees")) {
+          return new Response(
+            JSON.stringify({
+              worktrees: [
+                {
+                  worktree_id: "wb-orphan",
+                  worktree_path: "/tmp/wt",
+                  branch: "vorto/wb-orphan",
+                  head_commit: "abc1234",
+                  dirty: false,
+                  orphaned: true,
+                  attachedSessions: [],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ removed: ["wb-orphan"], skippedDirty: [] }), { status: 200 });
+      },
+    });
+    const wts = await wtClient.listDeskWorktrees("desk_1");
+    assert.equal(wts.worktrees[0]?.orphaned, true);
+    const pruned = await wtClient.pruneDeskWorktrees("desk_1", { deleteBranches: false });
+    assert.deepEqual(pruned.removed, ["wb-orphan"]);
+    assert.deepEqual(wtCalls, [
+      "GET http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees",
+      "POST http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees/prune",
+    ]);
   });
 });
