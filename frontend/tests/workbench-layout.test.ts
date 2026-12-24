@@ -150,3 +150,23 @@ test("activities translate current board transitions and older status fields", a
     assert.equal(issueEventText(i18n.t, { text: "moved", textCode: "status_changed", textParams }), "将状态改为审核中");
   }
 });
+
+test("filter plugins intersect local calendar days, active states and priority without accepting extra options", async () => {
+  const { FILTERS, matchesFilters, PANEL_ICONS, VIEW_ICONS } =
+    await import("../apps/web/src/components/workbench/layout");
+  const { icons } = await import("../packages/ui/src/icons/Icon");
+  for (const icon of [...Object.values(PANEL_ICONS), ...Object.values(VIEW_ICONS)]) assert.ok(icons[icon], icon);
+  for (const id of FILTERS) assert.deepEqual(parse({ filters: [id] })?.filters, [id]);
+  for (const bad of [["unknown"], ["dueToday", "overdue"], ["blocked", "blocked"], "mine", null, [{}]]) {
+    assert.equal(parse({ filters: bad }), null);
+  }
+  const yesterday = { ...issue, dueDate: "2026-12-23", priority: "urgent" } as Issue;
+  const today = "2026-12-24";
+  assert.ok(matchesFilters(yesterday, ["overdue", "highPriority", "openOnly"], today));
+  assert.ok(!matchesFilters({ ...yesterday, status: "done" }, ["overdue"], today));
+  assert.ok(!matchesFilters({ ...yesterday, status: "canceled" }, ["openOnly"], today));
+  assert.ok(matchesFilters({ ...yesterday, dueDate: today }, ["dueToday"], today));
+  assert.ok(!matchesFilters({ ...yesterday, dueDate: null }, ["dueToday"], today));
+  assert.ok(!matchesFilters(yesterday, ["blocked"], today));
+  assert.ok(matchesFilters({ ...yesterday, blocked: { reason: "Waiting", since: today } }, ["blocked"], today));
+});

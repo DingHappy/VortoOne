@@ -1,10 +1,12 @@
 import { useMe } from "@vortoone/client";
 import { useMatch, useNavigate } from "@tanstack/react-router";
 import { Alert, Button, Dialog, DialogBody, Icon } from "@vortoone/ui";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { layoutKey, type WorkspaceLayout } from "./layout";
 import { saveLayout } from "./use-layout";
+
+const TaskPreview = lazy(async () => ({ default: (await import("./TaskWorkspace")).TaskPreview }));
 
 export function LayoutProposal({ layout }: { layout: WorkspaceLayout }) {
   const me = useMe().data;
@@ -28,6 +30,11 @@ export function LayoutProposal({ layout }: { layout: WorkspaceLayout }) {
         {" · "}
         {t("workbench.board.scope")} · {t(`workbench.board.${layout.scope}`)}
       </div>
+      {layout.filters?.length ? (
+        <div>
+          {t("workbench.board.filters")} · {layout.filters.map((id) => t(`workbench.board.${id}`)).join(" + ")}
+        </div>
+      ) : null}
       <div style={{ color: "var(--muted)" }}>{layout.panels.map((id) => t(`workbench.board.${id}`)).join(" → ")}</div>
     </div>
   );
@@ -50,7 +57,8 @@ export function LayoutProposal({ layout }: { layout: WorkspaceLayout }) {
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title={t("workbench.board.preview")}
+        width={960}
+        title={t("workbench.board.preview") + " · " + org.name}
         closeLabel={t("common.close")}
         actions={
           <>
@@ -62,9 +70,13 @@ export function LayoutProposal({ layout }: { layout: WorkspaceLayout }) {
         }
       >
         <DialogBody>
-          <p>{org.name}</p>
           {summary}
-          <p>{t("workbench.board.local")}</p>
+          {open && (
+            <Suspense fallback={<p role="status">{t("workbench.launchpad.loading")}</p>}>
+              <TaskPreview org={org} userId={me.user.id} layout={layout} />
+            </Suspense>
+          )}
+          <small style={{ color: "var(--muted)" }}>{t("workbench.board.local")}</small>
           {failed && <Alert tone="danger">{t("workbench.board.saveError")}</Alert>}
         </DialogBody>
       </Dialog>

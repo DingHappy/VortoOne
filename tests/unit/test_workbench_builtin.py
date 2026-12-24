@@ -145,3 +145,22 @@ async def test_builtin_does_not_persist_provider_errors_or_execute_tool_calls(wo
         result = await svc.send_prompt(owner_subject=owner, session_id=session.id, text=text)
         assert result["state"] == "failed" and "exposed-key" not in str(result)
     assert "exposed-key" not in str(svc.get_session_detail(owner, session.id))
+
+
+async def test_builtin_layout_turn_uses_configured_model_without_prior_messages(workspace):
+    svc, calls = workspace
+    subject, mid = _member(svc.root)
+    session = await _session(svc, subject)
+    request = "给我搭个团队工作台，按截止日期分组。"
+    for prompt in ("private context", request, "工作台需要哪些权限？"):
+        result = await svc.send_prompt(owner_subject=subject, session_id=session.id, text=prompt)
+        assert result["state"] == "finished"
+    source, config, messages, kwargs = calls[1]
+    assert source == f"personal:{mid}" and config.model == "test-model"
+    assert not kwargs.get("tools")
+    assert messages[0]["role"] == "system" and "vorto-workbench" in messages[0]["content"]
+    assert "private context" not in messages[0]["content"]
+    assert messages[1:] == [{"role": "user", "content": request}]
+    ordinary = calls[-1][2]
+    assert "vorto-workbench" not in ordinary[0]["content"]
+    assert ordinary[1] == {"role": "user", "content": "private context"}

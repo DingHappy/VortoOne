@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import uuid
 from datetime import datetime, time, timedelta
+from time import time_ns
 from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
@@ -410,7 +411,7 @@ class StaffService:
 
         return release
 
-    def assign_member_chat(self, owner, args, *, initiator, client_id, via, audit):
+    def assign_member_chat(self, owner, args, *, initiator, client_id, via, audit, direct_message=False):
         """Find or create one member chat assignment and audit the first dispatch."""
         from src.workflow.staff.conversations import StaffConversations
 
@@ -434,7 +435,7 @@ class StaffService:
                     raise OSError('无法核对已有的私聊任务')
             if not audit(task_id):
                 raise OSError('审计未能保存，没有派出')
-            return self.assign(owner, args, task_id=task_id, initiator=initiator, via=via)
+            return self.assign(owner, args, task_id=task_id, initiator=initiator, via=via, direct_message=direct_message)
 
     def assign_channel_draft(self, owner, args, *, task_id, initiator, channel, audit):
         """Register a confirmed private draft once, after the authorization audit is durable."""
@@ -455,7 +456,7 @@ class StaffService:
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
                via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
                codex_attachment_only=False, codex_session=None, codex_epoch=None, channel_mention_by=None,
-               channel_mention_agent=None, codex_override=None, channel_expectation=None):
+               channel_mention_agent=None, codex_override=None, channel_expectation=None, direct_message=False):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
         via：这件事经哪个 AI 应用发来（``{"kind": "ai_app", "grant", "name"}``，只由 web 层的 /mcp 填）。
@@ -603,11 +604,17 @@ class StaffService:
                 # 部门笔记是内部资料，不带进频道（回答所有人都看得到）、成员的任务或个人 Codex 私聊。
                 from src.workflow.staff.notes import StaffNotes
                 notes = StaffNotes(self.root).snapshot(member['department'])
+            # A server-side origin marker only. Board assignments, tools, routines and team
+            # channels can share the staff ledger but must never enter the private DM protocol.
+            native_dm = (direct_message is True and member['engine'] == 'vortocode'
+                         and all(value is None for value in (via, channel, routine, mission))
+                         and args.get('delivery') == 'notify' and not args.get('acceptance'))
             task = self.collaboration(owner).create(args['prompt'], member['id'], args.get('acceptance'),
                 task_id=task_id,
                 dispatch={'source': 'staff', 'member': member['id'], 'member_revision': member['revision'],
                           'role': role['id'], 'role_revision': role['revision'], 'department': member['department'],
                           **({'notes': notes} if notes is not None else {}),
+                          **({'direct_message_us': time_ns() // 1000} if native_dm else {}),
                           **({'initiator': started_by} if started_by is not None else {}),
                           **({'via': dict(via)} if via is not None else {}),
                           **({'channel': dict(channel)} if channel is not None else {}),

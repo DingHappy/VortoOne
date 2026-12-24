@@ -1,42 +1,24 @@
 import { useNavigate } from "@tanstack/react-router";
-import { type Me, useAgents, useAiStatus, useAuthConfig, useMe, useSendDm } from "@vortoone/client";
+import { type Agent, type Me, useAgents, useAiStatus, useAuthConfig, useMe, useSendDm } from "@vortoone/client";
 import { mayAsk } from "@vortoone/client/lib/audience";
 import { isCoordinationAssistant } from "@vortoone/client/lib/channel-access";
 import { errorText } from "@vortoone/client/lib/errors";
-import { gatewayMessageLength, MAX_MESSAGE_LENGTH, tooLongText } from "@vortoone/client/lib/message-length";
+import { gatewayMessageLength, tooLongText } from "@vortoone/client/lib/message-length";
 import { aiStateOf } from "@vortoone/client/lib/no-ai";
 import { can } from "@vortoone/client/lib/permissions";
 import { isSidebarAssistant } from "@vortoone/client/lib/sidebar-view";
 import { Button, Textarea } from "@vortoone/ui";
 import type { TFunction } from "i18next";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PANELS, type WorkspaceLayout } from "./layout";
 
-// The message is built solely from a static schema and the text typed here.
-// Never include the current layout, tasks, files, open chats or member details.
+// Includes the translated first line. Longer DMs bypass the server's layout protocol.
+const LAYOUT_LIMIT = 8000;
+
+// The original agent receives a natural request. The server supplies its own
+// installation's supported plugins out of band, never as a user-authored schema.
 export function buildLayoutRequest(preference: string, t: TFunction) {
-  const example: WorkspaceLayout = {
-    version: 1,
-    title: t("workbench.requestLayout.exampleTitle"),
-    scope: "mine",
-    view: "kanban",
-    panels: [...PANELS],
-  };
-  const quoted = preference
-    .trim()
-    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
-    .replace(/^/gm, "> ");
-  return [
-    t("workbench.requestLayout.ask"),
-    t("workbench.requestLayout.preference") + "\n" + quoted,
-    t("workbench.requestLayout.format"),
-    t("workbench.requestLayout.view"),
-    t("workbench.requestLayout.scope"),
-    t("workbench.requestLayout.panels"),
-    // Only the assistant's proposed layout should offer the Apply button.
-    ["```json", JSON.stringify(example), "```"].join("\n"),
-  ].join("\n\n");
+  return [t("workbench.requestLayout.ask"), preference.trim()].join("\n");
 }
 
 export function RequestLayout({ orgId }: { orgId: string }) {
@@ -59,31 +41,43 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
   const [picked, setPicked] = useState("");
   const [copy, setCopy] = useState<"ok" | "failed" | null>(null);
   const posting = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const busy = checking || send.isPending || send.isSuccess;
+  useEffect(() => () => { posting.current = false; }, []);
   const loading = allowed && (directory.isPending || (deferred && ai.isPending));
   const failed = allowed && (directory.isError || (deferred && ai.isError));
-  const options =
-    allowed && !failed && !loading
-      ? (directory.data ?? []).filter((a) => {
-          if (a.former || !mayAsk(org, a)) return false;
-          if (isCoordinationAssistant(a) && !isSidebarAssistant(a, org.role, me?.user?.id)) return false;
-          const state = aiStateOf(ai.data, a.id);
-          return state !== "no_ai" && (!deferred || state !== undefined);
-        })
-      : [];
+  function canDesign(a: Agent) {
+    if (!org || a.former || !mayAsk(org, a)) return false;
+    // External harnesses, including a main assistant switched to one, run ordinary agent turns.
+    if (a.harnessId || a.personalCodex || a.localSubscription || (a.brain && a.brain.kind !== "model")) return false;
+    if (isCoordinationAssistant(a) && !isSidebarAssistant(a, org.role, me?.user?.id)) return false;
+    const state = aiStateOf(ai.data, a.id);
+    return state !== "no_ai" && (!deferred || state !== undefined);
+  }
+  const options = allowed && !failed && !loading ? (directory.data ?? []).filter(canDesign) : [];
   const recipient = options.find((a) => a.id === picked);
   const body = text.trim() ? buildLayoutRequest(text, t) : "";
-  const limit = recipient?.messageMaxLength ?? auth.data?.messageMaxLength;
-  const length = limit ? gatewayMessageLength(body) : body.length;
-  const max = limit ?? MAX_MESSAGE_LENGTH;
-  const ready = recipient && body && length <= max && !send.isPending && !send.isSuccess;
+  const maxFor = (agent?: Agent) => Math.min(LAYOUT_LIMIT, agent?.messageMaxLength ?? auth.data?.messageMaxLength ?? LAYOUT_LIMIT);
+  const length = gatewayMessageLength(body);
+  const max = maxFor(recipient);
+  const ready = recipient && body && length <= max && !busy;
 
   function open(agentId: string, messageId: string) {
     void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId }, search: { m: messageId } });
   }
 
-  function submit() {
+  async function submit() {
     if (!ready || !recipient || posting.current) return;
     posting.current = true;
+    // The directory can be cached for 30s. Check for engine changes before opening the DM.
+    setChecking(true);
+    const latest = await directory.refetch();
+    setChecking(false);
+    const current = latest.data?.find((a) => a.id === recipient.id);
+    if (!posting.current || !latest.isSuccess || !current || !canDesign(current) || length > maxFor(current)) {
+      posting.current = false;
+      return;
+    }
     send.mutate(
       { agentId: recipient.id, body },
       {
@@ -111,7 +105,7 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
         <Textarea
           rows={3}
           value={text}
-          disabled={send.isPending || send.isSuccess}
+          disabled={busy}
           placeholder={t("workbench.requestLayout.placeholder")}
           onChange={(event) => {
             setText(event.target.value);
@@ -166,7 +160,7 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
           className="ac-input"
           aria-label={t("workbench.requestLayout.agent")}
           value={recipient?.id ?? ""}
-          disabled={send.isPending || send.isSuccess}
+          disabled={busy}
           onChange={(event) => {
             setPicked(event.target.value);
             if (send.isError) send.reset();
@@ -189,7 +183,7 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
           type="button"
           variant="ghost"
           icon={copy === "ok" ? "check" : "copy"}
-          disabled={!body}
+          disabled={!body || length > LAYOUT_LIMIT}
           onClick={copyRequest}
         >
           {t(copy === "ok" ? "workbench.requestLayout.copied" : "workbench.requestLayout.copy")}
@@ -203,7 +197,7 @@ function LayoutRequestForm({ orgId, me }: { orgId: string; me: Me | null | undef
           </>
         ) : (
           <Button type="button" variant="primary" icon="send" disabled={!ready} onClick={submit}>
-            {t(send.isPending ? "workbench.requestLayout.sending" : "workbench.requestLayout.send")}
+            {t(busy ? "workbench.requestLayout.sending" : "workbench.requestLayout.send")}
           </Button>
         )}
       </div>

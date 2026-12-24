@@ -1,13 +1,11 @@
-import type { Actor, Issue } from "@vortoone/client";
+import type { Issue } from "@vortoone/client";
 import { isOpen, STATUSES, STATUS_ICON } from "@vortoone/client/lib/issues";
 import { Icon, parseYmd, useNow, ymd } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
+import type { TaskViewHost } from "./TaskViews";
 
-interface Props {
+interface Props extends Pick<TaskViewHost, "issues" | "who" | "onOpen"> {
   view: "kanban" | "agenda";
-  issues: Issue[];
-  who: (actor: Actor | null) => string;
-  onOpen: (issue: Issue) => void;
 }
 
 // Due dates are local calendar days. Parsing them as UTC instants can shift a task to yesterday.
@@ -16,7 +14,7 @@ function dueDay(issue: Issue) {
   return date && ymd(date) === issue.dueDate ? issue.dueDate : null;
 }
 
-function byDueDay(issues: Issue[]) {
+function byDueDay(issues: readonly Issue[]) {
   const groups = new Map<string | null, Issue[]>();
   for (const issue of issues) {
     const day = dueDay(issue);

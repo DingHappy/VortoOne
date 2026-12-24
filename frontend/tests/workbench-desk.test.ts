@@ -1480,20 +1480,11 @@ test("copy keeps raw Markdown and follow-up quotes only the selected reply witho
   assert.deepEqual(prompts, [{ text: next, annotationIds: [], tainted: true, wait: false }]);
 });
 
-test("layout requests include only the preference and a non-applicable JSON example with an explicit reply format", async () => {
+test("layout requests keep plugin definitions, examples and app data out of the private chat", async () => {
   const { buildLayoutRequest } = await import("../apps/web/src/components/workbench/RequestLayout");
-  const { parseLayout, PANELS } = await import("../apps/web/src/components/workbench/layout");
-  const { parseMarkdown } = await import("@vortoone/client/lib/markdown");
   const prompt = buildLayoutRequest("Put acceptance first.\nShow review work.", i18n.t);
-  assert.match(prompt, /> Put acceptance first\.\n> Show review work\./);
-  assert.match(prompt, /language tag vorto-workbench/);
-  assert.match(prompt, /optional view is split .*kanban .*agenda .*due date/);
-  assert.doesNotMatch(prompt, /```vorto-workbench/);
-  const blocks = parseMarkdown(prompt).filter((block) => block.type === "code");
-  assert.deepEqual(blocks.map((block) => block.lang), ["json"]);
-  assert.deepEqual(parseLayout(blocks[0]!.text), {
-    version: 1, title: "Delivery progress", scope: "mine", view: "kanban", panels: PANELS,
-  });
+  assert.equal(prompt, "Design a workbench for me.\nPut acceptance first.\nShow review work.");
+  assert.doesNotMatch(prompt, /vorto-workbench|json|panels|scope|version/i);
 });
 
 test("layout requests send once on explicit click, keep the chosen agent and open that DM at the accepted message", async (t) => {
@@ -1503,11 +1494,15 @@ test("layout requests send once on explicit click, keep the chosen agent and ope
   const person = { id: "owner", name: "private-name" };
   const org = { id: "team", name: "private-org", role: "owner", permissions: ["talk_to_agents"] };
   const candidates = [
-    { id: "first", name: "First", canTalk: true },
-    { id: "selected", name: "Designer", canTalk: true, instructions: "private-instructions" },
+    { id: "first", name: "First", canTalk: true, assistantKind: "main" },
+    { id: "selected", name: "Designer", canTalk: true, instructions: "private-instructions", messageMaxLength: 4000 },
     { id: "denied", name: "Denied", canTalk: false },
     { id: "former", name: "Former", former: "archived" },
     { id: "someone", name: "Personal", assistantKind: "personal", ownerUserId: "another" },
+    { id: "codex", name: "Codex", canTalk: true, personalCodex: true },
+    { id: "cli", name: "CLI", canTalk: true, harnessId: "opencode" },
+    { id: "shared", name: "Shared", canTalk: true, localSubscription: true, planShared: true },
+    { id: "computer", name: "Computer", canTalk: true, brain: { kind: "claude_code" } },
   ];
   qc.setQueryData(keys.me, { user: person, organizations: [org] });
   qc.setQueryData(keys.authConfig, { messageMaxLength: 32000 });
@@ -1515,6 +1510,7 @@ test("layout requests send once on explicit click, keep the chosen agent and ope
   const targets: unknown[] = [];
   const posts: unknown[] = [];
   const api = {
+    agents: { list: async () => candidates },
     dms: { open: async (id: string, target: unknown) => { targets.push([id, target]); return { channelId: "existing" }; } },
     chat: {
       post: async (id: string, channelId: string, input: { body: string }) => {
@@ -1541,6 +1537,17 @@ test("layout requests send once on explicit click, keep the chosen agent and ope
   assert.deepEqual(Array.from(select.options, (option) => option.value), ["", "first", "selected"]);
   const input = view.getByRole("textbox") as HTMLTextAreaElement;
   const send = view.getByRole("button", { name: "Send to chat" }) as HTMLButtonElement;
+  const headerLength = Array.from(buildLayoutRequest("", i18n.t)).length;
+  fireEvent.change(select, { target: { value: "first" } });
+  fireEvent.change(input, { target: { value: "🎨".repeat(8000 - headerLength) } });
+  assert.equal(send.disabled, false);
+  fireEvent.change(input, { target: { value: input.value + "x" } });
+  assert.equal(send.disabled, true);
+  assert.equal((view.getByRole("button", { name: "Copy request" }) as HTMLButtonElement).disabled, true);
+  fireEvent.change(select, { target: { value: "selected" } });
+  fireEvent.change(input, { target: { value: "a".repeat(4001 - headerLength) } });
+  assert.equal(send.disabled, true);
+  fireEvent.change(select, { target: { value: "" } });
   const preference = "Put progress above the discussion.";
   fireEvent.change(input, { target: { value: preference } });
   assert.equal(send.disabled, true);
@@ -1563,6 +1570,37 @@ test("layout requests send once on explicit click, keep the chosen agent and ope
   assert.doesNotMatch(expected, /private-/);
   assert.deepEqual(targets, Array(2).fill(["team", { agentId: "selected" }]));
   assert.deepEqual(posts, Array(2).fill(["team", "existing", expected]));
+});
+
+test("layout requests recheck a cached main assistant and keep the member's own native assistant available", async (t) => {
+  const { RequestLayout } = await import("../apps/web/src/components/workbench/RequestLayout");
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  t.after(() => { cleanup(); qc.clear(); });
+  const main = { id: "main", name: "Main", assistantKind: "main", canTalk: true };
+  const personal = { id: "personal", name: "Private", assistantKind: "personal", ownerUserId: "me", canTalk: true };
+  const org = { id: "team", role: "owner", permissions: ["talk_to_agents"] };
+  const me = { user: { id: "me" }, organizations: [org] };
+  qc.setQueryData(keys.me, me);
+  qc.setQueryData(keys.agents(org.id), [main, personal]);
+  qc.setQueryData(keys.authConfig, { messageMaxLength: 20000 });
+  let opened = 0;
+  const api = {
+    agents: { list: async () => [{ ...main, harnessId: "claude_code" }, personal] },
+    dms: { open: async () => { opened++; throw new Error("Unexpected DM"); } },
+  };
+  const router = createRouter({ history: createMemoryHistory(), routeTree: createRootRoute() });
+  const view = render(h(I18nextProvider, { i18n }, h(QueryClientProvider, { client: qc },
+    h(ApiProvider, { client: api }, h(RouterContextProvider, { router }, h(RequestLayout, { orgId: org.id }))),
+  )));
+  fireEvent.change(view.getByRole("textbox"), { target: { value: "Review first." } });
+  fireEvent.change(view.getByRole("combobox"), { target: { value: "main" } });
+  fireEvent.click(view.getByRole("button", { name: "Send to chat" }));
+  await view.findByText(/External engines/);
+  assert.equal(view.queryByRole("combobox"), null);
+  assert.equal(opened, 0);
+  await act(async () => { qc.setQueryData(keys.me, { ...me, organizations: [{ ...org, role: "member" }] }); });
+  const select = await view.findByRole("combobox") as HTMLSelectElement;
+  assert.deepEqual(Array.from(select.options, (option) => option.value), ["", "personal"]);
 });
 
 test("layout requests stay copy-only without DM permission, even with a cached assistant", async (t) => {

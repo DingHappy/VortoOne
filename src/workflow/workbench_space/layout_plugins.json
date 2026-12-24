@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "views": {
+    "split": { "icon": "list", "description": "任务列表和详情并排，默认" },
+    "kanban": { "icon": "grid", "description": "按任务状态分列的看板" },
+    "agenda": { "icon": "calendar", "description": "按截止日期分组的日程" }
+  },
+  "scopes": {
+    "mine": { "description": "仅分配给我的任务" },
+    "team": { "description": "团队中我有权查看的任务" },
+    "review": { "description": "待审核、待验收的任务" }
+  },
+  "filters": {
+    "openOnly": { "description": "仅未完成且未取消" },
+    "overdue": { "description": "已过截止日且未完成、未取消" },
+    "dueToday": { "description": "今天到期" },
+    "highPriority": { "description": "高优先级（重要或紧急）" },
+    "blocked": { "description": "存在阻塞原因" }
+  },
+  "panels": {
+    "brief": { "icon": "document", "description": "任务说明、项目和标签" },
+    "criteria": { "icon": "checks", "description": "验收标准和完成进度" },
+    "discussion": { "icon": "message", "description": "任务讨论和参与者" },
+    "activity": { "icon": "clock", "description": "最近动态、变更和评论" },
+    "people": { "icon": "members", "description": "负责人和协作成员" },
+    "channels": { "icon": "channel", "description": "可访问的团队频道" },
+    "deliverables": { "icon": "attach", "description": "交付物、合并请求和子任务" }
+  }
+}

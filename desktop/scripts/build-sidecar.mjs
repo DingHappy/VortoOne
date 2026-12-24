@@ -172,6 +172,7 @@ const args = [
 for (const [source, destination] of [
   [join(repoRoot, "src", "web", "speech_sample.mp3"), "src/web"],
   [join(repoRoot, "src", "web", "speech_sample.webm"), "src/web"],
+  [join(repoRoot, "src", "workflow", "workbench_space", "layout_plugins.json"), "src/workflow/workbench_space"],
   [join(repoRoot, "config"), "config"],
   [join(repoRoot, "skills"), "skills"],
 ]) {

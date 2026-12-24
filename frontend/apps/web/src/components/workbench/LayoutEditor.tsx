@@ -1,17 +1,8 @@
-import { Alert, Button, Dialog, DialogBody, Icon, type IconName } from "@vortoone/ui";
+import { Alert, Button, Dialog, DialogBody, Icon } from "@vortoone/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PANELS, PRESETS, SCOPES, VIEWS, type PanelId, type WorkspaceLayout } from "./layout";
+import { FILTERS, PANELS, PANEL_ICONS, PRESETS, SCOPES, VIEWS, type WorkspaceLayout } from "./layout";
 import { RequestLayout } from "./RequestLayout";
-
-export const PANEL_ICONS: Record<PanelId, IconName> = {
-  brief: "document",
-  criteria: "checks",
-  discussion: "message",
-  activity: "clock",
-  people: "members",
-  channels: "channel",
-};
 
 interface Props {
   orgId: string;
@@ -109,6 +100,36 @@ export function LayoutEditor({ orgId, current, startDesign, close, save }: Props
                   ))}
                 </select>
               </label>
+              <div role="group" aria-label={t("workbench.board.filters")}>
+                <small>{t("workbench.board.filters")}</small>
+                <div className="task-templates">
+                  {FILTERS.map((id) => {
+                    const chosen = draft.filters ?? [];
+                    const active = chosen.includes(id);
+                    const incompatible = id === "overdue" ? "dueToday" : id === "dueToday" ? "overdue" : undefined;
+                    return (
+                      <Button
+                        key={id}
+                        type="button"
+                        size="sm"
+                        aria-pressed={active}
+                        variant={active ? "agent" : "ghost"}
+                        icon={active ? "check" : undefined}
+                        onClick={() =>
+                          update({
+                            ...draft,
+                            filters: active
+                              ? chosen.filter((f) => f !== id)
+                              : [...chosen.filter((f) => f !== incompatible), id],
+                          })
+                        }
+                      >
+                        {t(`workbench.board.${id}`)}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="task-templates">
                 {SCOPES.map((scope) => (
                   <Button

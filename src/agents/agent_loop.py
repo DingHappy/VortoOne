@@ -1843,6 +1843,7 @@ class MainAgent:
         reasoning_cb: Optional[Callable[[str], None]] = None,
         execution_ref: ExecutionRef | None = None,
         owner_text: str | None = None,
+        text_only_system: str | None = None,
     ) -> str:
         """一轮对话的外壳：在回合首尾触发 agent_start / agent_end 生命周期钩子，主体见 _run_turn_body。
 
@@ -1894,9 +1895,25 @@ class MainAgent:
                                         space=self.space)
         try:
             await self._fire_hook("agent_start", {"text": str(user_text)[:500], "mode": mode})
-            text = await self._run_turn_body(
-                user_text, mode=mode, say=say, emit=emit,
-                stream_cb=stream_cb, images=images, audio=audio, reasoning_cb=reasoning_cb)
+            if text_only_system is not None:
+                # A host-defined, single text response on the same agent and selected model. Never
+                # assemble tools, recall memory or place the private protocol in conversation history.
+                if images or audio:
+                    raise ValueError("纯文字回合不支持附件")
+                user = {"role": "user", "content": user_text}
+                self.history.append(user)
+                text = (await self._complete(
+                    [{"role": "system", "content": text_only_system}, dict(user)], stream_cb, reasoning_cb,
+                )).strip()
+                if not text:
+                    raise RuntimeError("模型没有返回文字内容")
+                self.history.append({"role": "assistant", "content": text})
+                if emit:
+                    emit(text)
+            else:
+                text = await self._run_turn_body(
+                    user_text, mode=mode, say=say, emit=emit,
+                    stream_cb=stream_cb, images=images, audio=audio, reasoning_cb=reasoning_cb)
             if text:
                 report_state, report_result = ExecutionState.FINISHED, ExecutionResult(text)
             else:

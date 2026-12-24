@@ -88,6 +88,7 @@ where = ["."]
 include = ["src*"]
 
 [tool.setuptools.package-data]
+"src.workflow.workbench_space" = ["layout_plugins.json"]
 "src.web" = ["speech_sample.mp3", "speech_sample.webm"]
 
 [tool.pytest.ini_options]

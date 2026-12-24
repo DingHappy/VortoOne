@@ -49,7 +49,7 @@ export function CodeBlock({
   return (
     <div className="code-card" ref={card}>
       <div className="code-card__top ac-actline">
-        <span className="code-card__lang">{label}</span>
+        <span className="code-card__lang">{proposal ? t("workbench.board.suggestion") : label}</span>
         <span className="ac-acts">
           {action}
           {diagram && (
