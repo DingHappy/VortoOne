@@ -20281,6 +20281,10 @@ export const en = {
       compareLaunching: "Launching…",
       compareBroadcastBar: "Broadcast prompt to both split engines…",
       compareBroadcastSend: "Send both",
+      compareIsolationError: "No prompt was sent. Both engines need idle sessions in separate Git worktrees.",
+      compareResume: "Continue with created sessions",
+      compareRetry: "Retry failed sends only",
+      compareDiscard: "Discard draft",
     },
     session: {
       viewStructured: "Structured",

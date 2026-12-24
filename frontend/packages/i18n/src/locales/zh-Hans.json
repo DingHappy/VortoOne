@@ -19555,7 +19555,11 @@
       "compareLaunch": "启动双引擎分屏对比",
       "compareLaunching": "启动中…",
       "compareBroadcastBar": "同步发给左右双引擎并行执行…",
-      "compareBroadcastSend": "双发"
+      "compareBroadcastSend": "双发",
+      "compareIsolationError": "未发送指令。请确认两个引擎均空闲，且各自使用不同的 Git 工作树。",
+      "compareResume": "复用已创建的会话并继续",
+      "compareRetry": "仅重试发送失败的会话",
+      "compareDiscard": "丢弃草稿"
     },
     "session": {
       "viewStructured": "结构化",
