@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
@@ -443,6 +444,8 @@ def test_fanout_http_replay_and_conflict_have_distinct_status(tmp_path, monkeypa
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
     owner = app_views.owner_id(str(tmp_path))
     svc = WorkbenchService(tmp_path, builtin_runner=_reply)
+    # 保留真实路由、中间件与工作台生命周期，避免启动绑定到其他用例目录的进程级调度器。
+    monkeypatch.setattr("src.web.runtime.runtime_lifespan", nullcontext)
     monkeypatch.setattr(app.state, "workbench_services", {str(tmp_path.resolve()): svc}, raising=False)
     desk = svc.create_desk(owner_subject=owner, title="Replay", kind="code", repo_root=str(_init_repo(tmp_path)))
     url = f"/api/workbench/desks/{desk.id}/fanout"

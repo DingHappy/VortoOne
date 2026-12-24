@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import time
@@ -488,6 +489,8 @@ def test_worktree_updates_and_next_turn_share_one_socket(tmp_path, monkeypatch):
         return {"text": "done"}
 
     svc = WorkbenchService(tmp_path, builtin_runner=reply)
+    # 保留真实路由、中间件与工作台生命周期，避免启动绑定到其他用例目录的进程级调度器。
+    monkeypatch.setattr("src.web.runtime.runtime_lifespan", nullcontext)
     monkeypatch.setattr(app.state, "workbench_services", {str(tmp_path.resolve()): svc}, raising=False)
     desk = svc.create_desk(owner_subject=owner, title="Stream", kind="code", repo_root=str(repo))
     session = asyncio.run(svc.create_session(owner_subject=owner, desk_id=desk.id, tool_id="builtin"))
