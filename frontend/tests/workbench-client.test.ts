@@ -405,4 +405,235 @@ describe("createWorkbenchClient HTTP methods", () => {
     await client.deleteAdminOidcProvider("oidc_1");
     assert.equal(calls.length, 4);
   });
+
+  it("rejects separate desk and Board stores before sending requests or credentials", () => {
+    g.window = { location: { origin: "https://enterprise.example" } };
+    const local = "http://127.0.0.1:4321";
+    for (const [baseOrigin, enterpriseOrigin] of [[local, ""], [local, g.window.location.origin], ["", local]]) {
+      assert.throws(() => createWorkbenchClient({ baseOrigin, enterpriseOrigin }), /same origin/);
+    }
+  });
+
+  it("supports governance, OIDC unbind and sidecar health on one origin (Phase 4)", async () => {
+    g.__vortooneWorkbench = { localOrigin: "http://127.0.0.1:4321", mode: "local_sidecar" };
+    g.window = { location: { origin: "http://127.0.0.1:4321" } };
+    const seen: Array<{ url: string; method: string }> = [];
+
+    const client = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        seen.push({ url, method });
+        if (url === "http://127.0.0.1:4321/api/health") {
+          return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+        }
+        if (url === "http://127.0.0.1:4321/api/workbench/desks") {
+          return new Response(JSON.stringify({ desks: [] }), { status: 200 });
+        }
+        if (url === "/api/workbench/admin/overview?orgId=acme&days=30") {
+          return new Response(
+            JSON.stringify({
+              windowDays: 30,
+              metadataOnly: true,
+              totals: {
+                subjects: 1,
+                desks: 1,
+                activeDesks: 1,
+                localDesks: 1,
+                hostedDesks: 0,
+                sessions: 2,
+                activeSessions: 0,
+                stagingBundles: 1,
+                pushedBundles: 1,
+                pullCount: 1,
+                pushCount: 1,
+                auditEventsInWindow: 2,
+              },
+              byTool: [],
+              bySubject: [],
+              recentAudit: [],
+              policy: {
+                revision: 1,
+                modelMode: "local_default",
+                enforceTaintTracking: true,
+                sandboxRequired: false,
+                reportMetadataOnly: true,
+              },
+              quotas: { items: [], alerts: [] },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "/api/auth/oidc/admin/identities") {
+          return new Response(JSON.stringify({ identities: [] }), { status: 200 });
+        }
+        if (url === "/api/auth/oidc/admin/identities/m_123" && method === "DELETE") {
+          return new Response(
+            JSON.stringify({
+              unbound: true,
+              memberId: "m_123",
+              email: "lin@corp.cn",
+              issuer: "https://open.feishu.cn",
+              authMode: "external_only",
+              revokedSessions: 2,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      },
+    });
+
+    // The explicit loopback URL and current origin ("") identify the same server.
+    await client.listDesks();
+    const overview = await client.getAdminOverview({ orgId: "acme", days: 30 });
+    assert.equal(overview.metadataOnly, true);
+    assert.equal(overview.totals.pushedBundles, 1);
+    await client.listAdminOidcIdentities();
+    const unbound = await client.unbindAdminOidcIdentity("m_123");
+    assert.equal(unbound.revokedSessions, 2);
+    assert.equal(client.exportAuditUrl("jsonl", "acme"), "/api/workbench/audit/export?format=jsonl&orgId=acme");
+
+    const health = await client.probeSidecarHealth(1000);
+    assert.equal(health.mode, "local_sidecar");
+    assert.equal(health.localOrigin, "http://127.0.0.1:4321");
+    assert.equal(health.enterpriseOrigin, "");
+    assert.equal(health.dualConnection, false);
+    assert.equal(health.reachable, true);
+    assert.equal(typeof health.latencyMs, "number");
+
+    assert.deepEqual(
+      seen.map((s) => `${s.method} ${s.url}`),
+      [
+        "GET http://127.0.0.1:4321/api/workbench/desks",
+        "GET /api/workbench/admin/overview?orgId=acme&days=30",
+        "GET /api/auth/oidc/admin/identities",
+        "DELETE /api/auth/oidc/admin/identities/m_123",
+        "GET http://127.0.0.1:4321/api/health",
+      ],
+    );
+
+    // Offline sidecar gracefully reports reachable=false without throwing
+    const offlineClient = createWorkbenchClient({
+      fetch: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    });
+    const down = await offlineClient.probeSidecarHealth(500);
+    assert.equal(down.reachable, false);
+    assert.equal(down.latencyMs, null);
+    assert.match(down.error ?? "", /ECONNREFUSED/);
+
+    // Phase 5: managed worktree pool list & prune stay on local sidecar
+    const wtCalls: string[] = [];
+    const wtClient = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        wtCalls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        if (String(input).endsWith("/worktrees")) {
+          return new Response(
+            JSON.stringify({
+              worktrees: [
+                {
+                  worktree_id: "wb-orphan",
+                  worktree_path: "/tmp/wt",
+                  branch: "vorto/wb-orphan",
+                  head_commit: "abc1234",
+                  dirty: false,
+                  orphaned: true,
+                  attachedSessions: [],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ removed: ["wb-orphan"], skippedDirty: [] }), { status: 200 });
+      },
+    });
+    const wts = await wtClient.listDeskWorktrees("desk_1");
+    assert.equal(wts.worktrees[0]?.orphaned, true);
+    const pruned = await wtClient.pruneDeskWorktrees("desk_1", { deleteBranches: false });
+    assert.deepEqual(pruned.removed, ["wb-orphan"]);
+    assert.deepEqual(wtCalls, [
+      "GET http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees",
+      "POST http://127.0.0.1:4321/api/workbench/desks/desk_1/worktrees/prune",
+    ]);
+
+    // Phase 7: custom CLI / ACP engine registration stays on local sidecar
+    const customCalls: string[] = [];
+    const customClient = createWorkbenchClient({
+      baseOrigin: "http://127.0.0.1:4321",
+      enterpriseOrigin: "",
+      fetch: async (input, init) => {
+        customCalls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/api/workbench/custom-tools") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              tools: [
+                {
+                  toolId: "my-agy",
+                  name: "My Antigravity",
+                  vendor: "Custom",
+                  protocol: "acp",
+                  binaryName: "agy",
+                  extraArgs: ["acp"],
+                  promptFlag: "-p",
+                  summary: "Internal ACP agent",
+                  installUrl: "",
+                  authCommand: "",
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/workbench/custom-tools") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              tool: {
+                toolId: "my-agy",
+                name: "My Antigravity",
+                vendor: "Custom",
+                protocol: "acp",
+                binaryName: "agy",
+                extraArgs: ["acp"],
+                promptFlag: "-p",
+                summary: "Internal ACP agent",
+                installUrl: "",
+                authCommand: "",
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            }),
+            { status: 201 },
+          );
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    const savedCustom = await customClient.registerCustomTool({
+      toolId: "my-agy",
+      name: "My Antigravity",
+      protocol: "acp",
+      binaryName: "agy",
+      extraArgs: ["acp"],
+    });
+    assert.equal(savedCustom.tool.toolId, "my-agy");
+    const listedCustom = await customClient.listCustomTools();
+    assert.equal(listedCustom.tools.length, 1);
+    await customClient.deleteCustomTool("my-agy");
+    assert.deepEqual(customCalls, [
+      "POST http://127.0.0.1:4321/api/workbench/custom-tools",
+      "GET http://127.0.0.1:4321/api/workbench/custom-tools",
+      "DELETE http://127.0.0.1:4321/api/workbench/custom-tools/my-agy",
+    ]);
+  });
 });

@@ -55,10 +55,30 @@ from src.workflow.workbench_space.models import (
     WorkbenchNotFound,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_PTY_TAIL_BYTES = 128 * 1024
 _SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
+_CUSTOM_TOOL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
+_SAFE_BINARY_RE = re.compile(r"^[A-Za-z0-9._/@:+-]{1,256}$")
+_RESERVED_TOOL_IDS = frozenset(
+    {
+        "claude-code",
+        "codex",
+        "gemini-cli",
+        "antigravity",
+        "opencode",
+        "qwen-code",
+        "deepseek-harness",
+        "cursor-agent",
+        "pi",
+        "aider",
+        "goose",
+        "builtin",
+        "terminal",
+        "browser",
+    }
+)
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -106,6 +126,15 @@ CREATE TABLE IF NOT EXISTS tool_sessions (
     updated_at          REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tool_sessions_desk ON tool_sessions(desk_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS managed_worktrees (
+    path            TEXT PRIMARY KEY,
+    owner_subject   TEXT NOT NULL,
+    repo_root       TEXT NOT NULL,
+    branch          TEXT NOT NULL,
+    directory_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_worktree ON tool_sessions(worktree_path);
 
 CREATE TABLE IF NOT EXISTS session_events (
     seq             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,6 +213,21 @@ CREATE TABLE IF NOT EXISTS workbench_audit_log (
     created_at      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_workbench_audit_org ON workbench_audit_log(org_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS custom_tools (
+    tool_id         TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    vendor          TEXT NOT NULL DEFAULT 'Custom',
+    protocol        TEXT NOT NULL CHECK (protocol IN ('acp', 'stream_json', 'cli_text')),
+    binary_name     TEXT NOT NULL,
+    args_json       TEXT NOT NULL DEFAULT '[]',
+    prompt_flag     TEXT NOT NULL DEFAULT '-p',
+    summary         TEXT NOT NULL DEFAULT '',
+    install_url     TEXT NOT NULL DEFAULT '',
+    auth_command    TEXT NOT NULL DEFAULT '',
+    created_at      REAL NOT NULL,
+    updated_at      REAL NOT NULL
+);
 """
 
 
@@ -276,7 +320,7 @@ class WorkbenchStore:
                 )
             else:
                 found = int(row["value"])
-                if found == 1:
+                if found in (1, 2, 3):
                     conn.execute(
                         "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
                         (str(SCHEMA_VERSION),),
@@ -538,7 +582,7 @@ class WorkbenchStore:
         with self._tx() as conn:
             self._require_desk_row(conn, owner_subject, desk_id)
             rows = conn.execute(
-                "SELECT id, execution_state FROM tool_sessions WHERE desk_id = ?",
+                "SELECT id, execution_state, worktree_path FROM tool_sessions WHERE desk_id = ?",
                 (desk_id,),
             ).fetchall()
             if not force:
@@ -550,10 +594,61 @@ class WorkbenchStore:
                 "DELETE FROM desks WHERE id = ? AND owner_subject = ?",
                 (desk_id, owner_subject),
             )
+            for row in rows:
+                self._forget_missing_worktree(conn, row["worktree_path"])
         for sid in session_ids:
             self._remove_pty_log(sid)
 
+    def _forget_missing_worktree(self, conn: sqlite3.Connection, path: Optional[str]) -> None:
+        if path and self._directory_id(path) is None:
+            conn.execute("DELETE FROM managed_worktrees WHERE path = ?", (path,))
+
     # ── Tool Sessions ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def _directory_id(path: str) -> Optional[str]:
+        directory = Path(path)
+        try:
+            if not directory.is_dir() or directory.is_symlink() or str(directory.resolve()) != path:
+                return None
+            stat = directory.stat()
+            return f"{stat.st_dev}:{stat.st_ino}" if stat.st_ino else None
+        except (OSError, RuntimeError):
+            return None
+
+    def released_worktrees(self, owner_subject: str, repo_root: str) -> dict[str, str]:
+        """只返回本库、本主体创建且所有会话均已解绑的原始目录。"""
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM managed_worktrees w WHERE owner_subject = ? AND repo_root = ?
+                  AND NOT EXISTS (SELECT 1 FROM tool_sessions WHERE worktree_path = w.path)
+                """,
+                (owner_subject, repo_root),
+            ).fetchall()
+        return {
+            row["path"]: row["branch"] for row in rows
+            if self._directory_id(row["path"]) == row["directory_id"]
+        }
+
+    @contextmanager
+    def claim_released_worktree(
+        self, owner_subject: str, repo_root: str, path: str, branch: str
+    ) -> Iterator[None]:
+        # 在仓库锁内占住 SQLite 写事务，防止清单生成后目录被重新引用。
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT directory_id FROM managed_worktrees
+                WHERE owner_subject = ? AND repo_root = ? AND path = ? AND branch = ?
+                  AND NOT EXISTS (SELECT 1 FROM tool_sessions WHERE worktree_path = ?)
+                """,
+                (owner_subject, repo_root, path, branch, path),
+            ).fetchone()
+            if row is None or self._directory_id(path) != row["directory_id"]:
+                raise WorkbenchConflict("工作树归属或引用已改变，保留目录")
+            yield
+            conn.execute("DELETE FROM managed_worktrees WHERE path = ?", (path,))
 
     def create_session(
         self,
@@ -568,6 +663,8 @@ class WorkbenchStore:
         base_commit: Optional[str] = None,
         native_session_id: Optional[str] = None,
         view_mode: ViewMode = "structured",
+        source_session_id: Optional[str] = None,
+        created_worktree: bool = False,
     ) -> ToolSessionRecord:
         clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
         if tool_kind not in TOOL_KINDS:
@@ -578,7 +675,20 @@ class WorkbenchStore:
         now = time.time()
         session_id = _new_id("ts")
         with self._tx() as conn:
-            self._require_desk_row(conn, owner_subject, desk_id)
+            desk = self._require_desk_row(conn, owner_subject, desk_id)
+            if source_session_id:
+                source = self._require_session_row(conn, owner_subject, source_session_id)
+                if source["desk_id"] != desk_id or source["worktree_path"] != worktree_path:
+                    raise WorkbenchConflict("交接源已变化")
+            # 仅记录本次确实新建的目录。既有目录不凭名称或某次扫描认领。
+            if created_worktree and worktree_path and worktree_branch and desk["repo_root"]:
+                identity = self._directory_id(worktree_path)
+                if identity:
+                    conn.execute(
+                        """INSERT INTO managed_worktrees (path, owner_subject, repo_root, branch, directory_id)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (worktree_path, owner_subject, desk["repo_root"], worktree_branch, identity),
+                    )
             conn.execute(
                 """
                 INSERT INTO tool_sessions (
@@ -672,6 +782,7 @@ class WorkbenchStore:
             if not force and row["execution_state"] in ACTIVE_SESSION_STATES:
                 raise WorkbenchConflict("会话仍在运行或等待确认，请先停止再删除")
             conn.execute("DELETE FROM tool_sessions WHERE id = ?", (session_id,))
+            self._forget_missing_worktree(conn, row["worktree_path"])
         self._remove_pty_log(session_id)
 
     def mark_interrupted_sessions_unknown(self) -> int:
@@ -719,6 +830,30 @@ class WorkbenchStore:
                 tainted=bool(tainted),
                 created_at=now,
             )
+
+    def session_has_taint(self, owner_subject: str, session_id: str) -> bool:
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            return conn.execute(
+                "SELECT 1 FROM session_events WHERE session_id = ? AND tainted = 1 LIMIT 1",
+                (session_id,),
+            ).fetchone() is not None
+
+    def recent_messages(self, owner_subject: str, session_id: str) -> list[SessionEventRecord]:
+        """先筛选正文再取最后四条，避免工具事件淹没交接上下文。"""
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            rows = conn.execute(
+                """
+                SELECT * FROM session_events
+                WHERE session_id = ? AND event_type IN ('user_prompt', 'assistant_text')
+                  AND trim(json_extract(payload_json, '$.text')) != ''
+                  AND coalesce(json_extract(payload_json, '$.error'), '') = ''
+                ORDER BY seq DESC LIMIT 4
+                """,
+                (session_id,),
+            ).fetchall()
+            return [self._event(row) for row in reversed(rows)]
 
     def list_recent_events(
         self, owner_subject: str, session_id: str, *, limit: int = 32
@@ -1238,19 +1373,329 @@ class WorkbenchStore:
                     "SELECT * FROM workbench_audit_log ORDER BY created_at DESC LIMIT ?",
                     (cap,),
                 ).fetchall()
-            return [
-                AuditLogRecord(
-                    id=str(r["id"]),
-                    owner_subject=str(r["owner_subject"]),
-                    org_id=str(r["org_id"]),
-                    action=str(r["action"]),
-                    desk_id=r["desk_id"],
-                    resource_ref=r["resource_ref"],
-                    metadata=_json_loads_dict(r["metadata_json"]) or {},
-                    created_at=float(r["created_at"]),
+            return [self._audit_record(r) for r in rows]
+
+    @staticmethod
+    def _audit_record(r: sqlite3.Row) -> AuditLogRecord:
+        return AuditLogRecord(
+            id=str(r["id"]),
+            owner_subject=str(r["owner_subject"]),
+            org_id=str(r["org_id"]),
+            action=str(r["action"]),
+            desk_id=r["desk_id"],
+            resource_ref=r["resource_ref"],
+            metadata=_json_loads_dict(r["metadata_json"]) or {},
+            created_at=float(r["created_at"]),
+        )
+
+    def admin_usage_overview(
+        self, *, org_id: Optional[str] = None, days: int = 30
+    ) -> dict[str, Any]:
+        """企业级个人工具台纯元数据用量聚合（绝不读取源码、Diff、Prompt 或终端原文）。"""
+        window_days = max(1, min(int(days), 365))
+        cutoff = time.time() - window_days * 86400.0
+        clean_org = str(org_id or "").strip()
+        active_states = tuple(sorted(ACTIVE_SESSION_STATES))
+        active_placeholders = ",".join("?" for _ in active_states)
+
+        with self._read() as conn:
+            desk_where = "WHERE (org_id = ? OR org_id IS NULL OR org_id = '' OR org_id = 'local')" if clean_org else ""
+            desk_params: tuple[Any, ...] = (clean_org,) if clean_org else ()
+
+            desk_rows = conn.execute(
+                f"""
+                SELECT id, owner_subject, execution_host, status, updated_at
+                FROM desks
+                {desk_where}
+                """,
+                desk_params,
+            ).fetchall()
+
+            desk_ids = [str(r["id"]) for r in desk_rows]
+            total_desks = len(desk_rows)
+            active_desks = sum(1 for r in desk_rows if r["status"] == "active")
+            local_desks = sum(1 for r in desk_rows if r["execution_host"] == "local_sidecar")
+            hosted_desks = sum(1 for r in desk_rows if r["execution_host"] == "server_hosted")
+
+            subject_stats: dict[str, dict[str, Any]] = {}
+            for r in desk_rows:
+                sub = str(r["owner_subject"])
+                entry = subject_stats.setdefault(
+                    sub,
+                    {
+                        "ownerSubject": sub,
+                        "deskCount": 0,
+                        "activeDeskCount": 0,
+                        "localDeskCount": 0,
+                        "hostedDeskCount": 0,
+                        "sessionCount": 0,
+                        "activeSessionCount": 0,
+                        "pushedCount": 0,
+                        "lastActivityAt": 0.0,
+                    },
                 )
+                entry["deskCount"] += 1
+                if r["status"] == "active":
+                    entry["activeDeskCount"] += 1
+                if r["execution_host"] == "server_hosted":
+                    entry["hostedDeskCount"] += 1
+                else:
+                    entry["localDeskCount"] += 1
+                entry["lastActivityAt"] = max(entry["lastActivityAt"], float(r["updated_at"]))
+
+            by_tool: list[dict[str, Any]] = []
+            total_sessions = 0
+            active_sessions = 0
+            total_bundles = 0
+            pushed_bundles = 0
+
+            if desk_ids:
+                desk_ph = ",".join("?" for _ in desk_ids)
+                tool_rows = conn.execute(
+                    f"""
+                    SELECT tool_id, tool_kind,
+                           COUNT(*) AS total_cnt,
+                           SUM(CASE WHEN execution_state IN ({active_placeholders}) THEN 1 ELSE 0 END) AS active_cnt
+                    FROM tool_sessions
+                    WHERE desk_id IN ({desk_ph})
+                    GROUP BY tool_id, tool_kind
+                    ORDER BY total_cnt DESC, tool_id ASC
+                    """,
+                    (*active_states, *desk_ids),
+                ).fetchall()
+                for tr in tool_rows:
+                    cnt = int(tr["total_cnt"])
+                    act = int(tr["active_cnt"] or 0)
+                    total_sessions += cnt
+                    active_sessions += act
+                    by_tool.append(
+                        {
+                            "toolId": str(tr["tool_id"]),
+                            "toolKind": str(tr["tool_kind"]),
+                            "sessionCount": cnt,
+                            "activeCount": act,
+                        }
+                    )
+
+                sess_by_sub = conn.execute(
+                    f"""
+                    SELECT d.owner_subject AS owner_subject,
+                           COUNT(s.id) AS total_cnt,
+                           SUM(CASE WHEN s.execution_state IN ({active_placeholders}) THEN 1 ELSE 0 END) AS active_cnt,
+                           MAX(s.updated_at) AS max_updated
+                    FROM tool_sessions s
+                    JOIN desks d ON d.id = s.desk_id
+                    WHERE s.desk_id IN ({desk_ph})
+                    GROUP BY d.owner_subject
+                    """,
+                    (*active_states, *desk_ids),
+                ).fetchall()
+                for sr in sess_by_sub:
+                    sub = str(sr["owner_subject"])
+                    if sub in subject_stats:
+                        subject_stats[sub]["sessionCount"] = int(sr["total_cnt"])
+                        subject_stats[sub]["activeSessionCount"] = int(sr["active_cnt"] or 0)
+                        if sr["max_updated"] is not None:
+                            subject_stats[sub]["lastActivityAt"] = max(
+                                subject_stats[sub]["lastActivityAt"], float(sr["max_updated"])
+                            )
+
+                bundle_rows = conn.execute(
+                    f"""
+                    SELECT d.owner_subject AS owner_subject,
+                           COUNT(b.id) AS total_cnt,
+                           SUM(CASE WHEN b.push_state = 'pushed_enterprise' THEN 1 ELSE 0 END) AS pushed_cnt,
+                           MAX(b.updated_at) AS max_updated
+                    FROM staging_bundles b
+                    JOIN desks d ON d.id = b.desk_id
+                    WHERE b.desk_id IN ({desk_ph})
+                    GROUP BY d.owner_subject
+                    """,
+                    tuple(desk_ids),
+                ).fetchall()
+                for br in bundle_rows:
+                    cnt = int(br["total_cnt"])
+                    pushed = int(br["pushed_cnt"] or 0)
+                    total_bundles += cnt
+                    pushed_bundles += pushed
+                    sub = str(br["owner_subject"])
+                    if sub in subject_stats:
+                        subject_stats[sub]["pushedCount"] = pushed
+                        if br["max_updated"] is not None:
+                            subject_stats[sub]["lastActivityAt"] = max(
+                                subject_stats[sub]["lastActivityAt"], float(br["max_updated"])
+                            )
+
+            audit_filter = (
+                "WHERE created_at >= ? AND (org_id = ? OR org_id = '' OR org_id = 'local')"
+                if clean_org
+                else "WHERE created_at >= ?"
+            )
+            audit_params: tuple[Any, ...] = (cutoff, clean_org) if clean_org else (cutoff,)
+            audit_counts = conn.execute(
+                f"""
+                SELECT action, COUNT(*) AS cnt
+                FROM workbench_audit_log
+                {audit_filter}
+                GROUP BY action
+                """,
+                audit_params,
+            ).fetchall()
+            action_map = {str(r["action"]): int(r["cnt"]) for r in audit_counts}
+            recent_rows = conn.execute(
+                f"SELECT * FROM workbench_audit_log {audit_filter} ORDER BY created_at DESC LIMIT 20",
+                audit_params,
+            ).fetchall()
+            recent_audit = [self._audit_record(row).to_dict() for row in recent_rows]
+
+        by_subject = sorted(
+            subject_stats.values(),
+            key=lambda x: (-float(x["lastActivityAt"]), x["ownerSubject"]),
+        )
+
+        return {
+            "windowDays": window_days,
+            "metadataOnly": True,
+            "totals": {
+                "subjects": len(by_subject),
+                "desks": total_desks,
+                "activeDesks": active_desks,
+                "localDesks": local_desks,
+                "hostedDesks": hosted_desks,
+                "sessions": total_sessions,
+                "activeSessions": active_sessions,
+                "stagingBundles": total_bundles,
+                "pushedBundles": pushed_bundles,
+                "pullCount": action_map.get("enterprise_pull", 0),
+                "pushCount": action_map.get("enterprise_push", 0),
+                "auditEventsInWindow": sum(action_map.values()),
+            },
+            "byTool": by_tool,
+            "bySubject": by_subject,
+            "recentAudit": recent_audit,
+        }
+
+    # ── 自定义多平台 Agent 引擎注册（Phase 7） ────────────────────────────
+
+    def list_custom_tools(self) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute("SELECT * FROM custom_tools ORDER BY updated_at DESC, tool_id ASC").fetchall()
+            return [
+                {
+                    "toolId": str(r["tool_id"]),
+                    "name": str(r["name"]),
+                    "vendor": str(r["vendor"]),
+                    "protocol": str(r["protocol"]),
+                    "binaryName": str(r["binary_name"]),
+                    "extraArgs": [str(a) for a in _json_loads_list(r["args_json"])],
+                    "promptFlag": str(r["prompt_flag"]),
+                    "summary": str(r["summary"]),
+                    "installUrl": str(r["install_url"]),
+                    "authCommand": str(r["auth_command"]),
+                    "createdAt": float(r["created_at"]),
+                    "updatedAt": float(r["updated_at"]),
+                }
                 for r in rows
             ]
+
+    def upsert_custom_tool(
+        self,
+        *,
+        tool_id: str,
+        name: str,
+        vendor: str = "Custom",
+        protocol: str = "acp",
+        binary_name: str,
+        extra_args: Sequence[str] = (),
+        prompt_flag: str = "-p",
+        summary: str = "",
+        install_url: str = "",
+        auth_command: str = "",
+    ) -> dict[str, Any]:
+        clean_id = str(tool_id or "").strip().lower()
+        if not _CUSTOM_TOOL_ID_RE.fullmatch(clean_id):
+            raise WorkbenchError("自定义工具 ID 仅支持 2–48 位小写字母、数字、连字符或下划线")
+        if clean_id in _RESERVED_TOOL_IDS:
+            raise WorkbenchError(f"不能覆盖内置保留引擎 ID：{clean_id}")
+        clean_name = _nonempty(name, "引擎名称", max_len=64)
+        clean_vendor = str(vendor or "Custom").strip()[:64] or "Custom"
+        if protocol not in ("acp", "stream_json", "cli_text"):
+            raise WorkbenchError("协议类型仅支持 acp、stream_json 或 cli_text")
+        clean_bin = str(binary_name or "").strip()
+        if not _SAFE_BINARY_RE.fullmatch(clean_bin) or ".." in clean_bin:
+            raise WorkbenchError("可执行文件名或路径包含非法字符")
+        clean_args: list[str] = []
+        for arg in extra_args:
+            s = str(arg).strip()
+            if not s:
+                continue
+            if len(s) > 128 or any(ch in s for ch in ("\n", "\r", "\x00")):
+                raise WorkbenchError("启动参数格式无效")
+            clean_args.append(s)
+        if len(clean_args) > 20:
+            raise WorkbenchError("自定义启动参数最多 20 项")
+        clean_flag = str(prompt_flag or "").strip()[:32]
+        if any(ch in clean_flag for ch in ("\n", "\r", "\x00", " ")):
+            raise WorkbenchError("promptFlag 不能包含空格或控制字符")
+        now = time.time()
+        with self._tx() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM custom_tools WHERE tool_id = ?", (clean_id,)
+            ).fetchone()
+            created_at = float(existing["created_at"]) if existing is not None else now
+            conn.execute(
+                """
+                INSERT INTO custom_tools (
+                    tool_id, name, vendor, protocol, binary_name, args_json, prompt_flag,
+                    summary, install_url, auth_command, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tool_id) DO UPDATE SET
+                    name = excluded.name,
+                    vendor = excluded.vendor,
+                    protocol = excluded.protocol,
+                    binary_name = excluded.binary_name,
+                    args_json = excluded.args_json,
+                    prompt_flag = excluded.prompt_flag,
+                    summary = excluded.summary,
+                    install_url = excluded.install_url,
+                    auth_command = excluded.auth_command,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    clean_id,
+                    clean_name,
+                    clean_vendor,
+                    protocol,
+                    clean_bin,
+                    _json_dumps(clean_args),
+                    clean_flag,
+                    str(summary or "").strip()[:240],
+                    str(install_url or "").strip()[:256],
+                    str(auth_command or "").strip()[:128],
+                    created_at,
+                    now,
+                ),
+            )
+        return {
+            "toolId": clean_id,
+            "name": clean_name,
+            "vendor": clean_vendor,
+            "protocol": protocol,
+            "binaryName": clean_bin,
+            "extraArgs": clean_args,
+            "promptFlag": clean_flag,
+            "summary": str(summary or "").strip()[:240],
+            "installUrl": str(install_url or "").strip()[:256],
+            "authCommand": str(auth_command or "").strip()[:128],
+            "createdAt": created_at,
+            "updatedAt": now,
+        }
+
+    def delete_custom_tool(self, tool_id: str) -> None:
+        with self._tx() as conn:
+            cur = conn.execute("DELETE FROM custom_tools WHERE tool_id = ?", (tool_id,))
+            if cur.rowcount == 0:
+                raise WorkbenchNotFound(f"自定义引擎不存在：{tool_id}")
 
     # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
 

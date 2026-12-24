@@ -23,6 +23,7 @@ from src.workflow.workbench_space.models import WorkbenchNotFound
 from src.workflow.workbench_space.policy_guard import PolicyGuard
 from src.workflow.workbench_space.store import WorkbenchStore
 
+BRIDGE_SERVER_NAME = "vortoone-bridge"
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
 BRIDGE_TOOLS: tuple[dict[str, Any], ...] = (
@@ -109,6 +110,12 @@ class BridgeMcpHandler:
             }
 
         req_id = request.get("id")
+        if not self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed:
+            return 403, {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32003, "message": "Bridge disabled by policy"},
+            }
         method = request.get("method")
         params = request.get("params") or {}
         if not isinstance(params, Mapping):

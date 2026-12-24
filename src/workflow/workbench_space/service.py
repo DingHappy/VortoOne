@@ -24,13 +24,16 @@ import uuid
 from src.agents.backends.execution import ExecutionState
 from src.agents.backends.pty_runner import PtyProcess
 from src.agents.backends.tool_adapters import (
+    AcpAgentAdapter,
     AdapterRegistry,
     BuiltinTurnRunner,
     PtyTerminalAdapter,
     ToolPromptContext,
+    build_custom_adapter,
     default_tool_registry,
 )
 from src.workflow.workbench_space.bridge_mcp import (
+    BRIDGE_SERVER_NAME,
     BridgeMcpHandler,
     BridgeMcpLoopbackServer,
     BridgeMcpScope,
@@ -57,6 +60,7 @@ from src.workflow.workbench_space.models import (
     DiffAnnotationRecord,
     EnterpriseLinkRecord,
     ExecutionHost,
+    PolicyCheckResult,
     PolicyEnvelope,
     SessionExecutionState,
     StagingBundleRecord,
@@ -79,6 +83,7 @@ from src.workflow.workbench_space.store import (
 from src.workflow.workbench_space.worktree_pool import (
     check_worktree_removal,
     create_managed_worktree,
+    list_managed_worktrees,
     remove_managed_worktree,
     resolve_git_repo_root,
     worktree_status,
@@ -106,10 +111,65 @@ class WorkbenchService:
         self.registry = registry if registry is not None else default_tool_registry(
             builtin_runner=builtin_runner or BuiltinChat(self.store, lambda: self.guard)
         )
+        if registry is None:
+            for item in self.store.list_custom_tools():
+                self._register_custom_tool_record(item)
         self._ptys: dict[str, PtyProcess] = {}
         self._turn_tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._bridge_servers: dict[str, BridgeMcpLoopbackServer] = {}
+
+    def _recent_context(self, owner_subject: str, source: ToolSessionRecord) -> list[str]:
+        messages = self.store.recent_messages(owner_subject, source.id)
+        context = []
+        for ev in messages:
+            text = self.guard.redact_for_audit(str(ev.payload.get("text") or "").strip())
+            if text:
+                role = "User" if ev.event_type == "user_prompt" else source.tool_id
+                context.append(f"{role}: {text[:280]}")
+        return context
+
+    def _build_handover_preamble(
+        self,
+        owner_subject: str,
+        session: ToolSessionRecord,
+    ) -> str:
+        """若当前会话刚从其他引擎交接过来且尚未建立原生续聊 ID，自动拼装脱敏交接上下文。"""
+        if session.tool_kind != "agent_cli" or session.native_session_id:
+            return ""
+        prior_events = self.store.list_events(owner_subject, session.id, after_seq=0, limit=30)
+        handover_ev = next(
+            (
+                ev
+                for ev in prior_events
+                if ev.event_type == "system" and ev.payload.get("kind") == "handover"
+            ),
+            None,
+        )
+        if handover_ev is None:
+            return ""
+        # 仅首条用户指令自动注入交接前缀（若之前已发过 user_prompt 则不再重复注入）
+        if any(ev.event_type == "user_prompt" for ev in prior_events):
+            return ""
+        p = handover_ev.payload
+        lines = [
+            "[Cross-Engine Handover Context]",
+            f"- Handed over from: {p.get('fromToolId') or 'previous engine'}",
+        ]
+        if p.get("branch"):
+            lines.append(f"- Shared Git branch: {p['branch']}")
+        if p.get("diffSummary"):
+            lines.append(f"- Current worktree diff: {p['diffSummary']}")
+        if p.get("note"):
+            lines.append(f"- User handover note: {self.guard.redact_for_audit(str(p['note']))}")
+        recent = p.get("recentContext")
+        if isinstance(recent, list) and recent:
+            lines.append("- Recent progress from previous engine:")
+            for item in recent[-4:]:
+                if isinstance(item, str) and item.strip():
+                    lines.append(f"  * {item.strip()}")
+        lines.append("[End Handover Context]\n")
+        return "\n".join(lines)
 
     # ── 实时事件总线（供 /ws/workbench 订阅） ──────────────────────────────
 
@@ -157,7 +217,7 @@ class WorkbenchService:
 
     def _require_tool(self, tool_id: str, tool_kind: ToolKind, desk: DeskRecord) -> None:
         self._refresh_policy()
-        check = self.guard.check_tool_launch(
+        check = self._check_tool_launch(
             tool_id=tool_id, tool_kind=tool_kind, execution_host=desk.execution_host
         )
         if not check.allowed:
@@ -197,6 +257,110 @@ class WorkbenchService:
         self, *, org_id: Optional[str] = None, limit: int = 50
     ) -> list[AuditLogRecord]:
         return self.store.list_audit(org_id=org_id, limit=min(limit, 200))
+
+    async def admin_usage_overview(
+        self,
+        *,
+        org_id: Optional[str] = None,
+        days: int = 30,
+        owner_id: str = "",
+    ) -> dict[str, Any]:
+        """企业管理员个人工具台用量与额度治理汇总（仅聚合元数据，绝不读取员工源码/Prompt）。"""
+        self._refresh_policy()
+        overview = self.store.admin_usage_overview(org_id=org_id, days=days)
+
+        # 用成员登记处与账号表补全人类可读姓名与邮箱（只读、失败安全）
+        member_by_email: dict[str, dict[str, str]] = {}
+        member_by_account: dict[str, dict[str, str]] = {}
+        member_by_id: dict[str, dict[str, str]] = {}
+        try:
+            from src.workflow.members.accounts import MemberAccounts
+            from src.workflow.members.registry import MemberRegistry
+
+            snap = MemberRegistry(self.root).snapshot()
+            for mid, rec in (snap.get("members") or {}).items():
+                if not isinstance(rec, dict):
+                    continue
+                email = str(rec.get("email") or "").strip().lower()
+                acc_id = str(rec.get("account") or "").strip()
+                info = {
+                    "memberId": str(mid),
+                    "name": str(rec.get("name") or email or mid),
+                    "email": email,
+                }
+                member_by_id[str(mid)] = info
+                if email:
+                    member_by_email[email] = info
+                if acc_id:
+                    member_by_account[acc_id] = info
+
+            accounts_store = MemberAccounts(self.root)
+            for acc_row in accounts_store.list_external_identities():
+                aid = str(acc_row.get("accountId") or "").strip()
+                if aid and aid not in member_by_account:
+                    member_by_account[aid] = {
+                        "memberId": str(acc_row.get("memberId") or ""),
+                        "name": str(acc_row.get("name") or acc_row.get("email") or aid),
+                        "email": str(acc_row.get("email") or "").strip().lower(),
+                    }
+        except Exception:
+            pass
+
+        enriched_subjects: list[dict[str, Any]] = []
+        for row in overview["bySubject"]:
+            sub = str(row["ownerSubject"])
+            matched: Optional[dict[str, str]] = None
+            is_owner = False
+            if sub.startswith("account:"):
+                aid = sub[len("account:") :].strip()
+                matched = member_by_account.get(aid)
+            elif sub.startswith("member:"):
+                raw_email = sub[len("member:") :].strip().lower()
+                matched = member_by_email.get(raw_email) or {
+                    "memberId": "",
+                    "name": raw_email,
+                    "email": raw_email,
+                }
+            elif sub in member_by_id:
+                matched = member_by_id[sub]
+            elif owner_id and sub == owner_id:
+                is_owner = True
+            else:
+                is_owner = True
+
+            if matched is not None:
+                display_name = matched["name"]
+                email = matched["email"]
+                member_id = matched["memberId"]
+            elif is_owner:
+                display_name = "Workspace Owner"
+                email = ""
+                member_id = ""
+            else:
+                display_name = sub
+                email = ""
+                member_id = ""
+            enriched_subjects.append(
+                {
+                    **row,
+                    "displayName": display_name,
+                    "email": email,
+                    "memberId": member_id,
+                    "isOwner": is_owner,
+                }
+            )
+
+        quotas = await self.get_quotas()
+        overview["bySubject"] = enriched_subjects
+        overview["policy"] = {
+            "revision": self.guard.policy.revision,
+            "modelMode": self.guard.policy.model_mode,
+            "enforceTaintTracking": self.guard.policy.enforce_taint_tracking,
+            "sandboxRequired": self.guard.policy.sandbox_required,
+            "reportMetadataOnly": self.guard.policy.report_metadata_only,
+        }
+        overview["quotas"] = quotas
+        return overview
 
     def export_audit(
         self,
@@ -347,6 +511,9 @@ class WorkbenchService:
         """仅为本机 local_sidecar 工作桌按需启动回环 BridgeMcp；server_hosted 绝不暴露回环端口。"""
         if desk.execution_host != "local_sidecar":
             return None
+        self._refresh_policy()
+        if not self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed:
+            return None
         existing = self._bridge_servers.get(desk.id)
         if existing is not None and existing.running and existing.scope.owner_subject == owner_subject:
             return existing
@@ -365,20 +532,116 @@ class WorkbenchService:
         srv = self.ensure_desk_bridge_server(owner_subject, desk)
         return srv.env_vars() if srv is not None else {}
 
+    def _register_custom_tool_record(self, rec: dict[str, Any]) -> None:
+        proto = rec["protocol"]
+        if proto not in ("acp", "stream_json", "cli_text"):
+            return
+        self.registry.register(
+            build_custom_adapter(
+                tool_id=rec["toolId"],
+                name=rec["name"],
+                vendor=rec["vendor"],
+                protocol=proto,
+                binary_name=rec["binaryName"],
+                extra_args=tuple(rec.get("extraArgs") or ()),
+                prompt_flag=str(rec.get("promptFlag") or ""),
+                summary=str(rec.get("summary") or ""),
+                install_url=str(rec.get("installUrl") or ""),
+                auth_command=str(rec.get("authCommand") or ""),
+            )
+        )
+
+    def list_custom_tools(self) -> list[dict[str, Any]]:
+        return self.store.list_custom_tools()
+
+    def register_custom_tool(
+        self,
+        *,
+        owner_subject: str,
+        tool_id: str,
+        name: str,
+        vendor: str = "Custom",
+        protocol: str = "acp",
+        binary_name: str,
+        extra_args: Sequence[str] = (),
+        prompt_flag: str = "-p",
+        summary: str = "",
+        install_url: str = "",
+        auth_command: str = "",
+    ) -> dict[str, Any]:
+        rec = self.store.upsert_custom_tool(
+            tool_id=tool_id,
+            name=name,
+            vendor=vendor,
+            protocol=protocol,
+            binary_name=binary_name,
+            extra_args=extra_args,
+            prompt_flag=prompt_flag,
+            summary=summary,
+            install_url=install_url,
+            auth_command=auth_command,
+        )
+        self._register_custom_tool_record(rec)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id="",
+            action="custom_tool_registered",
+            resource_ref=f"tool:{rec['toolId']}",
+            metadata={"protocol": rec["protocol"], "binary": rec["binaryName"]},
+        )
+        return rec
+
+    def delete_custom_tool(self, *, owner_subject: str, tool_id: str) -> None:
+        self.store.delete_custom_tool(tool_id)
+        self.registry.unregister(tool_id)
+        self.store.append_audit(
+            owner_subject=owner_subject,
+            org_id="",
+            action="custom_tool_removed",
+            resource_ref=f"tool:{tool_id}",
+            metadata={},
+        )
+
+    def _custom_tool_ids(self) -> set[str]:
+        return {str(item["toolId"]) for item in self.store.list_custom_tools()}
+
+    def _check_tool_launch(
+        self,
+        *,
+        tool_id: str,
+        tool_kind: ToolKind,
+        execution_host: ExecutionHost,
+        custom_ids: Optional[set[str]] = None,
+    ) -> PolicyCheckResult:
+        is_custom = (
+            tool_id in custom_ids
+            if custom_ids is not None
+            else tool_id in self._custom_tool_ids()
+        )
+        return self.guard.check_tool_launch(
+            tool_id=tool_id,
+            tool_kind=tool_kind,
+            execution_host=execution_host,
+            is_custom_registered=is_custom,
+        )
+
     def list_tools(
         self, *, execution_host: ExecutionHost = "local_sidecar"
     ) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         self._refresh_policy()
+        custom_ids = self._custom_tool_ids()
         for probe in self.registry.probe_all():
-            check = self.guard.check_tool_launch(
+            check = self._check_tool_launch(
                 tool_id=probe.tool_id,
                 tool_kind=probe.tool_kind,
                 execution_host=execution_host,
+                custom_ids=custom_ids,
             )
             item = probe.to_dict()
             item["policyAllowed"] = check.allowed
             item["policyReason"] = check.reason
+            item["isCustom"] = probe.tool_id in custom_ids
             out.append(item)
         return out
 
@@ -526,6 +789,77 @@ class WorkbenchService:
         if bridge_srv is not None:
             bridge_srv.close()
 
+    async def list_desk_worktrees(self, owner_subject: str, desk_id: str) -> list[dict[str, Any]]:
+        """仅列出本空间、本主体关联或已解绑的受管工作树。"""
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            return []
+        released = self.store.released_worktrees(owner_subject, desk.repo_root)
+        # 收集当前主体全部工作桌中正在引用这些 worktree 的会话，避免跨工作桌误判为孤立
+        by_path: dict[str, list[dict[str, str]]] = {}
+        for d in self.store.list_desks(owner_subject):
+            for s in self.store.list_sessions(owner_subject, d.id):
+                if s.worktree_path:
+                    key = s.worktree_path
+                    by_path.setdefault(key, []).append(
+                        {"sessionId": s.id, "deskId": d.id, "title": s.title, "toolId": s.tool_id}
+                    )
+        raw = await asyncio.to_thread(
+            list_managed_worktrees, desk.repo_root, paths=set(by_path) | set(released)
+        )
+        enriched: list[dict[str, Any]] = []
+        for item in raw:
+            norm = item["worktree_path"]
+            attached = by_path.get(norm, [])
+            if not attached and (item.get("unreadable") or released.get(norm) != item["branch"]):
+                continue
+            enriched.append(
+                {
+                    **item,
+                    "attachedSessions": attached,
+                    "orphaned": len(attached) == 0,
+                }
+            )
+        return enriched
+
+    async def prune_orphan_worktrees(
+        self,
+        owner_subject: str,
+        desk_id: str,
+        *,
+        delete_branches: bool = False,
+        force: bool = False,
+    ) -> dict[str, list[str]]:
+        """安全清理当前代码工作桌仓库中无任何会话引用的孤立受管 Worktree（默认跳过含未提交改动的脏工作树）。"""
+        desk = self.store.get_desk(owner_subject, desk_id)
+        if desk.execution_host == "server_hosted" or not desk.repo_root:
+            return {"removed": [], "skippedDirty": []}
+        items = await self.list_desk_worktrees(owner_subject, desk_id)
+        removed: list[str] = []
+        skipped_dirty: list[str] = []
+        for item in items:
+            if not item.get("orphaned"):
+                continue
+            wid = str(item.get("worktree_id") or "")
+            if item.get("dirty") and not force:
+                skipped_dirty.append(wid)
+                continue
+            try:
+                await asyncio.to_thread(
+                    remove_managed_worktree,
+                    desk.repo_root,
+                    item["worktree_path"],
+                    delete_branch=delete_branches,
+                    branch_name=item.get("branch") or None,
+                    discard_changes=force,
+                    lease=self.store.claim_released_worktree(
+                        owner_subject, desk.repo_root, item["worktree_path"], item["branch"]
+                    ),
+                )
+                removed.append(wid)
+            except (WorkbenchConflict, WorkbenchError, WorkbenchSecurityError):
+                skipped_dirty.append(wid)
+        return {"removed": removed, "skippedDirty": skipped_dirty}
     # ── Tool Sessions ──────────────────────────────────────────────────────
 
     async def create_session(
@@ -573,6 +907,7 @@ class WorkbenchService:
             tool_kind=adapter.tool_kind,
             title=(title or adapter.name).strip() or adapter.name,
             worktree_path=wt_path,
+            created_worktree=wt_path is not None,
             worktree_branch=wt_branch,
             base_commit=base_commit,
             view_mode=default_view,
@@ -722,6 +1057,8 @@ class WorkbenchService:
 
         selected_annotations: list[DiffAnnotationRecord] = []
         if annotation_ids:
+            if adapter.tool_kind != "agent_cli":
+                raise WorkbenchSecurityError("只允许向结构化助手发送批注")
             all_anns = {a.id: a for a in self.store.list_annotations(owner_subject, session_id)}
             missing = [aid for aid in annotation_ids if aid not in all_anns]
             if missing:
@@ -735,6 +1072,16 @@ class WorkbenchService:
         )
         if not final_prompt:
             raise WorkbenchError("发送的指令不能为空")
+
+        # 终端直接执行指令，绝不能将历史文字当作命令的一部分。
+        handover_preamble = (
+            self._build_handover_preamble(owner_subject, session) if adapter.tool_kind == "agent_cli" else ""
+        )
+        history_context = ""
+        if isinstance(adapter, AcpAgentAdapter):
+            history_context = "\n".join(self._recent_context(owner_subject, session))
+            tainted = tainted or self.store.session_has_taint(owner_subject, session_id)
+        model_prompt = f"{handover_preamble}\n{final_prompt}" if handover_preamble else final_prompt
 
         turn_id = f"turn_{uuid.uuid4().hex[:16]}"
         if selected_annotations:
@@ -762,6 +1109,7 @@ class WorkbenchService:
             desk.id,
             {
                 "event": "session.event",
+                "turnId": turn_id,
                 "sessionId": session_id,
                 "seq": prompt_ev.seq,
                 "eventType": prompt_ev.event_type,
@@ -770,7 +1118,7 @@ class WorkbenchService:
         )
         self._broadcast(
             desk.id,
-            {"event": "session.state", "sessionId": session_id, "state": "running"},
+            {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "running"},
         )
 
         cwd = session.worktree_path or desk.working_dir
@@ -786,6 +1134,45 @@ class WorkbenchService:
                 },
             )
 
+        async def _on_engine_event(raw_ev: dict[str, Any]) -> None:
+            ev_type = str(raw_ev.get("event_type") or "system")
+            payload = raw_ev.get("payload")
+            if not isinstance(payload, dict):
+                return
+            stored_ev = self.store.append_event(
+                owner_subject=owner_subject,
+                session_id=session_id,
+                turn_id=turn_id,
+                event_type=ev_type,
+                payload=payload,
+                tainted=tainted,
+            )
+            self._broadcast(
+                desk.id,
+                {
+                    "event": "session.event",
+                    "turnId": turn_id,
+                    "sessionId": session_id,
+                    "seq": stored_ev.seq,
+                    "eventType": stored_ev.event_type,
+                    "payload": stored_ev.payload,
+                },
+            )
+            if ev_type == "tool_result" and (
+                payload.get("mutatesFiles")
+                or str(payload.get("tool") or "").lower() in ("edit", "write", "bash", "shell", "file_change")
+            ):
+                self._broadcast(
+                    desk.id,
+                    {"event": "diff.dirty", "deskId": desk.id, "sessionId": session_id},
+                )
+
+        def _approve_action(kind: str) -> bool:
+            # ACP 的自动应答没有人工确认界面，命中确认门一律拒绝。
+            self._refresh_policy()
+            check = self.guard.check_action(kind, tainted=tainted, pre_authorized=True)
+            return check.allowed and not check.requires_confirm
+
         async def _execute_turn() -> dict[str, Any]:
             try:
                 self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
@@ -796,11 +1183,15 @@ class WorkbenchService:
                     ToolPromptContext(
                         session_id=session_id,
                         cwd=cwd,
-                        prompt=final_prompt,
+                        prompt=model_prompt,
                         owner_subject=owner_subject,
                         native_session_id=session.native_session_id,
                         require_isolation=self.guard.policy.sandbox_required,
                         extra_env=bridge_env,
+                        allow_mcp=self.guard.check_mcp_server(BRIDGE_SERVER_NAME).allowed,
+                        approve_action=_approve_action,
+                        history_context=history_context,
+                        on_event=_on_engine_event,
                     ),
                     on_output=_on_chunk,
                 )
@@ -808,7 +1199,7 @@ class WorkbenchService:
                 self.store.update_session(owner_subject, session_id, execution_state="cancelled")
                 self._broadcast(
                     desk.id,
-                    {"event": "session.state", "sessionId": session_id, "state": "cancelled"},
+                    {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "cancelled"},
                 )
                 raise
             except Exception as err:
@@ -824,6 +1215,7 @@ class WorkbenchService:
                     desk.id,
                     {
                         "event": "session.event",
+                        "turnId": turn_id,
                         "sessionId": session_id,
                         "seq": err_ev.seq,
                         "eventType": err_ev.event_type,
@@ -832,7 +1224,7 @@ class WorkbenchService:
                 )
                 self._broadcast(
                     desk.id,
-                    {"event": "session.state", "sessionId": session_id, "state": "failed"},
+                    {"event": "session.state", "turnId": turn_id, "sessionId": session_id, "state": "failed"},
                 )
                 return {"turnId": turn_id, "state": "failed", "error": str(err)[:500]}
 
@@ -853,6 +1245,7 @@ class WorkbenchService:
                 event_type="quota" if outcome.rate_limited else "assistant_text",
                 payload={
                     "text": outcome.text,
+                    "message": outcome.error or outcome.text,
                     "error": outcome.error,
                     "exitCode": outcome.exit_code,
                     "rateLimited": outcome.rate_limited,
@@ -884,6 +1277,7 @@ class WorkbenchService:
                 desk.id,
                 {
                     "event": "session.event",
+                    "turnId": turn_id,
                     "sessionId": session_id,
                     "seq": reply_ev.seq,
                     "eventType": reply_ev.event_type,
@@ -894,9 +1288,11 @@ class WorkbenchService:
                 desk.id,
                 {
                     "event": "session.state",
+                    "turnId": turn_id,
                     "sessionId": session_id,
                     "state": next_state,
                     "exitCode": outcome.exit_code,
+                    "usage": usage_dict,
                 },
             )
             if updated.worktree_path:
@@ -931,13 +1327,12 @@ class WorkbenchService:
 
         task: asyncio.Task[Any] = asyncio.get_running_loop().create_task(_execute_turn())
         self._turn_tasks[session_id] = task
+        task.add_done_callback(
+            lambda t: self._turn_tasks.pop(session_id, None) if self._turn_tasks.get(session_id) is t else None
+        )
         if not wait:
             return {"turnId": turn_id, "state": "running", "sessionId": session_id}
-        try:
-            return await task
-        finally:
-            if self._turn_tasks.get(session_id) is task:
-                self._turn_tasks.pop(session_id, None)
+        return await task
 
     async def handover_session(
         self,
@@ -954,6 +1349,8 @@ class WorkbenchService:
         target_adapter = self.registry.get(target_tool_id)
         if target_adapter is None:
             raise WorkbenchError(f"目标工具未注册：{target_tool_id}")
+        if target_adapter.tool_kind != "agent_cli":
+            raise WorkbenchSecurityError("交接目标必须是结构化助手，不能向终端传递历史对话")
         self._require_tool(target_adapter.tool_id, target_adapter.tool_kind, desk)
 
         # 避免双写入者争抢同一 worktree：交接前停止原会话活动句柄
@@ -969,6 +1366,9 @@ class WorkbenchService:
             except Exception:
                 diff_summary = ""
 
+        # 提取原会话最近 4 条用户/助手摘录（经 DLP 脱敏），让接手引擎无缝衔接上下文
+        recent_context = self._recent_context(owner_subject, source)
+
         next_title = (title or f"{target_adapter.name}（接手 {source.title}）").strip()
         new_session = self.store.create_session(
             owner_subject=owner_subject,
@@ -979,19 +1379,22 @@ class WorkbenchService:
             worktree_path=source.worktree_path,
             worktree_branch=source.worktree_branch,
             base_commit=source.base_commit,
-            view_mode="structured" if target_adapter.tool_kind == "agent_cli" else "terminal",
+            view_mode="structured",
+            source_session_id=source.id,
         )
         self.store.append_event(
             owner_subject=owner_subject,
             session_id=new_session.id,
             event_type="system",
+            tainted=self.store.session_has_taint(owner_subject, source.id),
             payload={
                 "kind": "handover",
                 "fromSessionId": source.id,
                 "fromToolId": source.tool_id,
                 "branch": source.worktree_branch,
                 "diffSummary": diff_summary,
-                "note": note.strip(),
+                "note": self.guard.redact_for_audit(note.strip()),
+                "recentContext": recent_context,
             },
         )
         return new_session

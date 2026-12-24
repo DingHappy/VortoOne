@@ -90,6 +90,7 @@ import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { OidcAdminCard } from "@/components/OidcAdminCard";
+import { WorkbenchGovernanceCard } from "@/components/workbench/WorkbenchGovernanceCard";
 import { useOrg } from "@/components/org-context";
 import { ExecutorSettings } from "@/components/ExecutorSettings";
 import { UsageTabs } from "@/components/PeopleUsage";
@@ -1154,6 +1155,7 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
       )}
       <PlanUsageCards />
       {can(org, "view_usage") && <WeeklyUsageCard />}
+      {org.role === "owner" && <WorkbenchGovernanceCard orgId={org.id} />}
       <KeysSection />
       <ModelPricing />
       {org.role === "owner" && <DecisionsBackupCard key={org.id} orgId={org.id} />}

@@ -17,10 +17,12 @@ import secrets
 import threading
 import time
 import uuid
+from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from itertools import chain
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from src.utils import parsed_cache
 from src.utils.state_dir import state_dir
@@ -125,6 +127,27 @@ def _local_password(account: Optional[Dict[str, Any]]) -> Optional[Dict[str, str
     return account.get("password")
 
 
+@dataclass(frozen=True)
+class OidcIdentityScope:
+    """Evidence for bindings written before accounts stored their authentication source."""
+
+    provisioned: set[tuple[str, str, str]]
+    providers: set[str]
+    platforms: set[str]
+
+    def includes(self, account_id: str, account: Dict[str, Any], issuer: str, has_sso_session: bool) -> bool:
+        if not account.get("member"):
+            return False
+        source = account.get("external_identity_source")
+        if source is not None:
+            return source == "oidc"
+        if account.get("auth_mode") == EXTERNAL_ONLY:
+            # Relay accounts are also external-only, but are created through an ordinary invitation.
+            return (account.get("member"), account_id, issuer[:120]) in self.provisioned
+        # Legacy password accounts have no invitation marker for later email-based SSO links.
+        return issuer not in self.platforms and (has_sso_session or issuer in self.providers)
+
+
 class MemberAccounts:
     def __init__(self, root: str):
         self.root = str(root)
@@ -213,8 +236,9 @@ class MemberAccounts:
         account_id, _session = self._register(email, name, password, now=now, activate=False)
         return account_id
 
-    def create_external_only(self, email: str, name: str, issuer: str, subject: str) -> str:
-        """Atomically reserve the relay identity, without a password or local activation session."""
+    def create_external_only(self, email: str, name: str, issuer: str, subject: str, *,
+                             oidc: bool = False) -> str:
+        """Atomically reserve an external identity, without a password or local activation session."""
         address = login_name(email)
         label = name.strip() if isinstance(name, str) else ""
         if not 1 <= len(label) <= 64 or any(ord(ch) < 32 or ord(ch) == 127 for ch in label):
@@ -230,6 +254,7 @@ class MemberAccounts:
             state["accounts"][account_id] = {
                 "email": address, "name": label, "member": "", "created": _iso(_now()),
                 "auth_mode": EXTERNAL_ONLY, "external_identity": {"issuer": issuer, "subject": subject},
+                **({"external_identity_source": "oidc"} if oidc else {}),
             }
             return account_id
 
@@ -405,6 +430,7 @@ class MemberAccounts:
             self._check_available(state, clean_issuer, clean_subject, exclude=account_id)
             if account.get("external_identity") != identity:
                 self._end_external_sessions(state, account_id)
+                account["external_identity_source"] = "oidc" if verified_email is not None else "platform"
             account["external_identity"] = identity
             return {
                 "id": account_id,
@@ -427,14 +453,80 @@ class MemberAccounts:
             )
             if account_id is None:
                 return False
-            account = state["accounts"][account_id]
-            previous = account.pop("external_identity", None)
-            self._end_external_sessions(state, account_id)
-            if previous is not None and account.get("auth_mode") == EXTERNAL_ONLY:
-                account["revoked_external_identity"] = previous
-                account.pop("reset", None)
-                self._end_sessions(state, account_id)
-            return previous is not None
+            return self._unbind_external_identity(state, account_id)
+
+    def _unbind_external_identity(self, state: Dict[str, Any], account_id: str) -> bool:
+        account = state["accounts"][account_id]
+        previous = account.pop("external_identity", None)
+        self._end_external_sessions(state, account_id)
+        if previous is not None and account.get("auth_mode") == EXTERNAL_ONLY:
+            account["revoked_external_identity"] = previous
+            account.pop("reset", None)
+            self._end_sessions(state, account_id)
+        elif previous is not None:
+            account.pop("external_identity_source", None)
+        return previous is not None
+
+    def unbind_oidc_identity(self, member_id: str, scope: OidcIdentityScope) -> Optional[Dict[str, Any]]:
+        """Read the current binding, count its sessions and revoke it under one account-file lock."""
+        with self._lock_state():
+            state = self._load()
+            for account_id, item in state["accounts"].items():
+                if not isinstance(item, dict) or item.get("member") != member_id:
+                    continue
+                sessions = (sess for sess in state["sessions"].values()
+                            if isinstance(sess, dict) and sess.get("account") == account_id)
+                row = self._identity_row(account_id, item, sessions, _iso(_now()), scope)
+                if row is None or row["status"] != "active":
+                    continue
+                self._unbind_external_identity(state, account_id)
+                self._save(state)
+                return row
+            return None
+
+    @staticmethod
+    def _identity_row(account_id: str, item: Dict[str, Any], sessions: Iterable[Dict[str, Any]],
+                      stamp: str, scope: Optional[OidcIdentityScope]) -> Optional[Dict[str, Any]]:
+        if not isinstance(item, dict):
+            return None
+        active = item.get("external_identity")
+        ext = active or item.get("revoked_external_identity")
+        if not isinstance(ext, dict) or not ext.get("issuer") or not ext.get("subject"):
+            return None
+        matching = [sess for sess in sessions if active and sess.get("external_auth") == active]
+        issuer = str(ext["issuer"])
+        if scope is not None and not scope.includes(account_id, item, issuer, bool(matching)):
+            return None
+        return {
+            "accountId": account_id,
+            "memberId": str(item.get("member") or ""),
+            "email": str(item.get("email") or ""),
+            "name": str(item.get("name") or ""),
+            "authMode": EXTERNAL_ONLY if item.get("auth_mode") == EXTERNAL_ONLY else "hybrid",
+            "issuer": issuer,
+            "subject": str(ext["subject"]),
+            "status": "active" if active else "revoked",
+            "activeExternalSessions": sum(str(sess.get("expires") or "") > stamp for sess in matching),
+            "created": str(item.get("created") or ""),
+        }
+
+    def list_external_identities(self, *, now: Optional[datetime] = None,
+                                 oidc_scope: Optional[OidcIdentityScope] = None) -> List[Dict[str, Any]]:
+        """Return governance metadata only, optionally restricted to enterprise SSO bindings."""
+        stamp = _iso(now or _now())
+        with _LOCK:
+            state = self._load()
+        by_account: dict[str, list[Dict[str, Any]]] = defaultdict(list)
+        for session in state["sessions"].values():
+            if isinstance(session, dict) and session.get("external_auth"):
+                by_account[str(session.get("account"))].append(session)
+        rows = []
+        for account_id, item in state["accounts"].items():
+            row = self._identity_row(account_id, item, by_account.get(account_id, ()), stamp, oidc_scope)
+            if row is not None:
+                rows.append(row)
+        rows.sort(key=lambda r: (0 if r["status"] == "active" else 1, r["email"]))
+        return rows
 
     def find_by_external_identity(self, issuer: str, subject: str, *,
                                   include_reserved: bool = False,

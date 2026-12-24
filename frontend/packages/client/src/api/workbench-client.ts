@@ -8,13 +8,17 @@ import { isLoopback } from "../lib/server";
 import type { FetchLike } from "./http";
 import type {
   OidcAdminProvider,
+  OidcBoundIdentity,
   OidcProviderPreset,
   OidcPublicProvider,
   OidcStartResult,
+  WorkbenchAdminOverview,
   WorkbenchAnnotation,
   WorkbenchAnnotationSide,
   WorkbenchAnnotationStatus,
   WorkbenchAuditEntry,
+  WorkbenchCustomTool,
+  WorkbenchCustomToolProtocol,
   WorkbenchDesk,
   WorkbenchDeskKind,
   WorkbenchDeskStatus,
@@ -23,11 +27,13 @@ import type {
   WorkbenchEnterpriseWorkItem,
   WorkbenchExecutionHost,
   WorkbenchHostAdvertisement,
+  WorkbenchManagedWorktree,
   WorkbenchPolicyEnvelope,
   WorkbenchPullResult,
   WorkbenchPushResult,
   WorkbenchSession,
   WorkbenchSessionEvent,
+  WorkbenchSidecarHealth,
   WorkbenchStagingBundle,
   WorkbenchToolInfo,
   WorkbenchWsServerFrame,
@@ -71,6 +77,16 @@ export function resolveWorkbenchOrigin(explicitOrigin?: string): string {
   return explicitOrigin?.replace(/\/+$/, "") ?? "";
 }
 
+/** An empty string means the signed-in origin, including in the desktop webview. */
+export function resolveEnterpriseOrigin(
+  explicitEnterpriseOrigin?: string,
+  explicitBaseOrigin?: string,
+): string {
+  if (explicitEnterpriseOrigin !== undefined) return explicitEnterpriseOrigin.replace(/\/+$/, "");
+  if (explicitBaseOrigin !== undefined) return explicitBaseOrigin.replace(/\/+$/, "");
+  return "";
+}
+
 export function workbenchWsUrl(origin = resolveWorkbenchOrigin()): string {
   const base =
     origin ||
@@ -82,6 +98,7 @@ export function workbenchWsUrl(origin = resolveWorkbenchOrigin()): string {
 
 export interface WorkbenchClientOptions {
   baseOrigin?: string;
+  enterpriseOrigin?: string;
   /** A member using a loopback server still has hosted-only access. */
   hostedOnly?: boolean;
   fetch?: FetchLike;
@@ -90,7 +107,14 @@ export interface WorkbenchClientOptions {
 
 export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
   const origin = resolveWorkbenchOrigin(options.baseOrigin);
-  const server = origin || (typeof window !== "undefined" ? window.location.origin : "");
+  const entOrigin = resolveEnterpriseOrigin(options.enterpriseOrigin, options.baseOrigin);
+  const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const server = origin || currentOrigin;
+  // Pull and Push resolve work IDs against the Board on the desk's own server.
+  // Until an authenticated handoff exists, never mix two stores or share request headers.
+  if (server !== (entOrigin || currentOrigin)) {
+    throw new WorkbenchApiError(400, "Workbench and enterprise must use the same origin. Open the enterprise workspace to use hosted desks.");
+  }
   const localAvailable = !options.hostedOnly && isLoopback(server);
   const defaultHost: WorkbenchExecutionHost = localAvailable ? "local_sidecar" : "server_hosted";
   const fetchFn: FetchLike =
@@ -114,14 +138,14 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     return { ...hosted, executionHost, ...(input.kind && { kind: "general" }) };
   }
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function sendRequest<T>(targetOrigin: string, method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = {
       ...(options.headers ? options.headers() : {}),
     };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
-    const res = await fetchFn(`${origin}${path}`, {
+    const res = await fetchFn(`${targetOrigin}${path}`, {
       method,
       headers,
       credentials: "include",
@@ -147,8 +171,17 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     return parsed as T;
   }
 
+  function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return sendRequest<T>(origin, method, path, body);
+  }
+
+  function enterpriseRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return sendRequest<T>(entOrigin, method, path, body);
+  }
+
   return {
     origin: () => origin,
+    enterpriseOrigin: () => entOrigin,
     localAvailable,
     defaultHost,
 
@@ -162,6 +195,29 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
 
     getQuotas() {
       return request<{ items: unknown[]; alerts: unknown[]; error?: string }>("GET", "/api/workbench/quotas");
+    },
+
+    listCustomTools() {
+      return request<{ tools: WorkbenchCustomTool[] }>("GET", "/api/workbench/custom-tools");
+    },
+
+    registerCustomTool(input: {
+      toolId: string;
+      name: string;
+      vendor?: string;
+      protocol: WorkbenchCustomToolProtocol;
+      binaryName: string;
+      extraArgs?: string[];
+      promptFlag?: string;
+      summary?: string;
+      installUrl?: string;
+      authCommand?: string;
+    }) {
+      return request<{ tool: WorkbenchCustomTool }>("POST", "/api/workbench/custom-tools", input);
+    },
+
+    deleteCustomTool(toolId: string) {
+      return request<void>("DELETE", `/api/workbench/custom-tools/${encodeURIComponent(toolId)}`);
     },
 
     listDesks(status?: WorkbenchDeskStatus) {
@@ -196,6 +252,21 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       if (opts.force !== undefined) q.set("force", String(opts.force));
       const suffix = q.toString() ? `?${q.toString()}` : "";
       return request<void>("DELETE", `/api/workbench/desks/${encodeURIComponent(deskId)}${suffix}`);
+    },
+
+    listDeskWorktrees(deskId: string) {
+      return request<{ worktrees: WorkbenchManagedWorktree[] }>(
+        "GET",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/worktrees`,
+      );
+    },
+
+    pruneDeskWorktrees(deskId: string, input: { deleteBranches?: boolean; force?: boolean } = {}) {
+      return request<{ removed: string[]; skippedDirty: string[] }>(
+        "POST",
+        `/api/workbench/desks/${encodeURIComponent(deskId)}/worktrees/prune`,
+        input,
+      );
     },
 
     createSession(
@@ -365,11 +436,11 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     },
 
     getPolicy() {
-      return request<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("GET", "/api/workbench/policy");
+      return enterpriseRequest<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("GET", "/api/workbench/policy");
     },
 
     updatePolicy(policy: WorkbenchPolicyEnvelope, orgId = "") {
-      return request<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("PUT", "/api/workbench/policy", {
+      return enterpriseRequest<{ policy: WorkbenchPolicyEnvelope; canEdit: boolean }>("PUT", "/api/workbench/policy", {
         policy,
         orgId,
       });
@@ -380,7 +451,15 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       if (opts.orgId) q.set("orgId", opts.orgId);
       if (opts.limit !== undefined) q.set("limit", String(opts.limit));
       const suffix = q.toString() ? `?${q.toString()}` : "";
-      return request<{ items: WorkbenchAuditEntry[] }>("GET", `/api/workbench/audit${suffix}`);
+      return enterpriseRequest<{ items: WorkbenchAuditEntry[] }>("GET", `/api/workbench/audit${suffix}`);
+    },
+
+    getAdminOverview(opts: { orgId?: string; days?: number } = {}) {
+      const q = new URLSearchParams();
+      if (opts.orgId) q.set("orgId", opts.orgId);
+      if (opts.days !== undefined) q.set("days", String(opts.days));
+      const suffix = q.toString() ? `?${q.toString()}` : "";
+      return enterpriseRequest<WorkbenchAdminOverview>("GET", `/api/workbench/admin/overview${suffix}`);
     },
 
     listEnterpriseWork(opts: { orgId?: string; includeDone?: boolean; limit?: number } = {}) {
@@ -389,7 +468,10 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       if (opts.includeDone) q.set("includeDone", "true");
       if (opts.limit !== undefined) q.set("limit", String(opts.limit));
       const suffix = q.toString() ? `?${q.toString()}` : "";
-      return request<{ items: WorkbenchEnterpriseWorkItem[] }>("GET", `/api/workbench/enterprise/work${suffix}`);
+      return enterpriseRequest<{ items: WorkbenchEnterpriseWorkItem[] }>(
+        "GET",
+        `/api/workbench/enterprise/work${suffix}`,
+      );
     },
 
     async pullEnterpriseWork(input: {
@@ -413,19 +495,63 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     exportAuditUrl(format: "jsonl" | "csv" = "jsonl", orgId?: string): string {
       const q = new URLSearchParams({ format });
       if (orgId) q.set("orgId", orgId);
-      return `${origin}/api/workbench/audit/export?${q.toString()}`;
+      return `${entOrigin}/api/workbench/audit/export?${q.toString()}`;
+    },
+
+    async probeSidecarHealth(timeoutMs = 2500): Promise<WorkbenchSidecarHealth> {
+      const advertised = advertisedWorkbenchHost();
+      const localOrigin = origin;
+      const mode: "local_sidecar" | "same_origin" =
+        localAvailable && advertised?.mode === "local_sidecar" ? "local_sidecar" : "same_origin";
+      const dualConnection = false;
+      const started = Date.now();
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer =
+        controller !== null ? setTimeout(() => controller.abort(), Math.max(250, timeoutMs)) : null;
+      try {
+        const res = await fetchFn(`${localOrigin}/api/health`, {
+          method: "GET",
+          credentials: "include",
+          signal: controller?.signal,
+        });
+        return {
+          mode,
+          localOrigin,
+          enterpriseOrigin: entOrigin,
+          dualConnection,
+          reachable: res.ok,
+          latencyMs: Date.now() - started,
+          ...(res.ok ? {} : { error: `HTTP ${res.status}` }),
+        };
+      } catch (err) {
+        return {
+          mode,
+          localOrigin,
+          enterpriseOrigin: entOrigin,
+          dualConnection,
+          reachable: false,
+          latencyMs: null,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
     },
 
     listOidcProviders() {
-      return request<{ providers: OidcPublicProvider[] }>("GET", "/api/auth/oidc/providers");
+      return enterpriseRequest<{ providers: OidcPublicProvider[] }>("GET", "/api/auth/oidc/providers");
     },
 
     startOidcLogin(providerId: string, returnTo = "/workbench", desktopRequestId?: string) {
-      return request<OidcStartResult>("POST", "/api/auth/oidc/start", { providerId, returnTo, desktopRequestId });
+      return enterpriseRequest<OidcStartResult>("POST", "/api/auth/oidc/start", {
+        providerId,
+        returnTo,
+        desktopRequestId,
+      });
     },
 
     listAdminOidcProviders() {
-      return request<{ providers: OidcAdminProvider[]; presets?: OidcProviderPreset[] }>(
+      return enterpriseRequest<{ providers: OidcAdminProvider[]; presets?: OidcProviderPreset[] }>(
         "GET",
         "/api/auth/oidc/admin/providers",
       );
@@ -447,11 +573,26 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       enabled?: boolean;
       discover?: boolean;
     }) {
-      return request<{ provider: OidcAdminProvider }>("POST", "/api/auth/oidc/admin/providers", input);
+      return enterpriseRequest<{ provider: OidcAdminProvider }>("POST", "/api/auth/oidc/admin/providers", input);
     },
 
     deleteAdminOidcProvider(providerId: string) {
-      return request<void>("DELETE", `/api/auth/oidc/admin/providers/${encodeURIComponent(providerId)}`);
+      return enterpriseRequest<void>("DELETE", `/api/auth/oidc/admin/providers/${encodeURIComponent(providerId)}`);
+    },
+
+    listAdminOidcIdentities() {
+      return enterpriseRequest<{ identities: OidcBoundIdentity[] }>("GET", "/api/auth/oidc/admin/identities");
+    },
+
+    unbindAdminOidcIdentity(memberId: string) {
+      return enterpriseRequest<{
+        unbound: boolean;
+        memberId: string;
+        email: string;
+        issuer: string;
+        authMode: string;
+        revokedSessions: number;
+      }>("DELETE", `/api/auth/oidc/admin/identities/${encodeURIComponent(memberId)}`);
     },
   };
 }

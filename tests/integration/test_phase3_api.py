@@ -311,3 +311,201 @@ def test_member_signed_in_via_cookie_is_strictly_isolated_to_server_hosted_desks
         json={"targetWorkId": public_issue["id"], "moveToReview": False},
     )
     assert push_denied.status_code == 403
+
+    # ── Phase 4：管理员个人工具台治理看板 + OIDC 外部身份列表与一键强制解绑 ──
+    # 普通成员绝不可访问治理看板、自定义引擎管理或 OIDC 外部身份管理接口（403）
+    assert member_client.get("/api/workbench/admin/overview", headers=same_origin).status_code == 403
+    assert member_client.get("/api/workbench/custom-tools", headers=same_origin).status_code == 403
+    assert member_client.post(
+        "/api/workbench/custom-tools",
+        headers=same_origin,
+        json={"toolId": "evil-sh", "name": "Evil", "protocol": "cli_text", "binaryName": "sh"},
+    ).status_code == 403
+    assert member_client.get("/api/auth/oidc/admin/identities", headers=same_origin).status_code == 403
+    assert member_client.delete(f"/api/auth/oidc/admin/identities/{mid}", headers=same_origin).status_code == 403
+
+    # 所有者读取治理看板：包含 owner 与 pm@corp.example 的纯元数据统计（绝不含源码/Prompt 原文）
+    overview_res = owner_client.get("/api/workbench/admin/overview?days=30", headers=owner_headers)
+    assert overview_res.status_code == 200
+    assert overview_res.headers["cache-control"] == "no-store"
+    ov = overview_res.json()
+    assert ov["metadataOnly"] is True
+    assert ov["totals"]["desks"] >= 2
+    assert ov["totals"]["hostedDesks"] >= 1
+    assert ov["totals"]["pushedBundles"] >= 1
+    by_email = {row["email"]: row for row in ov["bySubject"] if row["email"]}
+    assert "pm@corp.example" in by_email
+    assert by_email["pm@corp.example"]["displayName"] == "PM Lin"
+    assert by_email["pm@corp.example"]["hostedDeskCount"] >= 1
+    assert by_email["pm@corp.example"]["pushedCount"] >= 1
+
+    # 所有者查询已绑定企业 SSO 的成员列表
+    ids_res = owner_client.get("/api/auth/oidc/admin/identities", headers=owner_headers)
+    assert ids_res.status_code == 200
+    identities = ids_res.json()["identities"]
+    assert len(identities) == 1
+    assert identities[0]["memberId"] == mid
+    assert identities[0]["email"] == "pm@corp.example"
+    assert identities[0]["authMode"] == "external_only"
+    assert identities[0]["status"] == "active"
+    assert identities[0]["activeExternalSessions"] == 1
+
+    # 所有者一键强制解绑外部 SSO：立即吊销在线会话并写入元数据审计，成员 Cookie 立刻 401 失效！
+    unbind_res = owner_client.delete(f"/api/auth/oidc/admin/identities/{mid}", headers=owner_headers)
+    assert unbind_res.status_code == 200
+    unbind_data = unbind_res.json()
+    assert unbind_data["unbound"] is True
+    assert unbind_data["revokedSessions"] == 1
+
+    # 成员旧会话立刻失效（401）
+    kicked = member_client.get("/api/workbench/desks", headers=same_origin)
+    assert kicked.status_code == 401
+
+    # 解绑后列表显示为 revoked 且在线会话归零，审计流记录 oidc_identity_unbound
+    ids_after = owner_client.get("/api/auth/oidc/admin/identities", headers=owner_headers).json()["identities"]
+    assert ids_after[0]["status"] == "revoked"
+    assert ids_after[0]["activeExternalSessions"] == 0
+    audit_res = owner_client.get("/api/workbench/audit?limit=20", headers=owner_headers)
+    assert any(item["action"] == "oidc_identity_unbound" for item in audit_res.json()["items"])
+
+
+def test_phase5_sidecar_cors_allowlist_and_managed_worktree_prune(
+    tmp_path: Path, monkeypatch, isolated_personal_codex_git
+):
+    """验证 Phase 5：
+    1. 受控本机 Sidecar CORS 中间件仅精确放行 VORTOONE_SIDECAR_ALLOWED_ORIGINS 中的 https/回环源，
+       拒绝 '*' 通配符、普通远程 http 源与未授权陌生源；
+    2. 代码工作桌的受管 Worktree 清单准确标注关联/孤立与脏状态，prune 仅清理干净的孤立工作树；
+    3. server_hosted 工作桌不触碰宿主机 Worktree。
+    """
+    import subprocess
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
+    monkeypatch.setenv(
+        "VORTOONE_SIDECAR_ALLOWED_ORIGINS",
+        "https://workspace.acme.example,*,http://evil.remote,http://127.0.0.1:5173",
+    )
+    app = web_server.app
+    if hasattr(app.state, "workbench_services"):
+        app.state.workbench_services.clear()
+
+    # 初始化本地 Git 仓库
+    subprocess.run(["git", "init", "-b", "main"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "dev@acme.example"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Dev"], cwd=tmp_path, check=True)
+    (tmp_path / "README.md").write_text("# Demo\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    client = TestClient(app)
+
+    # 1. 受信任企业 HTTPS 源站：OPTIONS 预检与 GET 均获精确 CORS 头
+    pre_ok = client.options(
+        "/api/workbench/desks",
+        headers={"Origin": "https://workspace.acme.example"},
+    )
+    assert pre_ok.status_code == 204
+    assert pre_ok.headers["access-control-allow-origin"] == "https://workspace.acme.example"
+    assert pre_ok.headers["access-control-allow-credentials"] == "true"
+    assert "Origin" in pre_ok.headers["vary"]
+
+    health_ok = client.get(
+        "/api/health",
+        headers={"Origin": "https://workspace.acme.example"},
+    )
+    assert health_ok.status_code == 200
+    assert health_ok.headers["access-control-allow-origin"] == "https://workspace.acme.example"
+
+    # 恶意源与被忽略的明文远程 HTTP 源均不得拿到 Access-Control-Allow-Origin
+    for bad_origin in ("https://evil.example", "http://evil.remote"):
+        bad_res = client.get("/api/health", headers={"Origin": bad_origin})
+        assert "access-control-allow-origin" not in bad_res.headers
+
+    # 2. 创建代码工作桌与 2 个隔离 Worktree 会话；删除会话 2（不删目录）使其成为孤立工作树
+    desk_res = client.post(
+        "/api/workbench/desks",
+        json={"title": "Compare Repo", "kind": "code", "workingDir": str(tmp_path)},
+    )
+    assert desk_res.status_code == 200, desk_res.text
+    desk = desk_res.json()["desk"]
+
+    def create_session():
+        response = client.post(
+            f"/api/workbench/desks/{desk['id']}/sessions",
+            json={"toolId": "builtin", "createWorktree": True},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["session"]
+
+    s1 = create_session()
+    s2 = create_session()
+    assert s1["worktree_path"] and s2["worktree_path"]
+    assert s1["worktree_path"] != s2["worktree_path"]
+
+    # 仅保留 s1 并在 s1 中写入未提交改动；删除 s2 但保留其干净目录形成孤立 Worktree
+    (Path(s1["worktree_path"]) / "notes.txt").write_text("wip\n", encoding="utf-8")
+    del_s2 = client.delete(f"/api/workbench/sessions/{s2['id']}?cleanupWorktree=false")
+    assert del_s2.status_code == 204
+
+    listed = client.get(f"/api/workbench/desks/{desk['id']}/worktrees")
+    assert listed.status_code == 200
+    wts = listed.json()["worktrees"]
+    assert len(wts) == 2
+    orphans = [w for w in wts if w["orphaned"]]
+    attached = [w for w in wts if not w["orphaned"]]
+    assert len(orphans) == 1 and orphans[0]["dirty"] is False
+    assert len(attached) == 1 and attached[0]["dirty"] is True
+
+    pruned = client.post(
+        f"/api/workbench/desks/{desk['id']}/worktrees/prune",
+        json={"deleteBranches": True, "force": False},
+    )
+    assert pruned.status_code == 200
+    assert pruned.json()["removed"] == [orphans[0]["worktree_id"]]
+    assert pruned.json()["skippedDirty"] == []
+
+    # 清理后仅剩仍在使用的 s1 工作树
+    after = client.get(f"/api/workbench/desks/{desk['id']}/worktrees").json()["worktrees"]
+    assert len(after) == 1
+    assert after[0]["orphaned"] is False
+
+    # 3. server_hosted 工作桌永远返回空 Worktree 清单
+    hosted_res = client.post(
+        "/api/workbench/desks",
+        json={"title": "Hosted Desk", "kind": "general", "executionHost": "server_hosted"},
+    )
+    assert hosted_res.status_code == 200, hosted_res.text
+    hosted = hosted_res.json()["desk"]
+    assert client.get(f"/api/workbench/desks/{hosted['id']}/worktrees").json()["worktrees"] == []
+    assert client.post(
+        f"/api/workbench/desks/{hosted['id']}/worktrees/prune",
+        json={},
+    ).json() == {"removed": [], "skippedDirty": []}
+
+    # 4. Phase 7：多平台引擎目录含 Antigravity/Claude/Codex/Gemini/DeepSeek，并支持自定义引擎注册与删除
+    tools_list = client.get("/api/workbench/tools?executionHost=local_sidecar").json()["tools"]
+    tool_ids = {t["tool_id"] for t in tools_list}
+    assert {"claude-code", "codex", "gemini-cli", "antigravity", "deepseek-harness", "cursor-agent", "pi", "aider", "goose"}.issubset(tool_ids)
+
+    reg_res = client.post(
+        "/api/workbench/custom-tools",
+        json={
+            "toolId": "kiro-custom",
+            "name": "Kiro ACP",
+            "vendor": "Kiro",
+            "protocol": "acp",
+            "binaryName": "kiro",
+            "extraArgs": ["acp"],
+        },
+    )
+    assert reg_res.status_code == 201
+    assert reg_res.json()["tool"]["toolId"] == "kiro-custom"
+    # 拒绝覆盖内置保留引擎 ID
+    bad_override = client.post(
+        "/api/workbench/custom-tools",
+        json={"toolId": "antigravity", "name": "Hijack", "protocol": "acp", "binaryName": "sh"},
+    )
+    assert bad_override.status_code == 400
+    assert any(t["toolId"] == "kiro-custom" for t in client.get("/api/workbench/custom-tools").json()["tools"])
+    assert client.delete("/api/workbench/custom-tools/kiro-custom").status_code == 204

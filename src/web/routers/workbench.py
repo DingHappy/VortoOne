@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+from contextlib import suppress
 import os
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -20,6 +21,7 @@ from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocke
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.gateway.app_protocol import make_workbench_frame
+from src.gateway.protocol import ProtocolError
 from src.web import app_board, app_members, app_views, member_auth
 from src.web.auth import ws_token_ok
 from src.workflow.workbench_space import (
@@ -174,6 +176,26 @@ class UpdatePolicyBody(BaseModel):
     orgId: str = Field(default="", max_length=128)
 
 
+class PruneWorktreesBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    deleteBranches: bool = False
+    force: bool = False
+
+
+class RegisterCustomToolBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    toolId: str = Field(min_length=2, max_length=48)
+    name: str = Field(min_length=1, max_length=64)
+    vendor: str = Field(default="Custom", max_length=64)
+    protocol: Literal["acp", "stream_json", "cli_text"] = "acp"
+    binaryName: str = Field(min_length=1, max_length=256)
+    extraArgs: list[str] = Field(default_factory=list, max_length=20)
+    promptFlag: str = Field(default="-p", max_length=32)
+    summary: str = Field(default="", max_length=240)
+    installUrl: str = Field(default="", max_length=256)
+    authCommand: str = Field(default="", max_length=128)
+
+
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
 
 
@@ -191,6 +213,50 @@ async def list_tools(
 async def get_quotas(request: Request):
     svc = _service(request.app)
     return await svc.get_quotas()
+
+
+@router.get("/api/workbench/custom-tools")
+async def list_custom_tools_route(request: Request):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可管理自定义引擎")
+    svc = _service(request.app)
+    return {"tools": svc.list_custom_tools()}
+
+
+@router.post("/api/workbench/custom-tools", status_code=201)
+async def register_custom_tool_route(request: Request, body: RegisterCustomToolBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可注册自定义引擎")
+    svc = _service(request.app)
+    try:
+        rec = svc.register_custom_tool(
+            owner_subject=_owner_subject(request),
+            tool_id=body.toolId,
+            name=body.name,
+            vendor=body.vendor,
+            protocol=body.protocol,
+            binary_name=body.binaryName,
+            extra_args=body.extraArgs,
+            prompt_flag=body.promptFlag,
+            summary=body.summary,
+            install_url=body.installUrl,
+            auth_command=body.authCommand,
+        )
+        return {"tool": rec}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.delete("/api/workbench/custom-tools/{tool_id}", status_code=204)
+async def delete_custom_tool_route(request: Request, tool_id: str):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间所有者可移除自定义引擎")
+    svc = _service(request.app)
+    try:
+        svc.delete_custom_tool(owner_subject=_owner_subject(request), tool_id=tool_id)
+        return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
 
 
 # ── 工作桌（4 条） ────────────────────────────────────────────────────────
@@ -253,6 +319,30 @@ async def delete_desk(
             discard_changes=discardChanges,
         )
         return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/worktrees", member=member_auth.ALLOW)
+async def list_desk_worktrees(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        worktrees = await svc.list_desk_worktrees(_owner_subject(request), desk_id)
+        return {"worktrees": worktrees}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/worktrees/prune", member=member_auth.ALLOW)
+async def prune_desk_worktrees(request: Request, desk_id: str, body: PruneWorktreesBody):
+    svc = _service(request.app)
+    try:
+        return await svc.prune_orphan_worktrees(
+            _owner_subject(request),
+            desk_id,
+            delete_branches=body.deleteBranches,
+            force=body.force,
+        )
     except Exception as error:
         raise _translate_error(error) from None
 
@@ -480,6 +570,25 @@ async def list_audit(
     return {"items": [item.to_dict() for item in items]}
 
 
+@router.get("/api/workbench/admin/overview")
+async def admin_workbench_overview(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    days: int = Query(default=30, ge=1, le=365),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可查看企业工具台治理看板")
+    svc = _service(request.app)
+    from fastapi.responses import JSONResponse
+
+    data = await svc.admin_usage_overview(
+        org_id=orgId,
+        days=days,
+        owner_id=app_views.owner_id(os.getcwd()),
+    )
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/workbench/audit/export")
 async def export_audit(
     request: Request,
@@ -610,34 +719,64 @@ async def push_staging(
 # ── 实时 WebSocket（/ws/workbench） ───────────────────────────────────────
 
 
+_MEMBER_WS_RECHECK_SECONDS = 1.0
+
+
+def _workbench_member(websocket: WebSocket) -> Optional[tuple[str, str]]:
+    """Re-read the original cookie or relay grant and the current membership on every check."""
+    account = member_auth.account(websocket)
+    if not account or account.get("deletion"):
+        return None
+    member_id = member_auth.member_id(account)
+    if not member_id:
+        return None
+    return app_members.member_auth_key(account), member_id
+
+
 @router.websocket("/ws/workbench")
 async def workbench_ws(websocket: WebSocket):
+    bound = None
     if ws_token_ok(websocket):
         owner = app_views.owner_id(os.getcwd())
     else:
-        member_acc = member_auth.account(websocket)
-        if member_acc is None or member_acc.get("deletion") or not member_auth.same_origin(websocket):
+        bound = _workbench_member(websocket)
+        if bound is None or not member_auth.same_origin(websocket):
             await websocket.close(code=4401)
             return
-        owner = app_members.member_auth_key(member_acc)
+        owner = bound[0]
     await websocket.accept()
     svc = _service(websocket.app)
     sub_tasks: dict[str, asyncio.Task[None]] = {}
     send_lock = asyncio.Lock()
+    revoked = asyncio.Event()
+
+    def _session_valid() -> bool:
+        if bound is None:
+            return True
+        if revoked.is_set() or _workbench_member(websocket) != bound:
+            revoked.set()
+            return False
+        return True
 
     async def _send_json(payload: dict[str, Any]) -> None:
         async with send_lock:
-            await websocket.send_json(make_workbench_frame(**payload))
+            if _session_valid():
+                await websocket.send_json(make_workbench_frame(**payload))
 
     async def _forward_desk(desk_id: str) -> None:
         async with svc.subscribe(desk_id) as queue:
-            while True:
+            while not revoked.is_set():
                 frame = await queue.get()
-                await _send_json(frame)
+                try:
+                    await _send_json(frame)
+                except ProtocolError:
+                    await _send_json({"event": "error", "detail": "工作台事件格式错误", "status": 500})
 
-    try:
-        while True:
+    async def _listen() -> None:
+        while not revoked.is_set():
             msg = await websocket.receive_json()
+            if not _session_valid():
+                return
             if not isinstance(msg, dict):
                 await _send_json({"event": "error", "detail": "无效的帧格式"})
                 continue
@@ -686,10 +825,36 @@ async def workbench_ws(websocket: WebSocket):
             except Exception as err:
                 http_err = _translate_error(err)
                 await _send_json({"event": "error", "status": http_err.status_code, "detail": http_err.detail})
+
+    async def _watch_revocation() -> None:
+        # An idle socket (or a long-running operation) must not survive a logout in another worker.
+        while not revoked.is_set():
+            try:
+                await asyncio.wait_for(revoked.wait(), timeout=_MEMBER_WS_RECHECK_SECONDS)
+            except asyncio.TimeoutError:
+                if not _session_valid():
+                    return
+
+    tasks: list[asyncio.Task[None]] = []
+    try:
+        if bound is None:
+            await _listen()
+            return
+        listener = asyncio.create_task(_listen())
+        tasks = [listener, asyncio.create_task(_watch_revocation())]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if revoked.is_set():
+            async with send_lock:
+                await websocket.close(code=4401)
+        elif listener.done():
+            await listener
     except WebSocketDisconnect:
         pass
     finally:
-        for task in sub_tasks.values():
+        tasks.extend(sub_tasks.values())
+        for task in tasks:
             task.cancel()
-        if sub_tasks:
-            await asyncio.gather(*sub_tasks.values(), return_exceptions=True)
+        if tasks:
+            # The ASGI server can cancel a connection concurrently with its disconnect frame.
+            with suppress(asyncio.CancelledError):
+                await asyncio.gather(*tasks, return_exceptions=True)

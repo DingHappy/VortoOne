@@ -18,6 +18,12 @@ Object.assign(globalThis, {
   Node: window.Node,
   Element: window.Element,
   HTMLElement: window.HTMLElement,
+  HTMLInputElement: window.HTMLInputElement,
+  HTMLFormElement: window.HTMLFormElement,
+  HTMLSelectElement: window.HTMLSelectElement,
+  CustomEvent: window.CustomEvent,
+  NodeFilter: window.NodeFilter,
+  DocumentFragment: window.DocumentFragment,
   MutationObserver: window.MutationObserver,
   ResizeObserver: window.ResizeObserver,
   getComputedStyle: window.getComputedStyle.bind(window),
@@ -31,7 +37,7 @@ after(async () => {
   await window.happyDOM.close();
 });
 
-const { render, cleanup, fireEvent } = await import("@testing-library/react");
+const { render, cleanup, fireEvent, act, waitFor } = await import("@testing-library/react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } =
   await import("@tanstack/react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
@@ -137,4 +143,234 @@ test("a remote owner only sees hosted desks, even if a local sidecar is advertis
   assert.equal(view.queryByText("tool-A"), null);
   assert.ok(requests.includes("/api/workbench/tools?executionHost=server_hosted"));
   assert.ok(requests.every((url) => url.startsWith("/api/workbench/") && !url.includes("local_sidecar")));
+});
+
+const tools = ["codex", "claude-code", "gemini-cli"].map((tool_id) => ({
+  tool_id, name: tool_id, tool_kind: "agent_cli", capabilities: [], status: "ready", policyAllowed: true,
+}));
+function agent(id: string, tool_id: string, worktree_path: string | null = "/wt/" + id) {
+  return {
+    id, desk_id: desk.id, title: "Session " + id, tool_id, tool_kind: "agent_cli", worktree_path,
+    execution_state: "idle", view_mode: "structured",
+  };
+}
+type Agent = ReturnType<typeof agent>;
+
+function agentServer(sessions: Agent[], options: {
+  kind?: string;
+  request?: (path: string, body?: Record<string, unknown>) => Response | Promise<Response> | undefined;
+} = {}): typeof globalThis.fetch {
+  return async (url, init) => {
+    const path = String(url);
+    const response = options.request?.(path, init?.body ? JSON.parse(String(init.body)) : undefined);
+    if (response) return response;
+    const id = path.match(/\/sessions\/([^/?]+)\?/)?.[1];
+    if (id) return Response.json({ session: sessions.find((s) => s.id === id), annotations: [], events: [] });
+    return Response.json({
+      desks: [{ ...desk, kind: options.kind ?? "code", repo_root: "/project", sessions }],
+      tools, items: [], diff: { files: [] },
+    });
+  };
+}
+
+function fakeSocket(t: TestContext) {
+  const sockets: Socket[] = [];
+  class Socket extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { super(); sockets.push(this); }
+    send() {}
+    close() {}
+  }
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  t.after(() => { Reflect.deleteProperty(globalThis, "WebSocket"); });
+  return (frame: object) => act(() => {
+    sockets.at(-1)!.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
+  });
+}
+
+test("a delayed HTTP ACK cannot undo a finished turn, erase a new draft or resend annotations", async (t) => {
+  const frame = fakeSocket(t);
+  const session = agent("A", "codex");
+  const prompts: unknown[] = [];
+  let reply!: (res: Response) => void;
+  const view = renderWorkspace(t, agentServer([session], {
+    request(path, body) {
+      if (path.includes("/sessions/A?")) {
+        return Response.json({ session, events: [], annotations: [{ id: "note", status: "open", updated_at: 1 }] });
+      }
+      if (path.endsWith("/prompt")) {
+        prompts.push(body);
+        if (prompts.length === 1) return new Promise<Response>((resolve) => { reply = resolve; });
+        return Response.json({ turnId: "two", state: "running" });
+      }
+    },
+  }));
+  const attach = await view.findByText("Include 1 open diff annotations");
+  const input = view.getByPlaceholderText(/Ask this tool/) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "first" } });
+  fireEvent.click(view.getByText("Send"));
+  fireEvent.change(input, { target: { value: "next" } });
+  fireEvent.keyDown(input, { ctrlKey: true, key: "Enter" });
+  assert.equal(prompts.length, 1);
+  frame({ event: "session.state", sessionId: "A", turnId: "one", state: "finished", usage: { input_tokens: 4 } });
+  assert.ok(view.getByText("4/0 tok"));
+  await act(async () => reply(Response.json({ turnId: "one", state: "running" })));
+  assert.equal(input.value, "next");
+  assert.equal(attach.isConnected, false);
+  assert.ok(view.getByText("Done"));
+  fireEvent.click(view.getByText("Send"));
+  assert.deepEqual(prompts, [
+    { text: "first", annotationIds: ["note"], wait: false },
+    { text: "next", annotationIds: [], wait: false },
+  ]);
+});
+
+test("resubscription paginates missing history, merges live events once and unlocks the composer", async (t) => {
+  const frame = fakeSocket(t);
+  const session = agent("A", "codex");
+  const cursors: number[] = [];
+  let reconnected = false;
+  const view = renderWorkspace(t, agentServer([session], {
+    request(path) {
+      if (!path.includes("/sessions/A?")) return;
+      const after = Number(new URL(path, window.location.href).searchParams.get("afterSeq"));
+      cursors.push(after);
+      const count = !reconnected ? 1 : after === 1 ? 300 : 1;
+      const events = Array.from({ length: count }, (_, i) => {
+        const seq = after + i + 1;
+        return { seq, session_id: "A", event_type: "assistant_text", payload: { text: "event-" + seq } };
+      });
+      return Response.json({
+        session: { ...session, execution_state: reconnected ? "finished" : "running" },
+        annotations: [], events,
+      });
+    },
+  }));
+  await view.findByText("event-1");
+  reconnected = true;
+  frame({ event: "session.event", sessionId: "A", turnId: "one", seq: 302, eventType: "assistant_text", payload: { text: "event-302" } });
+  frame({ event: "subscribed", deskId: desk.id });
+  await view.findByText("Done");
+  assert.deepEqual(cursors, [0, 1, 301]);
+  assert.equal(view.getAllByText("event-302").length, 1);
+  const stream = view.container.querySelectorAll(".wb-event__body");
+  assert.equal(stream.length, 302);
+  assert.equal(stream[300]?.textContent, "event-301");
+  assert.equal(stream[301]?.textContent, "event-302");
+});
+
+test("general desks and shared handover worktrees cannot broadcast", async (t) => {
+  for (const kind of ["general", "code"]) {
+    const sessions = [agent("A", "codex"), agent("B", "claude-code", kind === "code" ? "/wt/A" : "/wt/B")];
+    const view = renderWorkspace(t, agentServer(sessions, { kind }));
+    fireEvent.click(await view.findByText("Split view"));
+    fireEvent.click(view.getByText("Session B"), { shiftKey: true });
+    assert.equal(view.queryByPlaceholderText(/Broadcast prompt to both/), null);
+    assert.equal(Boolean(view.queryByText("Compare")), kind === "code");
+    view.unmount();
+  }
+});
+
+test("split drafts stay with the selected sessions and only rejected sends are retried", async (t) => {
+  const attempts: string[] = [];
+  const sessions = [agent("A", "codex"), agent("B", "claude-code"), agent("C", "gemini-cli")];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      if (!path.endsWith("/prompt")) return;
+      attempts.push(path);
+      if (attempts.length === 2) return Response.json({ detail: "Unavailable" }, { status: 503 });
+      return Response.json({ turnId: path, state: "running" });
+    },
+  }));
+  fireEvent.click(await view.findByText("Split view"));
+  const selectRight = (id: string) => fireEvent.click(view.getByText("Session " + id), { shiftKey: true });
+  selectRight("B");
+  const draft = () => view.getByPlaceholderText(/Broadcast prompt to both/) as HTMLInputElement;
+  fireEvent.change(draft(), { target: { value: "both" } });
+  selectRight("C");
+  assert.equal(draft().value, "");
+  selectRight("B");
+  assert.equal(draft().value, "both");
+  fireEvent.click(view.getByText("Send both"));
+  await view.findByText(/Unavailable/);
+  fireEvent.click(view.getByText("Retry failed sends only"));
+  await waitFor(() => assert.equal(draft().value, ""));
+  assert.deepEqual(attempts, ["A", "B", "B"].map((id) => "/api/workbench/sessions/" + id + "/prompt"));
+  fireEvent.change(draft(), { target: { value: "later" } });
+  assert.equal((view.getByText("Send both").closest("button") as HTMLButtonElement).disabled, true);
+});
+
+test("the compare dialog preserves a created side on retry and checks both worktrees before dispatch", async (t) => {
+  const sessions: Agent[] = [];
+  const creates: unknown[] = [];
+  const prompts: string[] = [];
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path, body) {
+      if (path.endsWith("/sessions")) {
+        creates.push(body);
+        if (creates.length === 2) return Response.json({ detail: "Not installed" }, { status: 409 });
+        const id = String(body?.toolId);
+        const session = agent(id, id, creates.length === 1 ? "/wt/left" : null);
+        sessions.push(session);
+        return Response.json({ session });
+      }
+      if (path.endsWith("/prompt")) {
+        prompts.push(path);
+        return Response.json({ turnId: path, state: "running" });
+      }
+    },
+  }));
+  fireEvent.click((await view.findAllByText("Compare"))[0]!);
+  const input = await view.findByPlaceholderText(/Refactor auth middleware/);
+  fireEvent.change(input, { target: { value: "implement" } });
+  fireEvent.click(view.getByText("Start split compare"));
+  await view.findByText(/claude-code: Not installed/);
+  assert.equal((input as HTMLTextAreaElement).value, "implement");
+  fireEvent.click(view.getByText("Continue with created sessions"));
+  await view.findByText(/No prompt was sent/);
+  assert.deepEqual(creates, ["codex", "claude-code", "claude-code"].map((toolId) => ({ toolId, createWorktree: true })));
+  assert.deepEqual(prompts, []);
+  sessions[1]!.worktree_path = "/wt/right";
+  fireEvent.click(view.getByText("Continue with created sessions"));
+  await view.findByText("Single pane");
+  assert.equal(creates.length, 3);
+  assert.deepEqual(prompts, ["codex", "claude-code"].map((id) => "/api/workbench/sessions/" + id + "/prompt"));
+});
+
+test("repeated subscription recovers both panes and a stream-accepted turn is never a retry target", async (t) => {
+  const frame = fakeSocket(t);
+  const sessions = [agent("A", "codex"), agent("B", "claude-code")];
+  const reads: string[] = [];
+  const attempts: string[] = [];
+  let loseAck!: (error: Error) => void;
+  const view = renderWorkspace(t, agentServer(sessions, {
+    request(path) {
+      const id = path.match(/\/sessions\/([^/?]+)/)?.[1];
+      if (!id) return;
+      if (path.includes("?afterSeq=")) reads.push(id);
+      if (!path.endsWith("/prompt")) return;
+      attempts.push(id);
+      if (id === "A") return new Promise<Response>((_, reject) => { loseAck = reject; });
+      if (attempts.length === 2) return Response.json({ detail: "Unable to start" }, { status: 409 });
+      return Response.json({ turnId: "turnB", state: "running" });
+    },
+  }));
+  fireEvent.click(await view.findByText("Split view"));
+  fireEvent.click(view.getByText("Session B"), { shiftKey: true });
+  await waitFor(() => assert.deepEqual(reads, ["A", "B"]));
+  for (let i = 0; i < 2; i++) {
+    reads.length = 0;
+    frame({ event: "subscribed", deskId: desk.id });
+    await waitFor(() => assert.deepEqual(reads, ["A", "B"]));
+  }
+  fireEvent.change(view.getByPlaceholderText(/Broadcast prompt to both/), { target: { value: "implement" } });
+  fireEvent.click(view.getByText("Send both"));
+  frame({
+    event: "session.event", sessionId: "A", turnId: "turnA", seq: 1,
+    eventType: "user_prompt", payload: { text: "implement" },
+  });
+  await act(async () => loseAck(new Error("Lost response")));
+  fireEvent.click(await view.findByText("Retry failed sends only"));
+  assert.deepEqual(attempts, ["A", "B", "B"]);
 });

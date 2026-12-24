@@ -4222,6 +4222,18 @@
     ]
   },
   {
+    "path": "/api/auth/oidc/admin/identities",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/auth/oidc/admin/identities/{member_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
     "path": "/api/auth/oidc/admin/providers",
     "methods": [
       "GET"
@@ -4998,6 +5010,12 @@
     ]
   },
   {
+    "path": "/api/workbench/admin/overview",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/workbench/annotations/{annotation_id}",
     "methods": [
       "DELETE"
@@ -5019,6 +5037,24 @@
     "path": "/api/workbench/audit/export",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/custom-tools",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/custom-tools",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/custom-tools/{tool_id}",
+    "methods": [
+      "DELETE"
     ]
   },
   {
@@ -5071,6 +5107,18 @@
   },
   {
     "path": "/api/workbench/desks/{desk_id}/staging/{bundle_id}/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/worktrees",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/worktrees/prune",
     "methods": [
       "POST"
     ]

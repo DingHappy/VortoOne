@@ -442,3 +442,16 @@ def test_workbench_frames_require_registered_events_and_exact_fields():
                    dict(event="error", detail="bad", secret="extra")):
         with pytest.raises(P.ProtocolError):
             make_workbench_frame(**fields)
+
+
+def test_workbench_turn_and_diff_frames():
+    from src.gateway.app_protocol import make_workbench_frame as build
+
+    build("session.state", sessionId="s", state="finished", turnId="t", usage={"input_tokens": 1})
+    build("session.event", sessionId="s", seq=1, eventType="tool_result", payload={}, turnId="t")
+    build("diff.dirty", deskId="d", sessionId="s")
+    build("diff.dirty", deskId="d", sessionId="s", changedFiles=0, additions=0, deletions=0)
+    with pytest.raises(P.ProtocolError):
+        build("diff.dirty", sessionId="s")
+    with pytest.raises(P.ProtocolError):
+        build("diff.dirty", deskId="d", sessionId="s", changedFiles=1)

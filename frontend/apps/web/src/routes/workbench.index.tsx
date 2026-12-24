@@ -62,6 +62,22 @@ function WorkbenchIndex() {
 
           <section className="wb-launchpad__card">
             <div className="wb-drawer__title">
+              <Icon name="swap" size={16} />
+              <span>{t("workbench.launchpad.quickCompareTitle")}</span>
+            </div>
+            <p className="wb-rail__card-hint">{t("workbench.launchpad.quickCompareDesc")}</p>
+            <Button
+              variant="default"
+              icon="swap"
+              disabled={!client.localAvailable}
+              onClick={() => openCreator("local_sidecar")}
+            >
+              {t("workbench.launchpad.quickCreate")}
+            </Button>
+          </section>
+
+          <section className="wb-launchpad__card">
+            <div className="wb-drawer__title">
               <Icon name="cloud" size={16} />
               <span>{t("workbench.launchpad.quickHostedTitle")}</span>
             </div>

@@ -66,6 +66,7 @@ export interface WorkbenchToolInfo {
   auth_command: string;
   policyAllowed: boolean;
   policyReason: string;
+  isCustom?: boolean;
 }
 
 export interface WorkbenchSession {
@@ -306,11 +307,137 @@ export interface OidcStartResult {
   authorizationUrl: string;
 }
 
+export interface OidcBoundIdentity {
+  accountId: string;
+  memberId: string;
+  email: string;
+  name: string;
+  authMode: "external_only" | "hybrid";
+  issuer: string;
+  subject: string;
+  status: "active" | "revoked";
+  activeExternalSessions: number;
+  created: string;
+}
+
+export interface WorkbenchAdminToolRow {
+  toolId: string;
+  toolKind: WorkbenchToolKind;
+  sessionCount: number;
+  activeCount: number;
+}
+
+export interface WorkbenchAdminSubjectRow {
+  ownerSubject: string;
+  displayName: string;
+  email: string;
+  memberId: string;
+  isOwner: boolean;
+  deskCount: number;
+  activeDeskCount: number;
+  localDeskCount: number;
+  hostedDeskCount: number;
+  sessionCount: number;
+  activeSessionCount: number;
+  pushedCount: number;
+  lastActivityAt: number;
+}
+
+export interface WorkbenchAdminOverview {
+  windowDays: number;
+  metadataOnly: boolean;
+  totals: {
+    subjects: number;
+    desks: number;
+    activeDesks: number;
+    localDesks: number;
+    hostedDesks: number;
+    sessions: number;
+    activeSessions: number;
+    stagingBundles: number;
+    pushedBundles: number;
+    pullCount: number;
+    pushCount: number;
+    auditEventsInWindow: number;
+  };
+  byTool: WorkbenchAdminToolRow[];
+  bySubject: WorkbenchAdminSubjectRow[];
+  recentAudit: WorkbenchAuditEntry[];
+  policy: {
+    revision: number;
+    modelMode: WorkbenchModelPolicyMode;
+    enforceTaintTracking: boolean;
+    sandboxRequired: boolean;
+    reportMetadataOnly: boolean;
+  };
+  quotas: {
+    items: Array<Record<string, unknown>>;
+    alerts: Array<Record<string, unknown>>;
+    error?: string;
+  };
+}
+
+export interface WorkbenchSidecarHealth {
+  mode: "local_sidecar" | "same_origin";
+  localOrigin: string;
+  enterpriseOrigin: string;
+  dualConnection: boolean;
+  reachable: boolean;
+  latencyMs: number | null;
+  error?: string;
+}
+
+export interface WorkbenchManagedWorktree {
+  worktree_id: string;
+  worktree_path: string;
+  branch: string;
+  head_commit: string;
+  dirty: boolean;
+  staged?: number;
+  unstaged?: number;
+  untracked?: number;
+  unreadable?: boolean;
+  orphaned: boolean;
+  attachedSessions: Array<{
+    sessionId: string;
+    deskId: string;
+    title: string;
+    toolId: string;
+  }>;
+}
+
+export type WorkbenchCustomToolProtocol = "acp" | "stream_json" | "cli_text";
+
+export interface WorkbenchCustomTool {
+  toolId: string;
+  name: string;
+  vendor: string;
+  protocol: WorkbenchCustomToolProtocol;
+  binaryName: string;
+  extraArgs: string[];
+  promptFlag: string;
+  summary: string;
+  installUrl: string;
+  authCommand: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type WorkbenchWsServerFrame =
   | { event: "subscribed"; deskId: string }
   | { event: "pty.output"; sessionId: string; dataB64: string }
-  | { event: "session.event"; sessionId: string; seq: number; eventType: string; payload: Record<string, unknown> }
-  | { event: "session.state"; sessionId: string; state: WorkbenchSessionState; exitCode?: number | null }
-  | { event: "diff.dirty"; deskId: string; sessionId: string; changedFiles: number; additions: number; deletions: number }
+  | { event: "session.event"; sessionId: string; turnId?: string; seq: number; eventType: string; payload: Record<string, unknown> }
+  | {
+      event: "session.state";
+      sessionId: string;
+      turnId?: string;
+      state: WorkbenchSessionState;
+      exitCode?: number | null;
+      usage?: { input_tokens?: number | null; output_tokens?: number | null; cost_usd?: number | null } | null;
+    }
+  | ({ event: "diff.dirty"; deskId: string; sessionId: string } & (
+      | { changedFiles: number; additions: number; deletions: number }
+      | { changedFiles?: never; additions?: never; deletions?: never }
+    ))
   | { event: "prompt.accepted"; turnId: string; state: string; sessionId: string }
   | { event: "error"; status?: number; detail: string };

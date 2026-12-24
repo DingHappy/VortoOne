@@ -18,8 +18,17 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe().data;
-  const { desks, loadingDesks, hostInfo, enterpriseWork, client, refreshDesks, refreshEnterpriseWork } =
-    useWorkbench();
+  const {
+    desks,
+    loadingDesks,
+    hostInfo,
+    sidecarHealth,
+    enterpriseWork,
+    client,
+    refreshDesks,
+    refreshEnterpriseWork,
+    refreshSidecarHealth,
+  } = useWorkbench();
 
   const [newDeskOpen, setNewDeskOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -233,15 +242,33 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
       </div>
 
       <footer className="wb-rail__foot">
-        <span className="wb-host-badge">
-          <span className="wb-dot" data-status="finished" />
+        <span className="wb-host-badge" title={sidecarHealth?.error || sidecarHealth?.localOrigin || ""}>
+          <span
+            className="wb-dot"
+            data-status={
+              !client.localAvailable
+                ? "finished"
+                : sidecarHealth === null
+                  ? "running"
+                  : sidecarHealth.reachable
+                    ? "finished"
+                    : "failed"
+            }
+          />
           <span>
             {!client.localAvailable
               ? t("workbench.host.serverHosted")
-              : hostInfo?.mode === "local_sidecar" && hostInfo.localOrigin === window.location.origin
-                ? t("workbench.host.localSidecar")
-                : t("workbench.host.sameOrigin")}
+              : sidecarHealth && !sidecarHealth.reachable
+                ? t("workbench.host.sidecarOffline")
+                : hostInfo?.mode === "local_sidecar" && hostInfo.localOrigin === window.location.origin
+                  ? `${t("workbench.host.localSidecar")}${sidecarHealth?.latencyMs != null ? ` · ${sidecarHealth.latencyMs}ms` : ""}`
+                  : t("workbench.host.sameOrigin")}
           </span>
+          {client.localAvailable && sidecarHealth && !sidecarHealth.reachable && (
+            <Button variant="ghost" size="sm" onClick={() => void refreshSidecarHealth()}>
+              {t("workbench.host.sidecarRetry")}
+            </Button>
+          )}
         </span>
         {me?.user.name && <span>{me.user.name}</span>}
       </footer>

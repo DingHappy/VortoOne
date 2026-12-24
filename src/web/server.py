@@ -12,11 +12,36 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from contextlib import asynccontextmanager
+import os
+from urllib.parse import urlparse
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from src.web.auth import PUBLIC_DOWNLOAD_ROUTES, auth_middleware, get_api_token
+
+
+def _allowed_sidecar_origins() -> frozenset[str]:
+    """解析受信任的企业源站白名单（仅用于桌面端双连接调用本机回环 Sidecar，绝不接受 '*' 通配符）。"""
+    raw = os.environ.get("VORTOONE_SIDECAR_ALLOWED_ORIGINS", "")
+    if not raw.strip():
+        return frozenset()
+    allowed: set[str] = set()
+    for part in raw.split(","):
+        candidate = part.strip().rstrip("/")
+        if not candidate or candidate == "*":
+            continue
+        parsed = urlparse(candidate)
+        if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            continue
+        host = (parsed.hostname or "").lower()
+        if not host:
+            continue
+        if parsed.scheme == "https":
+            allowed.add(f"{parsed.scheme}://{parsed.netloc}")
+        elif parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+            allowed.add(f"{parsed.scheme}://{parsed.netloc}")
+    return frozenset(allowed)
 
 
 @asynccontextmanager
@@ -105,6 +130,38 @@ for _router in (
 _install_app_errors(app)
 import secrets as _secrets
 app.state.mobile_v2_inprocess_token = _secrets.token_urlsafe(32)
+
+
+@app.middleware("http")
+async def sidecar_cors_middleware(request, call_next):
+    """受控本机 Sidecar CORS：仅在显式配置精确受信任企业 Origin 白名单时，为 /api/workbench/* 与 /api/health 放行跨域。"""
+    path = request.url.path
+    if path != "/api/health" and not path.startswith("/api/workbench/"):
+        return await call_next(request)
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    allowed = _allowed_sidecar_origins()
+    if not origin or origin not in allowed:
+        return await call_next(request)
+    cors_headers = {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Max-Age": "600",
+        "Vary": "Origin",
+    }
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=cors_headers)
+    response = await call_next(request)
+    for k, v in cors_headers.items():
+        if k == "Vary" and response.headers.get("Vary"):
+            if "Origin" not in response.headers["Vary"]:
+                response.headers["Vary"] = f"{response.headers['Vary']}, Origin"
+        else:
+            response.headers[k] = v
+    return response
+
+
 # 最后注册 = 最外层：静态界面文件与界面自己的页面地址不含数据，先于鉴权应答；其余请求原样往里走
 from src.web.app_ui import app_ui_middleware as _app_ui_middleware
 app.middleware("http")(_app_ui_middleware)

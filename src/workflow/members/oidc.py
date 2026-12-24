@@ -40,7 +40,7 @@ import httpx
 from src.agents.principal import MEMBER, Principal
 from src.utils import secret_box
 from src.utils.state_dir import state_dir
-from src.workflow.members.accounts import MemberAccounts
+from src.workflow.members.accounts import MemberAccounts, OidcIdentityScope
 from src.workflow.members.registry import MemberRegistry, login_name
 from src.workflow.members.sqlite_index import MemberDirectoryIndex
 
@@ -917,6 +917,46 @@ class OidcService:
             conn.execute("DELETE FROM oidc_desktop_requests WHERE id=?", (row["id"],))
         return MemberAccounts(self.root).redeem_external_handoff(str(row["browser_session_hash"]))
 
+    def _oidc_identity_scope(self) -> OidcIdentityScope:
+        from src.gateway.account_access import DEFAULT_ACCOUNT_ORIGIN
+
+        members = MemberRegistry(self.root).snapshot()["members"]
+        return OidcIdentityScope(
+            provisioned={
+                (mid, record.get("account"), marker.removeprefix("oidc:"))
+                for mid, record in members.items()
+                if (marker := str(record.get("invited_by") or "")).startswith("oidc:")
+            },
+            providers={p["issuer"].rstrip("/") for p in self.list_admin_providers()},
+            platforms={
+                DEFAULT_ACCOUNT_ORIGIN,
+                os.getenv("VORTOONE_PLATFORM_ISSUER", "").strip().rstrip("/"),
+                os.getenv("VORTOONE_ACCOUNT_URL", "").strip().rstrip("/"),
+            },
+        )
+
+    def list_bound_identities(self) -> list[dict[str, Any]]:
+        """列出当前空间中已绑定/已撤销外部 OIDC 身份的成员清单。"""
+        return MemberAccounts(self.root).list_external_identities(oidc_scope=self._oidc_identity_scope())
+
+    def unbind_member_identity(self, member_id: str) -> dict[str, Any]:
+        """强制解绑指定成员的外部 OIDC 身份并立即作废其全部外部 SSO 会话。"""
+        target = str(member_id or "").strip()
+        if not target:
+            raise OidcError("member_id 不能为空")
+        accounts = MemberAccounts(self.root)
+        before = accounts.unbind_oidc_identity(target, self._oidc_identity_scope())
+        if before is None:
+            raise OidcNotFound(f"未找到成员 {target} 的有效外部 OIDC 绑定")
+        return {
+            "unbound": True,
+            "memberId": target,
+            "email": before["email"],
+            "issuer": before["issuer"],
+            "authMode": before["authMode"],
+            "revokedSessions": before["activeExternalSessions"],
+        }
+
     def start_login(
         self,
         provider_id: str,
@@ -1232,7 +1272,7 @@ class OidcService:
         # The account and roster live in different stores. Compensate only the rows this call
         # created. Once both sides are linked, a session-write failure is safe to retry.
         with ExitStack() as rollback:
-            account_id = accounts.create_external_only(email, display_name, provider.issuer, sub)
+            account_id = accounts.create_external_only(email, display_name, provider.issuer, sub, oidc=True)
             rollback.callback(accounts.drop_account, account_id)
 
             def undo_roster_entry() -> None:
