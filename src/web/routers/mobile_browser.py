@@ -1,26 +1,24 @@
-"""Same-origin browser account login and read BFF; independent HttpOnly cookies."""
+"""手机入口就绪探测与原生 OAuth 回调（旧浏览器 BFF 路由已按 ADR-043 Phase 0 退役）。"""
 
 from __future__ import annotations
 
-import os
 import html
+import os
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from src.gateway.account_service import AccountRejected, AccountUnavailable
-from src.gateway.mobile_devices import MobileStoreError
 from src.gateway.mobile_browser import (
     BrowserCapacity,
     BrowserDenied,
     BrowserNotReady,
     MobileBrowserSessions,
-    PENDING_TTL,
     SESSION_TTL,
     browser_config,
 )
-from src.web.routers.mobile import read_mobile_snapshot
+from src.gateway.mobile_devices import MobileStoreError
 
 router = APIRouter(tags=["mobile-browser"])
 _PRIVATE = {
@@ -123,35 +121,6 @@ async def status(request: Request):
         return failure(error)
 
 
-@router.post("/api/mobile/account/login")
-async def login(request: Request):
-    try:
-        current = config(request, post=True)
-        sessions = manager(request)
-        old = sessions.find(current.root, request.cookies)
-        url, proof = sessions.begin(
-            current,
-            request.cookies.get(current.context_cookie, ""),
-            request.cookies.get(current.login_cookie, ""),
-        )
-        if old:
-            await sessions.logout(old, invalidate=False)
-        response = JSONResponse({"authorize_url": url}, headers=_PRIVATE)
-        response.set_cookie(
-            current.login_cookie,
-            proof,
-            max_age=PENDING_TTL,
-            httponly=True,
-            secure=current.origin.startswith("https:"),
-            samesite="lax",
-            path="/api/mobile/account",
-        )
-        response.delete_cookie(current.session_cookie, path="/api/mobile")
-        return response
-    except (BrowserNotReady, BrowserDenied, AccountUnavailable, MobileStoreError) as error:
-        return failure(error)
-
-
 @router.get("/api/mobile/account/callback")
 async def callback(request: Request):
     try:
@@ -173,109 +142,12 @@ async def callback(request: Request):
             raise BrowserDenied()
         if len(request.query_params.getlist("code")) != 1:
             raise BrowserDenied()
+        if not pending.native_challenge:
+            raise BrowserDenied()
         secret = await manager(request).complete(pending, request.query_params["code"])
-        if pending.native_challenge:
-            ticket = manager(request).native_ticket(pending, secret)
-            response = native_return({"ticket": ticket, "state": pending.native_state})
-            response.delete_cookie(current.login_cookie, path="/api/mobile/account")
-            return response
-        response = RedirectResponse("/mobile", status_code=303, headers=_PRIVATE)
-        response.set_cookie(
-            current.session_cookie,
-            secret,
-            max_age=SESSION_TTL,
-            httponly=True,
-            secure=current.origin.startswith("https:"),
-            samesite="lax",
-            path="/api/mobile",
-        )
+        ticket = manager(request).native_ticket(pending, secret)
+        response = native_return({"ticket": ticket, "state": pending.native_state})
     except (BrowserDenied, AccountRejected, AccountUnavailable, MobileStoreError, ValueError):
-        destination = (
-            (
-                "vortocode-mobile-auth://callback?"
-                + urlencode({"error": "login_failed", "state": pending.native_state})
-            )
-            if pending.native_challenge
-            else "/mobile?login=failed"
-        )
-        response = (
-            native_return({"error": "login_failed", "state": pending.native_state})
-            if pending.native_challenge
-            else RedirectResponse(destination, status_code=303, headers=_PRIVATE)
-        )
+        response = native_return({"error": "login_failed", "state": pending.native_state})
     response.delete_cookie(current.login_cookie, path="/api/mobile/account")
     return response
-
-
-async def _read(request: Request, *, snapshot=False):
-    session = None
-    try:
-        sessions = manager(request)
-        session = sessions.find(os.getcwd(), request.cookies)
-        if not session:
-            raise BrowserDenied()
-        sessions._check(session)
-        current = config(request)
-        grant = await sessions.grant(session)
-        if snapshot:
-            result = await read_mobile_snapshot(current.root, grant["instance_id"])
-        else:
-            result = {
-                "schema_version": 1,
-                "instance_id": grant["instance_id"],
-                "device": grant["device"],
-                "capabilities": {"reads": ["profile", "main_chat"], "writes": []},
-            }
-        sessions._check(session)
-        return JSONResponse(result, headers=_PRIVATE)
-    except (
-        BrowserDenied,
-        BrowserNotReady,
-        AccountRejected,
-        AccountUnavailable,
-        MobileStoreError,
-        ValueError,
-    ) as error:
-        response = failure(error)
-        if session and not session.active:
-            response.delete_cookie(session.config.session_cookie, path="/api/mobile")
-        return response
-
-
-@router.get("/api/mobile/browser/bootstrap")
-async def bootstrap(request: Request):
-    return await _read(request)
-
-
-@router.get("/api/mobile/browser/snapshot")
-async def snapshot(request: Request):
-    return await _read(request, snapshot=True)
-
-
-@router.post("/api/mobile/browser/logout")
-async def logout(request: Request):
-    try:
-        sessions = manager(request)
-        session = sessions.find(os.getcwd(), request.cookies)
-        current = session.config if session else config(request, post=True)
-        guard_origin(request, current, post=True)
-        sessions.invalidate_context(current.root, request.cookies.get(current.context_cookie, ""))
-        if session:
-            await sessions.logout(session)
-        proof = request.cookies.get(current.login_cookie, "")
-        for key, pending in list(sessions.pending.items()):
-            if pending.config.root == current.root:
-                try:
-                    # claim uses the state hash; invalidating this browser's proof cannot affect others.
-                    from src.gateway.mobile_browser import _digest
-
-                    if proof and pending.proof_hash == _digest(proof):
-                        sessions.pending.pop(key, None)
-                except ValueError:
-                    pass
-        response = JSONResponse({"ok": True}, headers=_PRIVATE)
-        response.delete_cookie(current.session_cookie, path="/api/mobile")
-        response.delete_cookie(current.login_cookie, path="/api/mobile/account")
-        return response
-    except (BrowserNotReady, BrowserDenied, AccountUnavailable, MobileStoreError) as error:
-        return failure(error)

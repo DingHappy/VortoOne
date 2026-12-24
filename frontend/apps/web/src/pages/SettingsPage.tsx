@@ -89,6 +89,7 @@ import { BillingMeters } from "@/components/Limits";
 import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
+import { OidcAdminCard } from "@/components/OidcAdminCard";
 import { useOrg } from "@/components/org-context";
 import { ExecutorSettings } from "@/components/ExecutorSettings";
 import { UsageTabs } from "@/components/PeopleUsage";
@@ -260,7 +261,12 @@ function Settings({
       {current === "apps" && <AiAppsSection />}
       {current === "general" && <GeneralSection />}
       {current === "members" && <MembersPage embedded />}
-      {current === "invites" && <InvitesPage />}
+      {current === "invites" && (
+        <>
+          <InvitesPage />
+          {org.role === "owner" && <OidcAdminCard />}
+        </>
+      )}
       {current === "roles" && <RolesSection roleId={role} tab={tab} create={create} />}
       {current === "vault" && <VaultSection />}
       {current === "audit" && <AuditSection agent={agent} />}

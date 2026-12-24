@@ -1,0 +1,695 @@
+"""个人工具聚合空间（My Workbench）薄 HTTP + WebSocket 路由（ADR-043 Phase 1 PR-2）。
+
+设计边界：
+- 仅做身份解析、Pydantic 严格入参校验、异常到 HTTP 状态码映射与 WebSocket 帧转发；
+  所有业务规则、Worktree、Diff、安全策略与存储均位于 ``src.workflow.workbench_space``。
+- 全量路由挂载在 ``/api/workbench/*``（19 条 HTTP）与 ``/ws/workbench``，不混入
+  ``/api/app/organizations/*``，为 Tauri 双连接（本机 Sidecar + 远程企业服）提供清晰边界。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import os
+from pathlib import Path
+from typing import Any, Literal, Optional
+
+from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.gateway.app_protocol import make_workbench_frame
+from src.web import app_board, app_members, app_views, member_auth
+from src.web.auth import ws_token_ok
+from src.workflow.workbench_space import (
+    WorkbenchConflict,
+    WorkbenchError,
+    WorkbenchNotFound,
+    WorkbenchSecurityError,
+    WorkbenchService,
+)
+
+router = member_auth.MemberAPIRouter(tags=["workbench"])
+
+
+def _owner_subject(request: Request) -> str:
+    account = getattr(request.state, "member_account", None)
+    if account is not None:
+        return app_members.member_auth_key(account)
+    return app_views.owner_id(os.getcwd())
+
+
+def _is_policy_admin(request: Request) -> bool:
+    """Phase 2/3 策略与审计管理门禁：仅工作空间所有者可修改企业策略或导出审计（非所有者 fail-closed）。"""
+    return getattr(request.state, "member_account", None) is None
+
+
+def _effective_host(
+    request: Request, requested: Literal["local_sidecar", "server_hosted"]
+) -> Literal["local_sidecar", "server_hosted"]:
+    """非所有者远程成员调用企业服务器时强制落入隔离的 server_hosted 托管环境，绝不触碰宿主机路径/终端。"""
+    if getattr(request.state, "member_account", None) is not None:
+        return "server_hosted"
+    return requested
+
+
+def _service(app: Any) -> WorkbenchService:
+    root = str(Path(os.getcwd()).resolve())
+    services: Optional[dict[str, WorkbenchService]] = getattr(app.state, "workbench_services", None)
+    if services is None:
+        services = {}
+        app.state.workbench_services = services
+    svc = services.get(root)
+    if svc is None:
+        svc = WorkbenchService(root)
+        services[root] = svc
+    return svc
+
+
+def _translate_error(error: Exception) -> HTTPException:
+    if isinstance(error, WorkbenchNotFound):
+        return HTTPException(status_code=404, detail=str(error))
+    if isinstance(error, WorkbenchConflict):
+        return HTTPException(status_code=409, detail=str(error))
+    if isinstance(error, WorkbenchSecurityError):
+        return HTTPException(status_code=403, detail=str(error))
+    if isinstance(error, (WorkbenchError, ValueError)):
+        return HTTPException(status_code=400, detail=str(error))
+    return HTTPException(status_code=500, detail="个人工具台内部错误")
+
+
+class CreateDeskBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(min_length=1, max_length=120)
+    kind: Literal["code", "general"] = "code"
+    workingDir: Optional[str] = Field(default=None, max_length=1024)
+    repoRoot: Optional[str] = Field(default=None, max_length=1024)
+    baseBranch: Optional[str] = Field(default=None, max_length=128)
+    executionHost: Literal["local_sidecar", "server_hosted"] = "local_sidecar"
+    orgId: Optional[str] = Field(default=None, max_length=128)
+    linkedWorkId: Optional[str] = Field(default=None, max_length=128)
+
+
+class UpdateDeskBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    status: Optional[Literal["active", "archived"]] = None
+
+
+class CreateSessionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    toolId: str = Field(min_length=1, max_length=64)
+    title: Optional[str] = Field(default=None, max_length=120)
+    createWorktree: bool = True
+    startPty: bool = False
+    cols: int = Field(default=120, ge=20, le=500)
+    rows: int = Field(default=36, ge=5, le=200)
+
+
+class PromptBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    text: str = Field(default="", max_length=32000)
+    annotationIds: list[str] = Field(default_factory=list, max_length=100)
+    tainted: bool = False
+    wait: bool = True
+
+
+class HandoverBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    targetToolId: str = Field(min_length=1, max_length=64)
+    title: Optional[str] = Field(default=None, max_length=120)
+    note: str = Field(default="", max_length=2000)
+
+
+class StopSessionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    interruptOnly: bool = False
+
+
+class CreateAnnotationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    filePath: str = Field(min_length=1, max_length=512)
+    side: Literal["old", "new"] = "new"
+    startLine: int = Field(ge=1)
+    endLine: int = Field(ge=1)
+    lineSnippet: str = Field(default="", max_length=4000)
+    comment: str = Field(min_length=1, max_length=4000)
+
+
+class UpdateAnnotationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    comment: Optional[str] = Field(default=None, min_length=1, max_length=4000)
+    status: Optional[Literal["open", "sent", "resolved", "outdated"]] = None
+
+
+class CreateStagingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    sourceSessionId: Optional[str] = Field(default=None, max_length=64)
+    summary: str = Field(default="", max_length=8000)
+    verifyCommand: Optional[str] = Field(default=None, max_length=2000)
+    selectedItems: list[str] = Field(default_factory=list, max_length=100)
+
+
+class PullEnterpriseWorkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    workId: str = Field(min_length=1, max_length=128)
+    orgId: str = Field(default="local", min_length=1, max_length=128)
+    workingDir: Optional[str] = Field(default=None, max_length=1024)
+    repoRoot: Optional[str] = Field(default=None, max_length=1024)
+    baseBranch: Optional[str] = Field(default=None, max_length=128)
+    executionHost: Literal["local_sidecar", "server_hosted"] = "local_sidecar"
+
+
+class PushStagingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    targetWorkId: Optional[str] = Field(default=None, max_length=128)
+    moveToReview: bool = True
+    allowFailedEvidence: bool = False
+
+
+class UpdatePolicyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    policy: dict[str, Any]
+    orgId: str = Field(default="", max_length=128)
+
+
+# ── 工具发现与额度（2 条） ────────────────────────────────────────────────
+
+
+@router.get("/api/workbench/tools", member=member_auth.ALLOW)
+async def list_tools(
+    request: Request,
+    executionHost: Literal["local_sidecar", "server_hosted"] = Query(default="local_sidecar"),
+):
+    svc = _service(request.app)
+    host = _effective_host(request, executionHost)
+    return {"tools": svc.list_tools(execution_host=host), "policy": svc.guard.policy.to_dict()}
+
+
+@router.get("/api/workbench/quotas")
+async def get_quotas(request: Request):
+    svc = _service(request.app)
+    return await svc.get_quotas()
+
+
+# ── 工作桌（4 条） ────────────────────────────────────────────────────────
+
+
+@router.get("/api/workbench/desks", member=member_auth.ALLOW)
+async def list_desks(
+    request: Request,
+    status: Optional[Literal["active", "archived"]] = Query(default=None),
+):
+    svc = _service(request.app)
+    return {"desks": svc.list_desks(_owner_subject(request), status=status)}
+
+
+@router.post("/api/workbench/desks", member=member_auth.ALLOW)
+async def create_desk(request: Request, body: CreateDeskBody):
+    svc = _service(request.app)
+    host = _effective_host(request, body.executionHost)
+    try:
+        desk = svc.create_desk(
+            owner_subject=_owner_subject(request),
+            title=body.title,
+            kind=body.kind,
+            working_dir=body.workingDir,
+            repo_root=body.repoRoot,
+            base_branch=body.baseBranch,
+            execution_host=host,
+            org_id=body.orgId,
+            linked_work_id=body.linkedWorkId,
+        )
+        return {"desk": desk.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.patch("/api/workbench/desks/{desk_id}", member=member_auth.ALLOW)
+async def update_desk(request: Request, desk_id: str, body: UpdateDeskBody):
+    svc = _service(request.app)
+    try:
+        desk = svc.update_desk(
+            _owner_subject(request), desk_id, title=body.title, status=body.status
+        )
+        return {"desk": desk.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.delete("/api/workbench/desks/{desk_id}", member=member_auth.ALLOW)
+async def delete_desk(
+    request: Request,
+    desk_id: str,
+    cleanupWorktrees: bool = Query(default=True),
+    force: bool = Query(default=False),
+    discardChanges: bool = Query(default=False),
+):
+    svc = _service(request.app)
+    try:
+        await svc.delete_desk(
+            _owner_subject(request), desk_id, cleanup_worktrees=cleanupWorktrees, force=force,
+            discard_changes=discardChanges,
+        )
+        return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── 工具会话（7 条） ──────────────────────────────────────────────────────
+
+
+@router.post("/api/workbench/desks/{desk_id}/sessions", member=member_auth.ALLOW)
+async def create_session(request: Request, desk_id: str, body: CreateSessionBody):
+    svc = _service(request.app)
+    try:
+        session = await svc.create_session(
+            owner_subject=_owner_subject(request),
+            desk_id=desk_id,
+            tool_id=body.toolId,
+            title=body.title,
+            create_worktree=body.createWorktree,
+            start_pty=body.startPty,
+            cols=body.cols,
+            rows=body.rows,
+        )
+        return {"session": session.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/sessions/{session_id}", member=member_auth.ALLOW)
+async def get_session(
+    request: Request,
+    session_id: str,
+    afterSeq: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=1000),
+):
+    svc = _service(request.app)
+    try:
+        return svc.get_session_detail(
+            _owner_subject(request), session_id, after_seq=afterSeq, limit=limit
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/sessions/{session_id}/pty-tail", member=member_auth.ALLOW)
+async def get_pty_tail(
+    request: Request,
+    session_id: str,
+    maxBytes: int = Query(default=131072, ge=1024, le=1048576),
+):
+    svc = _service(request.app)
+    try:
+        raw = svc.read_pty_tail(_owner_subject(request), session_id, max_bytes=maxBytes)
+        return {"sessionId": session_id, "dataB64": base64.b64encode(raw).decode("ascii")}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/prompt", member=member_auth.ALLOW)
+async def send_prompt(request: Request, session_id: str, body: PromptBody):
+    svc = _service(request.app)
+    try:
+        return await svc.send_prompt(
+            owner_subject=_owner_subject(request),
+            session_id=session_id,
+            text=body.text,
+            annotation_ids=body.annotationIds,
+            tainted=body.tainted,
+            wait=body.wait,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/handover", member=member_auth.ALLOW)
+async def handover_session(request: Request, session_id: str, body: HandoverBody):
+    svc = _service(request.app)
+    try:
+        session = await svc.handover_session(
+            owner_subject=_owner_subject(request),
+            session_id=session_id,
+            target_tool_id=body.targetToolId,
+            title=body.title,
+            note=body.note,
+        )
+        return {"session": session.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/stop", member=member_auth.ALLOW)
+async def stop_session(request: Request, session_id: str, body: StopSessionBody):
+    svc = _service(request.app)
+    try:
+        session = await svc.stop_session(
+            _owner_subject(request), session_id, interrupt_only=body.interruptOnly
+        )
+        return {"session": session.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.delete("/api/workbench/sessions/{session_id}", member=member_auth.ALLOW)
+async def delete_session(
+    request: Request,
+    session_id: str,
+    cleanupWorktree: bool = Query(default=False),
+    deleteBranch: bool = Query(default=False),
+    force: bool = Query(default=False),
+    discardChanges: bool = Query(default=False),
+):
+    svc = _service(request.app)
+    try:
+        await svc.delete_session(
+            _owner_subject(request),
+            session_id,
+            cleanup_worktree=cleanupWorktree,
+            discard_changes=discardChanges,
+            delete_branch=deleteBranch,
+            force=force,
+        )
+        return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── Diff 与行级批注（5 条） ───────────────────────────────────────────────
+
+
+@router.get("/api/workbench/sessions/{session_id}/diff", member=member_auth.ALLOW)
+async def get_session_diff(request: Request, session_id: str):
+    svc = _service(request.app)
+    try:
+        return await svc.get_session_diff(_owner_subject(request), session_id)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/sessions/{session_id}/annotations", member=member_auth.ALLOW)
+async def list_annotations(
+    request: Request,
+    session_id: str,
+    status: Optional[Literal["open", "sent", "resolved", "outdated"]] = Query(default=None),
+):
+    svc = _service(request.app)
+    try:
+        items = svc.list_annotations(_owner_subject(request), session_id, status=status)
+        return {"annotations": [item.to_dict() for item in items]}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/sessions/{session_id}/annotations", member=member_auth.ALLOW)
+async def create_annotation(request: Request, session_id: str, body: CreateAnnotationBody):
+    svc = _service(request.app)
+    try:
+        ann = svc.create_annotation(
+            owner_subject=_owner_subject(request),
+            session_id=session_id,
+            file_path=body.filePath,
+            side=body.side,
+            start_line=body.startLine,
+            end_line=body.endLine,
+            line_snippet=body.lineSnippet,
+            comment=body.comment,
+        )
+        return {"annotation": ann.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.patch("/api/workbench/annotations/{annotation_id}", member=member_auth.ALLOW)
+async def update_annotation(request: Request, annotation_id: str, body: UpdateAnnotationBody):
+    svc = _service(request.app)
+    try:
+        ann = svc.update_annotation(
+            _owner_subject(request), annotation_id, comment=body.comment, status=body.status
+        )
+        return {"annotation": ann.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.delete("/api/workbench/annotations/{annotation_id}", member=member_auth.ALLOW)
+async def delete_annotation(request: Request, annotation_id: str):
+    svc = _service(request.app)
+    try:
+        svc.delete_annotation(_owner_subject(request), annotation_id)
+        return Response(status_code=204)
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── 暂存交付包与企业双向桥接（Phase 1 + Phase 2） ─────────────────────────
+
+
+@router.get("/api/workbench/policy", member=member_auth.ALLOW)
+async def get_policy(request: Request):
+    svc = _service(request.app)
+    return {"policy": svc.get_policy(), "canEdit": _is_policy_admin(request)}
+
+
+@router.put("/api/workbench/policy")
+async def update_policy(request: Request, body: UpdatePolicyBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可更新企业治理策略")
+    svc = _service(request.app)
+    try:
+        updated = svc.update_policy(
+            body.policy,
+            updated_by=_owner_subject(request),
+            org_id=body.orgId,
+        )
+        return {"policy": updated, "canEdit": True}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/audit")
+async def list_audit(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    svc = _service(request.app)
+    items = svc.list_audit(org_id=orgId, limit=limit)
+    return {"items": [item.to_dict() for item in items]}
+
+
+@router.get("/api/workbench/audit/export")
+async def export_audit(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    format: Literal["jsonl", "csv"] = Query(default="jsonl"),
+    limit: int = Query(default=500, ge=1, le=1000),
+):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可导出企业审计日志")
+    svc = _service(request.app)
+    try:
+        media_type, payload = svc.export_audit(org_id=orgId, fmt=format, limit=limit)
+    except Exception as error:
+        raise _translate_error(error) from None
+    ext = "csv" if format == "csv" else "jsonl"
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="workbench-audit.{ext}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/api/workbench/enterprise/work", member=member_auth.ALLOW)
+async def list_enterprise_work_route(
+    request: Request,
+    orgId: str = Query(default="local", max_length=128),
+    includeDone: bool = Query(default=False),
+    limit: int = Query(default=40, ge=1, le=100),
+):
+    svc = _service(request.app)
+    who = member_auth.principal(request, svc.root)
+    try:
+        items = svc.list_enterprise_work(
+            _owner_subject(request),
+            org_id=orgId,
+            include_done=includeDone,
+            limit=limit,
+            can_see=lambda issue: app_board.can_see(issue, who),
+        )
+        return {"items": items}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/enterprise/pull", status_code=201, member=member_auth.ALLOW)
+async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkBody):
+    svc = _service(request.app)
+    who = member_auth.principal(request, svc.root)
+    host = _effective_host(request, body.executionHost)
+    try:
+        return svc.pull_enterprise_work(
+            owner_subject=_owner_subject(request),
+            org_id=body.orgId,
+            work_id=body.workId,
+            working_dir=body.workingDir,
+            repo_root=body.repoRoot,
+            base_branch=body.baseBranch,
+            execution_host=host,
+            can_see=lambda issue: app_board.can_see(issue, who),
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/links", member=member_auth.ALLOW)
+async def list_desk_links(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        links = svc.list_desk_links(_owner_subject(request), desk_id)
+        return {"links": [lnk.to_dict() for lnk in links]}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/staging", member=member_auth.ALLOW)
+async def list_staging(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        bundles = svc.list_staging_bundles(_owner_subject(request), desk_id)
+        return {"bundles": [b.to_dict() for b in bundles]}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/staging", member=member_auth.ALLOW)
+async def create_staging(request: Request, desk_id: str, body: CreateStagingBody):
+    svc = _service(request.app)
+    try:
+        bundle = await svc.create_staging_bundle(
+            owner_subject=_owner_subject(request),
+            desk_id=desk_id,
+            source_session_id=body.sourceSessionId,
+            summary=body.summary,
+            verify_command=body.verifyCommand,
+            selected_items=body.selectedItems,
+        )
+        return {"bundle": bundle.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/staging/{bundle_id}/push", member=member_auth.ALLOW)
+async def push_staging(
+    request: Request, desk_id: str, bundle_id: str, body: PushStagingBody
+):
+    svc = _service(request.app)
+    owner = _owner_subject(request)
+    who = member_auth.principal(request, svc.root)
+    try:
+        return svc.push_staging_bundle(
+            owner_subject=owner,
+            actor_id=who.id,
+            desk_id=desk_id,
+            bundle_id=bundle_id,
+            target_work_id=body.targetWorkId,
+            move_to_review=body.moveToReview,
+            allow_failed_evidence=body.allowFailedEvidence,
+            can_see=lambda issue: app_board.can_see(issue, who),
+            can_edit=app_board.can_edit(svc.root, who),
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+# ── 实时 WebSocket（/ws/workbench） ───────────────────────────────────────
+
+
+@router.websocket("/ws/workbench")
+async def workbench_ws(websocket: WebSocket):
+    if ws_token_ok(websocket):
+        owner = app_views.owner_id(os.getcwd())
+    else:
+        member_acc = member_auth.account(websocket)
+        if member_acc is None or member_acc.get("deletion") or not member_auth.same_origin(websocket):
+            await websocket.close(code=4401)
+            return
+        owner = app_members.member_auth_key(member_acc)
+    await websocket.accept()
+    svc = _service(websocket.app)
+    sub_tasks: dict[str, asyncio.Task[None]] = {}
+    send_lock = asyncio.Lock()
+
+    async def _send_json(payload: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(make_workbench_frame(**payload))
+
+    async def _forward_desk(desk_id: str) -> None:
+        async with svc.subscribe(desk_id) as queue:
+            while True:
+                frame = await queue.get()
+                await _send_json(frame)
+
+    try:
+        while True:
+            msg = await websocket.receive_json()
+            if not isinstance(msg, dict):
+                await _send_json({"event": "error", "detail": "无效的帧格式"})
+                continue
+            op = msg.get("op")
+            try:
+                if op == "subscribe":
+                    desk_id = str(msg.get("deskId") or "").strip()
+                    svc.store.get_desk(owner, desk_id)
+                    if desk_id not in sub_tasks or sub_tasks[desk_id].done():
+                        sub_tasks[desk_id] = asyncio.create_task(_forward_desk(desk_id))
+                    await _send_json({"event": "subscribed", "deskId": desk_id})
+                elif op == "pty.input":
+                    sid = str(msg.get("sessionId") or "").strip()
+                    raw_b64 = str(msg.get("dataB64") or "")
+                    try:
+                        data = base64.b64decode(raw_b64, validate=True)
+                    except (binascii.Error, ValueError):
+                        await _send_json({"event": "error", "detail": "无效的 base64 输入"})
+                        continue
+                    await svc.write_pty(owner, sid, data)
+                elif op == "pty.resize":
+                    sid = str(msg.get("sessionId") or "").strip()
+                    cols = int(msg.get("cols", 120))
+                    rows = int(msg.get("rows", 36))
+                    svc.resize_pty(owner, sid, cols, rows)
+                elif op == "session.prompt":
+                    sid = str(msg.get("sessionId") or "").strip()
+                    text = str(msg.get("text") or "")
+                    ann_ids = msg.get("annotationIds") or []
+                    if not isinstance(ann_ids, list):
+                        ann_ids = []
+                    res = await svc.send_prompt(
+                        owner_subject=owner,
+                        session_id=sid,
+                        text=text,
+                        annotation_ids=[str(x) for x in ann_ids],
+                        tainted=bool(msg.get("tainted", False)),
+                        wait=False,
+                    )
+                    await _send_json({"event": "prompt.accepted", **res})
+                elif op == "session.interrupt":
+                    sid = str(msg.get("sessionId") or "").strip()
+                    await svc.stop_session(owner, sid, interrupt_only=True)
+                else:
+                    await _send_json({"event": "error", "detail": f"不支持的操作：{op!r}"})
+            except Exception as err:
+                http_err = _translate_error(err)
+                await _send_json({"event": "error", "status": http_err.status_code, "detail": http_err.detail})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        for task in sub_tasks.values():
+            task.cancel()
+        if sub_tasks:
+            await asyncio.gather(*sub_tasks.values(), return_exceptions=True)

@@ -45,6 +45,8 @@ export const STORAGE_KEYS = {
   workProgress: "agentes.workProgress",
   theme: "agentes.theme",
   lastOrg: "agentes.lastOrg",
+  /** Last top-level space visited ("workbench" | "enterprise"): new users default to "workbench" (ADR-043). */
+  lastSpace: "agentes.lastSpace",
   /** The last page shown in each workspace (JSON, by workspace id): where "Onde você parou" opens (ADR 0108). */
   lastPlace: "agentes.lastPlace",
   /** How this browser signed in last ("google", "github", "apple" or "email"): marked on the sign-in screen. */

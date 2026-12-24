@@ -7,22 +7,6 @@
 export const LOCALES = [
   { code: "en", native: "English", english: "English", intl: "en-US", weekStart: 0, script: "latin", ready: true },
   {
-    code: "pt-BR",
-    native: "Português (Brasil)",
-    english: "Portuguese (Brazil)",
-    intl: "pt-BR",
-    weekStart: 0,
-    script: "latin",
-    ready: true,
-  },
-  { code: "es", native: "Español", english: "Spanish", intl: "es", weekStart: 1, script: "latin", ready: true },
-  { code: "fr", native: "Français", english: "French", intl: "fr-FR", weekStart: 1, script: "latin", ready: true },
-  { code: "de", native: "Deutsch", english: "German", intl: "de-DE", weekStart: 1, script: "latin", ready: true },
-  { code: "it", native: "Italiano", english: "Italian", intl: "it-IT", weekStart: 1, script: "latin", ready: true },
-  { code: "nl", native: "Nederlands", english: "Dutch", intl: "nl-NL", weekStart: 1, script: "latin", ready: true },
-  { code: "ja", native: "日本語", english: "Japanese", intl: "ja-JP", weekStart: 0, script: "cjk", ready: true },
-  { code: "ko", native: "한국어", english: "Korean", intl: "ko-KR", weekStart: 0, script: "cjk", ready: true },
-  {
     code: "zh-Hans",
     native: "简体中文",
     english: "Chinese (Simplified)",
@@ -31,18 +15,6 @@ export const LOCALES = [
     script: "cjk",
     ready: true,
   },
-  {
-    code: "id",
-    native: "Bahasa Indonesia",
-    english: "Indonesian",
-    intl: "id-ID",
-    weekStart: 0,
-    script: "latin",
-    ready: true,
-  },
-  { code: "tr", native: "Türkçe", english: "Turkish", intl: "tr-TR", weekStart: 1, script: "latin", ready: true },
-  { code: "pl", native: "Polski", english: "Polish", intl: "pl-PL", weekStart: 1, script: "latin", ready: true },
-  { code: "ru", native: "Русский", english: "Russian", intl: "ru-RU", weekStart: 1, script: "cyrillic", ready: true },
 ] as const satisfies readonly {
   code: string;
   native: string;
@@ -69,14 +41,12 @@ export const isAppLocale = (v: unknown): v is AppLocale => typeof v === "string"
 export const readyLocales = (): LocaleInfo[] => LOCALES.filter((l) => l.ready);
 
 /**
- * One tag's language: pt-PT → pt-BR, es-MX → es, the old Android `in` → id, every Chinese tag → zh-Hans (Traditional
- * Chinese has no translation of its own, and Simplified reads closer than English).
+ * One tag's language: every Chinese tag → zh-Hans (Traditional Chinese has no translation of its own, and Simplified
+ * reads closer than English); English tags → en.
  */
 function tagLocale(tag: string): AppLocale | null {
   const base = tag.trim().replace(/_/g, "-").toLowerCase().split("-")[0] ?? "";
-  if (base === "pt") return "pt-BR";
   if (base === "zh") return "zh-Hans";
-  if (base === "in") return "id";
   return isAppLocale(base) ? base : null;
 }
 

@@ -35,7 +35,8 @@ def _imports(path, root=SRC):
                                     'agents/tool.py', 'agents/tool_runtime.py',
                                     'agents/tool_results.py', 'agents/tool_calls.py', 'agents/tool_arguments.py',
                                     'agents/backends/execution.py',
-                                    'agents/backends/acp.py', 'agents/backends/entry.py'])
+                                    'agents/backends/acp.py', 'agents/backends/entry.py',
+                                    'agents/backends/pty_runner.py', 'agents/backends/tool_adapters.py'])
 def test_security_core_never_imports_upper_layers(module):
     forbidden = tuple('src.' + name for name in ('workflow', 'gateway', 'scheduling', 'web', 'tui', 'im'))
     found = [(line, name) for line, name in _imports(SRC / module)

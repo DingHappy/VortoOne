@@ -29,8 +29,8 @@ PLACES = ("always", "more", "auto")
 AGENT_SORTS = ("workspace", "mine", "working")
 DEFAULT_VIEW = {"agentSort": "workspace", "showAllAgents": True, "pins": None}
 
-# 界面能选的语言（packages/i18n/src/locale.ts 的 LOCALES）
-LOCALES = ("en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru")
+# 界面能选的语言（packages/i18n/src/locale.ts 的 LOCALES，ADR-043 收口为中/英）
+LOCALES = ("en", "zh-Hans")
 DEFAULT_LOCALE = "zh-Hans"
 AVAILABILITIES = ("auto", "away", "busy", "out", "hidden")
 
@@ -246,7 +246,13 @@ WORK_AREAS = ("dev", "marketing", "sales", "finance", "ops", "support", "other",
 def account_preferences(root: str, account_key: str) -> Dict[str, Any]:
     row = _own(root, account_key)
     area = row.get("workArea")
-    return {"locale": row.get("locale") or DEFAULT_LOCALE, "localeAuto": bool(row.get("localeAuto", False)),
+    saved_locale = row.get("locale")
+    locale = (
+        saved_locale
+        if saved_locale in LOCALES
+        else ("en" if isinstance(saved_locale, str) and saved_locale else DEFAULT_LOCALE)
+    )
+    return {"locale": locale, "localeAuto": bool(row.get("localeAuto", False)),
             "workArea": area if area in WORK_AREAS else None}
 
 

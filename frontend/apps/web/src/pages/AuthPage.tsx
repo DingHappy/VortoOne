@@ -3,6 +3,7 @@ import {
   instanceQuery,
   invitationQuery,
   meQuery,
+  type OidcPublicProvider,
   type SignInOptions,
   type SignInProvider,
   useApi,
@@ -36,6 +37,7 @@ import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthShell } from "@/components/AuthLayout";
 import { HostingSheet } from "@/components/HostingChoice";
+import { OidcSsoButtons } from "@/components/OidcSsoButtons";
 import { prepareBurst } from "@/components/Sky";
 import { LastUsed, lastSignIn, rememberSignIn, SocialButtons, useSocialProviders } from "@/components/SocialButtons";
 import { announceAccountChange } from "@/lib/accounts";
@@ -204,9 +206,10 @@ export function AuthPage({
             ? t(joining.kind === "link" ? "auth.flow.toAsk" : "auth.flow.toJoin", { org: joining.orgName })
             : null;
   const [browser, setBrowser] = useState<{
-    provider: SignInProvider;
+    providerName: string;
+    url: string;
+    to: string;
     verifier: string;
-    requestId: string;
     code: string;
   } | null>(null);
   // This server runs inside the app here: the app signs its owner in.
@@ -406,17 +409,27 @@ export function AuthPage({
   };
 
   /** The Mac app: the provider in the browser; this window keeps the verifier, shows the code and waits. */
-  const signInInBrowser = async (provider: SignInProvider) => {
+  const signInInBrowser = async (provider: SignInProvider | OidcPublicProvider) => {
     const verifier = newVerifier();
     const challenge = await challengeOf(verifier);
     const opened = await auth.desktopOpen(challenge).catch(() => null);
-    if (!opened) return;
-    setBrowser({ provider, verifier, requestId: opened.requestId, code: opened.code });
+    if (!opened) {
+      setError(t("auth.desktop.handoverFailed"));
+      return;
+    }
+    const url = browserSignInUrl(provider, opened.requestId, access);
+    setBrowser({
+      providerName: typeof provider === "string" ? t(`auth.provider.${provider}`) : provider.name,
+      url,
+      to: redirect ?? (typeof provider === "string" ? "/" : "/workbench"),
+      verifier,
+      code: opened.code,
+    });
     go("browser");
-    window.location.assign(browserSignInUrl(provider, opened.requestId, access));
+    window.location.assign(url);
   };
   const reopenBrowser = () => {
-    if (browser) window.location.assign(browserSignInUrl(browser.provider, browser.requestId, access));
+    if (browser) window.location.assign(browser.url);
   };
 
   // Asks every 2 s and whenever the window comes back to the front; a full load after, so everything starts signed in.
@@ -427,10 +440,16 @@ export function AuthPage({
       if (stopped || !(await auth.desktopRedeem(browser.verifier).catch(() => false)) || stopped) return;
       // The code is matched in the browser, so once the session arrives the window just loads signed in.
       stopped = true;
-      window.location.assign(`${SIGNED_IN_PATH}?${new URLSearchParams({ to: redirect ?? "/" })}`);
+      window.location.assign(`${SIGNED_IN_PATH}?${new URLSearchParams({ to: browser.to })}`);
     };
     const timer = setInterval(() => void check(), REDEEM_EVERY_MS);
-    const giveUp = setTimeout(() => clearInterval(timer), REDEEM_FOR_MS);
+    const giveUp = setTimeout(() => {
+      stopped = true;
+      clearInterval(timer);
+      setBrowser(null);
+      setStep("email");
+      setError(t("auth.desktop.expired"));
+    }, REDEEM_FOR_MS);
     const onFocus = () => void check();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -439,7 +458,7 @@ export function AuthPage({
       clearTimeout(giveUp);
       window.removeEventListener("focus", onFocus);
     };
-  }, [step, browser, auth, redirect]);
+  }, [step, browser, auth, t]);
 
   const capsKey = (e: KeyboardEvent<HTMLInputElement>) => setCaps(e.getModifierState?.("CapsLock") ?? false);
   const toggleShow = () => {
@@ -478,7 +497,7 @@ export function AuthPage({
     sent: [t("auth.flow.sent", { email: email.trim() }), t("auth.flow.sentLead")],
     browser: [
       t("auth.desktop.browser"),
-      t("auth.desktop.browserLead", { provider: browser ? t(`auth.provider.${browser.provider}`) : "" }),
+      t("auth.desktop.browserLead", { provider: browser?.providerName ?? "" }),
     ],
     ownerWaits: [t("auth.flow.ownerWaits"), t("auth.flow.ownerWaitsLead")],
   };
@@ -724,6 +743,10 @@ export function AuthPage({
                     earlyAccess={access}
                   />
                 </>
+              )}
+
+              {step === "email" && (
+                <OidcSsoButtons returnTo={redirect ?? "/workbench"} onDesktop={desktop ? signInInBrowser : undefined} />
               )}
 
               {step === "password" && (

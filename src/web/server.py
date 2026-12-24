@@ -23,7 +23,12 @@ from src.web.auth import PUBLIC_DOWNLOAD_ROUTES, auth_middleware, get_api_token
 async def _lifespan(_app):
     from src.web.runtime import runtime_lifespan
     async with runtime_lifespan():
-        yield
+        try:
+            yield
+        finally:
+            services = getattr(_app.state, "workbench_services", None) or {}
+            for svc in list(services.values()):
+                await svc.shutdown()
 
 
 app = FastAPI(
@@ -73,7 +78,6 @@ from src.web.routers.hooks import router as hooks_router
 from src.web.routers.assistant import router as assistant_router
 from src.web.routers.voice import router as voice_router
 from src.web.routers.ops_heartbeat import router as ops_heartbeat_router
-from src.web.routers.mobile import router as mobile_router
 from src.web.routers.account_access import router as account_access_router
 from src.web.routers.mobile_browser import router as mobile_browser_router
 from src.web.routers.mobile_native import router as mobile_native_router
@@ -86,14 +90,16 @@ from src.web.routers.app_api import router as app_api_router, install_error_hand
 from src.web.routers.ai_apps import router as ai_apps_router
 from src.web.routers.computers import router as computers_router
 from src.web.routers.desktop_releases import router as desktop_releases_router
+from src.web.routers.workbench import router as workbench_router
+from src.web.routers.oidc import router as oidc_router
 
 for _router in (
     pages_router, ops_router, realtime_router,
     artifacts_router, auth_router, tasks_router, task_inbox_router, hooks_router, assistant_router, voice_router, ops_heartbeat_router,
-    mobile_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
+    account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
     mobile_member_router, mobile_v2_router,
     app_relay_router, timeline_router, app_api_router,
-    ai_apps_router, computers_router, desktop_releases_router,
+    ai_apps_router, computers_router, desktop_releases_router, workbench_router, oidc_router,
 ):
     app.include_router(_router)
 _install_app_errors(app)

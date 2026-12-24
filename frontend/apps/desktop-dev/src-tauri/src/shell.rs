@@ -1381,6 +1381,24 @@ pub async fn reveal_folder(window: tauri::WebviewWindow, app: tauri::AppHandle, 
 }
 
 #[tauri::command]
+pub fn workbench_host_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Value, String> {
+    check(&window)?;
+    let local_origin = app
+        .state::<backend::Backend>()
+        .local_origin()
+        .filter(|origin| places::is_loopback(origin));
+    let mode = if local_origin.is_some() {
+        "local_sidecar"
+    } else {
+        "same_origin"
+    };
+    Ok(json!({
+        "localOrigin": local_origin,
+        "mode": mode,
+    }))
+}
+
+#[tauri::command]
 pub fn quit_app(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
     check(&window)?;
     app.exit(0);

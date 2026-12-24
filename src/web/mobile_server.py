@@ -50,7 +50,6 @@ def create_app() -> FastAPI:
             limiter.authentication_failed(source)
         return response
 
-    from src.web.routers.mobile import router as mobile
     from src.web.routers.account_access import router as account
     from src.web.routers.mobile_browser import router as browser
     from src.web.routers.mobile_native import router as native
@@ -58,7 +57,7 @@ def create_app() -> FastAPI:
     from src.web.routers.mobile_member import router as member
     from src.web.routers.mobile_v2 import router as mobile_v2
 
-    for router in (mobile, account, browser, native, owner, member, mobile_v2):
+    for router in (account, browser, native, owner, member, mobile_v2):
         app.include_router(router)
 
     @app.get("/api/health/quick")

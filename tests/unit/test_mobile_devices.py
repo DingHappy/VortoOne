@@ -107,154 +107,68 @@ def api(tmp_path, monkeypatch):
 ADMIN = {"Authorization": "Bearer admin-test-only"}
 
 
-def _grant(client):
-    response = client.post("/api/mobile/devices", headers=ADMIN, json={"name": "手机"})
-    assert response.status_code == 200, response.text
-    assert response.headers["cache-control"] == "no-store"
-    return response.json()
+def test_retired_mobile_v1_device_routes_are_not_registered(api):
+    from fastapi.routing import APIRoute
+    from src.web.server import app
 
-
-def test_device_routes_require_device_grant_and_admin_routes_do_not_accept_it(api):
-    client, root = api
-    grant = _grant(client)
-    device = {"Authorization": f"Bearer {grant['token']}"}
-    assert client.get("/api/mobile/devices", headers=device).status_code == 401
-    assert (
-        client.post("/api/mobile/devices", headers=device, json={"name": "escalate"}).status_code
-        == 401
-    )
-    assert client.get("/api/assistant/access", headers=device).status_code == 401
-    assert (
-        client.post("/api/agent/sessions", headers=device, json={"title": "changed"}).status_code
-        == 401
-    )
-    assert client.get("/api/mobile/v1/bootstrap", headers=ADMIN).status_code == 401
-    assert (
-        client.get("/api/mobile/v1/bootstrap", params={"token": grant["token"]}).status_code == 401
-    )
-    assert (
-        client.get("/api/mobile/v1/bootstrap", headers={"X-API-Token": grant["token"]}).status_code
-        == 401
-    )
-    assert (
-        client.get(
-            "/api/mobile/v1/bootstrap", cookies={"vortocode_session": grant["token"]}
-        ).status_code
-        == 401
-    )
-    response = client.get("/api/mobile/v1/bootstrap", headers=device)
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    assert response.json()["capabilities"] == {
-        "reads": ["profile", "main_chat"],
-        "writes": [],
+    registered = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods - {"HEAD", "OPTIONS"})
     }
-    assert response.json()["instance_id"] == grant["instance_id"]
-    assert client.post("/api/mobile/v1/snapshot", headers=device, json={}).status_code == 401
-    assert (
-        client.get("/api/mobile/v1/unknown", headers=device).status_code == 409
-    )  # General workspace fence
-    assert not (root / ".vortoone" / "assistant.json").exists()
+    retired = [
+        ("GET", "/api/mobile/v1/bootstrap"),
+        ("GET", "/api/mobile/v1/snapshot"),
+        ("GET", "/api/mobile/devices"),
+        ("POST", "/api/mobile/devices"),
+        ("DELETE", "/api/mobile/devices/{device_id}"),
+    ]
+    for item in retired:
+        assert item not in registered, item
 
 
-def test_revocation_applies_to_next_request(api):
-    client, _ = api
-    first, second = _grant(client), _grant(client)
-    assert (
-        client.delete(f"/api/mobile/devices/{first['device']['id']}", headers=ADMIN).status_code
-        == 200
-    )
-    for grant, expected in ((first, 401), (second, 200)):
-        assert (
-            client.get(
-                "/api/mobile/v1/snapshot", headers={"Authorization": f"Bearer {grant['token']}"}
-            ).status_code
-            == expected
-        )
-    listing = client.get("/api/mobile/devices", headers=ADMIN)
-    assert first["token"] not in listing.text and "digest" not in listing.text
-
-
-def test_no_admin_configuration_disables_mobile_even_when_grants_exist(api, monkeypatch):
-    client, _ = api
-    grant = _grant(client)
-    monkeypatch.delenv("VORTOONE_API_TOKEN")
-    assert client.post("/api/mobile/devices", json={"name": "A"}).status_code == 403
-    assert (
-        client.get(
-            "/api/mobile/v1/bootstrap", headers={"Authorization": f"Bearer {grant['token']}"}
-        ).status_code
-        == 401
-    )
-
-
-def test_cross_origin_cookie_cannot_issue_grant(api):
-    client, _ = api
-    response = client.post(
-        "/api/mobile/devices", headers={**ADMIN, "Origin": "https://other.test"}, json={"name": "A"}
-    )
-    assert response.status_code == 403
-    assert (
-        client.post(
-            "/api/mobile/devices", headers=ADMIN, json={"name": "A", "scope": "admin"}
-        ).status_code
-        == 422
-    )
-
-
-def test_remote_plain_http_is_not_a_device_provisioning_transport(api):
-    client, _ = api
-    response = client.post(
-        "http://gateway.test/api/mobile/devices", headers=ADMIN, json={"name": "A"}
-    )
-    assert response.status_code == 403
-    # A loopback Host header alone does not turn a remote peer into local transport.
-    response = client.post("http://127.0.0.1/api/mobile/devices", headers=ADMIN, json={"name": "A"})
-    assert response.status_code == 403
-
-
-def test_snapshot_projects_existing_domains_without_mutating_or_exporting_private_profile(api):
-    client, root = api
-    from src.memory.assistant_profile import save_profile
+@pytest.mark.asyncio
+async def test_snapshot_projects_existing_domains_without_mutating_or_exporting_private_profile(tmp_path):
     from src.gateway.main_conversation import claim_main_chat
+    from src.memory.assistant_profile import save_profile
+    from src.web.routers.mobile import read_mobile_snapshot
 
-    save_profile(str(root), name="助手", soul="private-soul", about_you="private-persona")
-    claim_main_chat(str(root), "sid-main")
-    grant = _grant(client)
+    save_profile(str(tmp_path), name="助手", soul="private-soul", about_you="private-persona")
+    claim_main_chat(str(tmp_path), "sid-main")
     before = {
-        str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()
+        str(path.relative_to(tmp_path)): path.read_bytes()
+        for path in tmp_path.rglob("*")
+        if path.is_file()
     }
-    response = client.get(
-        "/api/mobile/v1/snapshot", headers={"Authorization": f"Bearer {grant['token']}"}
-    )
-    assert response.status_code == 200
-    assert "private-" not in response.text
-    sources = response.json()["sources"]
+    snapshot = await read_mobile_snapshot(str(tmp_path), "inst-1")
+    assert "private-" not in str(snapshot)
+    sources = snapshot["sources"]
     assert sources["profile"]["data"] == {"name": "助手"}
     assert sources["main_chat"]["data"] == {"sid": "main"}
-    assert set(sources) == {"profile", "main_chat"}          # 目标摘要已按 ADR-034 删除
+    assert set(sources) == {"profile", "main_chat"}
     assert all(item["status"] == "current" and item["checked_at"] for item in sources.values())
     after = {
-        str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()
+        str(path.relative_to(tmp_path)): path.read_bytes()
+        for path in tmp_path.rglob("*")
+        if path.is_file()
     }
     assert after == before
 
 
-def test_source_failure_is_not_a_successful_empty_list(api, monkeypatch):
-    client, root = api
+@pytest.mark.asyncio
+async def test_source_failure_is_not_a_successful_empty_list(tmp_path, monkeypatch):
     from src.web.routers import mobile
 
     def broken(_root):
         raise OSError("private/path/secret")
 
     monkeypatch.setattr(mobile, "_profile", broken)
-    grant = _grant(client)
-    (root / ".vortoone" / "main_chat.json").write_text("broken")
-    response = client.get(
-        "/api/mobile/v1/snapshot", headers={"Authorization": f"Bearer {grant['token']}"}
-    )
-    assert "private/path" not in response.text
-    sources = response.json()["sources"]
+    (tmp_path / ".vortoone").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".vortoone" / "main_chat.json").write_text("broken")
+    snapshot = await mobile.read_mobile_snapshot(str(tmp_path), "inst-1")
+    assert "private/path" not in str(snapshot)
+    sources = snapshot["sources"]
     assert (
         sources["main_chat"]
         == sources["profile"]

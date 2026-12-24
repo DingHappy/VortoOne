@@ -1,0 +1,1213 @@
+"""个人工具聚合空间（My Workbench）领域编排服务（ADR-043 Phase 1 PR-2）。
+
+职责边界：
+- 协调 SQLite 存储、受管 Worktree 池、独立 Git Diff 引擎、PolicyGuard 与统一 ToolAdapter。
+- 维护内存态活动 PTY 句柄、在途回合任务与按工作桌订阅的实时事件广播队列（供 `/ws/workbench` 消费）。
+- 不导入 `src.web`，遵循 `tests/unit/test_layering.py` 与 `tests/unit/test_workflow_boundary.py`。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from contextlib import asynccontextmanager
+import csv
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import time
+from typing import Any, AsyncIterator, Callable, Optional, Sequence
+import uuid
+
+from src.agents.backends.execution import ExecutionState
+from src.agents.backends.pty_runner import PtyProcess
+from src.agents.backends.tool_adapters import (
+    AdapterRegistry,
+    BuiltinTurnRunner,
+    PtyTerminalAdapter,
+    ToolPromptContext,
+    default_tool_registry,
+)
+from src.workflow.workbench_space.bridge_mcp import (
+    BridgeMcpHandler,
+    BridgeMcpLoopbackServer,
+    BridgeMcpScope,
+)
+from src.workflow.workbench_space.builtin import BuiltinChat
+from src.workflow.workbench_space.diff_engine import (
+    collect_worktree_diff,
+    format_annotations_prompt,
+    reconcile_annotations,
+)
+from src.workflow.workbench_space.enterprise_bridge import (
+    list_enterprise_work,
+    pull_enterprise_work,
+    push_staging_bundle_to_work,
+)
+from src.workflow.workbench_space.models import (
+    ACTIVE_SESSION_STATES,
+    AnnotationSide,
+    AnnotationStatus,
+    AuditLogRecord,
+    DeskKind,
+    DeskRecord,
+    DeskStatus,
+    DiffAnnotationRecord,
+    EnterpriseLinkRecord,
+    ExecutionHost,
+    PolicyEnvelope,
+    SessionExecutionState,
+    StagingBundleRecord,
+    ToolKind,
+    ToolSessionRecord,
+    ViewMode,
+    WorkbenchConflict,
+    WorkbenchError,
+    WorkbenchSecurityError,
+)
+from src.workflow.workbench_space.policy_guard import (
+    PolicyGuard,
+    local_default_policy,
+    parse_policy_envelope,
+)
+from src.workflow.workbench_space.store import (
+    DEFAULT_PTY_TAIL_BYTES,
+    WorkbenchStore,
+)
+from src.workflow.workbench_space.worktree_pool import (
+    check_worktree_removal,
+    create_managed_worktree,
+    remove_managed_worktree,
+    resolve_git_repo_root,
+    worktree_status,
+)
+
+
+class WorkbenchService:
+    """个人工具聚合空间单实例领域服务。"""
+
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        registry: Optional[AdapterRegistry] = None,
+        policy: Optional[PolicyEnvelope] = None,
+        builtin_runner: Optional[BuiltinTurnRunner] = None,
+    ) -> None:
+        self.root = str(Path(root).resolve())
+        self.store = WorkbenchStore(self.root)
+        # 进程启动时将遗留活动态保守置为 unknown，绝不自动重放副作用
+        self.store.mark_interrupted_sessions_unknown()
+        self._policy_override = policy
+        self.guard = PolicyGuard(policy or local_default_policy())
+        self._refresh_policy()
+        self.registry = registry if registry is not None else default_tool_registry(
+            builtin_runner=builtin_runner or BuiltinChat(self.store, lambda: self.guard)
+        )
+        self._ptys: dict[str, PtyProcess] = {}
+        self._turn_tasks: dict[str, asyncio.Task[None]] = {}
+        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._bridge_servers: dict[str, BridgeMcpLoopbackServer] = {}
+
+    # ── 实时事件总线（供 /ws/workbench 订阅） ──────────────────────────────
+
+    @asynccontextmanager
+    async def subscribe(self, desk_id: str) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=256)
+        bucket = self._subscribers.setdefault(desk_id, set())
+        bucket.add(queue)
+        try:
+            yield queue
+        finally:
+            bucket.discard(queue)
+            if not bucket:
+                self._subscribers.pop(desk_id, None)
+
+    def _broadcast(self, desk_id: str, frame: dict[str, Any]) -> None:
+        bucket = self._subscribers.get(desk_id)
+        if not bucket:
+            return
+        for queue in list(bucket):
+            try:
+                queue.put_nowait(frame)
+            except asyncio.QueueFull:
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+                try:
+                    queue.put_nowait(frame)
+                except asyncio.QueueFull:
+                    pass
+
+    # ── 策略与工具探测 ─────────────────────────────────────────────────────
+
+    def set_policy(self, policy: PolicyEnvelope) -> None:
+        self._policy_override = policy
+        self.guard.policy = policy
+
+    def _refresh_policy(self) -> None:
+        if self._policy_override is None:
+            saved = self.store.get_policy()
+            if saved is not None:
+                # 复用守卫，已开启的工作桌桥也能看到策略变更。损坏的策略必须拒绝。
+                self.guard.policy = parse_policy_envelope(saved)
+
+    def _require_tool(self, tool_id: str, tool_kind: ToolKind, desk: DeskRecord) -> None:
+        self._refresh_policy()
+        check = self.guard.check_tool_launch(
+            tool_id=tool_id, tool_kind=tool_kind, execution_host=desk.execution_host
+        )
+        if not check.allowed:
+            raise WorkbenchSecurityError(check.reason)
+
+    def get_policy(self) -> dict[str, Any]:
+        self._refresh_policy()
+        return self.guard.policy.to_dict()
+
+    def update_policy(
+        self,
+        raw_policy: dict[str, Any],
+        *,
+        updated_by: str,
+        org_id: str = "",
+    ) -> dict[str, Any]:
+        validated = parse_policy_envelope(raw_policy)
+        saved = self.store.save_policy(validated.to_dict(), org_id=org_id, updated_by=updated_by)
+        applied = parse_policy_envelope(saved)
+        self._policy_override = None
+        self.guard.policy = applied
+        self.store.append_audit(
+            owner_subject=updated_by,
+            org_id=org_id or applied.org_id or "local",
+            action="policy_updated",
+            resource_ref=f"policy:v{applied.revision}",
+            metadata={
+                "revision": applied.revision,
+                "model_mode": applied.model_mode,
+                "sandbox_required": applied.sandbox_required,
+                "enforce_taint_tracking": applied.enforce_taint_tracking,
+            },
+        )
+        return applied.to_dict()
+
+    def list_audit(
+        self, *, org_id: Optional[str] = None, limit: int = 50
+    ) -> list[AuditLogRecord]:
+        return self.store.list_audit(org_id=org_id, limit=min(limit, 200))
+
+    def export_audit(
+        self,
+        *,
+        org_id: Optional[str] = None,
+        fmt: str = "jsonl",
+        limit: int = 500,
+    ) -> tuple[str, str]:
+        """导出元数据审计记录（JSONL 或 CSV，含 CSV 公式注入中和）。"""
+        rows = self.store.list_audit(org_id=org_id, limit=min(max(int(limit), 1), 1000))
+        if fmt == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(
+                ["id", "created_at", "org_id", "owner_subject", "action", "desk_id", "resource_ref", "metadata"]
+            )
+            for item in rows:
+                cells = [
+                    item.id,
+                    f"{item.created_at:.3f}",
+                    item.org_id,
+                    item.owner_subject,
+                    item.action,
+                    item.desk_id or "",
+                    item.resource_ref or "",
+                    json.dumps(item.metadata, ensure_ascii=False, separators=(",", ":")),
+                ]
+                safe_cells = [
+                    ("'" + c) if c and c[0] in ("=", "+", "-", "@", "\t", "\r") else c
+                    for c in cells
+                ]
+                writer.writerow(safe_cells)
+            return "text/csv; charset=utf-8", buf.getvalue()
+        if fmt == "jsonl":
+            lines = [json.dumps(item.to_dict(), ensure_ascii=False) for item in rows]
+            return "application/x-ndjson; charset=utf-8", ("\n".join(lines) + ("\n" if lines else ""))
+        raise WorkbenchError(f"不支持的审计导出格式：{fmt!r}（仅支持 jsonl 或 csv）")
+
+    def list_enterprise_work(
+        self,
+        owner_subject: str,
+        *,
+        org_id: str = "local",
+        include_done: bool = False,
+        limit: int = 40,
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
+    ) -> list[dict[str, Any]]:
+        return list_enterprise_work(
+            self.root,
+            self.store,
+            owner_subject=owner_subject,
+            org_id=org_id,
+            include_done=include_done,
+            limit=limit,
+            can_see=can_see,
+        )
+
+    def pull_enterprise_work(
+        self,
+        *,
+        owner_subject: str,
+        org_id: str,
+        work_id: str,
+        working_dir: Optional[str] = None,
+        repo_root: Optional[str] = None,
+        base_branch: Optional[str] = None,
+        execution_host: ExecutionHost = "local_sidecar",
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
+    ) -> dict[str, Any]:
+        resolved_dir = str(Path(working_dir).expanduser().resolve()) if working_dir else self.root
+        resolved_repo = repo_root
+        if resolved_repo is None and execution_host != "server_hosted":
+            try:
+                found_repo = resolve_git_repo_root(resolved_dir)
+                resolved_repo = str(found_repo) if found_repo is not None else None
+            except WorkbenchError:
+                resolved_repo = None
+        self._refresh_policy()
+        desk, link, ctx_path, reused = pull_enterprise_work(
+            self.root,
+            self.store,
+            self.guard,
+            owner_subject=owner_subject,
+            org_id=org_id,
+            work_id=work_id,
+            working_dir=resolved_dir,
+            repo_root=resolved_repo,
+            base_branch=base_branch,
+            execution_host=execution_host,
+            can_see=can_see,
+        )
+        desk_dict = desk.to_dict()
+        desk_dict["sessions"] = [
+            s.to_dict() for s in self.store.list_sessions(owner_subject, desk.id)
+        ]
+        return {
+            "desk": desk_dict,
+            "link": link.to_dict(),
+            "contextPath": str(ctx_path),
+            "reused": reused,
+        }
+
+    def list_desk_links(self, owner_subject: str, desk_id: str) -> list[EnterpriseLinkRecord]:
+        return self.store.list_enterprise_links(owner_subject, desk_id)
+
+    def list_staging_bundles(self, owner_subject: str, desk_id: str) -> list[StagingBundleRecord]:
+        return self.store.list_staging_bundles(owner_subject, desk_id)
+
+    def push_staging_bundle(
+        self,
+        *,
+        owner_subject: str,
+        actor_id: str,
+        desk_id: str,
+        bundle_id: str,
+        target_work_id: Optional[str] = None,
+        move_to_review: bool = True,
+        allow_failed_evidence: bool = False,
+        can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
+        can_edit: bool = True,
+    ) -> dict[str, Any]:
+        self._refresh_policy()
+        return push_staging_bundle_to_work(
+            self.root,
+            self.store,
+            self.guard,
+            owner_subject=owner_subject,
+            actor_id=actor_id,
+            desk_id=desk_id,
+            bundle_id=bundle_id,
+            target_work_id=target_work_id,
+            move_to_review=move_to_review,
+            allow_failed_evidence=allow_failed_evidence,
+            can_see=can_see,
+            can_edit=can_edit,
+        )
+
+    def create_bridge_mcp(
+        self, owner_subject: str, desk_id: str
+    ) -> tuple[BridgeMcpScope, BridgeMcpHandler]:
+        self.store.get_desk(owner_subject, desk_id)
+        scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk_id)
+        return scope, BridgeMcpHandler(self.store, self.guard, scope)
+
+    def ensure_desk_bridge_server(
+        self, owner_subject: str, desk: DeskRecord
+    ) -> Optional[BridgeMcpLoopbackServer]:
+        """仅为本机 local_sidecar 工作桌按需启动回环 BridgeMcp；server_hosted 绝不暴露回环端口。"""
+        if desk.execution_host != "local_sidecar":
+            return None
+        existing = self._bridge_servers.get(desk.id)
+        if existing is not None and existing.running and existing.scope.owner_subject == owner_subject:
+            return existing
+        if existing is not None:
+            existing.close()
+        scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk.id)
+        server = BridgeMcpLoopbackServer(BridgeMcpHandler(self.store, self.guard, scope)).start()
+        self._bridge_servers[desk.id] = server
+        return server
+
+    def _bridge_env_for_session(
+        self, owner_subject: str, desk: DeskRecord, tool_kind: str
+    ) -> dict[str, str]:
+        if desk.execution_host != "local_sidecar" or tool_kind not in ("agent_cli", "terminal"):
+            return {}
+        srv = self.ensure_desk_bridge_server(owner_subject, desk)
+        return srv.env_vars() if srv is not None else {}
+
+    def list_tools(
+        self, *, execution_host: ExecutionHost = "local_sidecar"
+    ) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        self._refresh_policy()
+        for probe in self.registry.probe_all():
+            check = self.guard.check_tool_launch(
+                tool_id=probe.tool_id,
+                tool_kind=probe.tool_kind,
+                execution_host=execution_host,
+            )
+            item = probe.to_dict()
+            item["policyAllowed"] = check.allowed
+            item["policyReason"] = check.reason
+            out.append(item)
+        return out
+
+    async def get_quotas(self) -> dict[str, Any]:
+        from src.agents.harness_quotas import collect_owner_harness_quotas
+
+        try:
+            return await collect_owner_harness_quotas(self.root, refresh=False)
+        except Exception as err:
+            return {"items": [], "alerts": [], "error": str(err)[:200]}
+
+    # ── Desks ──────────────────────────────────────────────────────────────
+
+    def list_desks(
+        self, owner_subject: str, *, status: Optional[DeskStatus] = None
+    ) -> list[dict[str, Any]]:
+        desks = self.store.list_desks(owner_subject, status=status)
+        results: list[dict[str, Any]] = []
+        for desk in desks:
+            sessions = self.store.list_sessions(owner_subject, desk.id)
+            row = desk.to_dict()
+            row["sessions"] = [
+                {
+                    **s.to_dict(),
+                    "ptyActive": bool(s.id in self._ptys and self._ptys[s.id].running),
+                }
+                for s in sessions
+            ]
+            results.append(row)
+        return results
+
+    def create_desk(
+        self,
+        *,
+        owner_subject: str,
+        title: str,
+        kind: DeskKind,
+        working_dir: Optional[str] = None,
+        repo_root: Optional[str] = None,
+        base_branch: Optional[str] = None,
+        execution_host: ExecutionHost = "local_sidecar",
+        org_id: Optional[str] = None,
+        linked_work_id: Optional[str] = None,
+    ) -> DeskRecord:
+        resolved_repo: Optional[str] = None
+        resolved_dir: str
+        effective_kind: DeskKind = kind
+        effective_branch = base_branch
+        if execution_host == "server_hosted":
+            owner_bucket = hashlib.sha256(owner_subject.encode("utf-8")).hexdigest()[:16]
+            hosted_dir = self.store.base_dir / "hosted" / owner_bucket / f"desk_{uuid.uuid4().hex[:12]}"
+            hosted_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(hosted_dir, 0o700)
+            except OSError:
+                pass
+            effective_kind = "general"
+            resolved_repo = None
+            effective_branch = None
+            resolved_dir = str(hosted_dir)
+        elif kind == "code":
+            source = repo_root or working_dir
+            if not source:
+                raise WorkbenchError("代码型工作桌必须指定 Git 仓库路径")
+            top = resolve_git_repo_root(source)
+            resolved_repo = str(top)
+            resolved_dir = str(Path(working_dir).expanduser().resolve()) if working_dir else resolved_repo
+        else:
+            if working_dir:
+                wd = Path(working_dir).expanduser().resolve()
+                if not wd.is_dir():
+                    raise WorkbenchError(f"工作目录不存在：{wd}")
+                resolved_dir = str(wd)
+            else:
+                scratch = self.store.base_dir / "desks" / f"scratch_{uuid.uuid4().hex[:12]}"
+                scratch.mkdir(parents=True, exist_ok=True)
+                resolved_dir = str(scratch)
+        self._refresh_policy()
+        desk = self.store.create_desk(
+            owner_subject=owner_subject,
+            title=title,
+            kind=effective_kind,
+            working_dir=resolved_dir,
+            execution_host=execution_host,
+            repo_root=resolved_repo,
+            base_branch=effective_branch,
+            org_id=org_id,
+            linked_work_id=linked_work_id,
+            policy_revision=self.guard.policy.revision,
+        )
+        if execution_host == "server_hosted":
+            self.store.append_audit(
+                owner_subject=owner_subject,
+                org_id=org_id or "local",
+                action="hosted_desk_created",
+                desk_id=desk.id,
+                metadata={"execution_host": "server_hosted", "policy_revision": self.guard.policy.revision},
+            )
+        return desk
+
+    def update_desk(
+        self,
+        owner_subject: str,
+        desk_id: str,
+        *,
+        title: Optional[str] = None,
+        status: Optional[DeskStatus] = None,
+    ) -> DeskRecord:
+        return self.store.update_desk(owner_subject, desk_id, title=title, status=status)
+
+    async def delete_desk(
+        self,
+        owner_subject: str,
+        desk_id: str,
+        *,
+        cleanup_worktrees: bool = True,
+        discard_changes: bool = False,
+        force: bool = False,
+    ) -> None:
+        desk = self.store.get_desk(owner_subject, desk_id)
+        sessions = self.store.list_sessions(owner_subject, desk_id)
+        for session in sessions:
+            if force:
+                await self._stop_live_handles(session.id)
+            elif session.id in self._ptys and self._ptys[session.id].running:
+                raise WorkbenchConflict("工作桌内仍有活动终端会话，请先停止再删除")
+            elif session.id in self._turn_tasks and not self._turn_tasks[session.id].done():
+                raise WorkbenchConflict("工作桌内仍有执行中会话，请先停止再删除")
+            elif session.execution_state in ACTIVE_SESSION_STATES:
+                raise WorkbenchConflict("工作桌仍有运行中或等待确认的会话，请先停止再删除")
+
+        if cleanup_worktrees and desk.repo_root:
+            paths = {item.worktree_path for item in sessions if item.worktree_path}
+            # 全部检查通过再清理，避免第二张脏工作树导致第一张先被删。
+            for path in paths:
+                await asyncio.to_thread(
+                    check_worktree_removal, desk.repo_root, path, discard_changes=discard_changes
+                )
+            for path in paths:
+                await asyncio.to_thread(
+                    remove_managed_worktree, desk.repo_root, path, discard_changes=discard_changes
+                )
+        self.store.delete_desk(owner_subject, desk_id, force=force)
+        bridge_srv = self._bridge_servers.pop(desk_id, None)
+        if bridge_srv is not None:
+            bridge_srv.close()
+
+    # ── Tool Sessions ──────────────────────────────────────────────────────
+
+    async def create_session(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        tool_id: str,
+        title: Optional[str] = None,
+        create_worktree: bool = True,
+        start_pty: bool = False,
+        cols: int = 120,
+        rows: int = 36,
+    ) -> ToolSessionRecord:
+        desk = self.store.get_desk(owner_subject, desk_id)
+        adapter = self.registry.get(tool_id)
+        if adapter is None:
+            raise WorkbenchError(f"未注册的工具：{tool_id}")
+
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+
+        wt_path: Optional[str] = None
+        wt_branch: Optional[str] = None
+        base_commit: Optional[str] = None
+        if desk.kind == "code" and desk.repo_root and create_worktree and adapter.tool_kind != "interactive":
+            managed = await asyncio.to_thread(
+                create_managed_worktree,
+                desk.repo_root,
+                session_hint=adapter.tool_id,
+                base_ref=desk.base_branch or "HEAD",
+            )
+            wt_path = managed.worktree_path
+            wt_branch = managed.branch_name
+            base_commit = managed.base_commit
+
+        default_view: ViewMode = (
+            "browser"
+            if adapter.tool_kind == "interactive"
+            else ("terminal" if adapter.tool_kind == "terminal" else "structured")
+        )
+        session = self.store.create_session(
+            owner_subject=owner_subject,
+            desk_id=desk.id,
+            tool_id=adapter.tool_id,
+            tool_kind=adapter.tool_kind,
+            title=(title or adapter.name).strip() or adapter.name,
+            worktree_path=wt_path,
+            worktree_branch=wt_branch,
+            base_commit=base_commit,
+            view_mode=default_view,
+        )
+        if start_pty:
+            await self._ensure_pty(owner_subject, session, cols=cols, rows=rows)
+            session = self.store.get_session(owner_subject, session.id)
+        return session
+
+    def get_session_detail(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        events = self.store.list_events(owner_subject, session_id, after_seq=after_seq, limit=limit)
+        annotations = self.store.list_annotations(owner_subject, session_id)
+        return {
+            "session": {
+                **session.to_dict(),
+                "ptyActive": bool(session.id in self._ptys and self._ptys[session.id].running),
+            },
+            "events": [ev.to_dict() for ev in events],
+            "annotations": [ann.to_dict() for ann in annotations],
+        }
+
+    def read_pty_tail(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        max_bytes: int = DEFAULT_PTY_TAIL_BYTES,
+    ) -> bytes:
+        self.store.get_session(owner_subject, session_id)
+        return self.store.read_pty_tail(session_id, max_bytes=max_bytes)
+
+    async def _ensure_pty(
+        self,
+        owner_subject: str,
+        session: ToolSessionRecord,
+        *,
+        cols: int = 120,
+        rows: int = 36,
+    ) -> PtyProcess:
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        adapter = self.registry.get(session.tool_id)
+        if adapter is None:
+            raise WorkbenchError(f"未注册的工具：{session.tool_id}")
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+        existing = self._ptys.get(session.id)
+        if existing is not None:
+            if not existing.running:
+                raise WorkbenchConflict("上一终端仍在退出，请稍后重试")
+            if self.guard.policy.sandbox_required and not existing.isolated:
+                raise WorkbenchSecurityError("当前终端不符合新的隔离策略，请重新创建")
+            return existing
+        cwd = session.worktree_path or desk.working_dir
+
+        async def _on_chunk(chunk: bytes) -> None:
+            self.store.append_pty_log(session.id, chunk)
+            self._broadcast(
+                session.desk_id,
+                {
+                    "event": "pty.output",
+                    "sessionId": session.id,
+                    "dataB64": base64.b64encode(chunk).decode("ascii"),
+                },
+            )
+
+        bridge_env = self._bridge_env_for_session(owner_subject, desk, adapter.tool_kind)
+        proc = await adapter.spawn_interactive_pty(
+            cwd=cwd,
+            cols=cols,
+            rows=rows,
+            require_isolation=self.guard.policy.sandbox_required,
+            extra_env=bridge_env,
+            on_output=_on_chunk,
+        )
+        self._ptys[session.id] = proc
+        self.store.update_session(owner_subject, session.id, execution_state="running")
+        self._broadcast(
+            session.desk_id,
+            {"event": "session.state", "sessionId": session.id, "state": "running"},
+        )
+
+        async def _watch_exit() -> None:
+            code = await proc.wait()
+            if self._ptys.get(session.id) is not proc:
+                return
+            self._ptys.pop(session.id, None)
+            new_state: SessionExecutionState = "finished" if code == 0 else "failed"
+            try:
+                self.store.update_session(
+                    owner_subject,
+                    session.id,
+                    execution_state=new_state,
+                    last_exit_code=code,
+                )
+            except Exception:
+                pass
+            self._broadcast(
+                session.desk_id,
+                {
+                    "event": "session.state",
+                    "sessionId": session.id,
+                    "state": new_state,
+                    "exitCode": code,
+                },
+            )
+
+        asyncio.get_running_loop().create_task(_watch_exit())
+        return proc
+
+    async def write_pty(self, owner_subject: str, session_id: str, data: bytes) -> None:
+        session = self.store.get_session(owner_subject, session_id)
+        proc = await self._ensure_pty(owner_subject, session)
+        await proc.write(data)
+
+    def resize_pty(self, owner_subject: str, session_id: str, cols: int, rows: int) -> None:
+        self.store.get_session(owner_subject, session_id)
+        proc = self._ptys.get(session_id)
+        if proc is not None and proc.running:
+            proc.resize(cols, rows)
+
+    async def send_prompt(
+        self,
+        *,
+        owner_subject: str,
+        session_id: str,
+        text: str = "",
+        annotation_ids: Sequence[str] = (),
+        tainted: bool = False,
+        wait: bool = True,
+    ) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        adapter = self.registry.get(session.tool_id)
+        if adapter is None:
+            raise WorkbenchError(f"未注册的工具：{session.tool_id}")
+        if session_id in self._turn_tasks and not self._turn_tasks[session_id].done():
+            raise WorkbenchConflict("该会话当前有正在执行的回合，请先等待或停止")
+
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+
+        selected_annotations: list[DiffAnnotationRecord] = []
+        if annotation_ids:
+            all_anns = {a.id: a for a in self.store.list_annotations(owner_subject, session_id)}
+            missing = [aid for aid in annotation_ids if aid not in all_anns]
+            if missing:
+                raise WorkbenchError(f"找不到指定批注：{missing}")
+            selected_annotations = [all_anns[aid] for aid in annotation_ids]
+
+        final_prompt = (
+            format_annotations_prompt(selected_annotations, extra_instruction=text)
+            if selected_annotations
+            else text.strip()
+        )
+        if not final_prompt:
+            raise WorkbenchError("发送的指令不能为空")
+
+        turn_id = f"turn_{uuid.uuid4().hex[:16]}"
+        if selected_annotations:
+            self.store.mark_annotations_status(
+                owner_subject,
+                session_id,
+                [a.id for a in selected_annotations],
+                status="sent",
+                sent_turn_id=turn_id,
+            )
+
+        prompt_ev = self.store.append_event(
+            owner_subject=owner_subject,
+            session_id=session_id,
+            turn_id=turn_id,
+            event_type="user_prompt",
+            payload={
+                "text": final_prompt,
+                "annotationIds": [a.id for a in selected_annotations],
+            },
+            tainted=tainted,
+        )
+        self.store.update_session(owner_subject, session_id, execution_state="running")
+        self._broadcast(
+            desk.id,
+            {
+                "event": "session.event",
+                "sessionId": session_id,
+                "seq": prompt_ev.seq,
+                "eventType": prompt_ev.event_type,
+                "payload": prompt_ev.payload,
+            },
+        )
+        self._broadcast(
+            desk.id,
+            {"event": "session.state", "sessionId": session_id, "state": "running"},
+        )
+
+        cwd = session.worktree_path or desk.working_dir
+
+        async def _on_chunk(chunk: bytes) -> None:
+            self.store.append_pty_log(session_id, chunk)
+            self._broadcast(
+                desk.id,
+                {
+                    "event": "pty.output",
+                    "sessionId": session_id,
+                    "dataB64": base64.b64encode(chunk).decode("ascii"),
+                },
+            )
+
+        async def _execute_turn() -> dict[str, Any]:
+            try:
+                self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+                bridge_env = {} if adapter.tool_id == "builtin" else self._bridge_env_for_session(
+                    owner_subject, desk, adapter.tool_kind
+                )
+                outcome = await adapter.run_prompt_turn(
+                    ToolPromptContext(
+                        session_id=session_id,
+                        cwd=cwd,
+                        prompt=final_prompt,
+                        owner_subject=owner_subject,
+                        native_session_id=session.native_session_id,
+                        require_isolation=self.guard.policy.sandbox_required,
+                        extra_env=bridge_env,
+                    ),
+                    on_output=_on_chunk,
+                )
+            except asyncio.CancelledError:
+                self.store.update_session(owner_subject, session_id, execution_state="cancelled")
+                self._broadcast(
+                    desk.id,
+                    {"event": "session.state", "sessionId": session_id, "state": "cancelled"},
+                )
+                raise
+            except Exception as err:
+                err_ev = self.store.append_event(
+                    owner_subject=owner_subject,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    event_type="system",
+                    payload={"error": str(err)[:500]},
+                )
+                self.store.update_session(owner_subject, session_id, execution_state="failed")
+                self._broadcast(
+                    desk.id,
+                    {
+                        "event": "session.event",
+                        "sessionId": session_id,
+                        "seq": err_ev.seq,
+                        "eventType": err_ev.event_type,
+                        "payload": err_ev.payload,
+                    },
+                )
+                self._broadcast(
+                    desk.id,
+                    {"event": "session.state", "sessionId": session_id, "state": "failed"},
+                )
+                return {"turnId": turn_id, "state": "failed", "error": str(err)[:500]}
+
+            next_state: SessionExecutionState
+            if outcome.rate_limited:
+                next_state = "quota_limited"
+            elif outcome.state == ExecutionState.FINISHED:
+                next_state = "finished"
+            elif outcome.state == ExecutionState.CANCELLED:
+                next_state = "cancelled"
+            else:
+                next_state = "failed"
+
+            reply_ev = self.store.append_event(
+                owner_subject=owner_subject,
+                session_id=session_id,
+                turn_id=turn_id,
+                event_type="quota" if outcome.rate_limited else "assistant_text",
+                payload={
+                    "text": outcome.text,
+                    "error": outcome.error,
+                    "exitCode": outcome.exit_code,
+                    "rateLimited": outcome.rate_limited,
+                },
+                tainted=tainted,
+            )
+            usage_dict = {
+                "input_tokens": outcome.usage.input_tokens,
+                "output_tokens": outcome.usage.output_tokens,
+                "cost_usd": outcome.usage.cost_usd,
+            }
+            ref_dict = {
+                "backend_id": outcome.ref.backend_id,
+                "instance_id": outcome.ref.instance_id,
+                "run_id": outcome.ref.run_id,
+                "session_id": outcome.ref.session_id,
+                "turn_id": turn_id,
+            }
+            updated = self.store.update_session(
+                owner_subject,
+                session_id,
+                native_session_id=outcome.native_session_id,
+                execution_state=next_state,
+                execution_ref=ref_dict,
+                usage=usage_dict,
+                last_exit_code=outcome.exit_code,
+            )
+            self._broadcast(
+                desk.id,
+                {
+                    "event": "session.event",
+                    "sessionId": session_id,
+                    "seq": reply_ev.seq,
+                    "eventType": reply_ev.event_type,
+                    "payload": reply_ev.payload,
+                },
+            )
+            self._broadcast(
+                desk.id,
+                {
+                    "event": "session.state",
+                    "sessionId": session_id,
+                    "state": next_state,
+                    "exitCode": outcome.exit_code,
+                },
+            )
+            if updated.worktree_path:
+                try:
+                    snap = await asyncio.to_thread(
+                        collect_worktree_diff,
+                        updated.worktree_path,
+                        base_commit=updated.base_commit,
+                    )
+                    self._broadcast(
+                        desk.id,
+                        {
+                            "event": "diff.dirty",
+                            "deskId": desk.id,
+                            "sessionId": session_id,
+                            "changedFiles": len(snap.files),
+                            "additions": snap.total_additions,
+                            "deletions": snap.total_deletions,
+                        },
+                    )
+                except Exception:
+                    pass
+            return {
+                "turnId": turn_id,
+                "state": next_state,
+                "text": outcome.text,
+                "error": outcome.error,
+                "exitCode": outcome.exit_code,
+                "rateLimited": outcome.rate_limited,
+                "session": updated.to_dict(),
+            }
+
+        task: asyncio.Task[Any] = asyncio.get_running_loop().create_task(_execute_turn())
+        self._turn_tasks[session_id] = task
+        if not wait:
+            return {"turnId": turn_id, "state": "running", "sessionId": session_id}
+        try:
+            return await task
+        finally:
+            if self._turn_tasks.get(session_id) is task:
+                self._turn_tasks.pop(session_id, None)
+
+    async def handover_session(
+        self,
+        *,
+        owner_subject: str,
+        session_id: str,
+        target_tool_id: str,
+        title: Optional[str] = None,
+        note: str = "",
+    ) -> ToolSessionRecord:
+        """额度耗尽或人工换引擎：在同一工作树与分支上创建新工具会话并写入交接摘要。"""
+        source = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, source.desk_id)
+        target_adapter = self.registry.get(target_tool_id)
+        if target_adapter is None:
+            raise WorkbenchError(f"目标工具未注册：{target_tool_id}")
+        self._require_tool(target_adapter.tool_id, target_adapter.tool_kind, desk)
+
+        # 避免双写入者争抢同一 worktree：交接前停止原会话活动句柄
+        await self._stop_live_handles(source.id)
+
+        diff_summary = ""
+        if source.worktree_path:
+            try:
+                snap = await asyncio.to_thread(
+                    collect_worktree_diff, source.worktree_path, base_commit=source.base_commit
+                )
+                diff_summary = f"已改动 {len(snap.files)} 个文件（+{snap.total_additions}/-{snap.total_deletions}）"
+            except Exception:
+                diff_summary = ""
+
+        next_title = (title or f"{target_adapter.name}（接手 {source.title}）").strip()
+        new_session = self.store.create_session(
+            owner_subject=owner_subject,
+            desk_id=desk.id,
+            tool_id=target_adapter.tool_id,
+            tool_kind=target_adapter.tool_kind,
+            title=next_title,
+            worktree_path=source.worktree_path,
+            worktree_branch=source.worktree_branch,
+            base_commit=source.base_commit,
+            view_mode="structured" if target_adapter.tool_kind == "agent_cli" else "terminal",
+        )
+        self.store.append_event(
+            owner_subject=owner_subject,
+            session_id=new_session.id,
+            event_type="system",
+            payload={
+                "kind": "handover",
+                "fromSessionId": source.id,
+                "fromToolId": source.tool_id,
+                "branch": source.worktree_branch,
+                "diffSummary": diff_summary,
+                "note": note.strip(),
+            },
+        )
+        return new_session
+
+    async def _stop_live_handles(self, session_id: str, *, interrupt_only: bool = False) -> None:
+        proc = self._ptys.get(session_id)
+        if proc is not None:
+            if interrupt_only:
+                proc.interrupt()
+            else:
+                await proc.terminate()
+                self._ptys.pop(session_id, None)
+        task = self._turn_tasks.get(session_id)
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._turn_tasks.pop(session_id, None)
+
+    async def stop_session(
+        self, owner_subject: str, session_id: str, *, interrupt_only: bool = False
+    ) -> ToolSessionRecord:
+        session = self.store.get_session(owner_subject, session_id)
+        await self._stop_live_handles(session_id, interrupt_only=interrupt_only)
+        next_state: SessionExecutionState = "idle" if interrupt_only else "cancelled"
+        updated = self.store.update_session(owner_subject, session_id, execution_state=next_state)
+        self._broadcast(
+            session.desk_id,
+            {"event": "session.state", "sessionId": session_id, "state": next_state},
+        )
+        return updated
+
+    async def delete_session(
+        self,
+        owner_subject: str,
+        session_id: str,
+        *,
+        cleanup_worktree: bool = False,
+        discard_changes: bool = False,
+        delete_branch: bool = False,
+        force: bool = False,
+    ) -> None:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        if force:
+            await self._stop_live_handles(session_id)
+        elif session.execution_state in ACTIVE_SESSION_STATES:
+            raise WorkbenchConflict("会话仍在运行或等待确认，请先停止再删除")
+        if cleanup_worktree and desk.repo_root and session.worktree_path:
+            # 若同一工作桌还有其他会话（例如交接后）共用该 worktree，则保留目录不误删
+            remaining = self.store.list_sessions(owner_subject, desk.id)
+            still_used = any(s.id != session_id and s.worktree_path == session.worktree_path for s in remaining)
+            if not still_used:
+                await asyncio.to_thread(
+                    remove_managed_worktree,
+                    desk.repo_root,
+                    session.worktree_path,
+                    delete_branch=delete_branch,
+                    branch_name=session.worktree_branch,
+                    discard_changes=discard_changes,
+                )
+        self.store.delete_session(owner_subject, session_id, force=force)
+
+    # ── Diff & Annotations ─────────────────────────────────────────────────
+
+    async def get_session_diff(self, owner_subject: str, session_id: str) -> dict[str, Any]:
+        session = self.store.get_session(owner_subject, session_id)
+        desk = self.store.get_desk(owner_subject, session.desk_id)
+        target_dir = session.worktree_path or desk.repo_root
+        if not target_dir:
+            raise WorkbenchError("当前会话未绑定 Git 仓库或工作树，没有代码 Diff")
+
+        snapshot = await asyncio.to_thread(
+            collect_worktree_diff, target_dir, base_commit=session.base_commit
+        )
+        existing = self.store.list_annotations(owner_subject, session_id)
+        outdated_ids = reconcile_annotations(snapshot, existing)
+        if outdated_ids:
+            self.store.mark_annotations_status(
+                owner_subject, session_id, outdated_ids, status="outdated"
+            )
+        return {
+            "diff": snapshot.to_dict(),
+            "outdatedAnnotationIds": outdated_ids,
+        }
+
+    def list_annotations(
+        self, owner_subject: str, session_id: str, *, status: Optional[AnnotationStatus] = None
+    ) -> list[DiffAnnotationRecord]:
+        return self.store.list_annotations(owner_subject, session_id, status=status)
+
+    def create_annotation(
+        self,
+        *,
+        owner_subject: str,
+        session_id: str,
+        file_path: str,
+        side: AnnotationSide,
+        start_line: int,
+        end_line: int,
+        line_snippet: str,
+        comment: str,
+    ) -> DiffAnnotationRecord:
+        return self.store.create_annotation(
+            owner_subject=owner_subject,
+            session_id=session_id,
+            file_path=file_path,
+            side=side,
+            start_line=start_line,
+            end_line=end_line,
+            line_snippet=line_snippet,
+            comment=comment,
+        )
+
+    def update_annotation(
+        self,
+        owner_subject: str,
+        annotation_id: str,
+        *,
+        comment: Optional[str] = None,
+        status: Optional[AnnotationStatus] = None,
+    ) -> DiffAnnotationRecord:
+        return self.store.update_annotation(
+            owner_subject, annotation_id, comment=comment, status=status
+        )
+
+    def delete_annotation(self, owner_subject: str, annotation_id: str) -> None:
+        self.store.delete_annotation(owner_subject, annotation_id)
+
+    # ── Staging Bundle（可验证成果暂存包） ──────────────────────────────────
+
+    async def create_staging_bundle(
+        self,
+        *,
+        owner_subject: str,
+        desk_id: str,
+        source_session_id: Optional[str] = None,
+        summary: str = "",
+        verify_command: Optional[str] = None,
+        selected_items: Sequence[str] = (),
+    ) -> StagingBundleRecord:
+        desk = self.store.get_desk(owner_subject, desk_id)
+        session: Optional[ToolSessionRecord] = None
+        if source_session_id:
+            session = self.store.get_session(owner_subject, source_session_id)
+            if session.desk_id != desk.id:
+                raise WorkbenchError("来源会话不属于当前工作桌")
+
+        target_dir = (session.worktree_path if session else None) or desk.repo_root
+        branch_name = session.worktree_branch if session else None
+        head_commit: Optional[str] = None
+        diff_stat: Optional[dict[str, Any]] = None
+
+        if target_dir:
+            status = await asyncio.to_thread(worktree_status, target_dir)
+            branch_name = branch_name or status["branch"]
+            head_commit = status["head_commit"]
+            snap = await asyncio.to_thread(
+                collect_worktree_diff,
+                target_dir,
+                base_commit=session.base_commit if session else None,
+            )
+            diff_stat = {
+                "files": len(snap.files),
+                "additions": snap.total_additions,
+                "deletions": snap.total_deletions,
+                "paths": [f.path for f in snap.files[:50]],
+                "truncated": snap.truncated,
+            }
+
+        evidence: list[dict[str, Any]] = []
+        if verify_command and verify_command.strip():
+            self._require_tool("terminal", "terminal", desk)
+            runner = PtyTerminalAdapter()
+            outcome = await runner.run_prompt_turn(
+                ToolPromptContext(
+                    session_id=source_session_id or desk.id,
+                    cwd=target_dir or desk.working_dir,
+                    prompt=verify_command.strip(),
+                    require_isolation=self.guard.policy.sandbox_required,
+                )
+            )
+            evidence.append(
+                {
+                    "evidence_id": f"ev_{uuid.uuid4().hex[:12]}",
+                    "kind": "command",
+                    "command": self.guard.redact_for_audit(verify_command.strip()),
+                    "verdict": "passed" if outcome.exit_code == 0 else "failed",
+                    "exit_code": outcome.exit_code,
+                    "summary": self.guard.redact_for_audit(outcome.text[-1000:]),
+                    "observed_at": time.time(),
+                    "verified_revision": head_commit or "",
+                }
+            )
+
+        return self.store.create_staging_bundle(
+            owner_subject=owner_subject,
+            desk_id=desk.id,
+            source_session_id=source_session_id,
+            summary=summary,
+            branch_name=branch_name,
+            head_commit=head_commit,
+            diff_stat=diff_stat,
+            evidence=evidence,
+            selected_items=selected_items,
+        )
+
+    async def shutdown(self) -> None:
+        """服务关闭时确定性终止所有活动 PTY、回合任务与临时回环 BridgeMcp 服务。"""
+        for sid in list(self._ptys):
+            await self._stop_live_handles(sid)
+        for sid in list(self._turn_tasks):
+            await self._stop_live_handles(sid)
+        for desk_id in list(self._bridge_servers):
+            srv = self._bridge_servers.pop(desk_id, None)
+            if srv is not None:
+                srv.close()

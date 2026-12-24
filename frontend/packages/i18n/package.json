@@ -7,7 +7,6 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./pt-BR": "./src/pt-BR.ts",
     "./en": "./src/en.ts",
     "./locale": "./src/locale.ts",
     "./everyone": "./src/everyone.ts",

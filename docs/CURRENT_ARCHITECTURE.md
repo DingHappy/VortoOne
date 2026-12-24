@@ -102,6 +102,7 @@ flowchart LR
 | 2026-12-06 | 互动块（ADR 0113 的 LiveBlock/SpecBlock）整块删除：Desktop 的互动块卡片与查看、`@vortoone/ui/blocks/spec`/`expr`、块页面工具包、共享状态与随机抽取的客户端方法、`block.state` 实时事件、制品种类 `block`；服务端 `blocks/{id}/state`（GET/PUT）与 `blocks/{id}/draw` 三条只回 404 的路由 | 服务端从不生成 `block` 制品，也没有共享块状态。频道里的投票与选择卡保留（各有自己的接口，回复走 `artifacts/{id}/reply`） |
 | 2026-12-06 | 团队模板库整块删除：模板库对话框（首次使用卡「选你的 agent」、没 AI 时右手卡上的按钮）、引导页里已无人引用的业务类型与团队两步、`agents.teamTemplates`/`applyTeamTemplate` 客户端方法；服务端 `team-templates` 列表（只回空）与 `team-templates/{id}/use`（只回 404）两条路由 | 服务端没有现成的团队模板，对话框打开后一直转圈。首次使用卡的「选你的 agent」改为打开新建 agent 对话框（里面有现成的起步角色） |
 | 2026-12-06 | 「它替你做了什么」（`agents/{id}/for-you`）：只回空列表的路由与 Desktop 里没有任何界面调用的客户端方法、hook 和类型 | 服务端没有替人整理的清单，Desktop 也早已不显示这一块 |
+| 2026-12-23 | ADR-043 Phase 0：12 种非中英界面语言字典与帮助页（`pt-BR/es/fr/de/it/nl/ja/ko/id/tr/pl/ru`，缩回 `en` + `zh-Hans`，旧存档语言读取平滑回退英文）；15 条无客户端调用的旧移动端 v1、旧配对与浏览器 BFF 路由（`/api/mobile/v1/*`、`/api/mobile/pairing*`、`/api/mobile/devices*`、`/api/mobile/account/login`、`/api/mobile/browser/{bootstrap,snapshot,logout}`），保留 `/api/mobile/browser/status`、`/api/mobile/account/callback`、`/api/mobile/native/*`、`/api/mobile/member/*` 与 `/api/mobile/v2/*` | 按 [ADR-043](PERSONAL_TOOL_SPACE_ADR.md) 止血，为企业空间内嵌个人工具聚合空间（[Phase 1 规格](WORKBENCH_PHASE1_SPEC.md)）清理维护负担；日历协作与团队邮箱保留 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 
@@ -120,7 +121,7 @@ flowchart LR
 1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`。已定 [ADR-034](IPHONE_APP_API_ADR.md)（2026-12-04）：32 个手机接口只有员工动作一组能直接换，所以先把 Desktop 没有的功能从手机上删掉，只留登录、推送、主要聊天和批准；手机网关保留为公网边界。该方案已被 [ADR-036](MOBILE_PLATFORM_V2_ADR.md)（2026-12-06，统一登录薄平台与移动端 2.0）修订替代：手机经 Mobile Gateway v2 白名单复用 `/api/app/*`，网关仍是不执行的公网边界。
 2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；ADR-008 冻结功能里从没用过的模型对比、任务依赖、链式额度与覆盖扫描已删（2026-12-04），手机下发与派活台账（含目标自动推进、自动审核、语音记任务）已删（2026-12-05）；临时团队（ADR-014 任务小组：协调人、小组工具、调度器）同日删，开发 agent 仍用原来的一次性副本与外部框架（`agents/team_delivery.py`、`team_engines.py`）；个人目标保留（记录、单次提醒、Desktop 目标页）。
 3. **Codex 监管**：已定 [ADR-035](DECISIONS.md)（2026-12-05）整体退役。服务端、Desktop 与 iPhone 上的 Codex 动作界面都已删除（#1268、#1269）；个人 Codex agent 和用 Codex 写代码的开发 agent 不受影响。
-4. **小件**：界面文案 14 种语言的维护量。其余小件已于 2026-12-04 清掉（见上文退役表）；常驻主机上只剩两个定时任务的项目服务同日停用，那两个任务改由系统定时器运行，失败照旧推送给主人。
+4. **小件**：界面文案 14 种语言已按 ADR-043 Phase 0（2026-12-23）收口为中/英两种。其余小件已于 2026-12-04 清掉（见上文退役表）；常驻主机上只剩两个定时任务的项目服务同日停用，那两个任务改由系统定时器运行，失败照旧推送给主人。
 
 web 层业务装配的问题不单独搬家：纯移动不算收敛，等拆具体功能时顺手挪到 `workflow/`。
 
@@ -128,6 +129,7 @@ web 层业务装配的问题不单独搬家：纯移动不算收敛，等拆具�
 
 - [技术决策记录](DECISIONS.md)：ADR-010 起与当前产品相关。
 - [框架研判](FRAMEWORK_REVIEW_2026-11.md)：持续记录的问题与修复顺序。
+- [企业 AI 工作空间内嵌个人工具聚合空间（ADR-043）](PERSONAL_TOOL_SPACE_ADR.md)、[Phase 1 个人工具聚合空间规格](WORKBENCH_PHASE1_SPEC.md)
 - [产品定位转向团队，面向企业](TEAM_ENTERPRISE_POSITIONING_ADR.md)、[每人一个私人助理](PER_USER_ASSISTANTS.md)、[成员的手机](MEMBER_PHONE_PUSH.md)、[家的位置与成员权限设计](HOME_AND_MEMBERS_DESIGN.md)
 - [Desktop 架构](DESKTOP_ARCHITECTURE.md)、[设计规范](DESIGN_SYSTEM.md)、[只用 Desktop 上手](GETTING_STARTED_DESKTOP.md)
 - [专员设计](STAFF_DESIGN.md)、[执行合同](EXECUTION_CONTRACT.md)、[Agent 核心控制适配](AGENT_BACKENDS.md)、[工具运行层](TOOL_RUNTIME.md)

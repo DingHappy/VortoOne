@@ -3,9 +3,9 @@ import type { Plugin } from "vite";
 /** Where index.html's inline script takes each language's file: empty in development, where it preloads nothing. */
 export const LOCALE_FILES = "/* LOCALE_FILES */ {}";
 
-/** The language a bundled module is the file of: `packages/i18n/src/en.ts`, `pt-BR.ts` or `locales/<code>.json`. */
+/** The language a bundled module is the file of: `packages/i18n/src/en.ts` or `locales/<code>.json`. */
 export function localeOfModule(id: string): string | null {
-  const m = /\/packages\/i18n\/src\/(?:locales\/([\w-]+)\.json|(en|pt-BR)\.ts)$/.exec(id.replaceAll("\\", "/"));
+  const m = /\/packages\/i18n\/src\/(?:locales\/([\w-]+)\.json|(en)\.ts)$/.exec(id.replaceAll("\\", "/"));
   return m ? (m[1] ?? m[2] ?? null) : null;
 }
 

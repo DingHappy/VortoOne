@@ -104,3 +104,25 @@ def channel_event(channel_id: str, kind: str, **fields: Any) -> Dict[str, Any]:
     if unknown:
         raise ProtocolError(f"对话事件 {kind} 有未登记字段: {unknown}（先在 app_protocol.EVENTS 登记）")
     return {"type": kind, "channelId": channel_id, **clean}
+
+
+# /ws/workbench 使用 event 作为判别字段，保留与 /api/ws 不同的线协议。
+WORKBENCH_OUTBOUND: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+    "subscribed": (("deskId",), ()),
+    "error": (("detail",), ("status",)),
+    "prompt.accepted": (("sessionId", "turnId", "state"), ()),
+    "pty.output": (("sessionId", "dataB64"), ()),
+    "session.state": (("sessionId", "state"), ("exitCode",)),
+    "session.event": (("sessionId", "seq", "eventType", "payload"), ()),
+    "diff.dirty": (("sessionId", "deskId", "changedFiles", "additions", "deletions"), ()),
+}
+
+
+def make_workbench_frame(event: str, **fields: Any) -> Dict[str, Any]:
+    spec = WORKBENCH_OUTBOUND.get(event)
+    if spec is None:
+        raise ProtocolError(f"未登记的工作台事件: {event!r}")
+    required, optional = spec
+    if any(fields.get(k) is None for k in required) or fields.keys() - set(required) - set(optional):
+        raise ProtocolError(f"工作台事件 {event} 字段不符合协议")
+    return {"event": event, **fields}

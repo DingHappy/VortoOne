@@ -1,6 +1,7 @@
 import type { Issue, IssueActivity, IssuePatch, IssuePriority } from "@vortoone/client";
 import {
   ApiError,
+  createWorkbenchClient,
   keys,
   useChannels,
   useIssue,
@@ -84,6 +85,7 @@ import {
 } from "@/lib/issues";
 import { codeAndBold, Markdown } from "@/lib/markdown";
 import { useOpenParam } from "@/lib/open-param";
+import { rememberSpace } from "@/lib/space-mode";
 import { useToast } from "@/lib/toast";
 import { useIssueRealtime } from "@/realtime/context";
 import { IssueDeleteButton, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
@@ -102,6 +104,23 @@ export function IssuePage({ number }: { number: number }) {
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
   const i = issue.error instanceof ApiError && issue.error.status === 404 ? undefined : issue.data;
   const navigate = useNavigate();
+  const toast = useToast();
+  const [pullingWorkbench, setPullingWorkbench] = useState(false);
+
+  const openInWorkbench = async () => {
+    if (!i) return;
+    setPullingWorkbench(true);
+    try {
+      const wb = createWorkbenchClient({ hostedOnly: org.role === "member" });
+      const pulled = await wb.pullEnterpriseWork({ workId: i.id, orgId: org.id });
+      rememberSpace("workbench");
+      void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPullingWorkbench(false);
+    }
+  };
   return (
     <IssueDeleteProvider onDeleted={() => void navigate({ to: "/org/$orgId/issues", params: { orgId: org.id } })}>
       <div className="page page--full">
@@ -113,6 +132,15 @@ export function IssuePage({ number }: { number: number }) {
             </Link>
             {i && (
               <span className="issue-page__tools">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="codeBlock"
+                  disabled={pullingWorkbench}
+                  onClick={() => void openInWorkbench()}
+                >
+                  {pullingWorkbench ? t("workbench.drawer.pulling") : t("workbench.drawer.openInWorkbench")}
+                </Button>
                 <IssueDeleteButton issue={i} />
                 <TaskConversationButton issue={i} open={talk} onToggle={() => setTalk((v) => !v)} />
               </span>

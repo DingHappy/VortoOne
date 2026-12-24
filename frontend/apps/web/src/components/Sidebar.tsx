@@ -165,6 +165,7 @@ import type { Activity } from "./ActivityDot";
 import { SidebarInviteRow } from "./SidebarInviteRow";
 import { type SidebarTab, SidebarTabs, useSidebarTab } from "./SidebarTabs";
 import { SidebarWorkspaces } from "./SidebarWorkspaces";
+import { SpaceModeSwitcher } from "./SpaceModeSwitcher";
 import { AgentGlow, AgentTrail, colorOf, MenuHorizon, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
 
@@ -846,6 +847,9 @@ export function Sidebar() {
     >
       <div className="sidebar__top">
         <WorkspaceSky part="side" rail={rail} />
+        <div className="sidebar__space-switch">
+          <SpaceModeSwitcher active="enterprise" orgId={org.id} compact={rail} />
+        </div>
         {personal ? (
           // A personal workspace (ADR 0159): the person on top (their account, settings and workspaces in one menu),
           // Agora, the bell and the collapse beside them. The desktop app's title bar has its own Agora and collapse

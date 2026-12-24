@@ -211,6 +211,8 @@ def _ensure_routes_loaded() -> None:
         "src.web.routers.app_api",
         "src.web.routers.computers",
         "src.web.routers.ai_apps",
+        "src.web.routers.workbench",
+        "src.web.routers.oidc",
     ):
         importlib.import_module(module_name)
 

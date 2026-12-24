@@ -14,18 +14,6 @@ import i18next, { type i18n as I18n, type InitOptions } from "i18next";
 import { initReactI18next } from "react-i18next";
 import type { Platform } from "../control/platform";
 import { type DesktopTranslations, desktopEn } from "./keys.en";
-import { desktopPtBR } from "./keys.pt-BR";
-import de from "./locales/de.json";
-import es from "./locales/es.json";
-import fr from "./locales/fr.json";
-import id from "./locales/id.json";
-import it from "./locales/it.json";
-import ja from "./locales/ja.json";
-import ko from "./locales/ko.json";
-import nl from "./locales/nl.json";
-import pl from "./locales/pl.json";
-import ru from "./locales/ru.json";
-import tr from "./locales/tr.json";
 import zhHans from "./locales/zh-Hans.json";
 
 export type { AppLocale };
@@ -35,19 +23,7 @@ export { DEFAULT_LOCALE };
 // synchronously; the shared ones (about 500 KB a language) load one language at a time (`loadDesktopI18n`).
 export const DESKTOP_STRINGS: Record<AppLocale, LocaleStrings> = {
   en: desktopEn,
-  "pt-BR": desktopPtBR,
-  es,
-  fr,
-  de,
-  it,
-  nl,
-  ja,
-  ko,
   "zh-Hans": zhHans,
-  id,
-  tr,
-  pl,
-  ru,
 };
 
 /** A language's desktop strings with English under every key it lacks (the cover page reads them without i18next). */

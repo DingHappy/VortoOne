@@ -463,6 +463,37 @@ fn advertise_native_update(window: &tauri::WebviewWindow, page: &tauri::Url) {
     }
 }
 
+/// Decides whether the active live webview page may receive the local sidecar origin
+/// for Personal Tool Aggregation Space (`/api/workbench/*`, `/ws/workbench`, ADR-043).
+/// Requires a managed loopback sidecar and a page whose origin matches the active `LiveAddress`.
+fn workbench_origin_for_page(page: &tauri::Url, live_origin: &str, managed_origin: &str) -> Option<String> {
+    if live_origin.is_empty() || !places::is_loopback(managed_origin) {
+        return None;
+    }
+    let page_origin = places::origin(page.as_str())?;
+    if page_origin != live_origin {
+        return None;
+    }
+    Some(managed_origin.to_string())
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn advertise_workbench_origin(window: &tauri::WebviewWindow, page: &tauri::Url) {
+    let app = window.app_handle();
+    let Some(managed) = app.state::<backend::Backend>().local_origin() else { return; };
+    let live_origin = app.state::<LiveAddress>().origin();
+    let Some(local_origin) = workbench_origin_for_page(page, &live_origin, &managed) else { return; };
+    let Ok(page_origin_json) = serde_json::to_string(&live_origin) else { return; };
+    let Ok(local_origin_json) = serde_json::to_string(&local_origin) else { return; };
+    // Never advertise secrets or master tokens — only the local loopback sidecar origin.
+    let _ = window.eval(format!(
+        "if (window.location.origin === {page_origin_json}) {{
+            window.__vortooneWorkbench = {{ localOrigin: {local_origin_json}, mode: 'local_sidecar' }};
+            window.dispatchEvent(new Event('vortoone:workbench-host-changed'));
+        }}"
+    ));
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn check_update_from_about(app: &tauri::AppHandle, target: &tauri::Url) {
     let Some(managed) = native_update_origin_for(app) else { return; };
@@ -885,6 +916,7 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 join::deliver(&window, payload.url());
                 advertise_native_update(&window, payload.url());
+                advertise_workbench_origin(&window, payload.url());
                 #[cfg(target_os = "macos")]
                 sync_live_fullscreen(&window, true);
             }
@@ -1089,6 +1121,7 @@ fn main() {
             shell::local_server_sync, shell::open_system_settings, shell::privacy_open, shell::setup_state_set,
             shell::autostart_set, shell::network_ask, shell::runner_add, shell::pair_link_info, shell::site_fetch,
             shell::open_versions, shell::open_model_settings, shell::open_computers, shell::check_native_update,
+            shell::workbench_host_info,
         ])
         // macOS：关掉这些窗口只是藏起来；⌘Q 才退出 App。
         .on_window_event(|window, event| match event {
@@ -1594,6 +1627,31 @@ mod tests {
             assert!(!native_update_origin(&page, origin, managed), "{origin}");
             assert!(!native_update_origin(&page, origin, origin), "{origin}");
         }
+    }
+
+    #[test]
+    fn workbench_sidecar_origin_advertises_only_loopback_to_active_live_origin() {
+        let managed = "http://127.0.0.1:4321";
+        let local_page: tauri::Url = format!("{managed}/workbench").parse().unwrap();
+        assert_eq!(
+            workbench_origin_for_page(&local_page, managed, managed).as_deref(),
+            Some(managed)
+        );
+        // Dual-connection: remote enterprise server connected in live window + local loopback sidecar.
+        let enterprise = "https://workspace.acme.example";
+        let enterprise_page: tauri::Url = format!("{enterprise}/workbench").parse().unwrap();
+        assert_eq!(
+            workbench_origin_for_page(&enterprise_page, enterprise, managed).as_deref(),
+            Some(managed)
+        );
+        // Reject mismatched page origin, empty live origin, or non-loopback managed origin.
+        let evil_page: tauri::Url = "https://evil.example/workbench".parse().unwrap();
+        assert_eq!(workbench_origin_for_page(&evil_page, enterprise, managed), None);
+        assert_eq!(workbench_origin_for_page(&local_page, "", managed), None);
+        assert_eq!(
+            workbench_origin_for_page(&enterprise_page, enterprise, "https://remote.sidecar.example"),
+            None
+        );
     }
 
     #[test]

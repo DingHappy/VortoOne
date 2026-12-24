@@ -638,7 +638,13 @@ html:not([data-pointer]) .consult-pair__row:focus-visible {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+.sidebar__space-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
 }
 .sidebar__scroll {
   position: relative;

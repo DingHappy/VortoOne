@@ -39,27 +39,15 @@
           location.reload();
           return true;
         };
-        // The words in every language of the app (packages/i18n/src/locale.ts), before any of its files loaded.
+        // The words in every active language of the app (packages/i18n/src/locale.ts), before any of its files loaded.
         const WORDS = {
           en: ["VortoOne didn't open", "Part of the app didn't load. Check your connection, then reload.", "Reload"],
-          "pt-BR": ["O VortoOne não abriu", "Uma parte do app não carregou. Confira a conexão e recarregue.", "Recarregar"],
-          es: ["VortoOne no se abrió", "Una parte de la app no cargó. Revisa tu conexión y vuelve a cargar.", "Volver a cargar"],
-          fr: ["VortoOne ne s'est pas ouvert", "Une partie de l'app n'a pas chargé. Vérifiez votre connexion, puis rechargez.", "Recharger"],
-          de: ["VortoOne hat sich nicht geöffnet", "Ein Teil der App wurde nicht geladen. Prüf deine Verbindung und lade neu.", "Neu laden"],
-          it: ["VortoOne non si è aperto", "Una parte dell'app non si è caricata. Controlla la connessione e ricarica.", "Ricarica"],
-          nl: ["VortoOne is niet geopend", "Een deel van de app is niet geladen. Controleer je verbinding en laad opnieuw.", "Opnieuw laden"],
-          ja: ["VortoOne を開けませんでした", "アプリの一部が読み込まれませんでした。接続を確認して、再読み込みしてください。", "再読み込み"],
-          ko: ["VortoOne를 열지 못했어요", "앱 일부를 불러오지 못했어요. 연결을 확인한 뒤 다시 불러오세요.", "다시 불러오기"],
           "zh-Hans": ["VortoOne 未能打开", "应用的部分内容未能加载。请检查网络连接，然后重新加载。", "重新加载"],
-          id: ["VortoOne tidak terbuka", "Sebagian aplikasi tidak termuat. Periksa koneksimu, lalu muat ulang.", "Muat ulang"],
-          tr: ["VortoOne açılmadı", "Uygulamanın bir kısmı yüklenmedi. Bağlantınızı kontrol edip yeniden yükleyin.", "Yeniden yükle"],
-          pl: ["VortoOne się nie otworzył", "Część aplikacji się nie wczytała. Sprawdź połączenie i odśwież.", "Odśwież"],
-          ru: ["VortoOne не открылся", "Часть приложения не загрузилась. Проверьте подключение и перезагрузите страницу.", "Перезагрузить"],
         };
-        /** "pt-PT" → pt-BR, "zh-TW" → zh-Hans, "in" → id, "es-MX" → es; else null (as `appLocale` does). */
+        /** "zh-TW" → zh-Hans, "en-GB" → en; else null (as `appLocale` does). */
         const known = (tag) => {
           const base = String(tag || "").toLowerCase().replace(/_/g, "-").split("-")[0];
-          const code = base === "pt" ? "pt-BR" : base === "zh" ? "zh-Hans" : base === "in" ? "id" : base;
+          const code = base === "zh" ? "zh-Hans" : base;
           return Object.hasOwn(WORDS, code) ? code : null;
         };
         const language = () => {

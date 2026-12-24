@@ -90,3 +90,7 @@ def _top_level_cycles(package: Path) -> list[list[str]]:
 
 def test_workflow_tasks_has_no_import_time_cycles():
     assert _top_level_cycles(WORKFLOW / "tasks") == []
+
+
+def test_workflow_workbench_space_has_no_import_time_cycles():
+    assert _top_level_cycles(WORKFLOW / "workbench_space") == []

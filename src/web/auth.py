@@ -62,6 +62,10 @@ _EXEMPT_EXACT = {"/",
                  # 新版 Desktop 界面在登录前要读的服务信息与登录入口（routers/app_api.py）：不含任何数据
                  "/api/instance", "/api/app/auth-config", "/api/app/sign-in-options",
                  "/api/auth/sign-in/email", "/api/auth/sign-out",
+                 # 通用 OIDC 单点登录入口与回调（ADR-043 Phase 3）：管理接口 /api/auth/oidc/admin/* 不豁免
+                 "/api/auth/oidc/providers", "/api/auth/oidc/start", "/api/auth/oidc/callback",
+                 # 桌面窗口发起和凭 verifier 领取。浏览器核对与确认要求已登录的成员会话。
+                 "/api/auth/desktop/open", "/api/auth/desktop/redeem",
                  # 成员凭邀请注册、凭重置链接改密码：各自核对邀请令牌 / 重置令牌
                  "/api/auth/sign-up/email", "/api/auth/reset-password",
                  # 自己找回密码：只在配好发信时发重置信，有没有这个账号都回同一句话（routers/app_api.py）
@@ -100,15 +104,8 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("POST", "/api/mobile/member/pairing/cancel"), ("GET", "/api/mobile/member/inbox"),
     ("POST", "/api/mobile/member/inbox/read"), ("POST", "/api/mobile/member/push"),
     ("GET", "/api/mobile/member/devices"), ("POST", "/api/mobile/member/logout"),
-    # 已配对设备的只读概览（设备令牌）
-    ("GET", "/api/mobile/v1/bootstrap"), ("GET", "/api/mobile/v1/snapshot"),
-    # 配对：限时窗口 + 每次请求的凭据证明
-    ("POST", "/api/mobile/pairing/start"), ("POST", "/api/mobile/pairing/status"),
-    ("POST", "/api/mobile/pairing/cancel"),
-    # 手机浏览器：账号登录回调与 HttpOnly 会话
-    ("GET", "/api/mobile/browser/status"), ("GET", "/api/mobile/browser/bootstrap"),
-    ("GET", "/api/mobile/browser/snapshot"), ("POST", "/api/mobile/browser/logout"),
-    ("POST", "/api/mobile/account/login"), ("GET", "/api/mobile/account/callback"),
+    # 手机入口就绪探测与原生 OAuth 回调（旧 v1/配对/浏览器 BFF 路由已按 ADR-043 Phase 0 退役）
+    ("GET", "/api/mobile/browser/status"), ("GET", "/api/mobile/account/callback"),
     # 原生 App：PKCE 交接票据与原生会话
     ("GET", "/api/mobile/native/authorize"), ("POST", "/api/mobile/native/exchange"),
     ("GET", "/api/mobile/native/bootstrap"), ("GET", "/api/mobile/native/snapshot"),
@@ -236,7 +233,7 @@ async def auth_middleware(request, call_next):
     app_path = path.removeprefix("/api/app/organizations/")
     private_app_data = app_path != path and app_path.partition("/")[2].partition("/")[0] in {
         "channels", "archived-channels", "channel-categories", "messages", "threads", "unread-threads", "wiki", "notifications", "calendar", "polls", "choices"}
-    if path.startswith("/api/mobile/") or computer_data or private_app_data:
+    if path.startswith(("/api/mobile/", "/api/workbench/")) or computer_data or private_app_data:
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
     return response

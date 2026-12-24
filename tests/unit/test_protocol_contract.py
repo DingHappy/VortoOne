@@ -265,9 +265,9 @@ def _scan_ws_sends(path: Path):
         elif isinstance(arg, ast.Call):
             cfn = arg.func
             cname = cfn.attr if isinstance(cfn, ast.Attribute) else getattr(cfn, "id", None)
-            # make_event 已被出站严格校验兜住；make_app_frame 是新版界面那条连接（/api/ws）的同款
-            # 校验构造器（src/gateway/app_protocol.py，行为见 test_app_api.py）。其余调用不透明。
-            if cname not in ("make_event", "make_app_frame"):
+            # 仅接受已校验的构造器。/api/ws 和 /ws/workbench 各自在
+            # src/gateway/app_protocol.py 检查事件名和出站字段。
+            if cname not in ("make_event", "make_app_frame", "make_workbench_frame"):
                 opaque.append(f"{path.name}:{node.lineno}")
         else:
             opaque.append(f"{path.name}:{node.lineno}")
@@ -432,3 +432,13 @@ def test_parse_event_rejects_unknown_type_and_missing_required():
         P.parse_event({"type": "agent_confirm_response", "ok": True})   # 缺 id
     with pytest.raises(P.ProtocolError, match="必填"):
         P.parse_event({"type": "agent_tts", "id": "t1"})                # 缺 text
+
+
+def test_workbench_frames_require_registered_events_and_exact_fields():
+    from src.gateway.app_protocol import make_workbench_frame
+
+    assert make_workbench_frame("subscribed", deskId="d") == {"event": "subscribed", "deskId": "d"}
+    for fields in (dict(event="unknown"), dict(event="session.state", sessionId="s"),
+                   dict(event="error", detail="bad", secret="extra")):
+        with pytest.raises(P.ProtocolError):
+            make_workbench_frame(**fields)
