@@ -15,13 +15,15 @@ export function NewDeskDialog({
   open,
   onOpenChange,
   onCreated,
-  defaultHost = "local_sidecar",
+  defaultHost,
 }: NewDeskDialogProps) {
   const { t } = useTranslation();
-  const { client, tools, refreshDesks } = useWorkbench();
+  const { client, toolsByHost, refreshDesks } = useWorkbench();
 
   const [title, setTitle] = useState("");
-  const [executionHost, setExecutionHost] = useState<WorkbenchExecutionHost>(defaultHost);
+  const [selectedHost, setSelectedHost] = useState<WorkbenchExecutionHost>(defaultHost ?? client.defaultHost);
+  const executionHost = client.localAvailable ? selectedHost : "server_hosted";
+  const tools = toolsByHost[executionHost];
   const [kind, setKind] = useState<WorkbenchDeskKind>("code");
   const [workingDir, setWorkingDir] = useState("");
   const [baseBranch, setBaseBranch] = useState("");
@@ -33,15 +35,13 @@ export function NewDeskDialog({
 
   const toolOptions = useMemo(
     () =>
-      tools
-        .filter((tool) => !isHosted || tool.tool_id === "builtin" || tool.tool_id === "browser")
-        .map((tool) => ({
-          value: tool.tool_id,
-          label: tool.name,
-          disabled: !tool.policyAllowed,
-          description: !tool.policyAllowed ? tool.policyReason : tool.status,
-        })),
-    [tools, isHosted],
+      tools.map((tool) => ({
+        value: tool.tool_id,
+        label: tool.name,
+        disabled: !tool.policyAllowed,
+        description: !tool.policyAllowed ? tool.policyReason : tool.status,
+      })),
+    [tools],
   );
 
   const defaultTool = useMemo(() => {
@@ -102,7 +102,7 @@ export function NewDeskDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t("workbench.newDesk.title")}
-      description={t("workbench.newDesk.description")}
+      description={client.localAvailable ? t("workbench.newDesk.description") : t("workbench.host.hostedOnly")}
       closeLabel={t("workbench.newDesk.cancel")}
       width={520}
     >
@@ -119,19 +119,21 @@ export function NewDeskDialog({
             />
           </Field>
 
-          <Field label={t("workbench.newDesk.hostLabel")}>
-            <Segmented<WorkbenchExecutionHost>
-              value={executionHost}
-              onValueChange={setExecutionHost}
-              label={t("workbench.newDesk.hostLabel")}
-              size="sm"
-              block
-              options={[
-                { value: "local_sidecar", label: t("workbench.newDesk.hostLocal") },
-                { value: "server_hosted", label: t("workbench.newDesk.hostHosted") },
-              ]}
-            />
-          </Field>
+          {client.localAvailable && (
+            <Field label={t("workbench.newDesk.hostLabel")}>
+              <Segmented<WorkbenchExecutionHost>
+                value={executionHost}
+                onValueChange={setSelectedHost}
+                label={t("workbench.newDesk.hostLabel")}
+                size="sm"
+                block
+                options={[
+                  { value: "local_sidecar", label: t("workbench.newDesk.hostLocal") },
+                  { value: "server_hosted", label: t("workbench.newDesk.hostHosted") },
+                ]}
+              />
+            </Field>
+          )}
 
           {isHosted ? (
             <Alert tone="neutral">{t("workbench.newDesk.hostHostedHint")}</Alert>

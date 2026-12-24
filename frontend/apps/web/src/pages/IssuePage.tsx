@@ -111,7 +111,7 @@ export function IssuePage({ number }: { number: number }) {
     if (!i) return;
     setPullingWorkbench(true);
     try {
-      const wb = createWorkbenchClient();
+      const wb = createWorkbenchClient({ hostedOnly: org.role === "member" });
       const pulled = await wb.pullEnterpriseWork({ workId: i.id, orgId: org.id });
       rememberSpace("workbench");
       void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });

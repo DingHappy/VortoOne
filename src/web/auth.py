@@ -64,6 +64,8 @@ _EXEMPT_EXACT = {"/",
                  "/api/auth/sign-in/email", "/api/auth/sign-out",
                  # 通用 OIDC 单点登录入口与回调（ADR-043 Phase 3）：管理接口 /api/auth/oidc/admin/* 不豁免
                  "/api/auth/oidc/providers", "/api/auth/oidc/start", "/api/auth/oidc/callback",
+                 # 桌面窗口发起和凭 verifier 领取。浏览器核对与确认要求已登录的成员会话。
+                 "/api/auth/desktop/open", "/api/auth/desktop/redeem",
                  # 成员凭邀请注册、凭重置链接改密码：各自核对邀请令牌 / 重置令牌
                  "/api/auth/sign-up/email", "/api/auth/reset-password",
                  # 自己找回密码：只在配好发信时发重置信，有没有这个账号都回同一句话（routers/app_api.py）

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-import errno
 import os
 from pathlib import Path
 import signal
@@ -148,27 +147,14 @@ class PtyProcess:
                 data = os.read(fd, 8192)
             except BlockingIOError:
                 return
-            except OSError as err:
-                if err.errno in (errno.EIO, errno.EBADF):
-                    self._loop.remove_reader(fd)
-                    queue.put_nowait(None)
-                    return
-                self._loop.remove_reader(fd)
-                queue.put_nowait(None)
-                return
+            except OSError:
+                data = b""
             if not data:
                 self._loop.remove_reader(fd)
-                queue.put_nowait(None)
-                return
-            try:
-                queue.put_nowait(data)
-            except asyncio.QueueFull:
-                # 高频刷屏背压保护：丢弃最旧一块，防止事件循环爆内存
-                try:
-                    queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-                queue.put_nowait(data)
+            # 高频刷屏时丢弃最旧一块，结束标记也必须能入队，否则回收会卡住。
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(data or None)
 
         self._loop.add_reader(fd, _on_readable)
         try:
@@ -259,28 +245,28 @@ class PtyProcess:
     async def terminate(self, *, grace_seconds: float = 2.0) -> int:
         """优雅终止子进程组，超时强杀 SIGKILL，避免孤儿进程残留。"""
         self._closed = True
-        if self._proc.poll() is None:
-            if sys.platform != "win32":
-                try:
-                    os.killpg(os.getpgid(self._proc.pid), signal.SIGTERM)
-                except OSError:
-                    self._proc.terminate()
-            else:
-                self._proc.terminate()
+        if self._done.is_set():
+            return await self.wait()
+        # start_new_session=True 保证组号就是初始 PID。组长可能已被回收，
+        # 但后代仍持有 PTY，从已退出的组长查询 getpgid 会漏掉整个进程组。
+        if _POSIX_PTY:
             try:
-                await asyncio.wait_for(self._done.wait(), timeout=max(0.2, grace_seconds))
-            except asyncio.TimeoutError:
-                if sys.platform != "win32":
-                    try:
-                        os.killpg(os.getpgid(self._proc.pid), signal.SIGKILL)
-                    except OSError:
-                        self._proc.kill()
-                else:
-                    self._proc.kill()
-                await self._done.wait()
+                os.killpg(self.pid, signal.SIGTERM)
+            except OSError:
+                self._proc.terminate()
         else:
-            await self._done.wait()
-        return int(self._exit_code if self._exit_code is not None else -1)
+            self._proc.terminate()
+        try:
+            return await asyncio.wait_for(self.wait(), timeout=max(0.2, grace_seconds))
+        except asyncio.TimeoutError:
+            if _POSIX_PTY:
+                try:
+                    os.killpg(self.pid, signal.SIGKILL)
+                except OSError:
+                    self._proc.kill()
+            else:
+                self._proc.kill()
+            return await self.wait()
 
     async def wait(self) -> int:
         await self._done.wait()

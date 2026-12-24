@@ -1,8 +1,9 @@
 import type { WorkbenchDesk, WorkbenchSession } from "@vortoone/client";
 import { Button, Icon } from "@vortoone/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentStructuredView } from "./AgentStructuredView";
+import { selectPrimaryTab } from "./review-helpers";
 import { SessionTabBar, type WorkbenchTabId } from "./SessionTabBar";
 import { toolIcon } from "./tool-meta";
 import { useWorkbench } from "./WorkbenchProvider";
@@ -21,12 +22,15 @@ export interface DeskWorkspaceProps {
 
 export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }: DeskWorkspaceProps) {
   const { t } = useTranslation();
-  const { client, socket, tools, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState } =
+  const { client, socket, toolsByHost, sessionAnnotations, diffRevision, refreshDesks, updateSessionInState } =
     useWorkbench();
-  const deskTools = toolsByHost[desk.execution_host]?.length ? toolsByHost[desk.execution_host] : tools;
+  const deskTools = toolsByHost[desk.execution_host];
 
   const sessions = desk.sessions ?? [];
-  const [primaryTab, setPrimaryTab] = useState<WorkbenchTabId | null>(() => sessions[0]?.id ?? null);
+  const [primary, setPrimaryTab] = useReducer(selectPrimaryTab, {
+    sessionId: sessions[0]?.id ?? null,
+    showDiff: false,
+  });
   const [secondaryTab, setSecondaryTab] = useState<WorkbenchTabId | null>("diff");
   const [splitMode, setSplitMode] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(Boolean(renderDrawer));
@@ -36,22 +40,8 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     socket.subscribeDesk(desk.id);
   }, [desk.id, socket]);
 
-  useEffect(() => {
-    if (primaryTab === "diff") return;
-    if (!primaryTab || !sessions.some((s) => s.id === primaryTab)) {
-      setPrimaryTab(sessions[0]?.id ?? null);
-    }
-  }, [desk.id, sessions, primaryTab]);
-
-  const activeSession = useMemo<WorkbenchSession | null>(() => {
-    if (primaryTab && primaryTab !== "diff") {
-      return sessions.find((s) => s.id === primaryTab) ?? sessions[0] ?? null;
-    }
-    if (secondaryTab && secondaryTab !== "diff") {
-      return sessions.find((s) => s.id === secondaryTab) ?? sessions[0] ?? null;
-    }
-    return sessions[0] ?? null;
-  }, [sessions, primaryTab, secondaryTab]);
+  const activeSession = sessions.find((s) => s.id === primary.sessionId) ?? sessions[0] ?? null;
+  const primaryTab = primary.showDiff ? "diff" : activeSession?.id ?? null;
 
   const activeDiffRev = activeSession ? (diffRevision[activeSession.id] ?? 0) : 0;
 
@@ -97,7 +87,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     async (sessionId: string) => {
       await client.deleteSession(sessionId, { cleanupWorktree: false });
       await refreshDesks();
-      if (primaryTab === sessionId) {
+      if (activeSession?.id === sessionId) {
         const next = sessions.find((s) => s.id !== sessionId);
         setPrimaryTab(next?.id ?? null);
       }
@@ -105,7 +95,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
         setSecondaryTab("diff");
       }
     },
-    [client, sessions, primaryTab, secondaryTab, refreshDesks],
+    [client, sessions, activeSession?.id, secondaryTab, refreshDesks],
   );
 
   const handleHandoverCreated = useCallback(
@@ -162,7 +152,7 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
     if (session.tool_id === "browser" && renderBrowser) {
       return renderBrowser(session);
     }
-    return <AgentStructuredView session={session} onRequestHandover={() => setDrawerOpen(true)} />;
+    return <AgentStructuredView key={session.id} session={session} onRequestHandover={() => setDrawerOpen(true)} />;
   };
 
   return (
@@ -178,7 +168,13 @@ export function DeskWorkspace({ desk, renderDiff, renderBrowser, renderDrawer }:
         changedFileCount={changedFileCount}
         onSelectPrimary={setPrimaryTab}
         onSelectSecondary={setSecondaryTab}
-        onToggleSplit={() => setSplitMode((v) => !v)}
+        onToggleSplit={() => {
+          if (!splitMode && primary.showDiff) {
+            setPrimaryTab(activeSession?.id ?? null);
+            setSecondaryTab("diff");
+          }
+          setSplitMode((v) => !v);
+        }}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onAddTool={handleAddTool}
         onCloseSession={handleCloseSession}

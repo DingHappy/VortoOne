@@ -5,13 +5,14 @@ import { useTranslation } from "react-i18next";
 
 export interface OidcSsoButtonsProps {
   returnTo?: string;
+  onDesktop?: (provider: OidcPublicProvider) => Promise<void>;
 }
 
 /**
  * Generic OIDC Enterprise SSO buttons rendered on the sign-in screen when one or more
  * OIDC providers are enabled by the workspace owner (ADR-043 Phase 3 / D4).
  */
-export function OidcSsoButtons({ returnTo = "/workbench" }: OidcSsoButtonsProps) {
+export function OidcSsoButtons({ returnTo = "/workbench", onDesktop }: OidcSsoButtonsProps) {
   const { t } = useTranslation();
   const [providers, setProviders] = useState<OidcPublicProvider[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -43,6 +44,11 @@ export function OidcSsoButtons({ returnTo = "/workbench" }: OidcSsoButtonsProps)
     setBusyId(provider.id);
     setError(null);
     try {
+      if (onDesktop) {
+        await onDesktop(provider);
+        setBusyId(null);
+        return;
+      }
       const client = createWorkbenchClient({ baseOrigin: "" });
       const started = await client.startOidcLogin(provider.id, returnTo);
       window.location.assign(started.authorizationUrl);

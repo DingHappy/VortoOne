@@ -16,7 +16,7 @@ import {
   type WorkbenchToolInfo,
   type WorkbenchWsServerFrame,
 } from "@vortoone/client";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { resolveEnterpriseOrgId } from "@/lib/space-mode";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
@@ -96,14 +96,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("vortoone:workbench-host-changed", onHostChanged);
   }, []);
 
-  const client = useMemo(() => createWorkbenchClient(), [hostInfo?.localOrigin]);
-  const socketRef = useRef<WorkbenchSocket | null>(null);
-  const socket = useMemo(() => {
-    socketRef.current?.close();
-    const s = new WorkbenchSocket();
-    socketRef.current = s;
-    return s;
-  }, [hostInfo?.localOrigin]);
+  const hostedOnly = me?.organizations.find((org) => org.id === defaultOrgId)?.role === "member";
+  const client = useMemo(() => createWorkbenchClient({ hostedOnly }), [hostedOnly]);
+  const [socket] = useState(() => new WorkbenchSocket());
 
   const updateSessionInState = useCallback((updated: WorkbenchSession) => {
     setDesks((prev) =>
@@ -123,8 +118,10 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     try {
       setDesksError(null);
       const res = await client.listDesks();
-      setDesks(res.desks);
-      return res.desks;
+      // Never attach the remote UI to an existing shell on the enterprise server.
+      const desks = res.desks.filter((desk) => client.localAvailable || desk.execution_host === "server_hosted");
+      setDesks(desks);
+      return desks;
     } catch (err) {
       setDesksError(err instanceof Error ? err.message : String(err));
       return [];
@@ -136,16 +133,17 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const refreshTools = useCallback(async () => {
     try {
       const [localRes, hostedRes, polRes] = await Promise.all([
-        client.listTools("local_sidecar"),
-        client.listTools("server_hosted").catch(() => null),
+        client.localAvailable ? client.listTools("local_sidecar").catch(() => null) : null,
+        client.listTools("server_hosted"),
         client.getPolicy().catch(() => null),
       ]);
-      setTools(localRes.tools);
+      const hosted = hostedRes.tools.filter((tool) => tool.tool_id === "builtin" || tool.tool_id === "browser");
+      setTools(localRes?.tools ?? hosted);
       setToolsByHost({
-        local_sidecar: localRes.tools,
-        server_hosted: hostedRes?.tools ?? localRes.tools,
+        local_sidecar: localRes?.tools ?? [],
+        server_hosted: hosted,
       });
-      setPolicy(polRes?.policy ?? localRes.policy);
+      setPolicy(polRes?.policy ?? hostedRes.policy);
       setCanEditPolicy(Boolean(polRes?.canEdit));
     } catch {
       // Keep previous catalog on transient failure.

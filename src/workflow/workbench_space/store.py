@@ -720,6 +720,18 @@ class WorkbenchStore:
                 created_at=now,
             )
 
+    def list_recent_events(
+        self, owner_subject: str, session_id: str, *, limit: int = 32
+    ) -> list[SessionEventRecord]:
+        """按时间顺序返回会话末尾一页，避免长对话从头遍历所有事件。"""
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            rows = conn.execute(
+                "SELECT * FROM session_events WHERE session_id = ? ORDER BY seq DESC LIMIT ?",
+                (session_id, max(1, min(int(limit), 1000))),
+            ).fetchall()
+            return [self._event(row) for row in reversed(rows)]
+
     def list_events(
         self,
         owner_subject: str,
@@ -1095,32 +1107,41 @@ class WorkbenchStore:
         *,
         org_id: str,
         linked_work_id: str,
+        execution_host: ExecutionHost = "local_sidecar",
     ) -> Optional[DeskRecord]:
         with self._read() as conn:
             row = conn.execute(
                 """
                 SELECT * FROM desks
-                WHERE owner_subject = ? AND org_id = ? AND linked_work_id = ?
+                WHERE owner_subject = ? AND org_id = ? AND linked_work_id = ? AND execution_host = ?
                 ORDER BY updated_at DESC LIMIT 1
                 """,
-                (owner_subject, org_id, linked_work_id),
+                (owner_subject, org_id, linked_work_id, execution_host),
             ).fetchone()
             return self._desk(row) if row is not None else None
 
     # ── Enterprise PolicyEnvelope 持久化（ADR-043 Phase 2 / D5） ────────────
 
-    def get_policy(self, org_id: str = "") -> Optional[dict[str, Any]]:
-        key = str(org_id or "").strip() or "_default"
+    def get_policy(self, org_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+        # 一个工作区只有一套生效策略，不能让请求者用工作桌的 orgId 改选策略。
+        # 旧库没有指针，延续重启前最后一次成功保存的策略。
         with self._read() as conn:
-            row = conn.execute(
-                "SELECT policy_json, revision FROM workbench_policies WHERE org_id = ?",
-                (key,),
-            ).fetchone()
+            if org_id is None:
+                row = conn.execute(
+                    """SELECT policy_json, revision FROM workbench_policies
+                       ORDER BY (org_id = (SELECT value FROM schema_meta WHERE key='active_policy')) DESC,
+                                updated_at DESC, rowid DESC LIMIT 1"""
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT policy_json, revision FROM workbench_policies WHERE org_id = ?",
+                    (org_id.strip() or "_default",),
+                ).fetchone()
             if row is None:
                 return None
             parsed = _json_loads_dict(row["policy_json"])
             if parsed is None:
-                return None
+                raise WorkbenchError("工作台策略损坏，请联系管理员修复")
             parsed["revision"] = int(row["revision"])
             return parsed
 
@@ -1153,6 +1174,9 @@ class WorkbenchStore:
                     updated_at = excluded.updated_at
                 """,
                 (key, _json_dumps(stored), next_rev, str(updated_by or "owner")[:128], now),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('active_policy', ?)", (key,)
             )
             return stored
 
@@ -1202,7 +1226,7 @@ class WorkbenchStore:
         )
 
     def list_audit(self, *, org_id: Optional[str] = None, limit: int = 50) -> list[AuditLogRecord]:
-        cap = max(1, min(int(limit), 200))
+        cap = max(1, min(int(limit), 1000))
         with self._read() as conn:
             if org_id:
                 rows = conn.execute(

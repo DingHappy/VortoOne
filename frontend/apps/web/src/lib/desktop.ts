@@ -1,4 +1,4 @@
-import type { AppNotification, SignInProvider } from "@vortoone/client";
+import type { AppNotification, OidcPublicProvider, SignInProvider } from "@vortoone/client";
 import { deviceNoticeOf } from "@vortoone/client/lib/devices";
 import { firstName } from "@vortoone/client/lib/format";
 import { noticeLine } from "@vortoone/client/lib/island";
@@ -199,8 +199,12 @@ export async function challengeOf(verifier: string) {
 }
 
 /** `access`: an early-access link's token, for the sign-up the browser makes (DesktopSignInPage). */
-export const browserSignInUrl = (provider: SignInProvider, requestId: string, access?: string) =>
-  `${BROWSER_SIGN_IN_PATH}?${new URLSearchParams({ provider, request: requestId, ...(access ? { access } : {}) })}`;
+export const browserSignInUrl = (provider: SignInProvider | OidcPublicProvider, requestId: string, access?: string) => {
+  const params: Record<string, string> = typeof provider === "string"
+    ? { provider, request: requestId, ...(access ? { access } : {}) }
+    : { provider: "oidc", oidcId: provider.id, request: requestId };
+  return `${BROWSER_SIGN_IN_PATH}?${new URLSearchParams(params)}`;
+};
 
 /**
  * What the site may ask of this computer (ADR 0036, `this_mac` in main_window.rs): which of this server's

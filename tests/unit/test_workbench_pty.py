@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+import json
 import sys
 
 import pytest
 
+from src.agents.backends import tool_adapters
 from src.agents.backends.execution import ExecutionState
 from src.agents.backends.pty_runner import PtyDisabledError, PtySpawnConfig, spawn_pty
 from src.agents.backends.tool_adapters import (
@@ -111,6 +114,63 @@ def test_stream_json_parser_extracts_text_session_usage_and_rate_limit():
     assert usage.input_tokens == 120 and usage.output_tokens == 45 and usage.cost_usd == 0.012
     assert len(events) == 4
     assert limited is True
+
+
+def test_stream_parser_replays_recorded_cli_events_without_losing_or_duplicating_answers():
+    from tests.unit.test_external_workers import CLAUDE_EVENTS, CODEX_EVENTS
+
+    for sample in (CODEX_EVENTS, CLAUDE_EVENTS):
+        raw = "\n".join(map(json.dumps, sample))
+        text, sid, usage, events, limited = _extract_stream_json_events(raw)
+        assert text == "DONE"
+        assert sid == (sample[0].get("thread_id") or sample[0]["session_id"])
+        assert events == sample and not limited
+        if sample is CODEX_EVENTS:
+            assert usage.output_tokens == 77
+        else:
+            assert usage.cost_usd == 0.11
+
+
+@pytest.mark.parametrize("status, limited", [("allowed", False), ("allowed_warning", False), ("rejected", True)])
+def test_claude_quota_notification_and_answer_mentioning_429(status, limited):
+    text, _, _, _, actual = _extract_stream_json_events("\n".join([
+        json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": status}}),
+        json.dumps({"type": "result", "result": "Fixed HTTP 429 retries"}),
+    ]))
+    assert text == "Fixed HTTP 429 retries"
+    assert actual is limited
+    assert _extract_stream_json_events("HTTP 429", failed=True)[-1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell/PTY")
+@pytest.mark.parametrize("tool_id", ["codex", "terminal"])
+async def test_cancel_structured_turn_reaps_child_before_return(tool_id, tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: True)
+    started = asyncio.Event()
+    handles = []
+
+    async def capture(config, **kwargs):
+        proc = await spawn_pty(replace(config, argv=(
+            sys.executable, "-u", "-c", "import time; print('READY'); time.sleep(15)",
+        )), **kwargs)
+        handles.append(proc)
+        return proc
+
+    monkeypatch.setattr(tool_adapters, "spawn_pty", capture)
+    adapter = default_tool_registry().get(tool_id)
+    if tool_id == "codex":
+        monkeypatch.setattr(adapter, "_resolve_binary", lambda: sys.executable)
+    ctx = ToolPromptContext(session_id="turn", cwd=str(tmp_path), prompt="wait")
+    task = asyncio.create_task(adapter.run_prompt_turn(ctx, on_output=lambda data: started.set()))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=5)
+        assert handles[0].returncode is not None
+    finally:
+        for proc in handles:
+            await proc.terminate()
 
 
 async def test_default_registry_adapters_and_fake_cli_turn(tmp_path, monkeypatch):

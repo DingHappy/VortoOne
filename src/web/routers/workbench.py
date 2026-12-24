@@ -19,6 +19,7 @@ from typing import Any, Literal, Optional
 from fastapi import HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.gateway.app_protocol import make_workbench_frame
 from src.web import app_board, app_members, app_views, member_auth
 from src.web.auth import ws_token_ok
 from src.workflow.workbench_space import (
@@ -243,11 +244,13 @@ async def delete_desk(
     desk_id: str,
     cleanupWorktrees: bool = Query(default=True),
     force: bool = Query(default=False),
+    discardChanges: bool = Query(default=False),
 ):
     svc = _service(request.app)
     try:
         await svc.delete_desk(
-            _owner_subject(request), desk_id, cleanup_worktrees=cleanupWorktrees, force=force
+            _owner_subject(request), desk_id, cleanup_worktrees=cleanupWorktrees, force=force,
+            discard_changes=discardChanges,
         )
         return Response(status_code=204)
     except Exception as error:
@@ -357,6 +360,7 @@ async def delete_session(
     cleanupWorktree: bool = Query(default=False),
     deleteBranch: bool = Query(default=False),
     force: bool = Query(default=False),
+    discardChanges: bool = Query(default=False),
 ):
     svc = _service(request.app)
     try:
@@ -364,6 +368,7 @@ async def delete_session(
             _owner_subject(request),
             session_id,
             cleanup_worktree=cleanupWorktree,
+            discard_changes=discardChanges,
             delete_branch=deleteBranch,
             force=force,
         )
@@ -622,7 +627,7 @@ async def workbench_ws(websocket: WebSocket):
 
     async def _send_json(payload: dict[str, Any]) -> None:
         async with send_lock:
-            await websocket.send_json(payload)
+            await websocket.send_json(make_workbench_frame(**payload))
 
     async def _forward_desk(desk_id: str) -> None:
         async with svc.subscribe(desk_id) as queue:

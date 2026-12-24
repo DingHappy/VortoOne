@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pathlib import Path
 import subprocess
 
@@ -21,6 +22,7 @@ def _init_git_repo(repo: Path) -> None:
     subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
 
 
+@pytest.mark.usefixtures("isolated_personal_codex_git")
 def test_workbench_phase2_http_policy_pull_and_push_flow(tmp_path: Path, monkeypatch):
     monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
     _init_git_repo(tmp_path)

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, afterEach } from "node:test";
 import {
   WorkbenchApiError,
+  WorkbenchSocket,
   advertisedWorkbenchHost,
   createWorkbenchClient,
   decodeBase64Utf8,
@@ -17,6 +18,7 @@ const g = globalThis as unknown as {
 
 afterEach(() => {
   delete g.__vortooneWorkbench;
+  delete g.window;
 });
 
 describe("workbench client host resolution (ADR-043 PR-3)", () => {
@@ -52,8 +54,14 @@ describe("workbench client host resolution (ADR-043 PR-3)", () => {
     assert.equal(resolveWorkbenchOrigin("http://127.0.0.1:4321///"), "http://127.0.0.1:4321");
 
     g.__vortooneWorkbench = { localOrigin: "http://127.0.0.1:4321", mode: "local_sidecar" };
-    assert.equal(resolveWorkbenchOrigin(), "http://127.0.0.1:4321");
+    g.window = { location: { origin: "http://127.0.0.1:4321" } };
+    assert.equal(resolveWorkbenchOrigin(), "");
     assert.equal(workbenchWsUrl(), "ws://127.0.0.1:4321/ws/workbench");
+    assert.equal(createWorkbenchClient().defaultHost, "local_sidecar");
+    assert.equal(createWorkbenchClient({ hostedOnly: true }).defaultHost, "server_hosted");
+    g.window.location = { origin: "https://workspace.example" };
+    assert.equal(resolveWorkbenchOrigin(), "");
+    assert.equal(workbenchWsUrl(), "wss://workspace.example/ws/workbench");
     assert.equal(workbenchWsUrl("https://workspace.example"), "wss://workspace.example/ws/workbench");
   });
 
@@ -63,9 +71,107 @@ describe("workbench client host resolution (ADR-043 PR-3)", () => {
     assert.equal(decodeBase64Utf8(encoded), sample);
     assert.equal(decodeBase64Utf8(""), "");
   });
+
+  it("reconnects after React's mount cleanup and ignores late events on the old socket", (t) => {
+    g.window = { location: { origin: "https://workspace.example" } };
+    g.__vortooneWorkbench = { localOrigin: "http://localhost:4321", mode: "local_sidecar" };
+    const sockets: FakeSocket[] = [];
+    class FakeSocket extends EventTarget {
+      static OPEN = 1;
+      readyState = 1;
+      frames: string[] = [];
+      constructor(url: string) {
+        super();
+        assert.equal(url, "wss://workspace.example/ws/workbench");
+        sockets.push(this);
+      }
+      send(frame: string) { this.frames.push(frame); }
+      close() {}
+    }
+    const original = globalThis.WebSocket;
+    globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
+    t.after(() => { globalThis.WebSocket = original; });
+    const socket = new WorkbenchSocket();
+    socket.subscribeDesk("desk");
+    socket.connect();
+    socket.close();
+    socket.connect();
+    assert.equal(sockets.length, 2);
+    sockets[0]?.dispatchEvent(new Event("open"));
+    sockets[0]?.dispatchEvent(new Event("close"));
+    sockets[1]?.dispatchEvent(new Event("open"));
+    assert.deepEqual(sockets[1]?.frames, [JSON.stringify({ op: "subscribe", deskId: "desk" })]);
+    socket.close();
+  });
 });
 
 describe("createWorkbenchClient HTTP methods", () => {
+  it("keeps hosted desks, enterprise work and policy on the signed-in origin with or without an advertisement", async () => {
+    g.window = { location: { origin: "https://workspace.example" } };
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const client = createWorkbenchClient({
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        return Response.json({});
+      },
+    });
+    assert.equal(client.defaultHost, "server_hosted");
+    await client.listTools();
+    await client.createDesk({ title: "Notes", kind: "code", workingDir: "/private/project" });
+    g.__vortooneWorkbench = { localOrigin: "http://127.0.0.1:4321", mode: "local_sidecar" };
+    await client.pullEnterpriseWork({ workId: "task", orgId: "team", repoRoot: "/private/repo" });
+    await client.listEnterpriseWork();
+    await client.getPolicy();
+    await client.pushStagingBundle("desk", "bundle");
+    await client.listDesks();
+    await client.createSession("desk", { toolId: "builtin" });
+    await client.listAudit();
+    await client.startOidcLogin("sso", "/workbench", "desktop-123");
+    await client.startOidcLogin("sso");
+    assert.equal(client.exportAuditUrl(), "/api/workbench/audit/export?format=jsonl");
+    assert.deepEqual(calls.map((call) => call.url), [
+      "/api/workbench/tools?executionHost=server_hosted",
+      "/api/workbench/desks",
+      "/api/workbench/enterprise/pull",
+      "/api/workbench/enterprise/work",
+      "/api/workbench/policy",
+      "/api/workbench/desks/desk/staging/bundle/push",
+      "/api/workbench/desks",
+      "/api/workbench/desks/desk/sessions",
+      "/api/workbench/audit",
+      "/api/auth/oidc/start",
+      "/api/auth/oidc/start",
+    ]);
+    assert.deepEqual(calls[1]?.body, { title: "Notes", kind: "general", executionHost: "server_hosted" });
+    assert.deepEqual(calls[2]?.body, { workId: "task", orgId: "team", executionHost: "server_hosted" });
+    assert.deepEqual(calls[9]?.body, { providerId: "sso", returnTo: "/workbench", desktopRequestId: "desktop-123" });
+    assert.deepEqual(calls[10]?.body, { providerId: "sso", returnTo: "/workbench" });
+    await assert.rejects(client.createDesk({ title: "Local", executionHost: "local_sidecar" }), { status: 403 });
+    await assert.rejects(client.pullEnterpriseWork({ workId: "task", executionHost: "local_sidecar" }), { status: 403 });
+    assert.equal(calls.length, 11);
+  });
+
+  it("keeps local paths on a local desk and propagates dirty-worktree conflicts without retrying", async () => {
+    g.window = { location: { origin: "http://localhost:4321" } };
+    const calls: string[] = [];
+    const client = createWorkbenchClient({
+      fetch: async (input, init) => {
+        calls.push(String(input));
+        if (init?.method === "DELETE") return Response.json({ detail: "Uncommitted changes" }, { status: 409 });
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          title: "Code", workingDir: "/private/project", executionHost: "local_sidecar",
+        });
+        return Response.json({ desk: { id: "desk" } });
+      },
+    });
+    await client.createDesk({ title: "Code", workingDir: "/private/project" });
+    await assert.rejects(
+      client.deleteDesk("desk", { cleanupWorktrees: true, force: false }),
+      { status: 409, message: "Uncommitted changes" },
+    );
+    assert.deepEqual(calls, ["/api/workbench/desks", "/api/workbench/desks/desk?cleanupWorktrees=true&force=false"]);
+  });
+
   it("calls workbench endpoints with JSON payloads and propagates WorkbenchApiError", async () => {
     const calls: Array<{ url: string; method: string; body?: string }> = [];
     const client = createWorkbenchClient({

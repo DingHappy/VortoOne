@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import pytest
 from pathlib import Path
 import subprocess
 import sys
@@ -95,6 +96,7 @@ def test_workbench_routes_enforce_auth_and_no_store(tmp_path, monkeypatch):
         client.close()
 
 
+@pytest.mark.usefixtures("isolated_personal_codex_git")
 def test_workbench_end_to_end_desk_diff_annotations_handover_staging_and_ws(tmp_path, monkeypatch):
     state_root = tmp_path / "home"
     state_root.mkdir()
@@ -243,7 +245,14 @@ def test_workbench_end_to_end_desk_diff_annotations_handover_staging_and_ws(tmp_
         assert client.post(f"/api/workbench/sessions/{term_sid}/stop", json={"interruptOnly": False}).status_code == 200
         assert client.delete(f"/api/workbench/sessions/{term_sid}").status_code == 204
         assert client.delete(f"/api/workbench/sessions/{sid}").status_code == 204
-        assert client.delete(f"/api/workbench/desks/{desk_id}?cleanupWorktrees=true").status_code == 204
+        # 停止进程的 force 参数不授权丢弃未提交的工作成果。
+        assert client.delete(f"/api/workbench/sessions/{codex_sid}?cleanupWorktree=true").status_code == 409
+        desk_url = f"/api/workbench/desks/{desk_id}?cleanupWorktrees=true"
+        assert client.delete(desk_url).status_code == 409
+        assert client.delete(desk_url + "&force=true").status_code == 409
+        assert client.get(f"/api/workbench/sessions/{codex_sid}").status_code == 200
+        assert (Path(session["worktree_path"]) / "calc.py").exists()
+        assert client.delete(desk_url + "&discardChanges=true").status_code == 204
         assert not Path(session["worktree_path"]).exists()
         # 主仓库始终未受污染
         assert "return a - b" in (repo / "calc.py").read_text(encoding="utf-8")

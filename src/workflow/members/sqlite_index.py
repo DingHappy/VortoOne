@@ -1,11 +1,7 @@
 """成员与账号目录 SQLite WAL 并发读索引（ADR-043 Phase 3 / D5）。
 
-定位：
-- 为 ``space.json`` 与 ``accounts.json`` 提供 O(1) 并发 SQLite WAL 索引视图
-  （``<state_dir(root)>/members/directory_index.sqlite3``，0o600），消除 500 人规模下
-  反复全量解析 JSON 与 ``fcntl`` 串行锁造成的 p95 延迟毛刺。
-- 按 ``member_id``、``email`` 与 ``(external_issuer, external_subject)`` 建立索引，
-  当源文件 mtime/size 变化时自动增量重建，同时 100% 兼容存量 JSON 存储测试与回滚路径。
+成员登记和账号仍以 JSON 为准。普通查询按源文件状态刷新索引。OIDC 只取候选账号 ID，
+并在账号存储内复核外部身份，避免每次登录写入会话后都重建目录。
 """
 
 from __future__ import annotations
@@ -15,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import stat
 from typing import Any, Optional
 
 from src.utils.state_dir import state_dir
@@ -59,29 +56,45 @@ class MemberDirectoryIndex:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        self.members_dir.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
+        if self.members_dir.parent.is_symlink() or self.members_dir.is_symlink():
+            raise OSError("成员索引目录不能是符号链接")
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            path = self.db_path.with_name(self.db_path.name + suffix)
+            if path.is_symlink():
+                raise OSError("成员索引不能是符号链接")
+        # A busy or unavailable cache must not stall sign-in.
+        conn = sqlite3.connect(self.db_path.as_uri() + "?mode=rw", uri=True, timeout=0.02, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
     def _init_db(self) -> None:
-        with closing(self._connect()) as conn:
-            conn.executescript(_SCHEMA_SQL)
+        if self.members_dir.parent.is_symlink() or self.members_dir.is_symlink():
+            raise OSError("成员索引目录不能是符号链接")
+        self.members_dir.mkdir(parents=True, exist_ok=True)
+        if self.db_path.is_symlink():
+            raise OSError("成员索引不能是符号链接")
+        fd = os.open(self.db_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            os.chmod(self.db_path, 0o600)
-        except OSError:
-            pass
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise OSError("成员索引文件无效")
+            if hasattr(os, "fchmod") and stat.S_IMODE(info.st_mode) != 0o600:
+                os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA_SQL)
 
     def _source_stamp(self) -> str:
         parts: list[str] = []
         for name in ("space.json", "accounts.json"):
             p = self.members_dir / name
+            if p.is_symlink():
+                raise OSError("成员索引源文件不能是符号链接")
             if p.is_file():
                 st = p.stat()
-                parts.append(f"{name}:{st.st_mtime_ns}:{st.st_size}")
+                parts.append(f"{name}:{st.st_ino}:{st.st_mtime_ns}:{st.st_size}")
             else:
                 parts.append(f"{name}:absent")
         return "|".join(parts)
@@ -160,13 +173,18 @@ class MemberDirectoryIndex:
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
+        if path.is_symlink():
+            raise OSError("成员索引源文件不能是符号链接")
         if not path.is_file():
             return {}
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, encoding="utf-8") as stream:
+            if os.fstat(fd).st_size > 2 * 1024 * 1024:
+                raise ValueError("成员索引源文件过大")
+            data = json.load(stream)
+        if not isinstance(data, dict):
+            raise ValueError("成员索引源文件无效")
+        return data
 
     def get_member(self, member_id: str) -> Optional[dict[str, Any]]:
         self.sync_if_stale()
@@ -185,8 +203,12 @@ class MemberDirectoryIndex:
             ).fetchone()
             return self._member_dict(row) if row is not None else None
 
-    def find_account_by_external(self, issuer: str, subject: str) -> Optional[dict[str, Any]]:
-        self.sync_if_stale()
+    def find_account_by_external(
+        self, issuer: str, subject: str, *, candidate_only: bool = False,
+    ) -> Optional[dict[str, Any]]:
+        """Candidate-only callers must verify the result against the authoritative account file."""
+        if not candidate_only:
+            self.sync_if_stale()
         with closing(self._connect()) as conn:
             row = conn.execute(
                 """
@@ -195,7 +217,9 @@ class MemberDirectoryIndex:
                 """,
                 (issuer.strip().rstrip("/"), subject.strip()),
             ).fetchone()
-            return dict(row) if row is not None else None
+            if row is None:
+                return None
+            return {"account_id": row["account_id"]} if candidate_only else dict(row)
 
     def count_members(self) -> int:
         self.sync_if_stale()

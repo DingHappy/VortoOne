@@ -14,9 +14,9 @@ export const Route = createFileRoute("/workbench/")({
 function WorkbenchIndex() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { desks, loadingDesks, tools } = useWorkbench();
+  const { client, desks, loadingDesks, tools } = useWorkbench();
   const [newDeskOpen, setNewDeskOpen] = useState(false);
-  const [launchHost, setLaunchHost] = useState<WorkbenchExecutionHost>("local_sidecar");
+  const [launchHost, setLaunchHost] = useState<WorkbenchExecutionHost>(client.defaultHost);
 
   // Auto-open the most recently updated active desk when entering `/workbench`.
   useEffect(() => {
@@ -38,7 +38,9 @@ function WorkbenchIndex() {
         <div className="wb-launchpad__hero">
           <Icon name="codeBlock" size={20} />
           <h1 className="wb-empty__title">{t("workbench.tabs.emptyDeskTitle")}</h1>
-          <p className="wb-empty__hint">{t("workbench.tabs.emptyDeskHint")}</p>
+          <p className="wb-empty__hint">
+            {client.localAvailable ? t("workbench.tabs.emptyDeskHint") : t("workbench.host.hostedOnly")}
+          </p>
         </div>
 
         <div className="wb-launchpad__cards">
@@ -48,7 +50,12 @@ function WorkbenchIndex() {
               <span>{t("workbench.launchpad.quickLocalTitle")}</span>
             </div>
             <p className="wb-rail__card-hint">{t("workbench.launchpad.quickLocalDesc")}</p>
-            <Button variant="primary" icon="plus" onClick={() => openCreator("local_sidecar")}>
+            <Button
+              variant="primary"
+              icon="plus"
+              disabled={!client.localAvailable}
+              onClick={() => openCreator("local_sidecar")}
+            >
               {t("workbench.launchpad.quickCreate")}
             </Button>
           </section>
@@ -59,7 +66,11 @@ function WorkbenchIndex() {
               <span>{t("workbench.launchpad.quickHostedTitle")}</span>
             </div>
             <p className="wb-rail__card-hint">{t("workbench.launchpad.quickHostedDesc")}</p>
-            <Button variant="default" icon="plus" onClick={() => openCreator("server_hosted")}>
+            <Button
+              variant={client.localAvailable ? "default" : "primary"}
+              icon="plus"
+              onClick={() => openCreator("server_hosted")}
+            >
               {t("workbench.launchpad.quickCreate")}
             </Button>
           </section>

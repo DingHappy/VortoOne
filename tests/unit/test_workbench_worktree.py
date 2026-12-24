@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
@@ -10,8 +11,10 @@ import pytest
 
 from src.workflow.workbench_space import (
     BRANCH_PREFIX,
+    WorkbenchConflict,
     WorkbenchError,
     WorkbenchSecurityError,
+    WorkbenchService,
     create_managed_worktree,
     list_managed_worktrees,
     remove_managed_worktree,
@@ -19,6 +22,9 @@ from src.workflow.workbench_space import (
     resolve_within_worktree,
     worktree_status,
 )
+
+
+pytestmark = pytest.mark.usefixtures("isolated_personal_codex_git")
 
 
 def _init_repo(path: Path) -> Path:
@@ -58,7 +64,10 @@ def test_parallel_managed_worktrees_stay_isolated_and_leave_main_untouched(tmp_p
     listed = list_managed_worktrees(repo)
     assert {item["worktree_id"] for item in listed} == {wt1.worktree_id, wt2.worktree_id}
 
-    remove_managed_worktree(repo, wt1.worktree_path, delete_branch=True)
+    with pytest.raises(WorkbenchConflict):
+        remove_managed_worktree(repo, wt1.worktree_path, delete_branch=True)
+    assert (Path(wt1.worktree_path) / "app.py").exists()
+    remove_managed_worktree(repo, wt1.worktree_path, delete_branch=True, discard_changes=True)
     assert not Path(wt1.worktree_path).exists()
     branches = subprocess.run(
         ["git", "-C", str(repo), "branch", "--list", wt1.branch_name],
@@ -107,3 +116,24 @@ def test_remove_refuses_main_repo_and_external_helpers_rejected(tmp_path):
 
     with pytest.raises(WorkbenchError):
         resolve_git_repo_root(tmp_path / "not-a-repo")
+
+
+def test_delete_desk_preflights_all_worktrees_before_removing_any(tmp_path):
+    repo = _init_repo(tmp_path / "repo")
+    svc = WorkbenchService(tmp_path)
+    desk = svc.create_desk(owner_subject="owner", title="Code", kind="code", repo_root=str(repo))
+    sessions = [
+        asyncio.run(svc.create_session(owner_subject="owner", desk_id=desk.id, tool_id="builtin"))
+        for _ in range(2)
+    ]
+    paths = [Path(session.worktree_path) for session in sessions]
+    draft = paths[1] / "notes.txt"
+    draft.write_text("draft")
+    with pytest.raises(WorkbenchConflict, match="未跟踪"):
+        asyncio.run(svc.delete_desk("owner", desk.id, force=True))
+    assert len(svc.store.list_sessions("owner", desk.id)) == 2
+    assert all(path.is_dir() for path in paths)
+    assert draft.read_text() == "draft"
+    asyncio.run(svc.delete_desk("owner", desk.id, cleanup_worktrees=False))
+    assert not svc.list_desks("owner")
+    assert all(path.is_dir() for path in paths)

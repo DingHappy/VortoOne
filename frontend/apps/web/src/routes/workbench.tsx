@@ -12,7 +12,7 @@ import { rememberSpace } from "@/lib/space-mode";
 
 /**
  * Top-level Personal Tool Aggregation Space ("My Workbench", ADR-043).
- * Runs against the local Desktop Sidecar when advertised by Tauri, or same-origin local server.
+ * Uses the authenticated workspace origin. Remote workspaces run hosted desks.
  */
 export const Route = createFileRoute("/workbench")({
   beforeLoad: async ({ context, location }) => {

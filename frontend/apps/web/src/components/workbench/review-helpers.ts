@@ -1,5 +1,15 @@
 import type { WorkbenchAnnotation, WorkbenchAnnotationSide, WorkbenchDiffLine } from "@vortoone/client";
 
+export interface PrimaryPane {
+  sessionId: string | null;
+  showDiff: boolean;
+}
+
+/** Diff and the staging drawer both belong to the session the user was reviewing. */
+export function selectPrimaryTab(previous: PrimaryPane, tab: string | null): PrimaryPane {
+  return tab === "diff" ? { ...previous, showDiff: true } : { sessionId: tab, showDiff: false };
+}
+
 export interface LineSelection {
   filePath: string;
   side: WorkbenchAnnotationSide;

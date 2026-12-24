@@ -1,4 +1,4 @@
-import { type SignInProvider, useAuthConfig } from "@vortoone/client";
+import { createWorkbenchClient, type SignInProvider, useAuthConfig } from "@vortoone/client";
 import { signInRefusalText } from "@vortoone/client/lib/errors";
 import { Button } from "@vortoone/ui";
 import { useEffect, useRef, useState } from "react";
@@ -19,12 +19,14 @@ import { BROWSER_SIGN_IN_PATH } from "@/lib/desktop";
  */
 export function DesktopSignInPage({
   provider,
+  oidcId,
   request,
   done,
   error,
   access,
 }: {
-  provider?: SignInProvider;
+  provider?: SignInProvider | "oidc";
+  oidcId?: string;
   request?: string;
   done: boolean;
   error?: string;
@@ -53,6 +55,17 @@ export function DesktopSignInPage({
     if (!done) {
       const back = `${BROWSER_SIGN_IN_PATH}?${new URLSearchParams({ provider, request, done: "1" })}`;
       const refused = `${BROWSER_SIGN_IN_PATH}?${new URLSearchParams({ provider, request })}`;
+      if (provider === "oidc") {
+        if (!oidcId) {
+          setState("expired");
+          return;
+        }
+        void createWorkbenchClient({ baseOrigin: "" })
+          .startOidcLogin(oidcId, back, request)
+          .then(({ authorizationUrl }) => window.location.assign(authorizationUrl))
+          .catch(() => setState("expired"));
+        return;
+      }
       void auth.signInSocial(provider, back, access, refused).then((r) => {
         if (!r.ok) setState("expired");
       });
@@ -65,7 +78,7 @@ export function DesktopSignInPage({
         setState("confirm");
       }
     });
-  }, [auth, provider, request, done, error, access]);
+  }, [auth, provider, oidcId, request, done, error, access]);
 
   const confirm = async () => {
     if (!request || working) return;
@@ -74,7 +87,7 @@ export function DesktopSignInPage({
     setState(r.ok ? "done" : "expired");
   };
 
-  const name = provider ? t(`auth.provider.${provider}`) : "";
+  const name = provider === "oidc" ? "SSO" : provider ? t(`auth.provider.${provider}`) : "";
   const [title, lead] =
     state === "done"
       ? [t("auth.desktop.done"), t("auth.desktop.doneLead")]

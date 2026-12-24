@@ -661,7 +661,9 @@ def test_sqlite_directory_index_500_members_p95_under_50ms(tmp_path: Path):
     idx = MemberDirectoryIndex(tmp_path)
     assert idx.count_members() == 500
 
+    accounts = MemberAccounts(str(tmp_path))
     latencies_ms: list[float] = []
+    lookup_ms: list[float] = []
     for i in range(100):
         target = (i * 5) % 500
         t0 = time.perf_counter()
@@ -670,7 +672,16 @@ def test_sqlite_directory_index_500_members_p95_under_50ms(tmp_path: Path):
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
         assert m is not None and m["id"] == f"m_{target:012x}"
         assert a is not None and a["member_id"] == f"m_{target:012x}"
+        # The real OIDC lookup includes SQLite initialization, candidate selection and
+        # JSON revalidation. This excludes IdP network latency and session writes.
+        t1 = time.perf_counter()
+        account = OidcService._find_external_account(accounts, "https://sso.acme.example", f"sub-{target}")
+        lookup_ms.append((time.perf_counter() - t1) * 1000.0)
+        assert account is not None and account["id"] == f"a_{target:012x}"
 
+    lookup_ms.sort()
+    print(f"500-member OIDC lookup (ms) p50={lookup_ms[49]:.2f} p95={lookup_ms[94]:.2f} max={lookup_ms[-1]:.2f}")
+    assert lookup_ms[94] < 50.0
     latencies_ms.sort()
     p95 = latencies_ms[94]
     assert p95 < 50.0, f"500-member SQLite lookup p95 exceeded 50ms: {p95:.2f}ms"

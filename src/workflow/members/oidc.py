@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 import hashlib
 import ipaddress
@@ -37,10 +37,12 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import httpcore
 import httpx
 
+from src.agents.principal import MEMBER, Principal
 from src.utils import secret_box
 from src.utils.state_dir import state_dir
 from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.registry import MemberRegistry, login_name
+from src.workflow.members.sqlite_index import MemberDirectoryIndex
 
 STATE_TTL_SECONDS = 600
 JWKS_CACHE_TTL_SECONDS = 300
@@ -187,6 +189,16 @@ CREATE TABLE IF NOT EXISTS oidc_states (
     expires_at      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_oidc_states_exp ON oidc_states(expires_at);
+
+CREATE TABLE IF NOT EXISTS oidc_desktop_requests (
+    id                    TEXT PRIMARY KEY,
+    challenge             TEXT NOT NULL UNIQUE,
+    code                  TEXT NOT NULL,
+    state_hash            TEXT UNIQUE,
+    browser_session_hash  TEXT,
+    approved              INTEGER NOT NULL DEFAULT 0,
+    expires_at            REAL NOT NULL
+);
 """
 
 
@@ -861,12 +873,57 @@ class OidcService:
             if cur.rowcount == 0:
                 raise OidcNotFound(f"OIDC 提供方不存在：{provider_id}")
 
+    def open_desktop(self, challenge: str) -> dict[str, str]:
+        """The window keeps the verifier. Browser-visible request IDs cannot redeem a session."""
+        request_id, code = secrets.token_urlsafe(32), f"{secrets.randbelow(1_000_000):06d}"
+        now = time.time()
+        with self._tx() as conn:
+            conn.execute("DELETE FROM oidc_desktop_requests WHERE expires_at <= ?", (now,))
+            if conn.execute("SELECT COUNT(*) FROM oidc_desktop_requests").fetchone()[0] >= 4096:
+                raise OidcError("等待确认的登录请求过多，请稍后重试")
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO oidc_desktop_requests (id,challenge,code,expires_at) "
+                "VALUES (?,?,?,?)",
+                (request_id, challenge, code, now + STATE_TTL_SECONDS),
+            )
+            if not inserted.rowcount:
+                raise OidcError("请重新发起桌面登录")
+        return {"requestId": request_id, "code": code}
+
+    def desktop_code(self, request_id: str, browser_token: str, *, confirm: bool = False) -> str:
+        """Only the browser session created by this request's callback can confirm it."""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT code FROM oidc_desktop_requests "
+                "WHERE id=? AND browser_session_hash=? AND approved=0 AND expires_at>?",
+                (request_id, _sha256_hex(browser_token), time.time()),
+            ).fetchone()
+            if row is None:
+                raise OidcAuthError("请重新发起桌面登录")
+            if confirm:
+                conn.execute("UPDATE oidc_desktop_requests SET approved=1 WHERE id=?", (request_id,))
+            return str(row["code"])
+
+    def redeem_desktop(self, verifier: str) -> Optional[str]:
+        """Consume approval at most once, then revalidate the browser session under the account lock."""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT id,browser_session_hash FROM oidc_desktop_requests "
+                "WHERE challenge=? AND approved=1 AND expires_at>?",
+                (pkce_s256_challenge(verifier), time.time()),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute("DELETE FROM oidc_desktop_requests WHERE id=?", (row["id"],))
+        return MemberAccounts(self.root).redeem_external_handoff(str(row["browser_session_hash"]))
+
     def start_login(
         self,
         provider_id: str,
         *,
         redirect_uri: str,
         return_to: str = "/workbench",
+        desktop_request_id: Optional[str] = None,
         now: Optional[float] = None,
     ) -> dict[str, str]:
         current = now if now is not None else time.time()
@@ -883,6 +940,17 @@ class OidcService:
             nonce = secrets.token_urlsafe(24)
             code_verifier = secrets.token_urlsafe(48)
             safe_return = _validate_return_to(return_to)
+            if desktop_request_id:
+                linked = conn.execute(
+                    "UPDATE oidc_desktop_requests SET state_hash=?,browser_session_hash=NULL "
+                    "WHERE id=? AND expires_at>? AND approved=0",
+                    (_sha256_hex(state), desktop_request_id, current),
+                )
+                if not linked.rowcount:
+                    raise OidcAuthError("桌面登录已过期")
+                safe_return = "/desktop/sign-in?" + urlencode(
+                    {"provider": "oidc", "request": desktop_request_id, "done": "1"}
+                )
 
             conn.execute(
                 """
@@ -939,7 +1007,9 @@ class OidcService:
 
         with self._tx() as conn:
             st_row = conn.execute(
-                "SELECT * FROM oidc_states WHERE state_hash = ?", (_sha256_hex(clean_state),)
+                "SELECT s.*, d.id AS desktop_id FROM oidc_states s "
+                "LEFT JOIN oidc_desktop_requests d ON d.state_hash=s.state_hash WHERE s.state_hash=?",
+                (_sha256_hex(clean_state),),
             ).fetchone()
             if st_row is None:
                 raise OidcAuthError("OIDC 登录态不存在或已使用")
@@ -1058,7 +1128,36 @@ class OidcService:
                     merged["preferred_username"] = userinfo["preferred_username"]
                 claims = merged
 
-        return self._resolve_member_session(provider, claims, return_to=str(st_row["return_to"]))
+        result = self._resolve_member_session(provider, claims, return_to=str(st_row["return_to"]))
+        if st_row["desktop_id"]:
+            with self._tx() as conn:
+                conn.execute(
+                    "UPDATE oidc_desktop_requests SET browser_session_hash=? "
+                    "WHERE state_hash=? AND approved=0 AND expires_at>?",
+                    (_sha256_hex(result["sessionToken"]), st_row["state_hash"], current),
+                )
+        return result
+
+    @staticmethod
+    def _find_external_account(
+        accounts: MemberAccounts, issuer: str, subject: str,
+    ) -> Optional[dict[str, Any]]:
+        # Sessions share accounts.json with bindings. Do not rebuild the whole directory on
+        # every sign-in. A miss or a stale hint falls back to the same authoritative scan.
+        try:
+            index = MemberDirectoryIndex(accounts.root)
+            hint = index.find_account_by_external(issuer, subject, candidate_only=True)
+            candidate_id = str(hint["account_id"]) if hint else None
+        except (OSError, sqlite3.Error, ValueError, KeyError, IndexError):
+            return accounts.find_by_external_identity(issuer, subject)
+
+        found = accounts.find_by_external_identity(issuer, subject, candidate_id=candidate_id)
+        if (found or {}).get("id") != candidate_id:
+            try:
+                index.sync_if_stale()
+            except (OSError, sqlite3.Error, ValueError):
+                pass  # A cache refresh must never block the JSON result.
+        return found
 
     def _resolve_member_session(
         self,
@@ -1085,7 +1184,7 @@ class OidcService:
         registry = MemberRegistry(self.root)
 
         # 1. 优先按已绑定的 (issuer, sub) 查找成员账号
-        existing = accounts.find_by_external_identity(provider.issuer, sub)
+        existing = self._find_external_account(accounts, provider.issuer, sub)
         if existing is not None:
             account_id = str(existing["id"])
             member_id = str(existing.get("member") or "")
@@ -1109,8 +1208,11 @@ class OidcService:
                 acc = accounts.get(matched_aid)
                 mid = str((acc or {}).get("member") or "")
                 if mid:
-                    accounts.bind_external_identity(mid, provider.issuer, sub)
-                    token = accounts.open_external_session(matched_aid, provider.issuer, sub)
+                    try:
+                        accounts.bind_external_identity(mid, provider.issuer, sub, verified_email=email)
+                        token = accounts.open_external_session(matched_aid, provider.issuer, sub)
+                    except (LookupError, ValueError) as err:
+                        raise OidcAuthError("该邮箱对应的成员已有其他绑定或信息已变更，请联系管理员") from err
                     return {
                         "accountId": matched_aid,
                         "memberId": mid,
@@ -1127,14 +1229,29 @@ class OidcService:
         if not email or not email_verified:
             raise OidcAuthError("OIDC 自动开通成员要求提供已验证邮箱（email_verified=true）")
 
-        account_id = accounts.create_external_only(email, display_name, provider.issuer, sub)
-        member_id = registry.provision_external_member(
-            name=display_name,
-            email=email,
-            account=account_id,
-            issuer=provider.issuer,
-        )
-        accounts.bind_member(account_id, member_id)
+        # The account and roster live in different stores. Compensate only the rows this call
+        # created. Once both sides are linked, a session-write failure is safe to retry.
+        with ExitStack() as rollback:
+            account_id = accounts.create_external_only(email, display_name, provider.issuer, sub)
+            rollback.callback(accounts.drop_account, account_id)
+
+            def undo_roster_entry() -> None:
+                # The registry can report a failed directory sync after replacing space.json.
+                # Look up the newly reserved account even if provisioning never returned its ID.
+                for mid, record in registry.snapshot()["members"].items():
+                    if record.get("account") == account_id:
+                        registry.remove_member(Principal(MEMBER, mid, self.root), mid)
+                        break
+
+            rollback.callback(undo_roster_entry)
+            try:
+                member_id = registry.provision_external_member(
+                    name=display_name, email=email, account=account_id, issuer=provider.issuer,
+                )
+            except ValueError as err:
+                raise OidcAuthError(str(err)) from err
+            accounts.bind_member(account_id, member_id)
+            rollback.pop_all()
         token = accounts.open_external_session(account_id, provider.issuer, sub)
         return {
             "accountId": account_id,

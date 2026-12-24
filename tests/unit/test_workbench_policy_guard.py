@@ -62,7 +62,12 @@ def test_parse_policy_envelope_accepts_valid_and_fails_closed_on_invalid():
 @pytest.mark.parametrize("shell_on", [False, True])
 def test_tool_launch_follows_single_shell_switch_and_server_hosted_fence(monkeypatch, shell_on):
     monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: shell_on)
-    guard = PolicyGuard(parse_policy_envelope(_sample_envelope()))
+    envelope = _sample_envelope()
+    gateway = PolicyGuard(parse_policy_envelope(envelope))
+    blocked = gateway.check_tool_launch(tool_id="claude-code", tool_kind="agent_cli")
+    assert not blocked.allowed and "网关" in blocked.reason
+    envelope["models"]["mode"] = "enterprise_or_byos"
+    guard = PolicyGuard(parse_policy_envelope(envelope))
 
     # 外部 CLI 严格服从 sandbox.policy.shell_enabled
     res = guard.check_tool_launch(tool_id="claude-code", tool_kind="agent_cli")

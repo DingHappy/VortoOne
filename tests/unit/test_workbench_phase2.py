@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -16,10 +19,12 @@ from src.workflow.workbench_space import (
     PolicyGuard,
     WorkbenchConflict,
     WorkbenchError,
+    WorkbenchSecurityError,
     WorkbenchService,
     WorkbenchStore,
     local_default_policy,
 )
+from src.workflow.workbench_space.enterprise_bridge import format_delivery_card_markdown
 
 
 def _init_git_repo(repo: Path) -> None:
@@ -78,17 +83,84 @@ def test_service_policy_update_fail_closed_and_persists_across_restart(tmp_path:
     good["models"]["mode"] = "enterprise_gateway"
     good["models"]["allowedProviders"] = ["company-gateway"]
     good["security"]["sandboxRequired"] = True
-    updated = svc.update_policy(good, updated_by="owner-1")
+    updated = svc.update_policy(good, updated_by="owner-1", org_id="local")
     assert updated["revision"] == 1
     assert updated["models"]["mode"] == "enterprise_gateway"
 
     # 重启服务实例后应恢复持久化策略与元数据审计记录
     svc2 = WorkbenchService(tmp_path)
+    assert svc2.get_policy()["orgId"] == "local"
     assert svc2.get_policy()["revision"] == 1
     assert svc2.get_policy()["models"]["mode"] == "enterprise_gateway"
     assert svc2.get_policy()["security"]["sandboxRequired"] is True
     audit = svc2.list_audit(limit=5)
     assert audit and audit[0].action == "policy_updated"
+
+
+def test_saved_enterprise_gateway_blocks_existing_and_new_cli_sessions(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
+    svc = WorkbenchService(tmp_path)
+    desk = svc.create_desk(owner_subject="owner", title="Before update", kind="general")
+    session = asyncio.run(svc.create_session(owner_subject="owner", desk_id=desk.id, tool_id="codex"))
+
+    admin = WorkbenchService(tmp_path)
+    policy = admin.get_policy()
+    policy["models"].update(mode="enterprise_gateway", allowedProviders=["company"])
+    admin.update_policy(policy, updated_by="owner", org_id="acme")
+    for client in (svc, WorkbenchService(tmp_path)):
+        with pytest.raises(WorkbenchSecurityError, match="BYOS"):
+            asyncio.run(client.send_prompt(owner_subject="owner", session_id=session.id, text="hello"))
+        with pytest.raises(WorkbenchSecurityError, match="BYOS"):
+            asyncio.run(client.create_session(owner_subject="owner", desk_id=desk.id, tool_id="codex"))
+        with pytest.raises(WorkbenchSecurityError, match="BYOS"):
+            asyncio.run(client.handover_session(
+                owner_subject="owner", session_id=session.id, target_tool_id="claude-code"
+            ))
+        assert len(client.store.list_sessions("owner", desk.id)) == 1
+
+    # 升级自未记录当前组织的数据库，仍应找到最近的策略。
+    with sqlite3.connect(svc.store.db_path) as conn:
+        conn.execute("DELETE FROM schema_meta WHERE key = 'active_policy'")
+    assert WorkbenchService(tmp_path).get_policy()["orgId"] == "acme"
+    with sqlite3.connect(svc.store.db_path) as conn:
+        conn.execute("UPDATE workbench_policies SET policy_json = 'null'")
+    with pytest.raises(WorkbenchError):
+        WorkbenchService(tmp_path)
+
+
+def test_audit_export_does_not_inherit_list_limit(tmp_path):
+    svc = WorkbenchService(tmp_path)
+    ids = {
+        svc.store.append_audit(owner_subject="owner", org_id="org", action="pull").id
+        for _ in range(211)
+    }
+    svc.store.append_audit(owner_subject="owner", org_id="other", action="pull")
+    assert len(svc.list_audit(org_id="org", limit=500)) == 200
+    _, csv_data = svc.export_audit(org_id="org", fmt="csv")
+    _, jsonl_data = svc.export_audit(org_id="org", fmt="jsonl")
+    assert {row["id"] for row in csv.DictReader(io.StringIO(csv_data))} == ids
+    assert {json.loads(row)["id"] for row in jsonl_data.splitlines()} == ids
+    assert len(svc.export_audit(org_id="org", limit=10)[1].splitlines()) == 10
+
+
+def test_hosted_pull_is_distinct_and_summary_is_not_verified(tmp_path):
+    board = Board(str(tmp_path))
+    issue = board.create(
+        {"type": "person", "id": "owner"}, {"title": "Meeting notes"},
+        audience={"mode": "everyone", "userIds": [], "channelId": None},
+    )
+    svc = WorkbenchService(tmp_path)
+    pull = dict(owner_subject="owner", org_id="org", work_id=issue["id"])
+    local = svc.pull_enterprise_work(**pull)
+    hosted = svc.pull_enterprise_work(**pull, execution_host="server_hosted")
+    desk_id = hosted["desk"]["id"]
+    assert desk_id != local["desk"]["id"]
+    assert svc.pull_enterprise_work(**pull, execution_host="server_hosted")["desk"]["id"] == desk_id
+    assert svc.list_enterprise_work("owner", org_id="other")[0]["linkedDeskId"] is None
+    bundle = asyncio.run(svc.create_staging_bundle(owner_subject="owner", desk_id=desk_id, summary="Notes"))
+    svc.push_staging_bundle(owner_subject="owner", actor_id="owner", desk_id=desk_id, bundle_id=bundle.id)
+    card = next(event["text"] for event in board.activity(issue["id"]) if event["kind"] == "comment")
+    assert "未运行验证" in card and "Verified" not in card
 
 
 def test_bridge_mcp_enforces_bearer_nonce_and_scoped_read_only_context(tmp_path: Path):
@@ -179,6 +251,7 @@ def test_bridge_mcp_enforces_bearer_nonce_and_scoped_read_only_context(tmp_path:
     assert note["result"]["structuredContent"]["push_state"] == "draft"
 
 
+@pytest.mark.usefixtures("isolated_personal_codex_git")
 def test_enterprise_pull_and_verified_push_end_to_end(tmp_path: Path, monkeypatch):
     monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
     _init_git_repo(tmp_path)
@@ -231,6 +304,7 @@ def test_enterprise_pull_and_verified_push_end_to_end(tmp_path: Path, monkeypatc
             verify_command="exit 1",
         )
     )
+    assert "验证失败" in format_delivery_card_markdown(bad_bundle, svc.guard, desk_title="Fix")
     with pytest.raises(WorkbenchConflict):
         svc.push_staging_bundle(
             owner_subject="owner-1",
@@ -266,6 +340,7 @@ def test_enterprise_pull_and_verified_push_end_to_end(tmp_path: Path, monkeypatc
     activities = board.activity(issue["id"])
     comments = [a for a in activities if a["kind"] == "comment"]
     assert len(comments) == 1
+    assert "Verified by VortoOne Workbench" in comments[0]["text"]
     assert "VERIFY_OK" in comments[0]["text"]
     assert "+1" in comments[0]["text"]
 
@@ -282,7 +357,6 @@ def test_bridge_mcp_loopback_server_and_cli_env_injection(tmp_path: Path, monkey
     同时 server_hosted 绝不暴露回环端口并在 shutdown 时确定性关闭。
     """
     monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
-    import json
     import urllib.error
     import urllib.request
 

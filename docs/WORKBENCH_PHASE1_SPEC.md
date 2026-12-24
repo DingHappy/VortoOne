@@ -68,7 +68,7 @@ frontend/
 - **Claude Code**：`--output-format stream-json` 结构化流 + PTY 交互 + `--resume`。
 - **Codex CLI**：官方 CLI 流事件 / PTY + 官方 `codex resume`（不再争抢 Codex Desktop 私有进程锁）。
 - **OpenCode / Gemini CLI / Qwen Code**：复用 `src/agents/backends/acp.py`（ACP JSON-RPC）。
-- **内置助理**：复用 `agent_loop.py` + `tool_runtime.py`。
+- **内置助理**使用 `LLMClient`，仅发送当前成员本会话的文本，不提供文件或工具权限。管理员可在 [模型配置](ENVIRONMENT.md) 中指定 `workbench` 角色。强制企业网关时，内置模型必须属于允许的提供方，无法核实网关路由的外部 CLI 拒绝启动或续跑。
 - **Terminal**：macOS/Linux 用标准库 `pty` + `asyncio`（零新增原生编译依赖），Windows 通过 `PtyTransport` 封装 ConPTY。
 - **Browser**：复用现有 `BrowserCard` 帧流与「观看 → 人工接管 → 交回」状态机。
 
@@ -76,10 +76,15 @@ frontend/
 - 客户端帧：`subscribe`、`pty.input`、`pty.resize`、`session.prompt`（支持携带 `annotationIds`）、`session.interrupt`、`approval.decide`。
 - 服务端帧：`pty.output`、`session.event`、`session.state`、`diff.dirty`、`approval.required`、`quota.updated`。
 
-### 3.3 Tauri 双连接引导（`backend.rs`）
-- 本机部署模式：`enterprise_origin` 与 `local_workbench_origin` 共用同一个本机 Sidecar。
-- 连接远程企业 Home Server：`enterprise_origin` 指向企业地址，Tauri 后台同步拉起本机回环 Sidecar（`local_workbench_origin`）并走独立 `NativeBootstrap` 令牌鉴权。
-- 纯 Web 浏览器无桌面端时，Phase 1 提示在 Desktop 打开；Phase 3 回退到 `server_hosted` 轻量个人工具环境。
+### 3.3 桌面连接与执行位置
+
+- 本机工作空间的所有者可使用本机工具和托管会话。普通成员使用 `server_hosted`。
+- 远端企业页面的工单、策略、托管会话和 WebSocket 均使用当前已登录的企业服务。创建和拉取工作桌时选择 `server_hosted`，不发送本机仓库路径。
+- Tauri 公布的回环地址只表示发现了本机进程。跨主机交接需要独立认证、本机授权和企业快照传递，当前尚未开放。要使用本机 CLI，请打开本机工作空间。
+
+### 3.4 删除工作树
+
+删除工作桌会先检查所有待清理工作树。存在未提交或未跟踪文件时返回 HTTP 409，保留工作树及记录。可以先提交改动，或使用 `cleanupWorktrees=false` 保留目录。API 的 `force=true` 只停止活动会话，只有明确设置 `discardChanges=true` 才允许清理未提交文件。
 
 ---
 

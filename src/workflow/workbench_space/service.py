@@ -35,6 +35,7 @@ from src.workflow.workbench_space.bridge_mcp import (
     BridgeMcpLoopbackServer,
     BridgeMcpScope,
 )
+from src.workflow.workbench_space.builtin import BuiltinChat
 from src.workflow.workbench_space.diff_engine import (
     collect_worktree_diff,
     format_annotations_prompt,
@@ -46,6 +47,7 @@ from src.workflow.workbench_space.enterprise_bridge import (
     push_staging_bundle_to_work,
 )
 from src.workflow.workbench_space.models import (
+    ACTIVE_SESSION_STATES,
     AnnotationSide,
     AnnotationStatus,
     AuditLogRecord,
@@ -58,6 +60,7 @@ from src.workflow.workbench_space.models import (
     PolicyEnvelope,
     SessionExecutionState,
     StagingBundleRecord,
+    ToolKind,
     ToolSessionRecord,
     ViewMode,
     WorkbenchConflict,
@@ -74,6 +77,7 @@ from src.workflow.workbench_space.store import (
     WorkbenchStore,
 )
 from src.workflow.workbench_space.worktree_pool import (
+    check_worktree_removal,
     create_managed_worktree,
     remove_managed_worktree,
     resolve_git_repo_root,
@@ -96,20 +100,12 @@ class WorkbenchService:
         self.store = WorkbenchStore(self.root)
         # 进程启动时将遗留活动态保守置为 unknown，绝不自动重放副作用
         self.store.mark_interrupted_sessions_unknown()
+        self._policy_override = policy
+        self.guard = PolicyGuard(policy or local_default_policy())
+        self._refresh_policy()
         self.registry = registry if registry is not None else default_tool_registry(
-            builtin_runner=builtin_runner
+            builtin_runner=builtin_runner or BuiltinChat(self.store, lambda: self.guard)
         )
-        effective_policy = policy
-        if effective_policy is None:
-            saved_policy = self.store.get_policy()
-            if saved_policy is not None:
-                try:
-                    effective_policy = parse_policy_envelope(saved_policy)
-                except WorkbenchError:
-                    effective_policy = local_default_policy()
-            else:
-                effective_policy = local_default_policy()
-        self.guard = PolicyGuard(effective_policy)
         self._ptys: dict[str, PtyProcess] = {}
         self._turn_tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
@@ -149,9 +145,26 @@ class WorkbenchService:
     # ── 策略与工具探测 ─────────────────────────────────────────────────────
 
     def set_policy(self, policy: PolicyEnvelope) -> None:
-        self.guard = PolicyGuard(policy)
+        self._policy_override = policy
+        self.guard.policy = policy
+
+    def _refresh_policy(self) -> None:
+        if self._policy_override is None:
+            saved = self.store.get_policy()
+            if saved is not None:
+                # 复用守卫，已开启的工作桌桥也能看到策略变更。损坏的策略必须拒绝。
+                self.guard.policy = parse_policy_envelope(saved)
+
+    def _require_tool(self, tool_id: str, tool_kind: ToolKind, desk: DeskRecord) -> None:
+        self._refresh_policy()
+        check = self.guard.check_tool_launch(
+            tool_id=tool_id, tool_kind=tool_kind, execution_host=desk.execution_host
+        )
+        if not check.allowed:
+            raise WorkbenchSecurityError(check.reason)
 
     def get_policy(self) -> dict[str, Any]:
+        self._refresh_policy()
         return self.guard.policy.to_dict()
 
     def update_policy(
@@ -164,7 +177,8 @@ class WorkbenchService:
         validated = parse_policy_envelope(raw_policy)
         saved = self.store.save_policy(validated.to_dict(), org_id=org_id, updated_by=updated_by)
         applied = parse_policy_envelope(saved)
-        self.guard = PolicyGuard(applied)
+        self._policy_override = None
+        self.guard.policy = applied
         self.store.append_audit(
             owner_subject=updated_by,
             org_id=org_id or applied.org_id or "local",
@@ -182,7 +196,7 @@ class WorkbenchService:
     def list_audit(
         self, *, org_id: Optional[str] = None, limit: int = 50
     ) -> list[AuditLogRecord]:
-        return self.store.list_audit(org_id=org_id, limit=limit)
+        return self.store.list_audit(org_id=org_id, limit=min(limit, 200))
 
     def export_audit(
         self,
@@ -260,6 +274,7 @@ class WorkbenchService:
                 resolved_repo = str(found_repo) if found_repo is not None else None
             except WorkbenchError:
                 resolved_repo = None
+        self._refresh_policy()
         desk, link, ctx_path, reused = pull_enterprise_work(
             self.root,
             self.store,
@@ -303,6 +318,7 @@ class WorkbenchService:
         can_see: Optional[Callable[[dict[str, Any]], bool]] = None,
         can_edit: bool = True,
     ) -> dict[str, Any]:
+        self._refresh_policy()
         return push_staging_bundle_to_work(
             self.root,
             self.store,
@@ -353,6 +369,7 @@ class WorkbenchService:
         self, *, execution_host: ExecutionHost = "local_sidecar"
     ) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
+        self._refresh_policy()
         for probe in self.registry.probe_all():
             check = self.guard.check_tool_launch(
                 tool_id=probe.tool_id,
@@ -439,6 +456,7 @@ class WorkbenchService:
                 scratch = self.store.base_dir / "desks" / f"scratch_{uuid.uuid4().hex[:12]}"
                 scratch.mkdir(parents=True, exist_ok=True)
                 resolved_dir = str(scratch)
+        self._refresh_policy()
         desk = self.store.create_desk(
             owner_subject=owner_subject,
             title=title,
@@ -477,6 +495,7 @@ class WorkbenchService:
         desk_id: str,
         *,
         cleanup_worktrees: bool = True,
+        discard_changes: bool = False,
         force: bool = False,
     ) -> None:
         desk = self.store.get_desk(owner_subject, desk_id)
@@ -488,26 +507,24 @@ class WorkbenchService:
                 raise WorkbenchConflict("工作桌内仍有活动终端会话，请先停止再删除")
             elif session.id in self._turn_tasks and not self._turn_tasks[session.id].done():
                 raise WorkbenchConflict("工作桌内仍有执行中会话，请先停止再删除")
+            elif session.execution_state in ACTIVE_SESSION_STATES:
+                raise WorkbenchConflict("工作桌仍有运行中或等待确认的会话，请先停止再删除")
 
+        if cleanup_worktrees and desk.repo_root:
+            paths = {item.worktree_path for item in sessions if item.worktree_path}
+            # 全部检查通过再清理，避免第二张脏工作树导致第一张先被删。
+            for path in paths:
+                await asyncio.to_thread(
+                    check_worktree_removal, desk.repo_root, path, discard_changes=discard_changes
+                )
+            for path in paths:
+                await asyncio.to_thread(
+                    remove_managed_worktree, desk.repo_root, path, discard_changes=discard_changes
+                )
+        self.store.delete_desk(owner_subject, desk_id, force=force)
         bridge_srv = self._bridge_servers.pop(desk_id, None)
         if bridge_srv is not None:
             bridge_srv.close()
-
-        self.store.delete_desk(owner_subject, desk_id, force=force)
-        if cleanup_worktrees and desk.repo_root:
-            cleaned: set[str] = set()
-            for session in sessions:
-                if session.worktree_path and session.worktree_path not in cleaned:
-                    cleaned.add(session.worktree_path)
-                    try:
-                        await asyncio.to_thread(
-                            remove_managed_worktree,
-                            desk.repo_root,
-                            session.worktree_path,
-                            delete_branch=False,
-                        )
-                    except (WorkbenchError, WorkbenchSecurityError):
-                        pass
 
     # ── Tool Sessions ──────────────────────────────────────────────────────
 
@@ -528,13 +545,7 @@ class WorkbenchService:
         if adapter is None:
             raise WorkbenchError(f"未注册的工具：{tool_id}")
 
-        check = self.guard.check_tool_launch(
-            tool_id=adapter.tool_id,
-            tool_kind=adapter.tool_kind,
-            execution_host=desk.execution_host,
-        )
-        if not check.allowed:
-            raise WorkbenchSecurityError(check.reason)
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
 
         wt_path: Optional[str] = None
         wt_branch: Optional[str] = None
@@ -609,20 +620,18 @@ class WorkbenchService:
         cols: int = 120,
         rows: int = 36,
     ) -> PtyProcess:
-        existing = self._ptys.get(session.id)
-        if existing is not None and existing.running:
-            return existing
         desk = self.store.get_desk(owner_subject, session.desk_id)
         adapter = self.registry.get(session.tool_id)
         if adapter is None:
             raise WorkbenchError(f"未注册的工具：{session.tool_id}")
-        check = self.guard.check_tool_launch(
-            tool_id=adapter.tool_id,
-            tool_kind=adapter.tool_kind,
-            execution_host=desk.execution_host,
-        )
-        if not check.allowed:
-            raise WorkbenchSecurityError(check.reason)
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+        existing = self._ptys.get(session.id)
+        if existing is not None:
+            if not existing.running:
+                raise WorkbenchConflict("上一终端仍在退出，请稍后重试")
+            if self.guard.policy.sandbox_required and not existing.isolated:
+                raise WorkbenchSecurityError("当前终端不符合新的隔离策略，请重新创建")
+            return existing
         cwd = session.worktree_path or desk.working_dir
 
         async def _on_chunk(chunk: bytes) -> None:
@@ -654,8 +663,9 @@ class WorkbenchService:
 
         async def _watch_exit() -> None:
             code = await proc.wait()
-            if self._ptys.get(session.id) is proc:
-                self._ptys.pop(session.id, None)
+            if self._ptys.get(session.id) is not proc:
+                return
+            self._ptys.pop(session.id, None)
             new_state: SessionExecutionState = "finished" if code == 0 else "failed"
             try:
                 self.store.update_session(
@@ -681,9 +691,7 @@ class WorkbenchService:
 
     async def write_pty(self, owner_subject: str, session_id: str, data: bytes) -> None:
         session = self.store.get_session(owner_subject, session_id)
-        proc = self._ptys.get(session_id)
-        if proc is None or not proc.running:
-            proc = await self._ensure_pty(owner_subject, session)
+        proc = await self._ensure_pty(owner_subject, session)
         await proc.write(data)
 
     def resize_pty(self, owner_subject: str, session_id: str, cols: int, rows: int) -> None:
@@ -710,13 +718,7 @@ class WorkbenchService:
         if session_id in self._turn_tasks and not self._turn_tasks[session_id].done():
             raise WorkbenchConflict("该会话当前有正在执行的回合，请先等待或停止")
 
-        check = self.guard.check_tool_launch(
-            tool_id=adapter.tool_id,
-            tool_kind=adapter.tool_kind,
-            execution_host=desk.execution_host,
-        )
-        if not check.allowed:
-            raise WorkbenchSecurityError(check.reason)
+        self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
 
         selected_annotations: list[DiffAnnotationRecord] = []
         if annotation_ids:
@@ -785,13 +787,17 @@ class WorkbenchService:
             )
 
         async def _execute_turn() -> dict[str, Any]:
-            bridge_env = self._bridge_env_for_session(owner_subject, desk, adapter.tool_kind)
             try:
+                self._require_tool(adapter.tool_id, adapter.tool_kind, desk)
+                bridge_env = {} if adapter.tool_id == "builtin" else self._bridge_env_for_session(
+                    owner_subject, desk, adapter.tool_kind
+                )
                 outcome = await adapter.run_prompt_turn(
                     ToolPromptContext(
                         session_id=session_id,
                         cwd=cwd,
                         prompt=final_prompt,
+                        owner_subject=owner_subject,
                         native_session_id=session.native_session_id,
                         require_isolation=self.guard.policy.sandbox_required,
                         extra_env=bridge_env,
@@ -948,13 +954,7 @@ class WorkbenchService:
         target_adapter = self.registry.get(target_tool_id)
         if target_adapter is None:
             raise WorkbenchError(f"目标工具未注册：{target_tool_id}")
-        check = self.guard.check_tool_launch(
-            tool_id=target_adapter.tool_id,
-            tool_kind=target_adapter.tool_kind,
-            execution_host=desk.execution_host,
-        )
-        if not check.allowed:
-            raise WorkbenchSecurityError(check.reason)
+        self._require_tool(target_adapter.tool_id, target_adapter.tool_kind, desk)
 
         # 避免双写入者争抢同一 worktree：交接前停止原会话活动句柄
         await self._stop_live_handles(source.id)
@@ -998,7 +998,7 @@ class WorkbenchService:
 
     async def _stop_live_handles(self, session_id: str, *, interrupt_only: bool = False) -> None:
         proc = self._ptys.get(session_id)
-        if proc is not None and proc.running:
+        if proc is not None:
             if interrupt_only:
                 proc.interrupt()
             else:
@@ -1032,6 +1032,7 @@ class WorkbenchService:
         session_id: str,
         *,
         cleanup_worktree: bool = False,
+        discard_changes: bool = False,
         delete_branch: bool = False,
         force: bool = False,
     ) -> None:
@@ -1039,11 +1040,12 @@ class WorkbenchService:
         desk = self.store.get_desk(owner_subject, session.desk_id)
         if force:
             await self._stop_live_handles(session_id)
-        self.store.delete_session(owner_subject, session_id, force=force)
+        elif session.execution_state in ACTIVE_SESSION_STATES:
+            raise WorkbenchConflict("会话仍在运行或等待确认，请先停止再删除")
         if cleanup_worktree and desk.repo_root and session.worktree_path:
             # 若同一工作桌还有其他会话（例如交接后）共用该 worktree，则保留目录不误删
             remaining = self.store.list_sessions(owner_subject, desk.id)
-            still_used = any(s.worktree_path == session.worktree_path for s in remaining)
+            still_used = any(s.id != session_id and s.worktree_path == session.worktree_path for s in remaining)
             if not still_used:
                 await asyncio.to_thread(
                     remove_managed_worktree,
@@ -1051,7 +1053,9 @@ class WorkbenchService:
                     session.worktree_path,
                     delete_branch=delete_branch,
                     branch_name=session.worktree_branch,
+                    discard_changes=discard_changes,
                 )
+        self.store.delete_session(owner_subject, session_id, force=force)
 
     # ── Diff & Annotations ─────────────────────────────────────────────────
 
@@ -1162,13 +1166,7 @@ class WorkbenchService:
 
         evidence: list[dict[str, Any]] = []
         if verify_command and verify_command.strip():
-            term_check = self.guard.check_tool_launch(
-                tool_id="terminal",
-                tool_kind="terminal",
-                execution_host=desk.execution_host,
-            )
-            if not term_check.allowed:
-                raise WorkbenchSecurityError(term_check.reason)
+            self._require_tool("terminal", "terminal", desk)
             runner = PtyTerminalAdapter()
             outcome = await runner.run_prompt_turn(
                 ToolPromptContext(

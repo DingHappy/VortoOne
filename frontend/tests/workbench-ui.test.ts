@@ -7,6 +7,7 @@ import {
   countAnnotationsByFile,
   parsePreviewUrl,
   selectDiffLine,
+  selectPrimaryTab,
 } from "../apps/web/src/components/workbench/review-helpers.ts";
 import { preferredSpace, resolveEnterpriseOrgId } from "../apps/web/src/lib/space-mode.ts";
 
@@ -69,6 +70,16 @@ describe("ANSI terminal parser (RawTerminalView)", () => {
 });
 
 describe("Diff line selection & Browser loopback preview safety (PR-5)", () => {
+  it("keeps Diff and staging attached to the last selected session in a single pane", () => {
+    const first = { sessionId: "A", showDiff: false };
+    const second = selectPrimaryTab(first, "B");
+    const review = selectPrimaryTab(second, "diff");
+    assert.deepEqual(review, { sessionId: "B", showDiff: true });
+    assert.deepEqual(selectPrimaryTab(review, "diff"), review);
+    assert.deepEqual(selectPrimaryTab(review, "A"), first);
+    assert.deepEqual(selectPrimaryTab(review, null), { sessionId: null, showDiff: false });
+  });
+
   it("selects single lines and expands Shift+click ranges on the same file and side", () => {
     const line10 = { kind: "add" as const, old_lineno: null, new_lineno: 10, text: "const x = 1;" };
     const line14 = { kind: "add" as const, old_lineno: null, new_lineno: 14, text: "return x;" };

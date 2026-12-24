@@ -13,7 +13,7 @@ import os
 from typing import Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,7 +27,7 @@ from src.workflow.members.oidc import (
     list_oidc_presets,
 )
 
-router = APIRouter(tags=["oidc"])
+router = member_auth.MemberAPIRouter(tags=["oidc"])
 
 
 def _oidc_service() -> OidcService:
@@ -71,6 +71,66 @@ class StartOidcBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     providerId: str = Field(min_length=1, max_length=64)
     returnTo: str = Field(default="/workbench", max_length=512)
+    desktopRequestId: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class DesktopOpenBody(BaseModel):
+    challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class DesktopRequestBody(BaseModel):
+    requestId: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class DesktopRedeemBody(BaseModel):
+    verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+def _desktop_origin(request: Request) -> None:
+    if not member_auth.same_origin(request):
+        raise HTTPException(status_code=403, detail="请从工作空间页面发起桌面登录")
+
+
+@router.post("/api/auth/desktop/open")
+async def desktop_open(request: Request, body: DesktopOpenBody):
+    _desktop_origin(request)
+    try:
+        opened = _oidc_service().open_desktop(body.challenge)
+    except OidcError as err:
+        raise _translate_error(err) from None
+    return JSONResponse(opened, headers={"Cache-Control": "no-store"})
+
+
+def _desktop_confirmation(request: Request, body: DesktopRequestBody, *, confirm: bool):
+    if not getattr(request.state, "member_account", None):
+        raise HTTPException(status_code=403, detail="请先完成企业登录")
+    try:
+        code = _oidc_service().desktop_code(
+            body.requestId, request.cookies.get(member_auth.MEMBER_COOKIE, ""), confirm=confirm
+        )
+    except OidcAuthError as err:
+        raise _translate_error(err) from None
+    return JSONResponse({"ok": True} if confirm else {"code": code}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/auth/desktop/request", member=member_auth.ALLOW)
+async def desktop_request(request: Request, body: DesktopRequestBody):
+    return _desktop_confirmation(request, body, confirm=False)
+
+
+@router.post("/api/auth/desktop/handoff", member=member_auth.ALLOW)
+async def desktop_handoff(request: Request, body: DesktopRequestBody):
+    return _desktop_confirmation(request, body, confirm=True)
+
+
+@router.post("/api/auth/desktop/redeem")
+async def desktop_redeem(request: Request, body: DesktopRedeemBody):
+    _desktop_origin(request)
+    token = _oidc_service().redeem_desktop(body.verifier)
+    response = JSONResponse({"signedIn": bool(token)}, headers={"Cache-Control": "no-store"})
+    if token:
+        member_auth.set_cookie(request, response, token)
+    return response
 
 
 @router.get("/api/auth/oidc/providers")
@@ -149,6 +209,8 @@ async def start_oidc_login(request: Request, body: StartOidcBody):
     from src.web.routers.ai_apps import server_url
 
     svc = _oidc_service()
+    if body.desktopRequestId:
+        _desktop_origin(request)
     origin = (server_url(request) or str(request.base_url)).rstrip("/")
     redirect_uri = f"{origin}/api/auth/oidc/callback"
     try:
@@ -156,6 +218,7 @@ async def start_oidc_login(request: Request, body: StartOidcBody):
             body.providerId,
             redirect_uri=redirect_uri,
             return_to=body.returnTo,
+            desktop_request_id=body.desktopRequestId,
         )
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
     except Exception as err:

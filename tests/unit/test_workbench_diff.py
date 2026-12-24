@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pathlib import Path
 import subprocess
 
@@ -12,6 +13,9 @@ from src.workflow.workbench_space import (
     format_annotations_prompt,
     reconcile_annotations,
 )
+
+
+pytestmark = pytest.mark.usefixtures("isolated_personal_codex_git")
 
 
 def _init_repo(path: Path) -> Path:

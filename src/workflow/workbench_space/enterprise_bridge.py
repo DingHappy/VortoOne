@@ -52,7 +52,7 @@ def list_enterprise_work(
     desks = store.list_desks(owner_subject)
     desk_by_work: dict[str, str] = {}
     for desk in desks:
-        if desk.linked_work_id and desk.status == "active":
+        if desk.linked_work_id and desk.status == "active" and desk.org_id == org_id:
             desk_by_work.setdefault(desk.linked_work_id, desk.id)
 
     items: list[dict[str, Any]] = []
@@ -157,7 +157,7 @@ def pull_enterprise_work(
     desk_title = f"#{number} {raw_title}"[:120]
 
     existing = store.find_desk_by_linked_work(
-        owner_subject, org_id=clean_org, linked_work_id=str(issue["id"])
+        owner_subject, org_id=clean_org, linked_work_id=str(issue["id"]), execution_host=execution_host
     )
     reused = existing is not None
     if existing is not None:
@@ -242,8 +242,15 @@ def format_delivery_card_markdown(
 ) -> str:
     """将可验证暂存包格式化为企业工作项交付卡（所有文本经 DLP 脱敏）。"""
     summary = guard.redact_for_audit(bundle.summary.strip() or desk_title)
+    verdicts = {ev.get("verdict") for ev in bundle.evidence}
+    if verdicts == {"passed"}:
+        verification = "Verified by VortoOne Workbench"
+    elif "failed" in verdicts:
+        verification = "验证失败"
+    else:
+        verification = "未完成独立验证" if verdicts else "未运行验证"
     lines = [
-        "### [Workbench 交付卡] 可验证成果提交",
+        "### [Workbench 交付卡] 成果提交",
         "",
         summary,
         "",
@@ -278,7 +285,7 @@ def format_delivery_card_markdown(
                 excerpt = ev_summary[-400:]
                 lines.append(f"  > {excerpt.replace(chr(10), ' ')}")
 
-    lines.append(f"\n_Staging Bundle `{bundle.id}` · Verified by VortoOne Workbench_")
+    lines.append(f"\n_Staging Bundle `{bundle.id}` · {verification}_")
     return "\n".join(lines)
 
 

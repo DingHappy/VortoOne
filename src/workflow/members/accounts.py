@@ -19,6 +19,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from src.utils import parsed_cache
@@ -369,7 +370,16 @@ class MemberAccounts:
                     and ext.get("issuer") == issuer and ext.get("subject") == subject):
                 raise ValueError("该平台账号已绑定到其他成员")
 
-    def bind_external_identity(self, member_id: str, issuer: str, subject: str) -> Dict[str, Any]:
+    @staticmethod
+    def _end_external_sessions(state: Dict[str, Any], account_id: str) -> None:
+        # Removing the rows prevents a later re-bind from reviving old browser or desktop sessions.
+        for key, item in list(state["sessions"].items()):
+            if item.get("account") == account_id and "external_auth" in item:
+                del state["sessions"][key]
+
+    def bind_external_identity(
+        self, member_id: str, issuer: str, subject: str, *, verified_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """将成员账号绑定到统一平台身份（ADR-036）。同一平台身份在本空间内只能绑定一个成员。"""
         clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
         target = str(member_id or "").strip()
@@ -382,14 +392,20 @@ class MemberAccounts:
             )
             if account_id is None:
                 raise LookupError("没有这个成员账号")
-            if state["accounts"][account_id].get("auth_mode") == EXTERNAL_ONLY:
-                raise ValueError("中继成员不能重新绑定平台身份")
-            self._check_available(state, clean_issuer, clean_subject, exclude=account_id)
-            state["accounts"][account_id]["external_identity"] = {
-                "issuer": clean_issuer,
-                "subject": clean_subject,
-            }
             account = state["accounts"][account_id]
+            identity = {"issuer": clean_issuer, "subject": clean_subject}
+            if account.get("auth_mode") == EXTERNAL_ONLY:
+                raise ValueError("中继成员不能重新绑定平台身份")
+            if verified_email is not None:
+                # Email-based SSO can claim an empty slot only. Recheck under the same file lock.
+                if account.get("email") != login_name(verified_email):
+                    raise ValueError("成员邮箱已变更")
+                if account.get("external_identity") not in (None, identity):
+                    raise ValueError("成员已有其他平台身份")
+            self._check_available(state, clean_issuer, clean_subject, exclude=account_id)
+            if account.get("external_identity") != identity:
+                self._end_external_sessions(state, account_id)
+            account["external_identity"] = identity
             return {
                 "id": account_id,
                 "email": account["email"],
@@ -413,6 +429,7 @@ class MemberAccounts:
                 return False
             account = state["accounts"][account_id]
             previous = account.pop("external_identity", None)
+            self._end_external_sessions(state, account_id)
             if previous is not None and account.get("auth_mode") == EXTERNAL_ONLY:
                 account["revoked_external_identity"] = previous
                 account.pop("reset", None)
@@ -420,7 +437,8 @@ class MemberAccounts:
             return previous is not None
 
     def find_by_external_identity(self, issuer: str, subject: str, *,
-                                  include_reserved: bool = False) -> Optional[Dict[str, Any]]:
+                                  include_reserved: bool = False,
+                                  candidate_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """按统一平台身份查成员。仅在拒绝其他登录通道时包含已撤销和待绑定的中继身份。"""
         try:
             clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
@@ -428,7 +446,12 @@ class MemberAccounts:
             return None
         with _LOCK:
             accounts = self._load()["accounts"]
-            for account_id, item in accounts.items():
+            # An OIDC index hit changes only the lookup order. Every candidate must still pass
+            # the same checks against the current JSON. Mobile/reserved lookups keep their order.
+            first = ((candidate_id, accounts[candidate_id]),) if (
+                candidate_id and not include_reserved and candidate_id in accounts
+            ) else ()
+            for account_id, item in chain(first, accounts.items()):
                 reserved = include_reserved and item.get("auth_mode") == EXTERNAL_ONLY
                 ext = item.get("external_identity")
                 if reserved and not ext:
@@ -525,8 +548,9 @@ class MemberAccounts:
 
     @classmethod
     def _issue_session(cls, state: Dict[str, Any], account_id: str, moment: datetime,
-                       *, password_verified: bool = False) -> str:
-        if not _local_password(state["accounts"].get(str(account_id))):
+                       *, password_verified: bool = False,
+                       external_auth: Optional[Dict[str, str]] = None) -> str:
+        if external_auth is None and not _local_password(state["accounts"].get(str(account_id))):
             raise LookupError("没有这个账号")
         cls._drop_expired(state, moment)
         mine = sorted((item.get("created") or "", key) for key, item in state["sessions"].items()
@@ -534,9 +558,11 @@ class MemberAccounts:
         for _created, key in mine[:max(0, len(mine) - MAX_SESSIONS_EACH + 1)]:   # 太多设备：最早的先退出
             del state["sessions"][key]
         token = secrets.token_urlsafe(32)
-        session = {"account": str(account_id), "created": _iso(moment),
-                   "expires": _iso(moment + timedelta(days=SESSION_DAYS))}
-        if password_verified:
+        session: Dict[str, Any] = {"account": str(account_id), "created": _iso(moment),
+                                   "expires": _iso(moment + timedelta(days=SESSION_DAYS))}
+        if external_auth is not None:
+            session["external_auth"] = dict(external_auth)
+        elif password_verified:
             session["password_verified"] = True
         state["sessions"][_digest(token)] = session
         return token
@@ -567,22 +593,18 @@ class MemberAccounts:
                 or ext.get("subject") != clean_subject
             ):
                 raise LookupError("外部身份未绑定到该账号")
-            self._drop_expired(state, moment)
-            mine = sorted(
-                (item.get("created") or "", key)
-                for key, item in state["sessions"].items()
-                if item.get("account") == str(account_id)
-            )
-            for _created, key in mine[: max(0, len(mine) - MAX_SESSIONS_EACH + 1)]:
-                del state["sessions"][key]
-            token = secrets.token_urlsafe(32)
-            state["sessions"][_digest(token)] = {
-                "account": str(account_id),
-                "created": _iso(moment),
-                "expires": _iso(moment + timedelta(days=SESSION_DAYS)),
-                "external_auth": {"issuer": clean_issuer, "subject": clean_subject},
-            }
-            return token
+            return self._issue_session(state, str(account_id), moment, external_auth=ext)
+
+    def redeem_external_handoff(self, browser_session_hash: str) -> Optional[str]:
+        """Mint an independent desktop session only while the confirmed SSO session is current."""
+        moment = _now()
+        with self._change() as state:
+            item = self._valid_session(state, browser_session_hash, moment)
+            if not item or not isinstance(item.get("external_auth"), dict):
+                return None
+            if state["accounts"][item["account"]].get("deletion"):
+                return None
+            return self._issue_session(state, item["account"], moment, external_auth=item["external_auth"])
 
     @staticmethod
     def _password_generation(account: Dict[str, Any]) -> str:

@@ -1,9 +1,10 @@
 /**
  * Personal Tool Aggregation Space (My Workbench) HTTP + WebSocket client (ADR-043 Phase 1 PR-3).
- * Routes `/api/workbench/*` and `/ws/workbench` to the local Desktop sidecar when advertised by Tauri,
- * otherwise falls back to the current origin.
+ * HTTP and WebSocket share the authenticated workspace origin. A Tauri
+ * advertisement alone grants no authenticated connection to another server.
  */
 
+import { isLoopback } from "../lib/server";
 import type { FetchLike } from "./http";
 import type {
   OidcAdminProvider,
@@ -67,13 +68,7 @@ export function advertisedWorkbenchHost(): WorkbenchHostAdvertisement | null {
 
 /** Resolves the base origin for `/api/workbench/*` calls (empty string = current origin). */
 export function resolveWorkbenchOrigin(explicitOrigin?: string): string {
-  if (explicitOrigin !== undefined) return explicitOrigin.replace(/\/+$/, "");
-  const advertised = advertisedWorkbenchHost();
-  if (!advertised) return "";
-  if (typeof window !== "undefined" && window.location?.origin === advertised.localOrigin) {
-    return "";
-  }
-  return advertised.localOrigin;
+  return explicitOrigin?.replace(/\/+$/, "") ?? "";
 }
 
 export function workbenchWsUrl(origin = resolveWorkbenchOrigin()): string {
@@ -87,16 +82,39 @@ export function workbenchWsUrl(origin = resolveWorkbenchOrigin()): string {
 
 export interface WorkbenchClientOptions {
   baseOrigin?: string;
+  /** A member using a loopback server still has hosted-only access. */
+  hostedOnly?: boolean;
   fetch?: FetchLike;
   headers?: () => Record<string, string>;
 }
 
 export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
+  const origin = resolveWorkbenchOrigin(options.baseOrigin);
+  const server = origin || (typeof window !== "undefined" ? window.location.origin : "");
+  const localAvailable = !options.hostedOnly && isLoopback(server);
+  const defaultHost: WorkbenchExecutionHost = localAvailable ? "local_sidecar" : "server_hosted";
   const fetchFn: FetchLike =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
+  // Creation and enterprise Pull both default to local execution on the server.
+  // Always choose a host explicitly and never transmit a local path to a remote server.
+  function deskInput<T extends {
+    executionHost?: WorkbenchExecutionHost;
+    kind?: WorkbenchDeskKind;
+    workingDir?: string;
+    repoRoot?: string;
+    baseBranch?: string;
+  }>(input: T) {
+    const executionHost = input.executionHost ?? defaultHost;
+    if (!localAvailable && executionHost === "local_sidecar") {
+      throw new WorkbenchApiError(403, "Open the local workspace to use local tools.");
+    }
+    if (executionHost === "local_sidecar") return { ...input, executionHost };
+    const { workingDir, repoRoot, baseBranch, ...hosted } = input;
+    return { ...hosted, executionHost, ...(input.kind && { kind: "general" }) };
+  }
+
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const origin = resolveWorkbenchOrigin(options.baseOrigin);
     const headers: Record<string, string> = {
       ...(options.headers ? options.headers() : {}),
     };
@@ -130,9 +148,11 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
   }
 
   return {
-    origin: () => resolveWorkbenchOrigin(options.baseOrigin),
+    origin: () => origin,
+    localAvailable,
+    defaultHost,
 
-    listTools(executionHost: WorkbenchExecutionHost = "local_sidecar") {
+    listTools(executionHost: WorkbenchExecutionHost = defaultHost) {
       const q = new URLSearchParams({ executionHost });
       return request<{ tools: WorkbenchToolInfo[]; policy: WorkbenchPolicyEnvelope }>(
         "GET",
@@ -149,7 +169,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       return request<{ desks: WorkbenchDesk[] }>("GET", `/api/workbench/desks${suffix}`);
     },
 
-    createDesk(input: {
+    async createDesk(input: {
       title: string;
       kind?: WorkbenchDeskKind;
       workingDir?: string;
@@ -159,7 +179,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       orgId?: string;
       linkedWorkId?: string;
     }) {
-      return request<{ desk: WorkbenchDesk }>("POST", "/api/workbench/desks", input);
+      return request<{ desk: WorkbenchDesk }>("POST", "/api/workbench/desks", deskInput(input));
     },
 
     updateDesk(deskId: string, input: { title?: string; status?: WorkbenchDeskStatus }) {
@@ -372,7 +392,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       return request<{ items: WorkbenchEnterpriseWorkItem[] }>("GET", `/api/workbench/enterprise/work${suffix}`);
     },
 
-    pullEnterpriseWork(input: {
+    async pullEnterpriseWork(input: {
       workId: string;
       orgId?: string;
       workingDir?: string;
@@ -380,7 +400,7 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       baseBranch?: string;
       executionHost?: WorkbenchExecutionHost;
     }) {
-      return request<WorkbenchPullResult>("POST", "/api/workbench/enterprise/pull", input);
+      return request<WorkbenchPullResult>("POST", "/api/workbench/enterprise/pull", deskInput(input));
     },
 
     listDeskLinks(deskId: string) {
@@ -391,7 +411,6 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     },
 
     exportAuditUrl(format: "jsonl" | "csv" = "jsonl", orgId?: string): string {
-      const origin = resolveWorkbenchOrigin(options.baseOrigin);
       const q = new URLSearchParams({ format });
       if (orgId) q.set("orgId", orgId);
       return `${origin}/api/workbench/audit/export?${q.toString()}`;
@@ -401,8 +420,8 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
       return request<{ providers: OidcPublicProvider[] }>("GET", "/api/auth/oidc/providers");
     },
 
-    startOidcLogin(providerId: string, returnTo = "/workbench") {
-      return request<OidcStartResult>("POST", "/api/auth/oidc/start", { providerId, returnTo });
+    startOidcLogin(providerId: string, returnTo = "/workbench", desktopRequestId?: string) {
+      return request<OidcStartResult>("POST", "/api/auth/oidc/start", { providerId, returnTo, desktopRequestId });
     },
 
     listAdminOidcProviders() {
@@ -468,16 +487,18 @@ export class WorkbenchSocket {
   }
 
   connect(): void {
-    if (this.closed || this.ws || typeof WebSocket === "undefined") return;
+    if (this.ws || typeof WebSocket === "undefined") return;
+    this.closed = false;
     const sock = new WebSocket(this.urlProvider());
     this.ws = sock;
     sock.addEventListener("open", () => {
+      if (this.ws !== sock) return;
       for (const deskId of this.subscribedDesks) {
         this.sendRaw({ op: "subscribe", deskId });
       }
     });
     sock.addEventListener("message", (ev) => {
-      if (typeof ev.data !== "string") return;
+      if (this.ws !== sock || typeof ev.data !== "string") return;
       try {
         const frame = JSON.parse(ev.data) as WorkbenchWsServerFrame;
         for (const cb of this.listeners) cb(frame);
@@ -486,7 +507,8 @@ export class WorkbenchSocket {
       }
     });
     sock.addEventListener("close", () => {
-      if (this.ws === sock) this.ws = null;
+      if (this.ws !== sock) return;
+      this.ws = null;
       if (!this.closed && this.reconnectTimer === null) {
         this.reconnectTimer = setTimeout(() => {
           this.reconnectTimer = null;

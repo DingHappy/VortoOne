@@ -56,7 +56,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | --- | --- | --- | --- |
 | `VORTOONE_PROVIDER_<NAME>_BASE` / `_KEY` | — | 登记一个 OpenAI 兼容供应商 `<name>`（小写），之后可以用 `供应商:模型` 点名。想登记几家就设几组。 | `llm/providers.py` |
 | `VORTOONE_PROVIDER_CRED_<ID>_BASE` / `_KEY` | — | 不用手设：所有者在新版界面「AI 密钥」里加的端点，服务启动和每次改动时写进进程环境（`custom:<密钥>:<模型>` 走它）；子进程照样剥掉 `_KEY`。 | `web/app_credentials.py` |
-| `VORTOONE_MODEL_ROLES` | — | 按角色指定模型，如 `review=provider:model`。 | `llm/providers.py` |
+| `VORTOONE_MODEL_ROLES` | — | 按角色指定模型，如 `review=provider:model`。工作台内置助理可指定 `workbench=company:model`，其中 `company` 需登记为供应商并符合工作台允许列表。未指定角色时使用默认端点（`default`）。强制网关模式禁止无法核实模型来源的外部 CLI。 | `llm/providers.py`、`workflow/workbench_space/builtin.py` |
 | `VORTOONE_DECISIONS_MODE` | 关 | 设 `shadow` 打开决策模型的影子运行（还要在 `VORTOONE_MODEL_ROLES` 里登记 `decide` 角色，或在 VortoOne「AI 密钥」里存了 OpenAI Decisions 密钥）：模型照常判断，实际仍按规则，对比写进 `logs/decision_shadow.jsonl`。其余值一律关闭。见 ADR-032。 | `llm/decisions.py` |
 | `VORTOONE_DECISIONS_DAILY` | `50` | 影子运行每天最多问决策模型几次，到了就只用规则。 | `scheduling/decision_shadow.py` |
 | `VORTOONE_MODEL_CONTEXT_WINDOW` | 按模型目录 | 全局覆盖模型的上下文窗口（token）。 | `llm/client.py` |
@@ -238,6 +238,9 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 
 | 变量 | 谁设置 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
+| `VORTOONE_BRIDGE_MCP_URL` | 工作台 | 当前工作桌的回环 MCP 地址，供本机工具读取已拉取的上下文和暂存笔记。 | `workflow/workbench_space/bridge_mcp.py` |
+| `VORTOONE_BRIDGE_MCP_TOKEN` | 工作台 | 仅限本工作桌的临时 Bearer 凭据。不得记录或转发给企业服务。 | `workflow/workbench_space/bridge_mcp.py` |
+| `VORTOONE_BRIDGE_DESK_ID` | 工作台 | 当前回环 MCP 服务对应的工作桌编号。 | `workflow/workbench_space/bridge_mcp.py` |
 | `VORTOONE_DESKTOP_SIDECAR` | Desktop | 标记 runtime 由 Desktop 托管，放开本机文件等 Desktop 专属能力。 | `web/routers/realtime.py`、`agents/tools/browser.py` 等 |
 | `VORTOONE_WORKSPACE_SCOPE` | Desktop | 工作区范围：`general` / `scratch` / `project`（不设按 `project`）。 | `gateway/workspace_scope.py` |
 | `VORTOONE_PUBLIC_URL` | 请求自己的地址 | 本服务对外的地址（如 `https://one.example.com`）。AI 应用接入的发现文档、授权地址和设置页显示的 `/mcp` 地址都由它给出。成员邀请也优先使用它提供的非回环 HTTPS 源（主机和可选端口）。没有可用配置时，用当前访问的地址。 | `web/routers/ai_apps.py`、`web/routers/app_api.py` |

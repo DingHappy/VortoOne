@@ -19482,6 +19482,7 @@
     },
     "host": {
       "localSidecar": "本机 Sidecar",
+      "hostedOnly": "当前连接仅支持托管工作台。如需使用本机 Git 和命令行工具，请以所有者身份打开本机工作空间。",
       "sameOrigin": "本机服务",
       "serverHosted": "托管模式",
       "connected": "已连接",
@@ -19498,7 +19499,7 @@
       "archiveDesk": "归档工作台",
       "restoreDesk": "恢复工作台",
       "deleteDesk": "删除工作台",
-      "deleteConfirm": "确定删除该工作台并清理托管的 Worktree 吗？",
+      "deleteConfirm": "确定删除「{{title}}」并清理托管的 Worktree 吗？如有未提交的改动，将保留工作台。",
       "sessionsCount": "{{count}} 个工具",
       "quotasTitle": "工具额度"
     },
@@ -19631,7 +19632,7 @@
       "enabled": "已开启",
       "disabled": "已关闭",
       "stagingTitle": "可验证暂存交付包",
-      "stagingHint": "将本地改动打包为可复核的变更摘要与验证证据，再决定是否提交到企业空间。",
+      "stagingHint": "检查变更摘要和已有的验证结果，再决定是否提交到企业空间。",
       "summaryLabel": "交付说明",
       "summaryPlaceholder": "简述本次改动内容与验证结论…",
       "verifyCmdLabel": "验证命令（可选）",
@@ -19639,6 +19640,7 @@
       "generateBundle": "生成暂存交付包",
       "generatingBundle": "正在执行验证…",
       "bundleReady": "暂存交付包已生成",
+      "noVerification": "未运行验证",
       "verifyPassed": "验证通过（exit 0）",
       "verifyFailed": "验证未通过（exit {{code}}）",
       "submitPhase2": "提交到企业频道（第二阶段）",

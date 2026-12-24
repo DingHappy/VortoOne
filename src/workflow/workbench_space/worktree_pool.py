@@ -21,10 +21,11 @@ from src.agents.worktree import (
     remove_worktree,
     require_personal_git,
 )
-from src.agents.worktree_bindings import record_worktree_binding
+from src.agents.worktree_bindings import forget_worktree_binding, record_worktree_binding
 from src.utils.state_dir import STATE_DIRNAMES, ensure_state_gitignore, state_dir
 from src.workflow.workbench_space.models import (
     ManagedWorktree,
+    WorkbenchConflict,
     WorkbenchError,
     WorkbenchSecurityError,
 )
@@ -166,7 +167,10 @@ def worktree_status(worktree_path: str | Path) -> dict[str, Any]:
 
     head = personal_git(wt, "rev-parse", "HEAD", check=False).stdout.strip()
     branch = personal_git(wt, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
-    porcelain = personal_git(wt, "status", "--porcelain=v1", "-z", check=False).stdout or ""
+    status = personal_git(wt, "status", "--porcelain=v1", "--untracked-files=all", "-z", check=False)
+    if status.returncode:
+        raise WorkbenchConflict(f"无法核对工作树改动，已保留目录：{wt}")
+    porcelain = status.stdout or ""
 
     staged = 0
     unstaged = 0
@@ -228,35 +232,46 @@ def list_managed_worktrees(repo_root: str | Path) -> list[dict[str, Any]]:
     return items
 
 
+def check_worktree_removal(
+    repo_root: str | Path, worktree_path: str | Path, *, discard_changes: bool = False
+) -> tuple[Path, Path]:
+    """清理前检查受管范围和未提交内容。结束运行中的会话不等于丢弃改动。"""
+    top = resolve_git_repo_root(repo_root)
+    target = Path(worktree_path).resolve()
+    if target.parent != _worktrees_root(top) or not target.name.startswith(WORKBENCH_PREFIX):
+        raise WorkbenchSecurityError("只允许清理 .vortoone/worktrees 下的受管工作树（wb-*）")
+    if target.exists():
+        if resolve_git_repo_root(target) != target:
+            raise WorkbenchSecurityError("目录不是独立的 Git 工作树")
+        if not discard_changes and worktree_status(target)["dirty"]:
+            raise WorkbenchConflict(f"工作树有未提交或未跟踪文件，请先提交或保留工作树：{target}")
+    return top, target
+
+
 def remove_managed_worktree(
     repo_root: str | Path,
     worktree_path: str | Path,
     *,
     delete_branch: bool = False,
     branch_name: Optional[str] = None,
+    discard_changes: bool = False,
 ) -> None:
-    """安全移除受管工作树；严格拒绝删除主工作区或非受管目录。"""
+    """仅显式确认丢弃改动时才允许 Git 强制清理。Git 拒绝时绝不递归删除目录。"""
     top = resolve_git_repo_root(repo_root)
-    wt_root = _worktrees_root(top)
-    target = Path(worktree_path).resolve()
-
-    if target == top:
-        raise WorkbenchSecurityError("禁止删除主仓库工作区")
-    try:
-        rel = target.relative_to(wt_root)
-    except ValueError as error:
-        raise WorkbenchSecurityError("只允许清理 .vortoone/worktrees 下的受管工作树") from error
-    if len(rel.parts) != 1 or not rel.parts[0].startswith(WORKBENCH_PREFIX):
-        raise WorkbenchSecurityError("目标目录不是受管个人工作台工作树（wb-*）")
-
     with _repo_lock(str(top)):
+        _, target = check_worktree_removal(top, worktree_path, discard_changes=discard_changes)
+        if not target.exists():
+            return
         detected_branch = branch_name
-        if delete_branch and not detected_branch and target.is_dir():
-            res = personal_git(target, "rev-parse", "--abbrev-ref", "HEAD", check=False)
-            if res.returncode == 0:
-                detected_branch = res.stdout.strip()
-        remove_worktree(top, target, personal=True)
+        if delete_branch:
+            actual = personal_git(target, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
+            if not actual.startswith(BRANCH_PREFIX) or (detected_branch and detected_branch != actual):
+                raise WorkbenchSecurityError("只允许自动删除当前 vorto/wb-* 隔离分支")
+            detected_branch = actual
+        flags = ("--force",) if discard_changes else ()
+        removed = personal_git(top, "worktree", "remove", *flags, str(target), check=False)
+        if removed.returncode:
+            raise WorkbenchConflict(f"Git 拒绝清理工作树，请检查改动或锁定状态：{target}")
+        forget_worktree_binding(str(top), target.name)
         if delete_branch and detected_branch:
-            if not detected_branch.startswith(BRANCH_PREFIX):
-                raise WorkbenchSecurityError("只允许自动删除 vorto/wb-* 隔离分支")
             personal_git(top, "branch", "-D", detected_branch, check=False)

@@ -25,7 +25,8 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
   const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe().data;
-  const { client, tools, policy, canEditPolicy, enterpriseWork, savePolicy, refreshEnterpriseWork } = useWorkbench();
+  const { client, toolsByHost, policy, canEditPolicy, enterpriseWork, savePolicy, refreshEnterpriseWork } = useWorkbench();
+  const tools = toolsByHost[desk.execution_host];
 
   const resolvedOrgId = resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg));
   const navOrgId = (desk.org_id && desk.org_id !== "local" ? desk.org_id : null) ?? resolvedOrgId;
@@ -225,7 +226,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
         ? t("workbench.drawer.modeByos")
         : t("workbench.drawer.modeLocal");
 
-  const latestBundle = bundles[0] ?? null;
+  const latestBundle = bundles.find((bundle) => bundle.source_session_id === (session?.id ?? null));
 
   return (
     <aside className="wb-drawer" aria-label={t("workbench.tabs.drawerToggle")}>
@@ -490,6 +491,7 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
                 </span>
               )}
             </div>
+            {latestBundle.evidence.length === 0 && <Chip tone="neutral">{t("workbench.drawer.noVerification")}</Chip>}
             {latestBundle.evidence.map((ev) => (
               <div key={ev.evidence_id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <Chip tone={ev.verdict === "passed" ? "done" : ev.verdict === "failed" ? "waiting" : "neutral"}>

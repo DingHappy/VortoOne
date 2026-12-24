@@ -224,6 +224,11 @@ class PolicyGuard:
                 reason="服务器轻量托管模式仅开放内置助理与安全预览工具；本机 CLI 引擎请切换至 Desktop Sidecar",
                 policy_revision=self.policy.revision,
             )
+        if tool_kind == "agent_cli" and tool_id != "builtin":
+            # 外部 CLI 读取自己的订阅配置，无法证明其流量走指定的企业网关。
+            provider = self.check_model_provider(tool_id, is_byos=True)
+            if not provider.allowed:
+                return provider
         if tool_kind in ("agent_cli", "terminal") and tool_id != "builtin":
             if not sandbox_policy.shell_enabled():
                 return PolicyCheckResult(

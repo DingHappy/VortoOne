@@ -66,6 +66,8 @@ class ToolPromptContext:
     native_session_id: Optional[str] = None
     require_isolation: bool = False
     extra_env: Mapping[str, str] = field(default_factory=dict)
+    # 由服务端鉴权后填充，内置助理只读取该主体名下的当前会话。
+    owner_subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -124,7 +126,9 @@ def _detect_rate_limit(text: str) -> bool:
     )
 
 
-def _extract_stream_json_events(raw_output: str) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
+def _extract_stream_json_events(
+    raw_output: str, *, failed: bool = False,
+) -> tuple[str, Optional[str], ExecutionUsage, list[dict[str, Any]], bool]:
     """宽容解析 Claude Code / Codex / ACP CLI 的 JSONL 输出，同时兼容纯文本输出。"""
     text_parts: list[str] = []
     parsed_events: list[dict[str, Any]] = []
@@ -133,6 +137,7 @@ def _extract_stream_json_events(raw_output: str) -> tuple[str, Optional[str], Ex
     out_tok: Optional[int] = None
     cost: Optional[float] = None
     rate_limited = False
+    codex_answer = ""
 
     for raw_line in (raw_output or "").splitlines():
         line = raw_line.strip()
@@ -140,8 +145,6 @@ def _extract_stream_json_events(raw_output: str) -> tuple[str, Optional[str], Ex
             continue
         if not line.startswith("{"):
             text_parts.append(raw_line)
-            if _detect_rate_limit(raw_line):
-                rate_limited = True
             continue
         try:
             obj = json.loads(line)
@@ -152,15 +155,31 @@ def _extract_stream_json_events(raw_output: str) -> tuple[str, Optional[str], Ex
             continue
         parsed_events.append(obj)
         ev_type = str(obj.get("type") or "")
-        if ev_type == "rate_limit_event" or obj.get("error") == "rate_limit":
-            rate_limited = True
+        # Claude 每轮也会发送正常额度通知。只按明确拒绝/错误判断，
+        # 避免把讨论 HTTP 429 的正常答复当成限流。
+        if ev_type == "rate_limit_event":
+            info = obj.get("rate_limit_info")
+            status = info.get("status") if isinstance(info, dict) else obj.get("status")
+            if str(status).lower() in {"rejected", "throttled"}:
+                rate_limited = True
+        if ev_type in {"error", "turn.failed"} or obj.get("error") or obj.get("is_error"):
+            detail = obj.get("error") or obj.get("message") or obj.get("result") or obj.get("errors")
+            if _detect_rate_limit(str(detail)):
+                rate_limited = True
+        item = obj.get("item")
+        if ev_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
+            # 与 external_workers.fold_event 一致，最后一条才是 Codex 结论。
+            if isinstance(item.get("text"), str) and item["text"].strip():
+                codex_answer = item["text"].strip()
         for key in ("session_id", "thread_id", "conversation_id"):
             val = obj.get(key)
             if isinstance(val, str) and val.strip():
                 native_sid = val.strip()
         result_val = obj.get("result")
         if isinstance(result_val, str) and result_val.strip():
-            text_parts.append(result_val)
+            # Claude 的 result 通常会原样重发最后一条 assistant 消息。
+            if not text_parts or text_parts[-1].strip() != result_val.strip():
+                text_parts.append(result_val)
         elif ev_type in ("assistant", "message", "text"):
             content = obj.get("text") or obj.get("content")
             if isinstance(content, str) and content:
@@ -182,11 +201,20 @@ def _extract_stream_json_events(raw_output: str) -> tuple[str, Optional[str], Ex
         if isinstance(obj.get("total_cost_usd"), (int, float)) and not isinstance(obj.get("total_cost_usd"), bool):
             cost = float(obj["total_cost_usd"])
 
-    combined = "\n".join(part for part in text_parts if part).strip()
-    if not rate_limited and _detect_rate_limit(combined):
+    combined = codex_answer or "\n".join(part for part in text_parts if part).strip()
+    if failed and _detect_rate_limit(combined):
         rate_limited = True
     usage_obj = ExecutionUsage(input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost)
     return combined, native_sid, usage_obj, parsed_events, rate_limited
+
+
+async def _wait_for_turn(proc: PtyProcess) -> int:
+    """结构化回合独占子进程，取消完成前必须回收，交接才可复用工作树。"""
+    try:
+        return await proc.wait()
+    except asyncio.CancelledError:
+        await proc.terminate()
+        raise
 
 
 class PtyTerminalAdapter:
@@ -283,7 +311,7 @@ class PtyTerminalAdapter:
                 ),
                 on_output=_capture,
             )
-            exit_code = await proc.wait()
+            exit_code = await _wait_for_turn(proc)
         except PtyDisabledError as err:
             return ToolTurnOutcome(
                 ref=ref,
@@ -438,7 +466,7 @@ class CliAgentAdapter:
                 ),
                 on_output=_capture,
             )
-            exit_code = await proc.wait()
+            exit_code = await _wait_for_turn(proc)
         except PtyDisabledError as err:
             return ToolTurnOutcome(
                 ref=ref,
@@ -448,7 +476,7 @@ class CliAgentAdapter:
             )
 
         raw = b"".join(chunks).decode("utf-8", errors="replace")
-        text, native_sid, usage, events, rate_limited = _extract_stream_json_events(raw)
+        text, native_sid, usage, events, rate_limited = _extract_stream_json_events(raw, failed=exit_code != 0)
         if exit_code == 0 and not rate_limited:
             state = ExecutionState.FINISHED
             err_msg = ""
@@ -478,23 +506,25 @@ class BuiltinAssistantAdapter:
     name = "VortoOne Assistant"
     vendor = "VortoOne"
     tool_kind: ToolKindLiteral = "agent_cli"
-    capabilities = frozenset({"structured_stream", "resume", "worktree", "mcp_inject"})
+    capabilities = frozenset({"resume"})
 
     def __init__(self, runner: Optional[BuiltinTurnRunner] = None) -> None:
         self._runner = runner
 
     def probe(self) -> ToolProbeInfo:
+        ready = getattr(self._runner, "ready", None)
+        available = self._runner is not None and (ready is None or ready())
         return ToolProbeInfo(
             tool_id=self.tool_id,
             name=self.name,
             vendor=self.vendor,
             tool_kind=self.tool_kind,
-            status="ready",
+            status="ready" if available else "unavailable",
             binary_name="builtin",
             binary_path=None,
             capabilities=tuple(sorted(self.capabilities)),
-            summary_zh="VortoOne 内置私人助理（原生接入统一确认门、污点追踪与分级长期记忆）",
-            summary_en="Built-in VortoOne assistant with unified confirmation gate and memory",
+            summary_zh="内置助理仅使用当前会话对话，不访问文件和工具" if available else "未配置符合工作台策略的对话模型",
+            summary_en="Chat using this session only, with no file or tool access" if available else "No configured chat model meets the workbench policy",
         )
 
     async def spawn_interactive_pty(

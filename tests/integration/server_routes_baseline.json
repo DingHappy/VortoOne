@@ -4174,6 +4174,30 @@
     ]
   },
   {
+    "path": "/api/auth/desktop/handoff",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/desktop/open",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/desktop/redeem",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/desktop/request",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/auth/handover",
     "methods": [
       "POST"

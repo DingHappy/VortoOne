@@ -1,5 +1,5 @@
 import { useMe, type WorkbenchDesk, type WorkbenchEnterpriseWorkItem } from "@vortoone/client";
-import { Button, Chip, Icon } from "@vortoone/ui";
+import { Alert, Button, Chip, Icon } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +24,7 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
   const [newDeskOpen, setNewDeskOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [pullingId, setPullingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const activeDesks = desks.filter((d) => d.status === "active");
   const archivedDesks = desks.filter((d) => d.status === "archived");
@@ -36,17 +37,25 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
   };
 
   const handleDelete = async (desk: WorkbenchDesk) => {
-    if (typeof window !== "undefined" && !window.confirm(t("workbench.rail.deleteConfirm"))) return;
-    await client.deleteDesk(desk.id, { cleanupWorktrees: true, force: true });
-    await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
-    if (activeDeskId === desk.id) {
-      void navigate({ to: "/workbench" });
+    if (!window.confirm(t("workbench.rail.deleteConfirm", { title: desk.title }))) return;
+    setActionError(null);
+    try {
+      await client.deleteDesk(desk.id, { cleanupWorktrees: true, force: false });
+      await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
+      if (activeDeskId === desk.id) void navigate({ to: "/workbench" });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
+  const linkedDesk = (item: WorkbenchEnterpriseWorkItem) =>
+    desks.find((desk) => desk.id === item.linkedDeskId);
+
   const handlePullWork = async (item: WorkbenchEnterpriseWorkItem) => {
-    if (item.linkedDeskId) {
-      void navigate({ to: "/workbench/$deskId", params: { deskId: item.linkedDeskId } });
+    setActionError(null);
+    const existing = linkedDesk(item);
+    if (existing) {
+      void navigate({ to: "/workbench/$deskId", params: { deskId: existing.id } });
       return;
     }
     setPullingId(item.id);
@@ -57,6 +66,8 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
       });
       await Promise.all([refreshDesks(), refreshEnterpriseWork(orgId ?? "local")]);
       void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setPullingId(null);
     }
@@ -127,6 +138,7 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
         <Button icon="plus" block onClick={() => setNewDeskOpen(true)}>
           {t("workbench.rail.newDesk")}
         </Button>
+        {actionError && <Alert tone="danger">{actionError}</Alert>}
       </div>
 
       <div className="wb-rail__scroll">
@@ -136,7 +148,9 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
             <span>{activeDesks.length}</span>
           </div>
           {!loadingDesks && activeDesks.length === 0 ? (
-            <p className="wb-rail__empty">{t("workbench.rail.noDesks")}</p>
+            <p className="wb-rail__empty">
+              {client.localAvailable ? t("workbench.rail.noDesks") : t("workbench.host.hostedOnly")}
+            </p>
           ) : (
             activeDesks.map(renderDeskRow)
           )}
@@ -186,15 +200,15 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
                     </Chip>
                   </div>
                   <Button
-                    variant={item.linkedDeskId ? "ghost" : "default"}
+                    variant={linkedDesk(item) ? "ghost" : "default"}
                     size="sm"
-                    icon={item.linkedDeskId ? "arrowRight" : "download"}
+                    icon={linkedDesk(item) ? "arrowRight" : "download"}
                     disabled={pullingId === item.id}
                     onClick={() => void handlePullWork(item)}
                   >
                     {pullingId === item.id
                       ? t("workbench.drawer.pulling")
-                      : item.linkedDeskId
+                      : linkedDesk(item)
                         ? t("workbench.drawer.openLinkedDesk")
                         : t("workbench.drawer.pullToDesk")}
                   </Button>
@@ -222,9 +236,11 @@ export function WorkbenchRail({ activeDeskId }: WorkbenchRailProps) {
         <span className="wb-host-badge">
           <span className="wb-dot" data-status="finished" />
           <span>
-            {hostInfo?.mode === "local_sidecar"
-              ? t("workbench.host.localSidecar")
-              : t("workbench.host.sameOrigin")}
+            {!client.localAvailable
+              ? t("workbench.host.serverHosted")
+              : hostInfo?.mode === "local_sidecar" && hostInfo.localOrigin === window.location.origin
+                ? t("workbench.host.localSidecar")
+                : t("workbench.host.sameOrigin")}
           </span>
         </span>
         {me?.user.name && <span>{me.user.name}</span>}
