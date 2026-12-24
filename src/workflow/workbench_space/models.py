@@ -346,3 +346,20 @@ class PolicyCheckResult:
             "policy_revision": self.policy_revision,
             "details": dict(self.details),
         }
+
+
+@dataclass(frozen=True)
+class AuditLogRecord:
+    """个人工具空间元数据审计记录（ADR-043 铁律 #2：默认仅记录元数据，绝不采集原始提示词或本地源码）。"""
+
+    id: str
+    owner_subject: str
+    org_id: str
+    action: str
+    desk_id: Optional[str]
+    resource_ref: Optional[str]
+    metadata: dict[str, Any]
+    created_at: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)

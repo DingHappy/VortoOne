@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+from src.workflow.workbench_space.bridge_mcp import (
+    BRIDGE_TOOLS,
+    MCP_PROTOCOL_VERSION,
+    BridgeMcpHandler,
+    BridgeMcpScope,
+)
 from src.workflow.workbench_space.diff_engine import (
     collect_worktree_diff,
     format_annotations_prompt,
     reconcile_annotations,
 )
+from src.workflow.workbench_space.enterprise_bridge import (
+    format_delivery_card_markdown,
+    list_enterprise_work,
+    pull_enterprise_work,
+    push_staging_bundle_to_work,
+)
 from src.workflow.workbench_space.models import (
     ACTIVE_SESSION_STATES,
+    AuditLogRecord,
     DeskRecord,
     DiffAnnotationRecord,
     DiffHunk,
@@ -54,11 +67,16 @@ from src.workflow.workbench_space.worktree_pool import (
 __all__ = [
     "ACTIVE_SESSION_STATES",
     "BRANCH_PREFIX",
+    "BRIDGE_TOOLS",
     "DEFAULT_PTY_LOG_MAX_BYTES",
     "DEFAULT_PTY_TAIL_BYTES",
+    "MCP_PROTOCOL_VERSION",
     "POLICY_SCHEMA_VERSION",
     "SCHEMA_VERSION",
     "WORKBENCH_PREFIX",
+    "AuditLogRecord",
+    "BridgeMcpHandler",
+    "BridgeMcpScope",
     "DeskRecord",
     "DiffAnnotationRecord",
     "DiffHunk",
@@ -82,9 +100,13 @@ __all__ = [
     "collect_worktree_diff",
     "create_managed_worktree",
     "format_annotations_prompt",
+    "format_delivery_card_markdown",
+    "list_enterprise_work",
     "list_managed_worktrees",
     "local_default_policy",
     "parse_policy_envelope",
+    "pull_enterprise_work",
+    "push_staging_bundle_to_work",
     "reconcile_annotations",
     "remove_managed_worktree",
     "resolve_git_repo_root",

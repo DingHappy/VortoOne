@@ -35,6 +35,7 @@ from src.workflow.workbench_space.models import (
     VIEW_MODES,
     AnnotationSide,
     AnnotationStatus,
+    AuditLogRecord,
     DeskKind,
     DeskRecord,
     DeskStatus,
@@ -54,7 +55,7 @@ from src.workflow.workbench_space.models import (
     WorkbenchNotFound,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_PTY_TAIL_BYTES = 128 * 1024
 _SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
@@ -163,6 +164,26 @@ CREATE TABLE IF NOT EXISTS enterprise_links (
     pulled_at       REAL NOT NULL,
     UNIQUE(desk_id, org_id, resource_type, resource_id)
 );
+
+CREATE TABLE IF NOT EXISTS workbench_policies (
+    org_id          TEXT PRIMARY KEY,
+    policy_json     TEXT NOT NULL,
+    revision        INTEGER NOT NULL DEFAULT 1,
+    updated_by      TEXT NOT NULL,
+    updated_at      REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workbench_audit_log (
+    id              TEXT PRIMARY KEY,
+    owner_subject   TEXT NOT NULL,
+    org_id          TEXT NOT NULL,
+    action          TEXT NOT NULL,
+    desk_id         TEXT,
+    resource_ref    TEXT,
+    metadata_json   TEXT NOT NULL DEFAULT '{}',
+    created_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workbench_audit_org ON workbench_audit_log(org_id, created_at DESC);
 """
 
 
@@ -255,7 +276,12 @@ class WorkbenchStore:
                 )
             else:
                 found = int(row["value"])
-                if found != SCHEMA_VERSION:
+                if found == 1:
+                    conn.execute(
+                        "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
+                        (str(SCHEMA_VERSION),),
+                    )
+                elif found != SCHEMA_VERSION:
                     raise WorkbenchError(
                         f"不兼容的工作台存储版本：发现 v{found}，当前支持 v{SCHEMA_VERSION}"
                     )
@@ -1048,6 +1074,159 @@ class WorkbenchStore:
                 (desk_id,),
             ).fetchall()
             return [self._link(row) for row in rows]
+
+    def get_staging_bundle(self, owner_subject: str, bundle_id: str) -> StagingBundleRecord:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT b.* FROM staging_bundles b
+                JOIN desks d ON d.id = b.desk_id
+                WHERE b.id = ? AND d.owner_subject = ?
+                """,
+                (bundle_id, owner_subject),
+            ).fetchone()
+            if row is None:
+                raise WorkbenchNotFound(f"暂存交付包不存在或无权访问：{bundle_id}")
+            return self._staging(row)
+
+    def find_desk_by_linked_work(
+        self,
+        owner_subject: str,
+        *,
+        org_id: str,
+        linked_work_id: str,
+    ) -> Optional[DeskRecord]:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM desks
+                WHERE owner_subject = ? AND org_id = ? AND linked_work_id = ?
+                ORDER BY updated_at DESC LIMIT 1
+                """,
+                (owner_subject, org_id, linked_work_id),
+            ).fetchone()
+            return self._desk(row) if row is not None else None
+
+    # ── Enterprise PolicyEnvelope 持久化（ADR-043 Phase 2 / D5） ────────────
+
+    def get_policy(self, org_id: str = "") -> Optional[dict[str, Any]]:
+        key = str(org_id or "").strip() or "_default"
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT policy_json, revision FROM workbench_policies WHERE org_id = ?",
+                (key,),
+            ).fetchone()
+            if row is None:
+                return None
+            parsed = _json_loads_dict(row["policy_json"])
+            if parsed is None:
+                return None
+            parsed["revision"] = int(row["revision"])
+            return parsed
+
+    def save_policy(
+        self,
+        policy_dict: Mapping[str, Any],
+        *,
+        org_id: str = "",
+        updated_by: str,
+    ) -> dict[str, Any]:
+        key = str(org_id or "").strip() or "_default"
+        now = time.time()
+        with self._tx() as conn:
+            prev = conn.execute(
+                "SELECT revision FROM workbench_policies WHERE org_id = ?",
+                (key,),
+            ).fetchone()
+            next_rev = (int(prev["revision"]) + 1) if prev is not None else max(1, int(policy_dict.get("revision", 0)) + 1)
+            stored = dict(policy_dict)
+            stored["revision"] = next_rev
+            stored["orgId"] = org_id or stored.get("orgId") or ""
+            conn.execute(
+                """
+                INSERT INTO workbench_policies (org_id, policy_json, revision, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(org_id) DO UPDATE SET
+                    policy_json = excluded.policy_json,
+                    revision = excluded.revision,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+                """,
+                (key, _json_dumps(stored), next_rev, str(updated_by or "owner")[:128], now),
+            )
+            return stored
+
+    # ── 元数据审计日志（ADR-043 铁律 #2：仅元信息，不含提示词/源码） ─────────
+
+    def append_audit(
+        self,
+        *,
+        owner_subject: str,
+        org_id: str,
+        action: str,
+        desk_id: Optional[str] = None,
+        resource_ref: Optional[str] = None,
+        metadata: Optional[Mapping[str, Any]] = None,
+    ) -> AuditLogRecord:
+        audit_id = _new_id("aud")
+        clean_action = _nonempty(action, "审计动作", max_len=64)
+        now = time.time()
+        meta_clean = dict(metadata or {})
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO workbench_audit_log (
+                    id, owner_subject, org_id, action, desk_id, resource_ref, metadata_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    audit_id,
+                    owner_subject,
+                    str(org_id or "").strip(),
+                    clean_action,
+                    desk_id,
+                    resource_ref,
+                    _json_dumps(meta_clean),
+                    now,
+                ),
+            )
+        return AuditLogRecord(
+            id=audit_id,
+            owner_subject=owner_subject,
+            org_id=str(org_id or "").strip(),
+            action=clean_action,
+            desk_id=desk_id,
+            resource_ref=resource_ref,
+            metadata=meta_clean,
+            created_at=now,
+        )
+
+    def list_audit(self, *, org_id: Optional[str] = None, limit: int = 50) -> list[AuditLogRecord]:
+        cap = max(1, min(int(limit), 200))
+        with self._read() as conn:
+            if org_id:
+                rows = conn.execute(
+                    "SELECT * FROM workbench_audit_log WHERE org_id = ? ORDER BY created_at DESC LIMIT ?",
+                    (org_id, cap),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM workbench_audit_log ORDER BY created_at DESC LIMIT ?",
+                    (cap,),
+                ).fetchall()
+            return [
+                AuditLogRecord(
+                    id=str(r["id"]),
+                    owner_subject=str(r["owner_subject"]),
+                    org_id=str(r["org_id"]),
+                    action=str(r["action"]),
+                    desk_id=r["desk_id"],
+                    resource_ref=r["resource_ref"],
+                    metadata=_json_loads_dict(r["metadata_json"]) or {},
+                    created_at=float(r["created_at"]),
+                )
+                for r in rows
+            ]
 
     # ── PTY 滚动日志（不入 SQLite，防大输出撑爆库文件） ───────────────────
 

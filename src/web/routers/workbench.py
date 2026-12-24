@@ -39,6 +39,11 @@ def _owner_subject(request: Request) -> str:
     return app_views.owner_id(os.getcwd())
 
 
+def _is_policy_admin(request: Request) -> bool:
+    """Phase 2 策略编辑门禁：仅工作空间所有者可修改企业策略（非所有者成员 fail-closed 拒绝）。"""
+    return getattr(request.state, "member_account", None) is None
+
+
 def _service(app: Any) -> WorkbenchService:
     root = str(Path(os.getcwd()).resolve())
     services: dict[str, WorkbenchService] = getattr(app.state, "workbench_services", None) or {}
@@ -133,6 +138,29 @@ class CreateStagingBody(BaseModel):
     summary: str = Field(default="", max_length=8000)
     verifyCommand: Optional[str] = Field(default=None, max_length=2000)
     selectedItems: list[str] = Field(default_factory=list, max_length=100)
+
+
+class PullEnterpriseWorkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    workId: str = Field(min_length=1, max_length=128)
+    orgId: str = Field(default="local", min_length=1, max_length=128)
+    workingDir: Optional[str] = Field(default=None, max_length=1024)
+    repoRoot: Optional[str] = Field(default=None, max_length=1024)
+    baseBranch: Optional[str] = Field(default=None, max_length=128)
+    executionHost: Literal["local_sidecar", "server_hosted"] = "local_sidecar"
+
+
+class PushStagingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    targetWorkId: Optional[str] = Field(default=None, max_length=128)
+    moveToReview: bool = True
+    allowFailedEvidence: bool = False
+
+
+class UpdatePolicyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    policy: dict[str, Any]
+    orgId: str = Field(default="", max_length=128)
 
 
 # ── 工具发现与额度（2 条） ────────────────────────────────────────────────
@@ -399,7 +427,97 @@ async def delete_annotation(request: Request, annotation_id: str):
         raise _translate_error(error) from None
 
 
-# ── 暂存交付包（1 条） ────────────────────────────────────────────────────
+# ── 暂存交付包与企业双向桥接（Phase 1 + Phase 2） ─────────────────────────
+
+
+@router.get("/api/workbench/policy")
+async def get_policy(request: Request):
+    svc = _service(request.app)
+    return {"policy": svc.get_policy(), "canEdit": _is_policy_admin(request)}
+
+
+@router.put("/api/workbench/policy")
+async def update_policy(request: Request, body: UpdatePolicyBody):
+    if not _is_policy_admin(request):
+        raise HTTPException(status_code=403, detail="仅工作空间管理员可更新企业治理策略")
+    svc = _service(request.app)
+    try:
+        updated = svc.update_policy(
+            body.policy,
+            updated_by=_owner_subject(request),
+            org_id=body.orgId,
+        )
+        return {"policy": updated, "canEdit": True}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/audit")
+async def list_audit(
+    request: Request,
+    orgId: Optional[str] = Query(default=None, max_length=128),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    svc = _service(request.app)
+    items = svc.list_audit(org_id=orgId, limit=limit)
+    return {"items": [item.to_dict() for item in items]}
+
+
+@router.get("/api/workbench/enterprise/work")
+async def list_enterprise_work_route(
+    request: Request,
+    orgId: str = Query(default="local", max_length=128),
+    includeDone: bool = Query(default=False),
+    limit: int = Query(default=40, ge=1, le=100),
+):
+    svc = _service(request.app)
+    try:
+        items = svc.list_enterprise_work(
+            _owner_subject(request),
+            org_id=orgId,
+            include_done=includeDone,
+            limit=limit,
+        )
+        return {"items": items}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/enterprise/pull", status_code=201)
+async def pull_enterprise_work_route(request: Request, body: PullEnterpriseWorkBody):
+    svc = _service(request.app)
+    try:
+        return svc.pull_enterprise_work(
+            owner_subject=_owner_subject(request),
+            org_id=body.orgId,
+            work_id=body.workId,
+            working_dir=body.workingDir,
+            repo_root=body.repoRoot,
+            base_branch=body.baseBranch,
+            execution_host=body.executionHost,
+        )
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/links")
+async def list_desk_links(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        links = svc.list_desk_links(_owner_subject(request), desk_id)
+        return {"links": [lnk.to_dict() for lnk in links]}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.get("/api/workbench/desks/{desk_id}/staging")
+async def list_staging(request: Request, desk_id: str):
+    svc = _service(request.app)
+    try:
+        bundles = svc.list_staging_bundles(_owner_subject(request), desk_id)
+        return {"bundles": [b.to_dict() for b in bundles]}
+    except Exception as error:
+        raise _translate_error(error) from None
 
 
 @router.post("/api/workbench/desks/{desk_id}/staging")
@@ -415,6 +533,26 @@ async def create_staging(request: Request, desk_id: str, body: CreateStagingBody
             selected_items=body.selectedItems,
         )
         return {"bundle": bundle.to_dict()}
+    except Exception as error:
+        raise _translate_error(error) from None
+
+
+@router.post("/api/workbench/desks/{desk_id}/staging/{bundle_id}/push")
+async def push_staging(
+    request: Request, desk_id: str, bundle_id: str, body: PushStagingBody
+):
+    svc = _service(request.app)
+    owner = _owner_subject(request)
+    try:
+        return svc.push_staging_bundle(
+            owner_subject=owner,
+            actor_id=owner,
+            desk_id=desk_id,
+            bundle_id=bundle_id,
+            target_work_id=body.targetWorkId,
+            move_to_review=body.moveToReview,
+            allow_failed_evidence=body.allowFailedEvidence,
+        )
     except Exception as error:
         raise _translate_error(error) from None
 

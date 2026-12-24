@@ -25,18 +25,26 @@ from src.agents.backends.tool_adapters import (
     ToolPromptContext,
     default_tool_registry,
 )
+from src.workflow.workbench_space.bridge_mcp import BridgeMcpHandler, BridgeMcpScope
 from src.workflow.workbench_space.diff_engine import (
     collect_worktree_diff,
     format_annotations_prompt,
     reconcile_annotations,
 )
+from src.workflow.workbench_space.enterprise_bridge import (
+    list_enterprise_work,
+    pull_enterprise_work,
+    push_staging_bundle_to_work,
+)
 from src.workflow.workbench_space.models import (
     AnnotationSide,
     AnnotationStatus,
+    AuditLogRecord,
     DeskKind,
     DeskRecord,
     DeskStatus,
     DiffAnnotationRecord,
+    EnterpriseLinkRecord,
     ExecutionHost,
     PolicyEnvelope,
     SessionExecutionState,
@@ -47,7 +55,11 @@ from src.workflow.workbench_space.models import (
     WorkbenchError,
     WorkbenchSecurityError,
 )
-from src.workflow.workbench_space.policy_guard import PolicyGuard, local_default_policy
+from src.workflow.workbench_space.policy_guard import (
+    PolicyGuard,
+    local_default_policy,
+    parse_policy_envelope,
+)
 from src.workflow.workbench_space.store import (
     DEFAULT_PTY_TAIL_BYTES,
     WorkbenchStore,
@@ -78,7 +90,17 @@ class WorkbenchService:
         self.registry = registry if registry is not None else default_tool_registry(
             builtin_runner=builtin_runner
         )
-        self.guard = PolicyGuard(policy if policy is not None else local_default_policy())
+        effective_policy = policy
+        if effective_policy is None:
+            saved_policy = self.store.get_policy()
+            if saved_policy is not None:
+                try:
+                    effective_policy = parse_policy_envelope(saved_policy)
+                except WorkbenchError:
+                    effective_policy = local_default_policy()
+            else:
+                effective_policy = local_default_policy()
+        self.guard = PolicyGuard(effective_policy)
         self._ptys: dict[str, PtyProcess] = {}
         self._turn_tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
@@ -118,6 +140,132 @@ class WorkbenchService:
 
     def set_policy(self, policy: PolicyEnvelope) -> None:
         self.guard = PolicyGuard(policy)
+
+    def get_policy(self) -> dict[str, Any]:
+        return self.guard.policy.to_dict()
+
+    def update_policy(
+        self,
+        raw_policy: dict[str, Any],
+        *,
+        updated_by: str,
+        org_id: str = "",
+    ) -> dict[str, Any]:
+        validated = parse_policy_envelope(raw_policy)
+        saved = self.store.save_policy(validated.to_dict(), org_id=org_id, updated_by=updated_by)
+        applied = parse_policy_envelope(saved)
+        self.guard = PolicyGuard(applied)
+        self.store.append_audit(
+            owner_subject=updated_by,
+            org_id=org_id or applied.org_id or "local",
+            action="policy_updated",
+            resource_ref=f"policy:v{applied.revision}",
+            metadata={
+                "revision": applied.revision,
+                "model_mode": applied.model_mode,
+                "sandbox_required": applied.sandbox_required,
+                "enforce_taint_tracking": applied.enforce_taint_tracking,
+            },
+        )
+        return applied.to_dict()
+
+    def list_audit(
+        self, *, org_id: Optional[str] = None, limit: int = 50
+    ) -> list[AuditLogRecord]:
+        return self.store.list_audit(org_id=org_id, limit=limit)
+
+    def list_enterprise_work(
+        self,
+        owner_subject: str,
+        *,
+        org_id: str = "local",
+        include_done: bool = False,
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        return list_enterprise_work(
+            self.root,
+            self.store,
+            owner_subject=owner_subject,
+            org_id=org_id,
+            include_done=include_done,
+            limit=limit,
+        )
+
+    def pull_enterprise_work(
+        self,
+        *,
+        owner_subject: str,
+        org_id: str,
+        work_id: str,
+        working_dir: Optional[str] = None,
+        repo_root: Optional[str] = None,
+        base_branch: Optional[str] = None,
+        execution_host: ExecutionHost = "local_sidecar",
+    ) -> dict[str, Any]:
+        resolved_dir = str(Path(working_dir).expanduser().resolve()) if working_dir else self.root
+        resolved_repo = repo_root
+        if resolved_repo is None:
+            found_repo = resolve_git_repo_root(resolved_dir)
+            resolved_repo = str(found_repo) if found_repo is not None else None
+        desk, link, ctx_path, reused = pull_enterprise_work(
+            self.root,
+            self.store,
+            self.guard,
+            owner_subject=owner_subject,
+            org_id=org_id,
+            work_id=work_id,
+            working_dir=resolved_dir,
+            repo_root=resolved_repo,
+            base_branch=base_branch,
+            execution_host=execution_host,
+        )
+        desk_dict = desk.to_dict()
+        desk_dict["sessions"] = [
+            s.to_dict() for s in self.store.list_sessions(owner_subject, desk.id)
+        ]
+        return {
+            "desk": desk_dict,
+            "link": link.to_dict(),
+            "contextPath": str(ctx_path),
+            "reused": reused,
+        }
+
+    def list_desk_links(self, owner_subject: str, desk_id: str) -> list[EnterpriseLinkRecord]:
+        return self.store.list_enterprise_links(owner_subject, desk_id)
+
+    def list_staging_bundles(self, owner_subject: str, desk_id: str) -> list[StagingBundleRecord]:
+        return self.store.list_staging_bundles(owner_subject, desk_id)
+
+    def push_staging_bundle(
+        self,
+        *,
+        owner_subject: str,
+        actor_id: str,
+        desk_id: str,
+        bundle_id: str,
+        target_work_id: Optional[str] = None,
+        move_to_review: bool = True,
+        allow_failed_evidence: bool = False,
+    ) -> dict[str, Any]:
+        return push_staging_bundle_to_work(
+            self.root,
+            self.store,
+            self.guard,
+            owner_subject=owner_subject,
+            actor_id=actor_id,
+            desk_id=desk_id,
+            bundle_id=bundle_id,
+            target_work_id=target_work_id,
+            move_to_review=move_to_review,
+            allow_failed_evidence=allow_failed_evidence,
+        )
+
+    def create_bridge_mcp(
+        self, owner_subject: str, desk_id: str
+    ) -> tuple[BridgeMcpScope, BridgeMcpHandler]:
+        self.store.get_desk(owner_subject, desk_id)
+        scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk_id)
+        return scope, BridgeMcpHandler(self.store, self.guard, scope)
 
     def list_tools(
         self, *, execution_host: ExecutionHost = "local_sidecar"

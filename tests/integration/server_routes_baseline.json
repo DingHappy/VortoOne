@@ -4950,6 +4950,12 @@
     ]
   },
   {
+    "path": "/api/workbench/audit",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/workbench/desks",
     "methods": [
       "GET"
@@ -4974,6 +4980,12 @@
     ]
   },
   {
+    "path": "/api/workbench/desks/{desk_id}/links",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/workbench/desks/{desk_id}/sessions",
     "methods": [
       "POST"
@@ -4982,7 +4994,43 @@
   {
     "path": "/api/workbench/desks/{desk_id}/staging",
     "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/staging",
+    "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/desks/{desk_id}/staging/{bundle_id}/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/enterprise/pull",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/workbench/enterprise/work",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/policy",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/workbench/policy",
+    "methods": [
+      "PUT"
     ]
   },
   {
