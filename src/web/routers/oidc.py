@@ -24,6 +24,7 @@ from src.workflow.members.oidc import (
     OidcNotFound,
     OidcService,
     discover_oidc_provider,
+    list_oidc_presets,
 )
 
 router = APIRouter(tags=["oidc"])
@@ -86,7 +87,7 @@ async def admin_list_oidc_providers(request: Request):
     _require_owner(request)
     svc = _oidc_service()
     return JSONResponse(
-        {"providers": svc.list_admin_providers()},
+        {"providers": svc.list_admin_providers(), "presets": list_oidc_presets()},
         headers={"Cache-Control": "no-store"},
     )
 

@@ -1,16 +1,26 @@
-import { createWorkbenchClient, type OidcAdminProvider } from "@vortoone/client";
+import { createWorkbenchClient, type OidcAdminProvider, type OidcProviderPreset } from "@vortoone/client";
 import { Alert, Button, Card, CardHeader, Checkbox, Chip, Field, Input } from "@vortoone/ui";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 /**
  * Owner-only Enterprise Generic OIDC SSO management card inside Settings -> Invites (ADR-043 Phase 3).
+ * Supports enterprise presets (Feishu/Lark/DingTalk/WeCom/Okta/Entra/Google/Authing),
+ * one-click Redirect URI copy, editing, enable/disable toggle, and manual endpoint configuration.
  */
 export function OidcAdminCard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language.toLowerCase().startsWith("zh");
+
   const [providers, setProviders] = useState<OidcAdminProvider[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [presets, setPresets] = useState<OidcProviderPreset[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingHasSecret, setEditingHasSecret] = useState(false);
+  const [activePreset, setActivePreset] = useState<OidcProviderPreset | null>(null);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -22,7 +32,10 @@ export function OidcAdminCard() {
   const [authorizationEndpoint, setAuthorizationEndpoint] = useState("");
   const [tokenEndpoint, setTokenEndpoint] = useState("");
   const [jwksUri, setJwksUri] = useState("");
+  const [userinfoEndpoint, setUserinfoEndpoint] = useState("");
+  const [scopes, setScopes] = useState("openid profile email");
   const [autoProvision, setAutoProvision] = useState(false);
+  const [enabled, setEnabled] = useState(true);
 
   const callbackUrl =
     typeof window !== "undefined" ? `${window.location.origin}/api/auth/oidc/callback` : "/api/auth/oidc/callback";
@@ -32,6 +45,7 @@ export function OidcAdminCard() {
       const client = createWorkbenchClient({ baseOrigin: "" });
       const res = await client.listAdminOidcProviders();
       setProviders(res.providers ?? []);
+      if (Array.isArray(res.presets)) setPresets(res.presets);
     } catch {
       // Non-owners or unavailable endpoints keep the list empty.
     }
@@ -40,6 +54,76 @@ export function OidcAdminCard() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setEditingHasSecret(false);
+    setActivePreset(null);
+    setName("");
+    setIssuer("");
+    setClientId("");
+    setClientSecret("");
+    setDomainsRaw("");
+    setDiscover(true);
+    setAuthorizationEndpoint("");
+    setTokenEndpoint("");
+    setJwksUri("");
+    setUserinfoEndpoint("");
+    setScopes("openid profile email");
+    setAutoProvision(false);
+    setEnabled(true);
+    setError(null);
+  };
+
+  const openAdd = () => {
+    resetForm();
+    setFormOpen(true);
+  };
+
+  const openEdit = (p: OidcAdminProvider) => {
+    setEditingId(p.id);
+    setEditingHasSecret(p.hasClientSecret);
+    setActivePreset(null);
+    setName(p.name);
+    setIssuer(p.issuer);
+    setClientId(p.clientId);
+    setClientSecret("");
+    setDomainsRaw(p.allowedDomains.join(", "));
+    setDiscover(false);
+    setAuthorizationEndpoint(p.authorizationEndpoint);
+    setTokenEndpoint(p.tokenEndpoint);
+    setJwksUri(p.jwksUri);
+    setUserinfoEndpoint(p.userinfoEndpoint || "");
+    setScopes(p.scopes || "openid profile email");
+    setAutoProvision(p.autoProvision);
+    setEnabled(p.enabled);
+    setError(null);
+    setFormOpen(true);
+  };
+
+  const applyPreset = (preset: OidcProviderPreset) => {
+    setActivePreset(preset);
+    setName(preset.defaultName);
+    setIssuer(preset.suggestedIssuer);
+    setDiscover(preset.discover);
+    setUserinfoEndpoint(preset.userinfoEndpoint);
+    setScopes(preset.scopes || "openid profile email");
+    if (preset.discover) {
+      setAuthorizationEndpoint("");
+      setTokenEndpoint("");
+      setJwksUri("");
+    }
+  };
+
+  const handleCopyCallback = async () => {
+    try {
+      await navigator.clipboard.writeText(callbackUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted contexts.
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -52,27 +136,23 @@ export function OidcAdminCard() {
         .map((s) => s.trim())
         .filter(Boolean);
       await client.saveAdminOidcProvider({
+        id: editingId ?? undefined,
         name: name.trim(),
         issuer: issuer.trim(),
         clientId: clientId.trim(),
-        clientSecret: clientSecret.trim() || undefined,
+        clientSecret: clientSecret.trim() ? clientSecret.trim() : undefined,
         authorizationEndpoint: discover ? undefined : authorizationEndpoint.trim() || undefined,
         tokenEndpoint: discover ? undefined : tokenEndpoint.trim() || undefined,
         jwksUri: discover ? undefined : jwksUri.trim() || undefined,
+        userinfoEndpoint: userinfoEndpoint.trim(),
+        scopes: scopes.trim() || "openid profile email",
         allowedDomains,
         autoProvision,
         discover,
-        enabled: true,
+        enabled,
       });
-      setName("");
-      setIssuer("");
-      setClientId("");
-      setClientSecret("");
-      setDomainsRaw("");
-      setAuthorizationEndpoint("");
-      setTokenEndpoint("");
-      setJwksUri("");
-      setAdding(false);
+      resetForm();
+      setFormOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -81,11 +161,43 @@ export function OidcAdminCard() {
     }
   };
 
+  const handleToggleEnabled = async (p: OidcAdminProvider) => {
+    setTogglingId(p.id);
+    setError(null);
+    try {
+      const client = createWorkbenchClient({ baseOrigin: "" });
+      await client.saveAdminOidcProvider({
+        id: p.id,
+        name: p.name,
+        issuer: p.issuer,
+        clientId: p.clientId,
+        authorizationEndpoint: p.authorizationEndpoint,
+        tokenEndpoint: p.tokenEndpoint,
+        jwksUri: p.jwksUri,
+        userinfoEndpoint: p.userinfoEndpoint,
+        scopes: p.scopes,
+        allowedDomains: p.allowedDomains,
+        autoProvision: p.autoProvision,
+        discover: false,
+        enabled: !p.enabled,
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   const handleDelete = async (id: string) => {
     setError(null);
     try {
       const client = createWorkbenchClient({ baseOrigin: "" });
       await client.deleteAdminOidcProvider(id);
+      if (editingId === id) {
+        resetForm();
+        setFormOpen(false);
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -98,8 +210,8 @@ export function OidcAdminCard() {
         title={t("workbench.oidc.adminTitle")}
         subtitle={t("workbench.oidc.adminDesc")}
         action={
-          !adding && (
-            <Button size="sm" icon="plus" onClick={() => setAdding(true)}>
+          !formOpen && (
+            <Button size="sm" icon="plus" onClick={openAdd}>
               {t("workbench.oidc.addProvider")}
             </Button>
           )
@@ -107,14 +219,37 @@ export function OidcAdminCard() {
       />
 
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", padding: "0 var(--space-4) var(--space-4)" }}>
-        <div style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>
-          <div>{t("workbench.oidc.callbackLabel")}</div>
-          <code style={{ fontFamily: "var(--font-mono)", color: "var(--ink)" }}>{callbackUrl}</code>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--space-2)",
+            flexWrap: "wrap",
+            fontSize: "var(--text-xs)",
+            color: "var(--muted)",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div>{t("workbench.oidc.callbackLabel")}</div>
+            <code style={{ fontFamily: "var(--font-mono)", color: "var(--ink)", wordBreak: "break-all" }}>
+              {callbackUrl}
+            </code>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={copied ? "check" : "copy"}
+            onClick={() => void handleCopyCallback()}
+          >
+            {copied ? t("workbench.oidc.copiedCallback") : t("workbench.oidc.copyCallback")}
+          </Button>
         </div>
 
         {error && <Alert tone="danger">{error}</Alert>}
 
-        {providers.length === 0 && !adding && (
+        {providers.length === 0 && !formOpen && (
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--muted)" }}>
             {t("workbench.oidc.emptyProviders")}
           </p>
@@ -128,10 +263,12 @@ export function OidcAdminCard() {
               alignItems: "center",
               justifyContent: "space-between",
               gap: "var(--space-3)",
+              flexWrap: "wrap",
               padding: "var(--space-3)",
               borderRadius: "var(--radius-md)",
               border: "1px solid var(--line)",
               background: "var(--sunken)",
+              opacity: p.enabled ? 1 : 0.72,
             }}
           >
             <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
@@ -140,6 +277,7 @@ export function OidcAdminCard() {
                 {p.issuer} · {p.clientId}
               </span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {!p.enabled && <Chip tone="waiting">{t("workbench.oidc.disabledBadge")}</Chip>}
                 {p.hasClientSecret && <Chip tone="done">{t("workbench.oidc.secretSaved")}</Chip>}
                 {p.autoProvision && <Chip tone="info">{t("workbench.oidc.autoProvisionBadge")}</Chip>}
                 {p.allowedDomains.map((d) => (
@@ -149,14 +287,51 @@ export function OidcAdminCard() {
                 ))}
               </div>
             </div>
-            <Button variant="ghost" size="sm" icon="trash" onClick={() => void handleDelete(p.id)}>
-              {t("workbench.oidc.deleteProvider")}
-            </Button>
+            <div style={{ display: "flex", gap: "var(--space-1)", flexWrap: "wrap" }}>
+              <Button variant="ghost" size="sm" icon="edit" onClick={() => openEdit(p)}>
+                {t("workbench.oidc.editProvider")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={togglingId === p.id}
+                onClick={() => void handleToggleEnabled(p)}
+              >
+                {p.enabled ? t("workbench.oidc.disableProvider") : t("workbench.oidc.enableProvider")}
+              </Button>
+              <Button variant="ghost" size="sm" icon="trash" onClick={() => void handleDelete(p.id)}>
+                {t("workbench.oidc.deleteProvider")}
+              </Button>
+            </div>
           </div>
         ))}
 
-        {adding && (
+        {formOpen && (
           <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", borderTop: "1px solid var(--line)", paddingTop: "var(--space-3)" }}>
+            {!editingId && presets.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>
+                  {t("workbench.oidc.presetsLabel")}
+                </span>
+                <div style={{ display: "flex", gap: "var(--space-1)", flexWrap: "wrap" }}>
+                  {presets.map((preset) => (
+                    <Button
+                      key={preset.id}
+                      type="button"
+                      variant={activePreset?.id === preset.id ? "primary" : "default"}
+                      size="sm"
+                      onClick={() => applyPreset(preset)}
+                    >
+                      {isZh ? preset.labelZh : preset.labelEn}
+                    </Button>
+                  ))}
+                </div>
+                {activePreset && (
+                  <Alert tone="neutral">{isZh ? activePreset.hintZh : activePreset.hintEn}</Alert>
+                )}
+              </div>
+            )}
+
             <Field label={t("workbench.oidc.nameLabel")}>
               <Input
                 value={name}
@@ -169,7 +344,7 @@ export function OidcAdminCard() {
               <Input
                 value={issuer}
                 onChange={(e) => setIssuer(e.target.value)}
-                placeholder={t("workbench.oidc.issuerPlaceholder")}
+                placeholder={activePreset?.issuerPlaceholder || t("workbench.oidc.issuerPlaceholder")}
                 required
               />
             </Field>
@@ -181,6 +356,7 @@ export function OidcAdminCard() {
                 type="password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
+                placeholder={editingId && editingHasSecret ? t("workbench.oidc.secretKeepHint") : undefined}
                 autoComplete="new-password"
               />
             </Field>
@@ -223,12 +399,31 @@ export function OidcAdminCard() {
                 </Field>
               </>
             )}
+            <Field label={t("workbench.oidc.userinfoEndpointLabel")}>
+              <Input
+                value={userinfoEndpoint}
+                onChange={(e) => setUserinfoEndpoint(e.target.value)}
+                placeholder="https://sso.example.com/userinfo"
+              />
+            </Field>
+            <label htmlFor="oidc-enabled" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--text-xs)" }}>
+              <Checkbox id="oidc-enabled" checked={enabled} onCheckedChange={setEnabled} />
+              <span>{t("workbench.oidc.enabledToggle")}</span>
+            </label>
             <label htmlFor="oidc-autoprov" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--text-xs)" }}>
               <Checkbox id="oidc-autoprov" checked={autoProvision} onCheckedChange={setAutoProvision} />
               <span>{t("workbench.oidc.autoProvisionToggle")}</span>
             </label>
             <div style={{ display: "flex", gap: "var(--space-2)", justifyContent: "flex-end" }}>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  resetForm();
+                  setFormOpen(false);
+                }}
+              >
                 {t("workbench.diff.cancel")}
               </Button>
               <Button

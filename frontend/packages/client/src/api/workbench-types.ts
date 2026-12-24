@@ -286,6 +286,20 @@ export interface OidcAdminProvider extends OidcPublicProvider {
   updatedAt: number;
 }
 
+export interface OidcProviderPreset {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  defaultName: string;
+  issuerPlaceholder: string;
+  suggestedIssuer: string;
+  scopes: string;
+  discover: boolean;
+  userinfoEndpoint: string;
+  hintZh: string;
+  hintEn: string;
+}
+
 export interface OidcStartResult {
   providerId: string;
   state: string;

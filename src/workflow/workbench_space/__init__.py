@@ -6,6 +6,7 @@ from src.workflow.workbench_space.bridge_mcp import (
     BRIDGE_TOOLS,
     MCP_PROTOCOL_VERSION,
     BridgeMcpHandler,
+    BridgeMcpLoopbackServer,
     BridgeMcpScope,
 )
 from src.workflow.workbench_space.diff_engine import (
@@ -76,6 +77,7 @@ __all__ = [
     "WORKBENCH_PREFIX",
     "AuditLogRecord",
     "BridgeMcpHandler",
+    "BridgeMcpLoopbackServer",
     "BridgeMcpScope",
     "DeskRecord",
     "DiffAnnotationRecord",

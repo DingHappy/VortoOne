@@ -30,7 +30,11 @@ from src.agents.backends.tool_adapters import (
     ToolPromptContext,
     default_tool_registry,
 )
-from src.workflow.workbench_space.bridge_mcp import BridgeMcpHandler, BridgeMcpScope
+from src.workflow.workbench_space.bridge_mcp import (
+    BridgeMcpHandler,
+    BridgeMcpLoopbackServer,
+    BridgeMcpScope,
+)
 from src.workflow.workbench_space.diff_engine import (
     collect_worktree_diff,
     format_annotations_prompt,
@@ -109,6 +113,7 @@ class WorkbenchService:
         self._ptys: dict[str, PtyProcess] = {}
         self._turn_tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._bridge_servers: dict[str, BridgeMcpLoopbackServer] = {}
 
     # ── 实时事件总线（供 /ws/workbench 订阅） ──────────────────────────────
 
@@ -250,8 +255,11 @@ class WorkbenchService:
         resolved_dir = str(Path(working_dir).expanduser().resolve()) if working_dir else self.root
         resolved_repo = repo_root
         if resolved_repo is None and execution_host != "server_hosted":
-            found_repo = resolve_git_repo_root(resolved_dir)
-            resolved_repo = str(found_repo) if found_repo is not None else None
+            try:
+                found_repo = resolve_git_repo_root(resolved_dir)
+                resolved_repo = str(found_repo) if found_repo is not None else None
+            except WorkbenchError:
+                resolved_repo = None
         desk, link, ctx_path, reused = pull_enterprise_work(
             self.root,
             self.store,
@@ -316,6 +324,30 @@ class WorkbenchService:
         self.store.get_desk(owner_subject, desk_id)
         scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk_id)
         return scope, BridgeMcpHandler(self.store, self.guard, scope)
+
+    def ensure_desk_bridge_server(
+        self, owner_subject: str, desk: DeskRecord
+    ) -> Optional[BridgeMcpLoopbackServer]:
+        """仅为本机 local_sidecar 工作桌按需启动回环 BridgeMcp；server_hosted 绝不暴露回环端口。"""
+        if desk.execution_host != "local_sidecar":
+            return None
+        existing = self._bridge_servers.get(desk.id)
+        if existing is not None and existing.running and existing.scope.owner_subject == owner_subject:
+            return existing
+        if existing is not None:
+            existing.close()
+        scope = BridgeMcpScope.create(owner_subject=owner_subject, desk_id=desk.id)
+        server = BridgeMcpLoopbackServer(BridgeMcpHandler(self.store, self.guard, scope)).start()
+        self._bridge_servers[desk.id] = server
+        return server
+
+    def _bridge_env_for_session(
+        self, owner_subject: str, desk: DeskRecord, tool_kind: str
+    ) -> dict[str, str]:
+        if desk.execution_host != "local_sidecar" or tool_kind not in ("agent_cli", "terminal"):
+            return {}
+        srv = self.ensure_desk_bridge_server(owner_subject, desk)
+        return srv.env_vars() if srv is not None else {}
 
     def list_tools(
         self, *, execution_host: ExecutionHost = "local_sidecar"
@@ -456,6 +488,10 @@ class WorkbenchService:
                 raise WorkbenchConflict("工作桌内仍有活动终端会话，请先停止再删除")
             elif session.id in self._turn_tasks and not self._turn_tasks[session.id].done():
                 raise WorkbenchConflict("工作桌内仍有执行中会话，请先停止再删除")
+
+        bridge_srv = self._bridge_servers.pop(desk_id, None)
+        if bridge_srv is not None:
+            bridge_srv.close()
 
         self.store.delete_desk(owner_subject, desk_id, force=force)
         if cleanup_worktrees and desk.repo_root:
@@ -600,11 +636,13 @@ class WorkbenchService:
                 },
             )
 
+        bridge_env = self._bridge_env_for_session(owner_subject, desk, adapter.tool_kind)
         proc = await adapter.spawn_interactive_pty(
             cwd=cwd,
             cols=cols,
             rows=rows,
             require_isolation=self.guard.policy.sandbox_required,
+            extra_env=bridge_env,
             on_output=_on_chunk,
         )
         self._ptys[session.id] = proc
@@ -747,6 +785,7 @@ class WorkbenchService:
             )
 
         async def _execute_turn() -> dict[str, Any]:
+            bridge_env = self._bridge_env_for_session(owner_subject, desk, adapter.tool_kind)
             try:
                 outcome = await adapter.run_prompt_turn(
                     ToolPromptContext(
@@ -755,6 +794,7 @@ class WorkbenchService:
                         prompt=final_prompt,
                         native_session_id=session.native_session_id,
                         require_isolation=self.guard.policy.sandbox_required,
+                        extra_env=bridge_env,
                     ),
                     on_output=_on_chunk,
                 )
@@ -1164,8 +1204,12 @@ class WorkbenchService:
         )
 
     async def shutdown(self) -> None:
-        """服务关闭时确定性终止所有活动 PTY 与回合任务。"""
+        """服务关闭时确定性终止所有活动 PTY、回合任务与临时回环 BridgeMcp 服务。"""
         for sid in list(self._ptys):
             await self._stop_live_handles(sid)
         for sid in list(self._turn_tasks):
             await self._stop_live_handles(sid)
+        for desk_id in list(self._bridge_servers):
+            srv = self._bridge_servers.pop(desk_id, None)
+            if srv is not None:
+                srv.close()

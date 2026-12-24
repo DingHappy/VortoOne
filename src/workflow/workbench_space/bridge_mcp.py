@@ -13,8 +13,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
+import threading
 from typing import Any, Mapping, Optional
 
 from src.workflow.workbench_space.models import WorkbenchNotFound
@@ -240,3 +242,136 @@ class BridgeMcpHandler:
                 "isError": True,
             },
         }
+
+
+_MAX_BRIDGE_BODY_BYTES = 65_536
+
+
+class BridgeMcpLoopbackServer:
+    """仅监听 ``127.0.0.1:<随机端口>`` 的临时回环 MCP HTTP 服务器（铁律 #3：零企业凭证泄漏）。
+
+    每次启动生成独立 Bearer Nonce，仅暴露当前工作桌作用域的 3 个最小权限工具；
+    工作桌销毁或服务退出时确定性关闭并释放端口。
+    """
+
+    def __init__(self, handler: BridgeMcpHandler) -> None:
+        self.handler = handler
+        self.scope = handler.scope
+        self._httpd: Optional[ThreadingHTTPServer] = None
+        self._thread: Optional[threading.Thread] = None
+        self._port: int = 0
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    @property
+    def url(self) -> str:
+        if self._port <= 0:
+            raise RuntimeError("BridgeMcpLoopbackServer 尚未启动")
+        return f"http://127.0.0.1:{self._port}/mcp"
+
+    @property
+    def token(self) -> str:
+        return self.scope.nonce
+
+    @property
+    def running(self) -> bool:
+        return self._httpd is not None and self._thread is not None and self._thread.is_alive()
+
+    def env_vars(self) -> dict[str, str]:
+        """返回注入给本机外部 CLI 的最小隔离环境变量（绝不含企业主 Token）。"""
+        return {
+            "VORTOONE_BRIDGE_MCP_URL": self.url,
+            "VORTOONE_BRIDGE_MCP_TOKEN": self.token,
+            "VORTOONE_BRIDGE_DESK_ID": self.scope.desk_id,
+        }
+
+    def start(self) -> "BridgeMcpLoopbackServer":
+        if self.running:
+            return self
+        bridge_handler = self.handler
+
+        class _ReqHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def _send_json(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self) -> None:  # noqa: N802
+                if self.path.split("?", 1)[0] != "/mcp":
+                    self._send_json(404, {"error": "Not found"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or "0")
+                except ValueError:
+                    self._send_json(400, {"error": "Invalid Content-Length"})
+                    return
+                if length <= 0 or length > _MAX_BRIDGE_BODY_BYTES:
+                    self._send_json(
+                        413 if length > _MAX_BRIDGE_BODY_BYTES else 400,
+                        {"error": "Payload size out of bounds"},
+                    )
+                    return
+                raw = self.rfile.read(length)
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    self._send_json(400, {"error": "Invalid JSON body"})
+                    return
+                if not isinstance(payload, Mapping):
+                    self._send_json(400, {"error": "JSON-RPC payload must be an object"})
+                    return
+                status, response_body = bridge_handler.handle_jsonrpc(
+                    payload,
+                    authorization=self.headers.get("Authorization"),
+                )
+                self._send_json(status, response_body)
+
+            def do_GET(self) -> None:  # noqa: N802
+                self._send_json(405, {"error": "Method not allowed; POST /mcp"})
+
+        class _LoopbackServer(ThreadingHTTPServer):
+            allow_reuse_address = False
+            daemon_threads = True
+
+        httpd = _LoopbackServer(("127.0.0.1", 0), _ReqHandler)
+        self._httpd = httpd
+        self._port = int(httpd.server_address[1])
+        thread = threading.Thread(
+            target=httpd.serve_forever,
+            kwargs={"poll_interval": 0.1},
+            name=f"vorto-bridge-mcp-{self.scope.desk_id[:12]}",
+            daemon=True,
+        )
+        self._thread = thread
+        thread.start()
+        return self
+
+    def close(self) -> None:
+        httpd = self._httpd
+        thread = self._thread
+        self._httpd = None
+        self._thread = None
+        self._port = 0
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+            except Exception:
+                pass
+            try:
+                httpd.server_close()
+            except Exception:
+                pass
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)

@@ -261,6 +261,11 @@ export function WorkbenchContextDrawer({ desk, session, onHandoverCreated }: Wor
               </div>
             );
           })}
+          {desk.execution_host === "local_sidecar" && (
+            <p className="wb-rail__card-hint" style={{ marginTop: "var(--space-1)" }}>
+              {t("workbench.drawer.bridgeIsolatedHint")}
+            </p>
+          )}
         </section>
       )}
 

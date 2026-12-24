@@ -18,6 +18,9 @@ from src.workflow.members.oidc import (
     OidcAuthError,
     OidcError,
     OidcService,
+    _resolve_and_verify_host,
+    clear_jwks_cache,
+    list_oidc_presets,
     pkce_s256_challenge,
     verify_id_token,
 )
@@ -206,6 +209,217 @@ def test_oidc_upsert_rejects_ssrf_metadata_loopback_and_private_urls(tmp_path: P
             jwks_uri="https://idp.example/jwks",
             userinfo_endpoint="https://192.168.1.10/userinfo",
         )
+
+
+def test_oidc_dns_rebinding_guard_blocks_private_and_mixed_records():
+    def fake_public(_host: str, _port: int, _fam: int, _type: int):
+        return [(2, 1, 6, "", ("93.184.216.34", 443))]
+
+    assert _resolve_and_verify_host("sso.acme.example", 443, resolver=fake_public) == "93.184.216.34"
+
+    def fake_metadata(_host: str, _port: int, _fam: int, _type: int):
+        return [(2, 1, 6, "", ("169.254.169.254", 443))]
+
+    with pytest.raises(OidcError):
+        _resolve_and_verify_host("rebind.evil.example", 443, resolver=fake_metadata)
+
+    # 混合公网 + 私网 A 记录也必须整体拒绝
+    def fake_mixed(_host: str, _port: int, _fam: int, _type: int):
+        return [
+            (2, 1, 6, "", ("93.184.216.34", 443)),
+            (2, 1, 6, "", ("10.0.0.12", 443)),
+        ]
+
+    with pytest.raises(OidcError):
+        _resolve_and_verify_host("dual.evil.example", 443, resolver=fake_mixed)
+
+    # IPv4 映射 IPv6 云元数据地址同样拒绝
+    def fake_v4_mapped_v6(_host: str, _port: int, _fam: int, _type: int):
+        return [(10, 1, 6, "", ("::ffff:169.254.169.254", 443, 0, 0))]
+
+    with pytest.raises(OidcError):
+        _resolve_and_verify_host("v6rebind.evil.example", 443, resolver=fake_v4_mapped_v6)
+
+
+def test_oidc_jwks_cache_key_rotation_and_userinfo_fallback_for_feishu_style_idp(tmp_path: Path):
+    clear_jwks_cache()
+    presets = {p["id"]: p for p in list_oidc_presets()}
+    assert {"feishu", "lark", "dingtalk", "wecom", "okta", "entra", "google", "authing"}.issubset(
+        presets.keys()
+    )
+
+    priv_v1, jwk_v1 = _make_rsa_key_and_jwk("key-v1")
+    priv_v2, jwk_v2 = _make_rsa_key_and_jwk("key-v2")
+    svc = OidcService(tmp_path)
+    prov = svc.upsert_provider(
+        name="Feishu SSO",
+        issuer="https://open.feishu.cn",
+        client_id="cli_feishu_app",
+        authorization_endpoint="https://open.feishu.cn/open-apis/authen/v1/authorize",
+        token_endpoint="https://open.feishu.cn/open-apis/authen/v1/oidc/access_token",
+        jwks_uri="https://open.feishu.cn/open-apis/authen/v1/jwks",
+        userinfo_endpoint="https://open.feishu.cn/open-apis/authen/v1/user_info",
+        allowed_domains=["corp.cn"],
+        auto_provision=True,
+        enabled=True,
+    )
+
+    now = 1_800_000_500.0
+    jwks_calls = 0
+    current_jwks = {"keys": [jwk_v1]}
+
+    async def fake_jwks(_uri: str) -> dict:
+        nonlocal jwks_calls
+        jwks_calls += 1
+        return current_jwks
+
+    async def fake_userinfo(endpoint: str, access_token: str) -> dict:
+        assert endpoint == "https://open.feishu.cn/open-apis/authen/v1/user_info"
+        assert access_token == "at-feishu-001"
+        return {
+            "sub": "ou_feishu_1001",
+            "email": "lin@corp.cn",
+            "email_verified": True,
+            "name": "Lin Wei",
+        }
+
+    # 1. 首次登录：id_token 仅含 sub（无 email/name），由 UserInfo 兜底补全，并缓存 JWKS v1
+    s1 = svc.start_login(prov.id, redirect_uri="https://vorto.corp.cn/api/auth/oidc/callback", now=now)
+    n1 = parse_qs(urlparse(s1["authorizationUrl"]).query)["nonce"][0]
+
+    async def ex1(_form: dict[str, str], _ep: str) -> dict:
+        return {
+            "access_token": "at-feishu-001",
+            "id_token": _sign_rs256(
+                priv_v1,
+                {"alg": "RS256", "kid": "key-v1"},
+                {
+                    "iss": "https://open.feishu.cn",
+                    "aud": "cli_feishu_app",
+                    "sub": "ou_feishu_1001",
+                    "nonce": n1,
+                    "exp": now + 300,
+                },
+            ),
+        }
+
+    r1 = asyncio.run(
+        svc.complete_login(
+            state=s1["state"],
+            code="c1",
+            token_exchanger=ex1,
+            jwks_fetcher=fake_jwks,
+            userinfo_fetcher=fake_userinfo,
+            now=now,
+        )
+    )
+    assert r1["provisioned"] is True
+    assert r1["email"] == "lin@corp.cn"
+    assert r1["name"] == "Lin Wei"
+    assert jwks_calls == 1
+
+    # 2. TTL 内二次登录：直接命中 JWKS 缓存（jwks_calls 保持为 1）
+    s2 = svc.start_login(prov.id, redirect_uri="https://vorto.corp.cn/api/auth/oidc/callback", now=now + 30)
+    n2 = parse_qs(urlparse(s2["authorizationUrl"]).query)["nonce"][0]
+
+    async def ex2(_form: dict[str, str], _ep: str) -> dict:
+        return {
+            "id_token": _sign_rs256(
+                priv_v1,
+                {"alg": "RS256", "kid": "key-v1"},
+                {
+                    "iss": "https://open.feishu.cn",
+                    "aud": "cli_feishu_app",
+                    "sub": "ou_feishu_1001",
+                    "nonce": n2,
+                    "exp": now + 360,
+                    "email": "lin@corp.cn",
+                    "email_verified": True,
+                },
+            )
+        }
+
+    r2 = asyncio.run(
+        svc.complete_login(
+            state=s2["state"],
+            code="c2",
+            token_exchanger=ex2,
+            jwks_fetcher=fake_jwks,
+            now=now + 30,
+        )
+    )
+    assert r2["memberId"] == r1["memberId"]
+    assert jwks_calls == 1
+
+    # 3. IdP 密钥轮换到 key-v2：缓存未命中 kid 时自动穿透刷新一次并验证通过
+    current_jwks = {"keys": [jwk_v2]}
+    s3 = svc.start_login(prov.id, redirect_uri="https://vorto.corp.cn/api/auth/oidc/callback", now=now + 60)
+    n3 = parse_qs(urlparse(s3["authorizationUrl"]).query)["nonce"][0]
+
+    async def ex3(_form: dict[str, str], _ep: str) -> dict:
+        return {
+            "id_token": _sign_rs256(
+                priv_v2,
+                {"alg": "RS256", "kid": "key-v2"},
+                {
+                    "iss": "https://open.feishu.cn",
+                    "aud": "cli_feishu_app",
+                    "sub": "ou_feishu_1001",
+                    "nonce": n3,
+                    "exp": now + 420,
+                    "email": "lin@corp.cn",
+                    "email_verified": True,
+                },
+            )
+        }
+
+    r3 = asyncio.run(
+        svc.complete_login(
+            state=s3["state"],
+            code="c3",
+            token_exchanger=ex3,
+            jwks_fetcher=fake_jwks,
+            now=now + 60,
+        )
+    )
+    assert r3["memberId"] == r1["memberId"]
+    assert jwks_calls == 2
+
+    # 4. UserInfo 返回不一致的 sub 时必须拒绝（防身份混淆）
+    s4 = svc.start_login(prov.id, redirect_uri="https://vorto.corp.cn/api/auth/oidc/callback", now=now + 90)
+    n4 = parse_qs(urlparse(s4["authorizationUrl"]).query)["nonce"][0]
+
+    async def ex4(_form: dict[str, str], _ep: str) -> dict:
+        return {
+            "access_token": "at-spoof",
+            "id_token": _sign_rs256(
+                priv_v2,
+                {"alg": "RS256", "kid": "key-v2"},
+                {
+                    "iss": "https://open.feishu.cn",
+                    "aud": "cli_feishu_app",
+                    "sub": "ou_feishu_1001",
+                    "nonce": n4,
+                    "exp": now + 450,
+                },
+            ),
+        }
+
+    async def bad_userinfo(_ep: str, _at: str) -> dict:
+        return {"sub": "ou_someone_else", "email": "boss@corp.cn", "email_verified": True}
+
+    with pytest.raises(OidcAuthError):
+        asyncio.run(
+            svc.complete_login(
+                state=s4["state"],
+                code="c4",
+                token_exchanger=ex4,
+                jwks_fetcher=fake_jwks,
+                userinfo_fetcher=bad_userinfo,
+                now=now + 90,
+            )
+        )
+    clear_jwks_cache()
 
 
 def test_oidc_full_pkce_flow_replay_guard_domain_allowlist_and_member_provisioning(tmp_path: Path):

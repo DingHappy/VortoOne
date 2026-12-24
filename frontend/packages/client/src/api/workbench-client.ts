@@ -7,6 +7,7 @@
 import type { FetchLike } from "./http";
 import type {
   OidcAdminProvider,
+  OidcProviderPreset,
   OidcPublicProvider,
   OidcStartResult,
   WorkbenchAnnotation,
@@ -405,7 +406,10 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}) {
     },
 
     listAdminOidcProviders() {
-      return request<{ providers: OidcAdminProvider[] }>("GET", "/api/auth/oidc/admin/providers");
+      return request<{ providers: OidcAdminProvider[]; presets?: OidcProviderPreset[] }>(
+        "GET",
+        "/api/auth/oidc/admin/providers",
+      );
     },
 
     saveAdminOidcProvider(input: {

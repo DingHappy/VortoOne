@@ -38,6 +38,52 @@ def test_phase3_oidc_admin_public_hosted_desk_and_audit_export_http(tmp_path: Pa
     assert prov["hasClientSecret"] is True
     assert "top-secret-999" not in create_res.text
 
+    # 1.5 管理接口返回企业身份源快捷预设（飞书/钉钉/Okta 等），并支持保留原密钥编辑/停用
+    admin_list = client.get("/api/auth/oidc/admin/providers")
+    assert admin_list.status_code == 200
+    preset_ids = {p["id"] for p in admin_list.json().get("presets", [])}
+    assert {"feishu", "okta", "entra", "google"}.issubset(preset_ids)
+
+    disable_res = client.post(
+        "/api/auth/oidc/admin/providers",
+        json={
+            "id": prov["id"],
+            "name": "Corp SSO (Paused)",
+            "issuer": prov["issuer"],
+            "clientId": prov["clientId"],
+            "authorizationEndpoint": prov["authorizationEndpoint"],
+            "tokenEndpoint": prov["tokenEndpoint"],
+            "jwksUri": prov["jwksUri"],
+            "allowedDomains": prov["allowedDomains"],
+            "autoProvision": False,
+            "discover": False,
+            "enabled": False,
+        },
+    )
+    assert disable_res.status_code == 201
+    assert disable_res.json()["provider"]["hasClientSecret"] is True
+    assert disable_res.json()["provider"]["enabled"] is False
+    assert client.get("/api/auth/oidc/providers").json()["providers"] == []
+
+    # 重新启用以便验证后续登录启动
+    enable_res = client.post(
+        "/api/auth/oidc/admin/providers",
+        json={
+            "id": prov["id"],
+            "name": "Corp SSO",
+            "issuer": prov["issuer"],
+            "clientId": prov["clientId"],
+            "authorizationEndpoint": prov["authorizationEndpoint"],
+            "tokenEndpoint": prov["tokenEndpoint"],
+            "jwksUri": prov["jwksUri"],
+            "allowedDomains": prov["allowedDomains"],
+            "autoProvision": False,
+            "discover": False,
+            "enabled": True,
+        },
+    )
+    assert enable_res.status_code == 201
+
     # 2. 登录页公开接口仅返回 id/name/issuer
     pub_res = client.get("/api/auth/oidc/providers")
     assert pub_res.status_code == 200

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -20,7 +21,10 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import sqlite3
+import ssl
+import threading
 import time
 from typing import Any, Awaitable, Callable, Iterator, Mapping, Optional, Sequence
 from urllib.parse import urlencode, urlparse
@@ -30,6 +34,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa, utils
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import httpcore
 import httpx
 
 from src.utils import secret_box
@@ -38,8 +43,121 @@ from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.registry import MemberRegistry, login_name
 
 STATE_TTL_SECONDS = 600
+JWKS_CACHE_TTL_SECONDS = 300
+_JWKS_CACHE_MAX_ENTRIES = 64
 _ALLOWED_ALGS = frozenset({"RS256", "RS384", "RS512", "ES256", "ES384", "EdDSA"})
 _SEAL_PREFIX = "vosec_oidc_v1:"
+
+OIDC_PROVIDER_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "feishu",
+        "labelZh": "飞书 (Feishu)",
+        "labelEn": "Feishu",
+        "defaultName": "飞书企业登录",
+        "issuerPlaceholder": "https://open.feishu.cn",
+        "suggestedIssuer": "https://open.feishu.cn",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "https://open.feishu.cn/open-apis/authen/v1/user_info",
+        "hintZh": "在飞书开放平台「安全设置」粘贴上方回调地址，并开通「获取用户邮箱」权限；登录时自动通过 UserInfo 补全企业邮箱。",
+        "hintEn": "Add the Redirect URI above in Feishu Open Platform Security Settings and grant user email scope; UserInfo fallback populates email automatically.",
+    },
+    {
+        "id": "lark",
+        "labelZh": "Lark (国际版飞书)",
+        "labelEn": "Lark",
+        "defaultName": "Lark SSO",
+        "issuerPlaceholder": "https://open.larksuite.com",
+        "suggestedIssuer": "https://open.larksuite.com",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "https://open.larksuite.com/open-apis/authen/v1/user_info",
+        "hintZh": "适用于国际版 Lark 企业组织，同样在开放平台配置回调白名单与邮箱权限。",
+        "hintEn": "For global Lark workspaces; whitelist the Redirect URI and enable email permission in Lark Developer Console.",
+    },
+    {
+        "id": "dingtalk",
+        "labelZh": "钉钉 (DingTalk OIDC)",
+        "labelEn": "DingTalk OIDC",
+        "defaultName": "钉钉企业登录",
+        "issuerPlaceholder": "https://oapi.dingtalk.com",
+        "suggestedIssuer": "",
+        "scopes": "openid profile email",
+        "discover": False,
+        "userinfoEndpoint": "",
+        "hintZh": "填写企业钉钉应用或 IDaaS/OIDC 网关的授权、令牌与 JWKS 端点，并将上方回调地址加入白名单。",
+        "hintEn": "Enter your DingTalk / enterprise IDaaS OIDC endpoints and add the Redirect URI above to the app allowlist.",
+    },
+    {
+        "id": "wecom",
+        "labelZh": "企业微信 (OIDC 网关)",
+        "labelEn": "WeCom (OIDC Gateway)",
+        "defaultName": "企业微信登录",
+        "issuerPlaceholder": "https://sso.your-company.com/oidc",
+        "suggestedIssuer": "",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "",
+        "hintZh": "通过企业微信对接 Authing / Casdoor / Keycloak 等标准 OIDC 网关后，填入网关的 Issuer URL 即可一键启用。",
+        "hintEn": "Connect WeCom through a standard OIDC broker (Authing, Casdoor, Keycloak, Dex) and paste its Issuer URL.",
+    },
+    {
+        "id": "okta",
+        "labelZh": "Okta",
+        "labelEn": "Okta",
+        "defaultName": "Okta SSO",
+        "issuerPlaceholder": "https://your-org.okta.com/oauth2/default",
+        "suggestedIssuer": "",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "",
+        "hintZh": "在 Okta 创建 OIDC Web Application（启用 Authorization Code + PKCE），粘贴回调地址并开启自动发现。",
+        "hintEn": "Create an OIDC Web App in Okta (Authorization Code + PKCE), paste the Redirect URI, and keep auto-discovery enabled.",
+    },
+    {
+        "id": "entra",
+        "labelZh": "Microsoft Entra ID (Azure AD)",
+        "labelEn": "Microsoft Entra ID",
+        "defaultName": "Microsoft Entra ID",
+        "issuerPlaceholder": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+        "suggestedIssuer": "",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "",
+        "hintZh": "在 Azure App Registration 添加 Web 回调地址，将 <tenant-id> 替换为企业租户 ID，并在 Token 配置中开启 email 声明。",
+        "hintEn": "Register a Web redirect URI in Entra ID, replace <tenant-id> with your tenant ID, and include the email claim.",
+    },
+    {
+        "id": "google",
+        "labelZh": "Google Workspace",
+        "labelEn": "Google Workspace",
+        "defaultName": "Google Workspace",
+        "issuerPlaceholder": "https://accounts.google.com",
+        "suggestedIssuer": "https://accounts.google.com",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "",
+        "hintZh": "强烈建议配合下方「允许登录的邮箱域名」限制仅本企业域名员工可登录。",
+        "hintEn": "Pair with Allowed Email Domains below so only employees on your corporate Google Workspace domain can sign in.",
+    },
+    {
+        "id": "authing",
+        "labelZh": "Authing / Casdoor",
+        "labelEn": "Authing / Casdoor",
+        "defaultName": "企业身份中心",
+        "issuerPlaceholder": "https://your-app.authing.cn/oidc",
+        "suggestedIssuer": "",
+        "scopes": "openid profile email",
+        "discover": True,
+        "userinfoEndpoint": "",
+        "hintZh": "国产统一身份平台（Authing / Casdoor / Keycloak），原生支持 OIDC Discovery 与 PKCE，可聚合企微/飞书/钉钉目录。",
+        "hintEn": "Standard OIDC identity hub (Authing / Casdoor / Keycloak) with native Discovery + PKCE support.",
+    },
+)
+
+
+def list_oidc_presets() -> list[dict[str, Any]]:
+    return [dict(item) for item in OIDC_PROVIDER_PRESETS]
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS oidc_providers (
@@ -101,6 +219,198 @@ def pkce_s256_challenge(code_verifier: str) -> str:
     return _b64url_encode(hashlib.sha256(code_verifier.encode("ascii")).digest())
 
 
+def _is_blocked_ip(ip_str: str) -> bool:
+    """判断 IP 是否属于禁止外连的私网、回环、云元数据或保留地址（含 IPv4 映射 IPv6）。"""
+    try:
+        ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _resolve_and_verify_host(
+    host: str,
+    port: int,
+    *,
+    allow_insecure_loopback: bool = False,
+    resolver: Callable[..., list[Any]] = socket.getaddrinfo,
+) -> str:
+    """解析目标主机并校验全部 A/AAAA 记录均为公网安全 IP，返回可直接建连的字面 IP 防 DNS 重绑定。"""
+    clean_host = (host or "").strip().lower()
+    if not clean_host:
+        raise OidcError("OIDC 目标主机不能为空")
+    if allow_insecure_loopback and clean_host in ("127.0.0.1", "localhost", "::1"):
+        return clean_host
+    if clean_host in ("localhost", "localhost.localdomain") or clean_host.endswith(".localhost"):
+        raise OidcError("OIDC 目标主机不能指向本机回环地址")
+    try:
+        ipaddress.ip_address(clean_host)
+    except ValueError:
+        pass
+    else:
+        if _is_blocked_ip(clean_host):
+            raise OidcError("OIDC 目标 IP 不能指向内网、回环或云元数据保留地址")
+        return clean_host
+
+    try:
+        infos = resolver(clean_host, port, 0, socket.SOCK_STREAM)
+    except OSError as err:
+        raise OidcError(f"无法解析 OIDC 目标域名 {clean_host!r}：{err}") from err
+    resolved_ips: list[str] = []
+    for entry in infos:
+        sockaddr = entry[4]
+        if isinstance(sockaddr, tuple) and sockaddr:
+            addr = str(sockaddr[0])
+            if addr not in resolved_ips:
+                resolved_ips.append(addr)
+    if not resolved_ips:
+        raise OidcError(f"OIDC 目标域名 {clean_host!r} 未返回任何可用 IP")
+    for addr in resolved_ips:
+        if _is_blocked_ip(addr):
+            raise OidcError(f"OIDC 目标域名 {clean_host!r} 解析到禁止的内网、回环或云元数据 IP")
+    return resolved_ips[0]
+
+
+class _SafeNetworkBackend(httpcore.AnyIOBackend):
+    """在真正 TCP 建连瞬间执行 DNS 解析 + 公网 IP 校验并直连已校验 IP（消除 DNS 重绑定窗口）。
+
+    TLS SNI 与证书主机名校验仍由 httpcore 使用原始域名完成。
+    """
+
+    def __init__(
+        self,
+        *,
+        allow_insecure_loopback: bool = False,
+        resolver: Callable[..., list[Any]] = socket.getaddrinfo,
+    ) -> None:
+        super().__init__()
+        self._allow_insecure_loopback = allow_insecure_loopback
+        self._resolver = resolver
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        verified_ip = await asyncio.to_thread(
+            _resolve_and_verify_host,
+            host,
+            port,
+            allow_insecure_loopback=self._allow_insecure_loopback,
+            resolver=self._resolver,
+        )
+        return await super().connect_tcp(
+            host=verified_ip,
+            port=port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+
+def _build_safe_http_client(
+    *,
+    timeout: float = 10.0,
+    allow_insecure_loopback: bool = False,
+    resolver: Callable[..., list[Any]] = socket.getaddrinfo,
+) -> httpx.AsyncClient:
+    """构造带 DNS 重绑定防护、禁用自动重定向、独立 TLS 校验的 OIDC 外发客户端。"""
+    transport = httpx.AsyncHTTPTransport(verify=True, trust_env=False)
+    ssl_ctx = ssl.create_default_context()
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=ssl_ctx,
+        network_backend=_SafeNetworkBackend(
+            allow_insecure_loopback=allow_insecure_loopback,
+            resolver=resolver,
+        ),
+    )
+    return httpx.AsyncClient(
+        transport=transport,
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
+class _JwksCache:
+    """线程安全的 JWKS 短期内存缓存（默认 TTL 300s，支持密钥轮换强制失效）。"""
+
+    def __init__(self, ttl_seconds: float = JWKS_CACHE_TTL_SECONDS) -> None:
+        self._ttl = ttl_seconds
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def get(self, uri: str, *, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+        current = now if now is not None else time.time()
+        with self._lock:
+            entry = self._entries.get(uri)
+            if entry is None:
+                return None
+            expires_at, data = entry
+            if expires_at <= current:
+                self._entries.pop(uri, None)
+                return None
+            return data
+
+    def put(self, uri: str, jwks: Mapping[str, Any], *, now: Optional[float] = None) -> None:
+        current = now if now is not None else time.time()
+        with self._lock:
+            if len(self._entries) >= _JWKS_CACHE_MAX_ENTRIES and uri not in self._entries:
+                oldest = min(self._entries.items(), key=lambda kv: kv[1][0])[0]
+                self._entries.pop(oldest, None)
+            self._entries[uri] = (current + self._ttl, dict(jwks))
+
+    def invalidate(self, uri: str) -> None:
+        with self._lock:
+            self._entries.pop(uri, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+_JWKS_CACHE = _JwksCache()
+
+
+def clear_jwks_cache() -> None:
+    """清空模块级 JWKS 缓存（供运维强制刷新或测试隔离使用）。"""
+    _JWKS_CACHE.clear()
+
+
+def _peek_jwt_kid(id_token: str) -> Optional[str]:
+    parts = str(id_token or "").split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
+    except Exception:
+        return None
+    if isinstance(header, dict) and isinstance(header.get("kid"), str) and header["kid"].strip():
+        return str(header["kid"])
+    return None
+
+
+def _jwks_contains_kid(jwks: Mapping[str, Any], kid: Optional[str]) -> bool:
+    keys = jwks.get("keys")
+    if not isinstance(keys, list) or not keys:
+        return False
+    if kid is None:
+        return True
+    return any(isinstance(k, Mapping) and k.get("kid") == kid for k in keys)
+
+
 def _validate_url(url: str, label: str, *, allow_insecure_loopback: bool = False) -> str:
     cleaned = str(url or "").strip().rstrip("/")
     parsed = urlparse(cleaned)
@@ -115,20 +425,11 @@ def _validate_url(url: str, label: str, *, allow_insecure_loopback: bool = False
         if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
             raise OidcError(f"{label} 不能指向本机回环地址")
         try:
-            ip: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = ipaddress.ip_address(host)
+            ipaddress.ip_address(host)
         except ValueError:
-            ip = None
-        if ip is not None:
-            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-                ip = ip.ipv4_mapped
-            if (
-                ip.is_private
-                or ip.is_loopback
-                or ip.is_link_local
-                or ip.is_multicast
-                or ip.is_reserved
-                or ip.is_unspecified
-            ):
+            pass
+        else:
+            if _is_blocked_ip(host):
                 raise OidcError(f"{label} 不能指向内网、回环或云元数据保留 IP 地址")
     return cleaned
 
@@ -307,7 +608,9 @@ async def discover_oidc_provider(
     """拉取标准 ``/.well-known/openid-configuration`` 发现文档。"""
     clean_issuer = _validate_url(issuer, "Issuer URL", allow_insecure_loopback=allow_insecure_loopback)
     discovery_url = f"{clean_issuer}/.well-known/openid-configuration"
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+    async with _build_safe_http_client(
+        timeout=timeout, allow_insecure_loopback=allow_insecure_loopback
+    ) as client:
         resp = await client.get(discovery_url)
     if resp.status_code != 200:
         raise OidcError(f"无法读取 OIDC 发现文档（HTTP {resp.status_code}）")
@@ -624,9 +927,10 @@ class OidcService:
         code: str,
         token_exchanger: Optional[Callable[[dict[str, str], str], Awaitable[dict[str, Any]]]] = None,
         jwks_fetcher: Optional[Callable[[str], Awaitable[dict[str, Any]]]] = None,
+        userinfo_fetcher: Optional[Callable[[str, str], Awaitable[dict[str, Any]]]] = None,
         now: Optional[float] = None,
     ) -> dict[str, Any]:
-        """消费一次性 state → 用 PKCE code_verifier 换 token → 验 JWKS 签名 → 绑定/登录成员账号。"""
+        """消费一次性 state → 用 PKCE code_verifier 换 token → 验 JWKS 签名（带轮换缓存）→ 可选 UserInfo 补全 → 绑定/登录成员账号。"""
         current = now if now is not None else time.time()
         clean_state = str(state or "").strip()
         clean_code = str(code or "").strip()
@@ -665,7 +969,7 @@ class OidcService:
         if token_exchanger is not None:
             token_payload = await token_exchanger(form, provider.token_endpoint)
         else:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
+            async with _build_safe_http_client(timeout=10.0) as http:
                 tok_resp = await http.post(provider.token_endpoint, data=form)
             if tok_resp.status_code != 200:
                 raise OidcAuthError(f"OIDC 换取令牌失败（HTTP {tok_resp.status_code}）")
@@ -675,23 +979,85 @@ class OidcService:
         if not id_token:
             raise OidcAuthError("OIDC 响应缺少 id_token")
 
-        if jwks_fetcher is not None:
-            jwks = await jwks_fetcher(provider.jwks_uri)
-        else:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
-                jwks_resp = await http.get(provider.jwks_uri)
-            if jwks_resp.status_code != 200:
-                raise OidcAuthError(f"无法获取 JWKS 公钥集（HTTP {jwks_resp.status_code}）")
-            jwks = jwks_resp.json()
+        async def _fetch_fresh_jwks() -> dict[str, Any]:
+            if jwks_fetcher is not None:
+                fetched = await jwks_fetcher(provider.jwks_uri)
+            else:
+                async with _build_safe_http_client(timeout=10.0) as http:
+                    jwks_resp = await http.get(provider.jwks_uri)
+                if jwks_resp.status_code != 200:
+                    raise OidcAuthError(f"无法获取 JWKS 公钥集（HTTP {jwks_resp.status_code}）")
+                fetched = jwks_resp.json()
+            if not isinstance(fetched, Mapping):
+                raise OidcAuthError("JWKS 响应格式无效")
+            _JWKS_CACHE.put(provider.jwks_uri, fetched, now=current)
+            return dict(fetched)
 
-        claims = verify_id_token(
-            id_token,
-            issuer=provider.issuer,
-            client_id=provider.client_id,
-            expected_nonce=str(st_row["nonce"]),
-            jwks=jwks,
-            now=current,
-        )
+        token_kid = _peek_jwt_kid(id_token)
+        cached_jwks = _JWKS_CACHE.get(provider.jwks_uri, now=current)
+        used_cache = False
+        if cached_jwks is not None and _jwks_contains_kid(cached_jwks, token_kid):
+            jwks = cached_jwks
+            used_cache = True
+        else:
+            jwks = await _fetch_fresh_jwks()
+
+        try:
+            claims = verify_id_token(
+                id_token,
+                issuer=provider.issuer,
+                client_id=provider.client_id,
+                expected_nonce=str(st_row["nonce"]),
+                jwks=jwks,
+                now=current,
+            )
+        except OidcAuthError:
+            if not used_cache:
+                raise
+            # 缓存公钥可能已轮换，穿透刷新 JWKS 重试一次（绝不循环）
+            _JWKS_CACHE.invalidate(provider.jwks_uri)
+            jwks = await _fetch_fresh_jwks()
+            claims = verify_id_token(
+                id_token,
+                issuer=provider.issuer,
+                client_id=provider.client_id,
+                expected_nonce=str(st_row["nonce"]),
+                jwks=jwks,
+                now=current,
+            )
+
+        # 标准 OIDC Core §5.3：若 id_token 缺少 email 或 name 且配置了 userinfo_endpoint，
+        # 用 access_token 兜底补全（适配飞书/钉钉/部分企业 IdP），并严格核对 sub 一致性。
+        access_token = str(token_payload.get("access_token") or "").strip()
+        if provider.userinfo_endpoint and access_token and (
+            not claims.get("email") or not claims.get("name")
+        ):
+            if userinfo_fetcher is not None:
+                userinfo = await userinfo_fetcher(provider.userinfo_endpoint, access_token)
+            else:
+                async with _build_safe_http_client(timeout=8.0) as http:
+                    ui_resp = await http.get(
+                        provider.userinfo_endpoint,
+                        headers={"Authorization": f"Bearer {access_token}"},
+                    )
+                if ui_resp.status_code != 200:
+                    raise OidcAuthError(f"OIDC UserInfo 请求失败（HTTP {ui_resp.status_code}）")
+                userinfo = ui_resp.json()
+            if isinstance(userinfo, Mapping):
+                ui_sub = str(userinfo.get("sub") or "").strip()
+                if not ui_sub or ui_sub != str(claims["sub"]).strip():
+                    raise OidcAuthError("OIDC UserInfo 主体（sub）与 id_token 不匹配")
+                merged = dict(claims)
+                if not merged.get("email") and userinfo.get("email"):
+                    merged["email"] = userinfo["email"]
+                    if "email_verified" in userinfo:
+                        merged["email_verified"] = userinfo["email_verified"]
+                if not merged.get("name") and userinfo.get("name"):
+                    merged["name"] = userinfo["name"]
+                if not merged.get("preferred_username") and userinfo.get("preferred_username"):
+                    merged["preferred_username"] = userinfo["preferred_username"]
+                claims = merged
+
         return self._resolve_member_session(provider, claims, return_to=str(st_row["return_to"]))
 
     def _resolve_member_session(

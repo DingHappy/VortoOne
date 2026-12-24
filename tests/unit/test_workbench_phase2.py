@@ -274,3 +274,173 @@ def test_enterprise_pull_and_verified_push_end_to_end(tmp_path: Path, monkeypatc
     actions = [a.action for a in audit]
     assert "enterprise_push" in actions
     assert "enterprise_pull" in actions
+
+
+def test_bridge_mcp_loopback_server_and_cli_env_injection(tmp_path: Path, monkeypatch):
+    """验证本机外部 CLI 自动获得临时回环 BridgeMcp 环境变量（绝不含企业主 Token），
+    且可通过真实 127.0.0.1 HTTP POST /mcp 读取已 Pull 上下文与写本机暂存笔记，
+    同时 server_hosted 绝不暴露回环端口并在 shutdown 时确定性关闭。
+    """
+    monkeypatch.setattr("src.sandbox.policy.shell_enabled", lambda: True)
+    import json
+    import urllib.error
+    import urllib.request
+
+    from src.agents.backends.execution import ExecutionRef
+    from src.agents.backends.tool_adapters import (
+        AdapterRegistry,
+        ToolProbeInfo,
+        ToolPromptContext,
+        ToolTurnOutcome,
+    )
+
+    captured_envs: list[dict[str, str]] = []
+
+    class _CaptureCliAdapter:
+        tool_id = "claude-code"
+        name = "Claude Code"
+        vendor = "Anthropic"
+        tool_kind = "agent_cli"
+        capabilities = frozenset({"structured_turn"})
+
+        def probe(self) -> ToolProbeInfo:
+            return ToolProbeInfo(
+                tool_id=self.tool_id,
+                name=self.name,
+                vendor=self.vendor,
+                tool_kind="agent_cli",
+                status="ready",
+                binary_name="claude",
+                binary_path="/usr/local/bin/claude",
+                capabilities=("structured_turn",),
+                summary_zh="fake",
+                summary_en="fake",
+            )
+
+        async def spawn_interactive_pty(self, **kwargs):
+            raise NotImplementedError
+
+        async def run_prompt_turn(self, ctx: ToolPromptContext, *, on_output=None) -> ToolTurnOutcome:
+            captured_envs.append(dict(ctx.extra_env))
+            return ToolTurnOutcome(
+                ref=ExecutionRef(run_id="r1", backend_kind="cli", process_instance="p1"),
+                state="finished",
+                text="ok",
+                exit_code=0,
+            )
+
+    board = Board(str(tmp_path))
+    issue = board.create(
+        {"type": "person", "id": "owner-1"},
+        {"title": "Bridge Loopback Test", "description": "Read-only enterprise context"},
+        audience={"mode": "everyone", "userIds": [], "channelId": None},
+    )
+
+    reg = AdapterRegistry({"claude-code": _CaptureCliAdapter()})
+    svc = WorkbenchService(tmp_path, registry=reg)
+    try:
+        pulled = svc.pull_enterprise_work(
+            owner_subject="owner-1",
+            org_id="acme",
+            work_id=issue["id"],
+            execution_host="local_sidecar",
+        )
+        desk_id = pulled["desk"]["id"]
+        session = asyncio.run(
+            svc.create_session(
+                owner_subject="owner-1",
+                desk_id=desk_id,
+                tool_id="claude-code",
+                create_worktree=False,
+            )
+        )
+        asyncio.run(
+            svc.send_prompt(
+                owner_subject="owner-1",
+                session_id=session.id,
+                text="check pulled context",
+                wait=True,
+            )
+        )
+
+        assert len(captured_envs) == 1
+        env = captured_envs[0]
+        assert env["VORTOONE_BRIDGE_MCP_URL"].startswith("http://127.0.0.1:")
+        assert env["VORTOONE_BRIDGE_MCP_URL"].endswith("/mcp")
+        assert len(env["VORTOONE_BRIDGE_MCP_TOKEN"]) >= 16
+        assert env["VORTOONE_BRIDGE_DESK_ID"] == desk_id
+        assert "VORTOONE_API_TOKEN" not in env
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def _post(url: str, payload: dict, auth: str | None = None) -> tuple[int, dict]:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    **({"Authorization": auth} if auth else {}),
+                },
+                method="POST",
+            )
+            try:
+                with opener.open(req, timeout=5) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as err:
+                return err.code, json.loads(err.read().decode("utf-8"))
+
+        url = env["VORTOONE_BRIDGE_MCP_URL"]
+        bearer = f"Bearer {env['VORTOONE_BRIDGE_MCP_TOKEN']}"
+
+        # 无凭证或伪造 Nonce 必须返回 401
+        st_unauth, _ = _post(url, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert st_unauth == 401
+
+        # 合法 Nonce 可读取已 Pull 上下文并记录本机暂存笔记
+        st_list, res_list = _post(
+            url,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "workbench_list_pulled_context", "arguments": {}},
+            },
+            auth=bearer,
+        )
+        assert st_list == 200
+        pulled_items = res_list["result"]["structuredContent"]["items"]
+        assert len(pulled_items) == 1
+        assert pulled_items[0]["resource_id"] == issue["id"]
+
+        st_note, res_note = _post(
+            url,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "workbench_append_staging_note",
+                    "arguments": {"summary": "Loopback MCP verified"},
+                },
+            },
+            auth=bearer,
+        )
+        assert st_note == 200
+        assert res_note["result"]["structuredContent"]["push_state"] == "draft"
+
+        # server_hosted 绝不启动回环 BridgeMcp
+        hosted_desk = svc.create_desk(
+            owner_subject="member-1",
+            title="Hosted Only",
+            kind="general",
+            execution_host="server_hosted",
+        )
+        assert svc.ensure_desk_bridge_server("member-1", hosted_desk) is None
+
+        srv = svc._bridge_servers.get(desk_id)
+        assert srv is not None and srv.running
+    finally:
+        asyncio.run(svc.shutdown())
+
+    assert svc._bridge_servers == {}
+    assert not srv.running
