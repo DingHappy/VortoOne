@@ -215,4 +215,3 @@ def test_default_harnesses_cover_acp_and_custom_tools_respect_enterprise_policy(
         ).allowed
         is False
     )
-

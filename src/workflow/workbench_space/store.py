@@ -55,7 +55,7 @@ from src.workflow.workbench_space.models import (
     WorkbenchNotFound,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_PTY_LOG_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_PTY_TAIL_BYTES = 128 * 1024
 _SAFE_ID_RE = re.compile(r"^[a-z]+_[a-f0-9]{16,32}$")
@@ -126,6 +126,15 @@ CREATE TABLE IF NOT EXISTS tool_sessions (
     updated_at          REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tool_sessions_desk ON tool_sessions(desk_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS managed_worktrees (
+    path            TEXT PRIMARY KEY,
+    owner_subject   TEXT NOT NULL,
+    repo_root       TEXT NOT NULL,
+    branch          TEXT NOT NULL,
+    directory_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_worktree ON tool_sessions(worktree_path);
 
 CREATE TABLE IF NOT EXISTS session_events (
     seq             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -311,7 +320,7 @@ class WorkbenchStore:
                 )
             else:
                 found = int(row["value"])
-                if found in (1, 2):
+                if found in (1, 2, 3):
                     conn.execute(
                         "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
                         (str(SCHEMA_VERSION),),
@@ -573,7 +582,7 @@ class WorkbenchStore:
         with self._tx() as conn:
             self._require_desk_row(conn, owner_subject, desk_id)
             rows = conn.execute(
-                "SELECT id, execution_state FROM tool_sessions WHERE desk_id = ?",
+                "SELECT id, execution_state, worktree_path FROM tool_sessions WHERE desk_id = ?",
                 (desk_id,),
             ).fetchall()
             if not force:
@@ -585,10 +594,61 @@ class WorkbenchStore:
                 "DELETE FROM desks WHERE id = ? AND owner_subject = ?",
                 (desk_id, owner_subject),
             )
+            for row in rows:
+                self._forget_missing_worktree(conn, row["worktree_path"])
         for sid in session_ids:
             self._remove_pty_log(sid)
 
+    def _forget_missing_worktree(self, conn: sqlite3.Connection, path: Optional[str]) -> None:
+        if path and self._directory_id(path) is None:
+            conn.execute("DELETE FROM managed_worktrees WHERE path = ?", (path,))
+
     # ── Tool Sessions ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def _directory_id(path: str) -> Optional[str]:
+        directory = Path(path)
+        try:
+            if not directory.is_dir() or directory.is_symlink() or str(directory.resolve()) != path:
+                return None
+            stat = directory.stat()
+            return f"{stat.st_dev}:{stat.st_ino}" if stat.st_ino else None
+        except (OSError, RuntimeError):
+            return None
+
+    def released_worktrees(self, owner_subject: str, repo_root: str) -> dict[str, str]:
+        """只返回本库、本主体创建且所有会话均已解绑的原始目录。"""
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM managed_worktrees w WHERE owner_subject = ? AND repo_root = ?
+                  AND NOT EXISTS (SELECT 1 FROM tool_sessions WHERE worktree_path = w.path)
+                """,
+                (owner_subject, repo_root),
+            ).fetchall()
+        return {
+            row["path"]: row["branch"] for row in rows
+            if self._directory_id(row["path"]) == row["directory_id"]
+        }
+
+    @contextmanager
+    def claim_released_worktree(
+        self, owner_subject: str, repo_root: str, path: str, branch: str
+    ) -> Iterator[None]:
+        # 在仓库锁内占住 SQLite 写事务，防止清单生成后目录被重新引用。
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT directory_id FROM managed_worktrees
+                WHERE owner_subject = ? AND repo_root = ? AND path = ? AND branch = ?
+                  AND NOT EXISTS (SELECT 1 FROM tool_sessions WHERE worktree_path = ?)
+                """,
+                (owner_subject, repo_root, path, branch, path),
+            ).fetchone()
+            if row is None or self._directory_id(path) != row["directory_id"]:
+                raise WorkbenchConflict("工作树归属或引用已改变，保留目录")
+            yield
+            conn.execute("DELETE FROM managed_worktrees WHERE path = ?", (path,))
 
     def create_session(
         self,
@@ -603,6 +663,8 @@ class WorkbenchStore:
         base_commit: Optional[str] = None,
         native_session_id: Optional[str] = None,
         view_mode: ViewMode = "structured",
+        source_session_id: Optional[str] = None,
+        created_worktree: bool = False,
     ) -> ToolSessionRecord:
         clean_tool = _nonempty(tool_id, "工具标识", max_len=64)
         if tool_kind not in TOOL_KINDS:
@@ -613,7 +675,20 @@ class WorkbenchStore:
         now = time.time()
         session_id = _new_id("ts")
         with self._tx() as conn:
-            self._require_desk_row(conn, owner_subject, desk_id)
+            desk = self._require_desk_row(conn, owner_subject, desk_id)
+            if source_session_id:
+                source = self._require_session_row(conn, owner_subject, source_session_id)
+                if source["desk_id"] != desk_id or source["worktree_path"] != worktree_path:
+                    raise WorkbenchConflict("交接源已变化")
+            # 仅记录本次确实新建的目录。既有目录不凭名称或某次扫描认领。
+            if created_worktree and worktree_path and worktree_branch and desk["repo_root"]:
+                identity = self._directory_id(worktree_path)
+                if identity:
+                    conn.execute(
+                        """INSERT INTO managed_worktrees (path, owner_subject, repo_root, branch, directory_id)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (worktree_path, owner_subject, desk["repo_root"], worktree_branch, identity),
+                    )
             conn.execute(
                 """
                 INSERT INTO tool_sessions (
@@ -707,6 +782,7 @@ class WorkbenchStore:
             if not force and row["execution_state"] in ACTIVE_SESSION_STATES:
                 raise WorkbenchConflict("会话仍在运行或等待确认，请先停止再删除")
             conn.execute("DELETE FROM tool_sessions WHERE id = ?", (session_id,))
+            self._forget_missing_worktree(conn, row["worktree_path"])
         self._remove_pty_log(session_id)
 
     def mark_interrupted_sessions_unknown(self) -> int:
@@ -754,6 +830,30 @@ class WorkbenchStore:
                 tainted=bool(tainted),
                 created_at=now,
             )
+
+    def session_has_taint(self, owner_subject: str, session_id: str) -> bool:
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            return conn.execute(
+                "SELECT 1 FROM session_events WHERE session_id = ? AND tainted = 1 LIMIT 1",
+                (session_id,),
+            ).fetchone() is not None
+
+    def recent_messages(self, owner_subject: str, session_id: str) -> list[SessionEventRecord]:
+        """先筛选正文再取最后四条，避免工具事件淹没交接上下文。"""
+        with self._read() as conn:
+            self._require_session_row(conn, owner_subject, session_id)
+            rows = conn.execute(
+                """
+                SELECT * FROM session_events
+                WHERE session_id = ? AND event_type IN ('user_prompt', 'assistant_text')
+                  AND trim(json_extract(payload_json, '$.text')) != ''
+                  AND coalesce(json_extract(payload_json, '$.error'), '') = ''
+                ORDER BY seq DESC LIMIT 4
+                """,
+                (session_id,),
+            ).fetchall()
+            return [self._event(row) for row in reversed(rows)]
 
     def list_recent_events(
         self, owner_subject: str, session_id: str, *, limit: int = 32
@@ -1273,19 +1373,20 @@ class WorkbenchStore:
                     "SELECT * FROM workbench_audit_log ORDER BY created_at DESC LIMIT ?",
                     (cap,),
                 ).fetchall()
-            return [
-                AuditLogRecord(
-                    id=str(r["id"]),
-                    owner_subject=str(r["owner_subject"]),
-                    org_id=str(r["org_id"]),
-                    action=str(r["action"]),
-                    desk_id=r["desk_id"],
-                    resource_ref=r["resource_ref"],
-                    metadata=_json_loads_dict(r["metadata_json"]) or {},
-                    created_at=float(r["created_at"]),
-                )
-                for r in rows
-            ]
+            return [self._audit_record(r) for r in rows]
+
+    @staticmethod
+    def _audit_record(r: sqlite3.Row) -> AuditLogRecord:
+        return AuditLogRecord(
+            id=str(r["id"]),
+            owner_subject=str(r["owner_subject"]),
+            org_id=str(r["org_id"]),
+            action=str(r["action"]),
+            desk_id=r["desk_id"],
+            resource_ref=r["resource_ref"],
+            metadata=_json_loads_dict(r["metadata_json"]) or {},
+            created_at=float(r["created_at"]),
+        )
 
     def admin_usage_overview(
         self, *, org_id: Optional[str] = None, days: int = 30
@@ -1441,12 +1542,16 @@ class WorkbenchStore:
                 audit_params,
             ).fetchall()
             action_map = {str(r["action"]): int(r["cnt"]) for r in audit_counts}
+            recent_rows = conn.execute(
+                f"SELECT * FROM workbench_audit_log {audit_filter} ORDER BY created_at DESC LIMIT 20",
+                audit_params,
+            ).fetchall()
+            recent_audit = [self._audit_record(row).to_dict() for row in recent_rows]
 
         by_subject = sorted(
             subject_stats.values(),
             key=lambda x: (-float(x["lastActivityAt"]), x["ownerSubject"]),
         )
-        recent_audit = [a.to_dict() for a in self.list_audit(org_id=None, limit=20)]
 
         return {
             "windowDays": window_days,

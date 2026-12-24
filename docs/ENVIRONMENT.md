@@ -238,6 +238,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 
 | 变量 | 谁设置 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
+| `VORTOONE_SIDECAR_ALLOWED_ORIGINS` | 工作台 | 默认关闭跨域。以逗号分隔精确的 HTTPS 来源，仅回环主机（localhost、127.0.0.1、[::1]）可用 HTTP。不接受通配符。仅适用于 `/api/workbench/*` 和 `/api/health`，仍需通过接口鉴权。 | `web/server.py` |
 | `VORTOONE_BRIDGE_MCP_URL` | 工作台 | 当前工作桌的回环 MCP 地址，供本机工具读取已拉取的上下文和暂存笔记。 | `workflow/workbench_space/bridge_mcp.py` |
 | `VORTOONE_BRIDGE_MCP_TOKEN` | 工作台 | 仅限本工作桌的临时 Bearer 凭据。不得记录或转发给企业服务。 | `workflow/workbench_space/bridge_mcp.py` |
 | `VORTOONE_BRIDGE_DESK_ID` | 工作台 | 当前回环 MCP 服务对应的工作桌编号。 | `workflow/workbench_space/bridge_mcp.py` |
