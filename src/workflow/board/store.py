@@ -1229,6 +1229,24 @@ class Board:
                          (json.dumps(receipt, ensure_ascii=False), dispatch_id))
             return receipt
 
+    @staticmethod
+    def _original_channel_assignment(conn, issue, author, patch):
+        # A confirmed one-person suggestion looks like a manual card. Only its
+        # immutable dispatch receipt and untouched handoff history distinguish it.
+        if (patch != {"status": "done"} or issue["status"] != "todo" or issue["criteria"]
+                or issue["assignee"] != author or author.get("type") != "person"):
+            return False
+        return conn.execute(
+            "SELECT 1 FROM channel_recommendation_dispatches "
+            "WHERE json_extract(receipt, '$.issueId') = :issue "
+            "AND json_extract(receipt, '$.status') = 'assigned' "
+            "AND json_extract(plan, '$.kind') = 'person' "
+            "AND json_extract(plan, '$.primary.id') = :member "
+            "AND NOT EXISTS (SELECT 1 FROM activity WHERE issue_id = :issue "
+            "AND event IN ('assigned', 'unassigned', 'status_changed')) LIMIT 1",
+            {"issue": issue["id"], "member": author["id"]},
+        ).fetchone() is not None
+
     def update(self, issue_id: str, author: Dict[str, str], patch: Dict[str, Any], *, authorize=None) -> Dict[str, Any]:
         allowed = {"title", "description", "status", "priority", "assignee", "dueDate", "labels", "boardRank",
                    "githubUrl", "columnId", "projectId", "criteria", "criterionChange"}
@@ -1312,7 +1330,8 @@ class Board:
                 return current
             reassigning = "assignee" in patch and patch["assignee"] != current["assignee"]
             if authorize and (reassigning or stage is not None or "criteria" in patch or "criterionChange" in patch):
-                authorize(current, self.workbench_meta([current], conn=conn)[issue_id], stage, reassigning)
+                authorize(current, self.workbench_meta([current], conn=conn)[issue_id], stage, reassigning,
+                          self._original_channel_assignment(conn, current, author, patch))
             # A rank-only drag also submits the existing column. Keep its review attached.
             detaching = reassigning or (stage is not None and stage != current["status"])
             if detaching:

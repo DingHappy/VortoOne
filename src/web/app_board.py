@@ -18,8 +18,8 @@ from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
 from src.utils.ids import workspace_owner_id
 from src.workflow.members import inbox_events
-from src.workflow.members.registry import MemberRegistry
-from src.workflow.tasks.tasks import TASK_STATE_LOCK
+from src.workflow.board import handoffs
+from src.workflow.board.handoffs import actions_for as _actions, may_review as _may_review
 
 MAX_HANDOFF = 4000
 
@@ -48,9 +48,7 @@ def can_see(issue: Dict[str, Any], who: Principal, *, readable_channel: str | No
         return bool(who.home and app_channels.channels(who.home).can_read(who, channel_id))
     if who.is_owner:
         return True
-    audience = issue.get("audience") or {}
-    people = [(issue.get("createdBy") or {}).get("id"), (issue.get("assignee") or {}).get("id")]
-    return audience.get("mode") == "everyone" or who.id in (audience.get("userIds") or []) or who.id in people
+    return handoffs.audience_includes(issue, who)
 
 
 def _known_people(root: str) -> set:
@@ -207,85 +205,22 @@ def _blocked(board: Board, issue: dict, job: dict) -> dict | None:
     return {"reason": reason, "since": views._iso(task.updated if isinstance(task.updated, str) else None)}
 
 
-def _may_review(issue, who, assigned_by, approves):
-    me = _actor_of(who)
-    # An assignee cannot approve work sent by someone else, even with a general approval role.
-    if issue["assignee"] == me:
-        return assigned_by == me and issue["createdBy"] == me
-    return assigned_by == me or approves
-
-
-def _actions(issue, who, meta, edit, approves):
-    if not edit:
-        return []
-    assigned_by, protected = meta
-    actions = ["comment"]
-    if protected or (issue["assignee"] or {}).get("type") != "person":
-        return actions
-    stage = issue["status"]
-    if stage in ("todo", "in_progress") and issue["assignee"] == _actor_of(who):
-        actions += ["start" if stage == "todo" else "submit", "criterion"]
-    if stage == "in_review" and _may_review(issue, who, assigned_by, approves):
-        actions += ["accept", "return", "criterion"]
-    return actions
-
-
-def describe_workbench(board, who, rows, *, remote=False):
+def describe_workbench(board, who, rows):
     from src.web import app_members
-    if not rows:
-        return
-    edit = can_edit(board.root, who)
-    approves = not remote and app_members.may_approve(board.root, who)
-    meta = board.workbench_meta(rows)
-    for row in rows:
-        context = meta[row["id"]]
-        row["assignedBy"] = context[0]
-        row["workbenchActions"] = _actions(row, who, context, edit, approves)
 
-
-def apply_workbench_action(board, who, issue_id, body, *, remote_scope=None):
-    """The caller holds the current membership stable. A remote pairing never confers admin rights."""
-    from src.web import app_members
-    from src.workflow.board.store import WorkChanged
-    from src.workflow.members.registry import Refused
-
-    body = dict(body)
-    action = body.get("action")
-    base = {"action", "expectedUpdatedAt"}
-    if action == "criterion":
-        base |= {"text", "criterionId", "done"}
-        if (type(body.get("done")) is not bool or not isinstance(body.get("criterionId"), str)
-                or not isinstance(body.get("text"), str) or not body["text"]):
-            raise BoardError("验收项有误")
-    elif action in ("comment", "return") or (action == "submit" and "text" in body):
-        base.add("text")
-        text = body.get("text")
-        if not isinstance(text, str) or not text.strip() or len(text) > 2000 or "\0" in text:
-            raise BoardError("请填写 1 至 2000 字反馈")
-        body["text"] = text.strip()
-    elif action not in ("start", "submit", "accept"):
-        raise BoardError("不支持的任务操作")
-    if set(body) != base or not isinstance(body.get("expectedUpdatedAt"), str) or not body["expectedUpdatedAt"]:
-        raise BoardError("请核对任务操作和版本")
-    edit = can_edit(board.root, who)
-    approves = remote_scope is None and app_members.may_approve(board.root, who)
-
-    def authorize(issue, meta):
-        _visible(board.root, who, issue)
-        if remote_scope is not None:
-            remote_scope(issue, body)
-        if issue["updatedAt"] != body["expectedUpdatedAt"]:
-            raise WorkChanged("任务已变化，请刷新后再操作")
-        if action not in _actions(issue, who, meta, edit, approves):
-            raise Refused("你不能对这项任务执行该操作")
-
-    return board.workbench_action(issue_id, _actor_of(who), body, authorize)
+    if rows:
+        handoffs.describe_workbench(board, who, rows, edit=can_edit(board.root, who),
+                                    approves=app_members.may_approve(board.root, who))
 
 
 def workbench_action(root, who, issue_id, body):
+    from src.web import app_members
+
     board = Board(root)
-    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
-        updated = apply_workbench_action(board, who, issue_id, body)
+    with handoffs.actor_access(board, who, write=True):
+        updated = handoffs.apply_workbench_action(
+            board, who, issue_id, body, edit=can_edit(root, who), approves=app_members.may_approve(root, who),
+            authorize_scope=lambda issue, _: _visible(root, who, issue))
     if message_channel(updated):
         inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
     return _view(board, _visible(root, who, updated), who, detail=True)
@@ -397,12 +332,12 @@ def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> D
     if "assignee" in patch:
         _check_actor(root, patch["assignee"])
 
-    def authorize(current, meta, stage, reassigning):
+    def authorize(current, meta, stage, reassigning, direct_completion):
         _visible(root, who, current)
         assigned_by, protected = meta
         if protected or (current["assignee"] or {}).get("type") != "person":
             return  # Existing dispatch and delivery rules still apply.
-        if _may_review(current, who, assigned_by, approves):
+        if direct_completion or _may_review(current, who, assigned_by, approves):
             return
         if reassigning or "criteria" in patch or "criterionChange" in patch:
             raise Refused("只有下发人或验收人能改派任务或修改验收标准")
@@ -411,7 +346,7 @@ def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> D
             if current["assignee"] != _actor_of(who) or stage != next_stage:
                 raise Refused("你不能更改这项任务的状态")
 
-    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
+    with handoffs.actor_access(board, who, write=True):
         if not can_edit(root, who):
             raise Refused("你没有编辑看板的权限")
         approves = app_members.may_approve(root, who)
@@ -462,7 +397,7 @@ def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, d
                 and "criterion" not in _actions(current, who, meta, True, approves)):
             raise Refused("你不能勾选这项任务的验收标准")
 
-    with TASK_STATE_LOCK, MemberRegistry(root).while_actor_current(who):
+    with handoffs.actor_access(board, who, write=True):
         if not can_edit(root, who):
             raise Refused("你没有编辑看板的权限")
         approves = app_members.may_approve(root, who)
@@ -533,7 +468,7 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     if issue["status"] == "todo":
         patch["status"] = "in_progress"
 
-    def unchanged(current, meta, _stage, _reassigning):
+    def unchanged(current, meta, _stage, _reassigning, _direct_completion):
         from src.workflow.board.store import WorkChanged
         if current["assignee"] != issue["assignee"] or meta[1]:
             raise WorkChanged("负责人已变化，请刷新任务")

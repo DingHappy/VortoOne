@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from contextlib import nullcontext
 
 from src.workflow.members.registry import Missing, Refused
 
@@ -85,17 +84,16 @@ def _task(issue, names, detail, may_post):
 def as_member(channels, actor, allowed, request):
     """Check the live device grant, original member and board audience on every read and write."""
     from src.gateway.relay_channels import _display, _peer
-    from src.web import app_board
+    from src.workflow.board import handoffs
     from src.workflow.board.channel_tasks import message_channel
     from src.workflow.board.store import Board, NotFound
     from src.workflow.members.channels import is_team_channel
-    from src.workflow.tasks.tasks import TASK_STATE_LOCK
 
     if not actor.is_member:
         raise Refused()
     board = Board(channels.registry.root)
     op = request["op"]
-    with (TASK_STATE_LOCK if op == "task_action" else nullcontext()), channels.registry.while_actor_current(actor) as state:
+    with handoffs.actor_access(board, actor, write=op == "task_action") as state:
         grants, names = {}, {}
         for key in allowed:
             if not is_team_channel(key):
@@ -111,11 +109,13 @@ def as_member(channels, actor, allowed, request):
         if not grants:
             raise Refused()
 
+        edit = "material.edit" in channels.registry.standing(actor.id)["permissions"]
+
         def visible(issue):
             key = message_channel(issue)
             if key:
-                return key in grants and app_board.can_see(issue, actor, readable_channel=key)
-            return issue["source"].get("type") == "manual" and app_board.can_see(issue, actor)
+                return key in grants
+            return issue["source"].get("type") == "manual" and handoffs.audience_includes(issue, actor)
 
         def may_post(issue):
             key = message_channel(issue)
@@ -133,7 +133,7 @@ def as_member(channels, actor, allowed, request):
                     and (not mine or issue["assignee"] == {"type": "person", "id": actor.id}) and visible(issue)]
             rows.sort(key=lambda issue: issue["number"], reverse=True)
             page = rows[:_PAGE]
-            app_board.describe_workbench(board, actor, page, remote=True)
+            handoffs.describe_workbench(board, actor, page, edit=edit)
             return {"viewerId": actor.id, "tasks": [_task(row, names, False, may_post(row)) for row in page],
                     **({"before": str(page[-1]["number"])} if len(rows) > _PAGE else {})}
 
@@ -143,13 +143,13 @@ def as_member(channels, actor, allowed, request):
                 body = {k: v for k, v in request.items() if k not in ("op", "taskId")}
                 if "done" in body:
                     body["done"] = body["done"] == "1"
-                app_board.apply_workbench_action(board, actor, issue_id, body, remote_scope=scope)
+                handoffs.apply_workbench_action(board, actor, issue_id, body, authorize_scope=scope, edit=edit)
             issue = board.issue(issue_id)
             if not visible(issue):
                 raise Refused()
             initial = dict(issue)
             comments = board.recent_comments(issue_id)
-            app_board.describe_workbench(board, actor, [issue], remote=True)
+            handoffs.describe_workbench(board, actor, [issue], edit=edit)
             if board.issue(issue_id) != initial:
                 raise Refused()
         except NotFound:
