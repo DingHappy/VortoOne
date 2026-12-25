@@ -1036,10 +1036,43 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
-.issue-details__count {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-muted);
+.issue-team,
+.issue-team__picker,
+.issue-team__empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.issue-team__actions {
+  display: flex;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.issue-team__picker,
+.issue-team__empty {
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+}
+.issue-team__picker {
+  border-radius: 12px;
+  background: var(--plate-soft);
+}
+.issue-team__actions > * {
+  max-width: 100%;
+}
+.issue-team__picker p,
+.issue-team__empty p {
+  margin: 0;
+}
+.issue-team__empty .issue-team__actions {
+  justify-content: space-between;
+}
+.issue-team__criteria:focus-visible {
+  border-radius: 8px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .issue-description {
   margin: 0;

@@ -1073,12 +1073,13 @@ def update_person_profile(root: str, actor: Principal, body: Dict[str, Any]) -> 
 
 def member_send(root: str, actor: Principal, staff_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:
     """成员在私聊里交给 agent 一件事。记下发起人；执行时按他的级别收窄，读以外的每一步都要所有者批准。"""
-    task = member_send_task(root, actor, staff_id, text, client_id=client_id)
+    task = member_send_task(root, actor, staff_id, text, client_id=client_id, direct_message=True)
     return views.member_owner_message(root, staff_id, task, client_id, viewer=actor.id)
 
 
 def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
-                     via: Optional[Dict[str, Any]] = None, *, client_id: str | None = None) -> Dict[str, Any]:
+                     via: Optional[Dict[str, Any]] = None, *, client_id: str | None = None,
+                     direct_message: bool = False) -> Dict[str, Any]:
     """member_send 的本体，返回任务。via：经哪个 AI 应用发来（/mcp 认出成员的连接时）。"""
     from src.gateway.audit import append_audit
     from src.gateway.main_conversation import main_chat_key
@@ -1100,5 +1101,5 @@ def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
 
     task = get_staff_service(root).assign_member_chat(
         owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
-        initiator=actor.id, client_id=client_id, via=via, audit=audit)
+        initiator=actor.id, client_id=client_id, via=via, audit=audit, direct_message=direct_message)
     return task.to_dict()

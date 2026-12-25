@@ -1,6 +1,7 @@
 import type { WorkbenchFileEntry, WorkbenchSession } from "@vortoone/client";
+import { WorktreeEditor } from "./WorktreeEditor";
 import { isDirty, type useWorktreeFiles } from "./use-worktree-files";
-import { Alert, Button, Chip, Icon, Input } from "@vortoone/ui";
+import { Alert, Button, Chip, Icon, Input, Kbd, shortcut } from "@vortoone/ui";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionBusy, useWorkbench } from "./WorkbenchProvider";
@@ -9,6 +10,9 @@ export interface WorktreeFilesViewProps {
   session: WorkbenchSession | null;
   files: ReturnType<typeof useWorktreeFiles>;
   initialFilePath?: string | null;
+  onOpenPath?: (sessionId: string, path: string) => void;
+  findRequest?: number;
+  onFindHandled?: () => void;
   onSwitchToSession?: (sessionId: string) => void;
 }
 
@@ -16,6 +20,9 @@ export function WorktreeFilesView({
   session,
   files,
   initialFilePath,
+  onOpenPath,
+  findRequest,
+  onFindHandled,
   onSwitchToSession,
 }: WorktreeFilesViewProps) {
   const { t } = useTranslation();
@@ -24,7 +31,14 @@ export function WorktreeFilesView({
   const [dir, setDir] = useState("");
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<WorkbenchFileEntry[]>([]);
-  const [loadingTree, setLoadingTree] = useState(false);
+  const [loadingTree, setLoadingTree] = useState(true);
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!findRequest) return;
+    search.current?.focus();
+    search.current?.select();
+    onFindHandled?.();
+  }, [findRequest, onFindHandled]);
 
   const sessionId = session?.id ?? null;
   const drafts = files.drafts.filter((file) => file.sessionId === sessionId);
@@ -118,6 +132,11 @@ export function WorktreeFilesView({
     }
   };
 
+  const openPath = (path: string) => {
+    setSelectedPath(path);
+    if (sessionId) onOpenPath?.(sessionId, path);
+  };
+
   const goParentDir = () => {
     const parts = dir.split("/").filter(Boolean);
     parts.pop();
@@ -135,9 +154,22 @@ export function WorktreeFilesView({
 
   return (
     <div className="wb-files">
-      <div className="wb-files__tree">
+      <div className="wb-files__tree" role="region" aria-label={t("workbench.tabs.explorer")}>
+        <div className="wb-files__branch">
+          <Icon name="repo" size={14} />
+          <span title={session.worktree_branch ?? undefined}>{session.worktree_branch || session.title}</span>
+        </div>
         <div className="wb-files__search">
           <Input
+            ref={search}
+            title={t("workbench.tabs.findFile") + " (" + shortcut("P") + ")"}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") setQuery("");
+              if (event.key !== "Enter" || loadingTree || !query.trim()) return;
+              const first = entries.find((entry) => entry.kind !== "dir");
+              if (first) openPath(first.path);
+            }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("workbench.files.searchPlaceholder")}
@@ -155,8 +187,8 @@ export function WorktreeFilesView({
         </div>
 
         <div className="wb-files__list">
-          {drafts.map((draft) => (
-            <button key={draft.path} type="button" className="wb-diff__file-btn" onClick={() => setSelectedPath(draft.path)}>
+          {drafts.filter((d) => !entries.some((entry) => entry.path === d.path)).map((draft) => (
+            <button key={draft.path} type="button" className="wb-diff__file-btn" onClick={() => openPath(draft.path)}>
               <span className="wb-diff__file-name">{draft.path}</span>
               <Chip tone="waiting">{t("workbench.files.unsavedChip")}</Chip>
             </button>
@@ -169,7 +201,9 @@ export function WorktreeFilesView({
             </button>
           )}
           {entries.length === 0 ? (
-            <p className="wb-rail__empty">{t("workbench.files.emptyDir")}</p>
+            !error && <p className="wb-rail__empty" role="status">
+              {loadingTree ? t("workbench.tabs.fileLoading") : t("workbench.files.emptyDir")}
+            </p>
           ) : (
             entries.map((entry) => (
               <button
@@ -183,7 +217,7 @@ export function WorktreeFilesView({
                     setDir(entry.path);
                     setQuery("");
                   } else {
-                    setSelectedPath(entry.path);
+                    openPath(entry.path);
                   }
                 }}
               >
@@ -191,7 +225,9 @@ export function WorktreeFilesView({
                   <Icon name={entry.kind === "dir" ? "archiveBox" : "file"} size={14} inline />{" "}
                   {query.trim() ? entry.path : entry.name}
                 </span>
-                {entry.dirty && <span className="wb-dot" data-status="waiting_user" />}
+                {drafts.some((d) => d.path === entry.path)
+                  ? <Chip tone="waiting">{t("workbench.files.unsavedChip")}</Chip>
+                  : entry.dirty && <span className="wb-dot" data-status="waiting_user" />}
               </button>
             ))
           )}
@@ -199,23 +235,28 @@ export function WorktreeFilesView({
       </div>
 
       <div className="wb-files__editor">
+        {error && <Alert tone="danger">{error}</Alert>}
         {!selectedPath ? (
           <div className="wb-empty">
-            <Icon name="code" size={20} />
+            <span className="wb-start__icon"><Icon name="file" size={20} /></span>
+            <h2 className="wb-empty__title">{session.worktree_branch || session.title}</h2>
             <p className="wb-empty__hint">{t("workbench.files.selectPrompt")}</p>
+            <Button variant="ghost" icon="search" size="sm" onClick={() => search.current?.focus()}>
+              {t("workbench.tabs.findFile")} <Kbd>{shortcut("P")}</Kbd>
+            </Button>
           </div>
         ) : (
           <>
             <div className="wb-files__head">
               <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                 <Icon name="file" size={14} />
-                <code style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-xs)" }}>
+                <code title={selectedPath}>
                   {selectedPath}
                 </code>
                 {dirty && <Chip tone="waiting">{t("workbench.files.unsavedChip")}</Chip>}
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {session.tool_kind === "agent_cli" && (
+              <div className="wb-pane__controls">
+                {session.tool_kind === "agent_cli" && session.tool_id !== "builtin" && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -267,14 +308,9 @@ export function WorktreeFilesView({
               </div>
             )}
 
-            {file?.savedLines !== undefined && (
+            {file?.error && (
               <div style={{ padding: "var(--space-2) var(--space-3)" }}>
-                <Alert tone="neutral">{t("workbench.files.savedNotice", { lines: file.savedLines })}</Alert>
-              </div>
-            )}
-            {(error || file?.error) && (
-              <div style={{ padding: "var(--space-2) var(--space-3)" }}>
-                <Alert tone="danger">{error || file?.error}</Alert>
+                <Alert tone="danger">{file.error}</Alert>
               </div>
             )}
 
@@ -301,14 +337,15 @@ export function WorktreeFilesView({
               </form>
             )}
 
-            {file?.sha && <textarea
-              className="wb-files__textarea"
+            {file?.sha && <WorktreeEditor
+              key={selectedPath}
+              path={selectedPath}
+              branch={session.worktree_branch}
               value={draftContent}
               readOnly={!canEdit}
-              spellCheck={false}
-              onChange={(e) => { if (file && canEdit) files.edit(file, e.target.value); }}
+              savedLines={file.savedLines}
+              onEdit={(text) => { if (canEdit) files.edit(file, text); }}
               onKeyDown={handleEditorKeyDown}
-              aria-label={selectedPath}
             />}
           </>
         )}

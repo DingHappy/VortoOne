@@ -1,7 +1,6 @@
 import type { Issue, IssueActivity, IssuePatch, IssuePriority } from "@vortoone/client";
 import {
   ApiError,
-  createWorkbenchClient,
   keys,
   useChannels,
   useIssue,
@@ -10,6 +9,7 @@ import {
   useIssueColumns,
 } from "@vortoone/client";
 import { canTalk } from "@vortoone/client/lib/audience";
+import { isCoordinationAssistant } from "@vortoone/client/lib/channel-access";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
 import { relativeTime, whenAt } from "@vortoone/client/lib/format";
 import { githubLinkLabel, isGithubLink } from "@vortoone/client/lib/github-link";
@@ -49,7 +49,7 @@ import {
 } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { renderIdRef } from "@/chat/IdRef";
@@ -65,6 +65,7 @@ import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions"
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
+import { TaskDiscussionActions, useTaskPanels } from "@/components/TaskDiscussion";
 import { IssueWhoSeesDialog, WhoSeesButton } from "@/components/WhoSees";
 import { useWikiLinkRenderer } from "@/components/WikiLinks";
 import { usePersonalView } from "@/hooks/usePersonalView";
@@ -84,8 +85,7 @@ import {
   useStepText,
 } from "@/lib/issues";
 import { codeAndBold, Markdown } from "@/lib/markdown";
-import { useOpenParam } from "@/lib/open-param";
-import { rememberSpace } from "@/lib/space-mode";
+import type { issueSearch } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { useIssueRealtime } from "@/realtime/context";
 import { IssueDeleteButton, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
@@ -94,33 +94,15 @@ import { PRIORITY_ICON } from "./IssuesToolbar";
 import "./issues.css";
 
 /** One issue as a page (`/issues/131`); the board opens the same details in its panel. */
-export function IssuePage({ number }: { number: number }) {
+export function IssuePage({ number, search }: { number: number; search: ReturnType<typeof issueSearch> }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const issue = useIssue(org.id, number);
   // `?m=`: a link or a notice named a message of its conversation: it opens there.
-  const [focus] = useOpenParam("m");
-  const [talk, setTalk] = useState(Boolean(focus));
+  const { teamOpen, choosingAgent, show } = useTaskPanels(number, search);
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
   const i = issue.error instanceof ApiError && issue.error.status === 404 ? undefined : issue.data;
   const navigate = useNavigate();
-  const toast = useToast();
-  const [pullingWorkbench, setPullingWorkbench] = useState(false);
-
-  const openInWorkbench = async () => {
-    if (!i) return;
-    setPullingWorkbench(true);
-    try {
-      const wb = createWorkbenchClient({ hostedOnly: org.role === "member" });
-      const pulled = await wb.pullEnterpriseWork({ workId: i.id, orgId: org.id });
-      rememberSpace("workbench");
-      void navigate({ to: "/workbench/$deskId", params: { deskId: pulled.desk.id } });
-    } catch (err) {
-      toast.show(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPullingWorkbench(false);
-    }
-  };
   return (
     <IssueDeleteProvider onDeleted={() => void navigate({ to: "/org/$orgId/issues", params: { orgId: org.id } })}>
       <div className="page page--full">
@@ -132,26 +114,18 @@ export function IssuePage({ number }: { number: number }) {
             </Link>
             {i && (
               <span className="issue-page__tools">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="codeBlock"
-                  disabled={pullingWorkbench}
-                  onClick={() => void openInWorkbench()}
-                >
-                  {pullingWorkbench ? t("workbench.drawer.pulling") : t("workbench.drawer.openInWorkbench")}
-                </Button>
                 <IssueDeleteButton issue={i} />
-                <TaskConversationButton issue={i} open={talk} onToggle={() => setTalk((v) => !v)} />
+                <TaskConversationButton issue={i} open={teamOpen} onToggle={() => show(teamOpen ? undefined : "discussion")} />
               </span>
             )}
           </div>
           {issue.isError && <Alert>{t("issues.notFound")}</Alert>}
-          {i && <IssueDetails issue={i} variant="page" onConversation={() => setTalk(true)} />}
+          {i && <IssueDetails issue={i} variant="page" onConversation={() => show("discussion")}
+            choosingAgent={choosingAgent} onChooseAgent={(open) => show(open ? "talk" : undefined)} />}
         </div>
-        {talk && i && (
-          <SidePanel className="issue-page__talk" label={t("issues.conversation.title")} onClose={() => setTalk(false)}>
-            <TaskConversationPanel issue={i} focusMessageId={focus ?? undefined} onClose={() => setTalk(false)} />
+        {teamOpen && i && (
+          <SidePanel className="issue-page__talk" label={t("issues.conversation.title")} onClose={() => show()}>
+            <TaskConversationPanel key={i.id} issue={i} focusMessageId={search.m} onClose={() => show()} />
           </SidePanel>
         )}
       </div>
@@ -212,12 +186,13 @@ export function IssueDialog({
   // "Conversa 5" (variant B): the conversation as the dialog's right column.
   const focus = focusMessageId;
   const [talk, setTalk] = useState(Boolean(focus));
+  const [choosingAgent, setChoosingAgent] = useState(false);
   return (
     <IssueDeleteProvider onDeleted={onClose}>
       <DetailsDialog
         more={<IssueMore issue={i} onConversation={() => setTalk((v) => !v)} />}
         side={
-          talk ? <TaskConversationPanel issue={i} focusMessageId={focus} onClose={() => setTalk(false)} /> : undefined
+          talk ? <TaskConversationPanel key={i.id} issue={i} focusMessageId={focus} onClose={() => setTalk(false)} /> : undefined
         }
         open
         onOpenChange={(o) => !o && onClose()}
@@ -236,7 +211,8 @@ export function IssueDialog({
           }
         }}
       >
-        <IssueDetails issue={i} variant="dialog" onConversation={() => setTalk(true)} />
+        <IssueDetails issue={i} variant="dialog" onConversation={() => setTalk(true)}
+          choosingAgent={choosingAgent} onChooseAgent={setChoosingAgent} />
       </DetailsDialog>
     </IssueDeleteProvider>
   );
@@ -312,11 +288,15 @@ export function IssueDetails({
   issue: i,
   variant,
   onConversation,
+  choosingAgent,
+  onChooseAgent,
 }: {
   issue: Issue;
   variant: "page" | "dialog";
   /** Opens its conversation beside the details (ADR 0145). */
   onConversation: () => void;
+  choosingAgent: boolean;
+  onChooseAgent: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -327,6 +307,14 @@ export function IssueDetails({
   useIssueRealtime(org.id, i);
   const list = activity.data ?? [];
   const [tab, setTab] = useState<"details" | "files" | "history">("details");
+  const criteria = useRef<HTMLDivElement>(null);
+  const showCriteria = () => {
+    setTab("details");
+    requestAnimationFrame(() => {
+      criteria.current?.focus({ preventScroll: true });
+      criteria.current?.scrollIntoView({ block: "nearest" });
+    });
+  };
   const files = useIssueFileEntries(i, list);
   const [saved, flashSaved] = useSavedFlash();
   // The files it was created with show under the description (prints, logs): the rest are in "Anexos".
@@ -344,6 +332,10 @@ export function IssueDetails({
         {variant === "page" && <IssueTitle issue={i} onSaved={flashSaved} />}
       </header>
       <PropsLine issue={i} />
+      <div className="issue-team">
+        <TaskConversationSummary issue={i} onOpen={onConversation} />
+        <TaskDiscussionActions issue={i} open={choosingAgent} onOpenChange={onChooseAgent} onCriteria={showCriteria} />
+      </div>
       <Tabs
         value={tab}
         onValueChange={setTab}
@@ -358,7 +350,8 @@ export function IssueDetails({
           <WorkBox issue={i} />
           <IssueWorkBlock issue={i} />
           {i.source.type === "message" && i.channelId && !i.channelDispatch?.textDelivery && !i.channelDispatch?.channelDeliveryId && !i.channelDispatch?.projectWork && isOpen(i) && isLocalCodexOwner(org.role) && <IssueCodexStart issue={i} />}
-          {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
+          {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) &&
+            (org.role === "owner" || can(org, "assign_work")) && <AskAgent issue={i} />}
           {i.channelDispatch && (
             <DetailsSection title={t("channelMessageTask.agentProgress")}>
               <ChannelWorkReview key={`${i.id}-${i.channelDispatch.revision}`} issue={i} run={i.channelDispatch} />
@@ -374,11 +367,10 @@ export function IssueDetails({
               </div>
             )}
           </DetailsSection>
-          <IssueCriteria issue={i} onSaved={flashSaved} />
+          <div ref={criteria} tabIndex={-1} className="issue-team__criteria">
+            <IssueCriteria issue={i} onSaved={flashSaved} />
+          </div>
           <IssueSubIssues issue={i} />
-          <DetailsSection title={t("issues.conversation.button")}>
-            <TaskConversationSummary issue={i} onOpen={onConversation} />
-          </DetailsSection>
         </TabPanel>
         <TabPanel value="files">
           <IssueFiles issue={i} activity={list} />
@@ -532,7 +524,6 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
   const [adding, setAdding] = useState("");
   const ref = useFocusAtEnd<HTMLInputElement>(editing !== null);
   const shown = i.criteria;
-  const done = shown.filter((c) => c.done).length;
   const editedCriterion = editing ? shown.find((c) => c.id === editing.id) : undefined;
   const changeCriterion = (criterionChange: NonNullable<IssuePatch["criterionChange"]>, onChangeSaved: () => void) => {
     action.mutate({ type: "update", id: i.id, patch: { criterionChange } }, {
@@ -559,16 +550,7 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
     changeCriterion({ text }, () => setAdding(""));
   };
   return (
-    <DetailsSection
-      title={t("issues.criteria")}
-      actions={
-        shown.length > 0 ? (
-          <span className="issue-details__count tabular">
-            {t("issues.criteriaCount", { done, total: shown.length })}
-          </span>
-        ) : undefined
-      }
-    >
+    <DetailsSection title={t("issues.criteria")}>
       {shown.length > 0 && <CriteriaPixels done={shown.map((c) => c.done)} color={color(i)} />}
       {editing && editedCriterion?.text !== editing.original && (
         <div>
@@ -815,7 +797,8 @@ function WorkBox({ issue: i }: { issue: Issue }) {
 /** The agents offered by "Pedir a um agente", the ones that answer me (as the server asks): a developer first. */
 function useAgentChoices() {
   const { dir } = useActors();
-  const agents = dir.agents.filter(canTalk);
+  // Board assignment targets specialists. The team's assistants remain available for private discussion.
+  const agents = dir.agents.filter((a) => canTalk(a) && !isCoordinationAssistant(a));
   const dev = agents.find((a) => /dev|engenh|program|cód/i.test(`${a.role} ${a.name}`)) ?? agents[0];
   return dev ? [dev, ...agents.filter((a) => a.id !== dev.id)] : [];
 }
@@ -853,7 +836,7 @@ function AskAgent({ issue }: { issue: Issue }) {
           {others.slice(0, 3).map((a) => (
             <button key={a.id} type="button" className="issue-ask__other" onClick={() => ask(a)}>
               {avatar({ type: "agent", id: a.id }, "xs")}
-              {a.name}
+              {t("issues.askButton", { context: agentGrammar(a.name).context, name: a.name })}
             </button>
           ))}
         </Locked>

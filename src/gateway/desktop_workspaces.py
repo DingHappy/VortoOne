@@ -15,6 +15,7 @@ from src.gateway.computer_connector import _tls_context
 from src.gateway.desktop_delivery import Delivery
 from src.gateway.desktop_link import Connection, GuestError
 from src.gateway.desktop_outbox import Outbox
+from src.gateway.desktop_tasks import TASK_OPS, validate_request
 from src.gateway.mobile_session_store import NativeSessionStore
 from src.gateway.official_relay import _invite_permit
 from src.gateway.relay_pairing import decode, new_key
@@ -23,6 +24,7 @@ from src.utils.state_dir import state_dir
 ACCOUNT = "https://account.vortoone.com"
 ROUTE = re.compile(r"[0-9a-f]{32}")
 OPS = {
+    *TASK_OPS,
     "channels",
     "members",
     "messages",
@@ -64,6 +66,7 @@ class Guest:
         self.route, self.record, self.invite = route, record, invite
         self.state, self.code = "offline", ""
         self.dm = record.get("dm") is True
+        self.tasks = False
         self.delta = self.receipts = False
         self.generation = ""
         self.task = self.link = None
@@ -80,7 +83,7 @@ class Guest:
         self.state, self.code = state, code
         if state not in ("relay", "direct", "payment"):
             self.generation = ""
-            self.delta = self.receipts = False
+            self.delta = self.receipts = self.tasks = False
         self.changed()
         if self.delivery:
             self.delivery.start()
@@ -92,6 +95,7 @@ class Guest:
             self.record.update(host=host, permit=ready["permit"])
             self.invite = b""
         self.dm = ready.get("dm") == 1
+        self.tasks = self.dm and type(ready.get("tasks")) is int and ready["tasks"] == 1
         self.record["dm"] = self.dm
         self.receipts = type(ready.get("receipts")) is int and ready["receipts"] == 1
         self.generation = secrets.token_hex(16)
@@ -175,14 +179,22 @@ class Guest:
     async def request(self, data):
         if (
             not isinstance(data, dict)
-            or data.get("op") not in OPS
-            or len(data) > 6
+            or not isinstance(data.get("op"), str)
+            or data["op"] not in OPS
+            or len(data) > (7 if data["op"] == "task_action" else 6)
             or not all(
                 isinstance(v, str) and len(v) <= (2000 if k == "text" else 128)
                 for k, v in data.items()
             )
         ):
             raise GuestError("invalid")
+        if data["op"] in TASK_OPS:
+            if not self.tasks:
+                raise GuestError("forbidden")
+            try:
+                validate_request(data)
+            except ValueError:
+                raise GuestError("invalid") from None
         if not self.dm and (data["op"].startswith("dm_") or data["op"] == "members"):
             raise GuestError("forbidden")
         if not self.receipts and (
@@ -279,6 +291,7 @@ class DesktopWorkspaces:
                     "name": g.record.get("name", ""),
                     "state": g.state,
                     "dm": g.dm,
+                    "tasks": g.tasks,
                     "delta": g.delta,
                     "receipts": g.receipts,
                     "outboxVersion": g.delivery.version,

@@ -1,12 +1,12 @@
 import type { Issue } from "@vortoone/client";
-import { runsInChannel, useTaskConversation, useTaskUnread } from "@vortoone/client";
+import { runsInChannel, useTaskUnread } from "@vortoone/client";
 import { conversationLine } from "@vortoone/client/lib/issues";
 import { badgeCount } from "@vortoone/client/lib/unread";
 import { Button, CountBadge, CountChip, Icon } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { ThreadLineBody } from "@/components/threads/ThreadLines";
-import { ChannelSkeleton } from "@/pages/ChannelPage";
+import { TaskThreadGate } from "@/components/TaskDiscussion";
 import { ThreadPage } from "@/pages/ThreadPage";
 import { useStreams } from "@/realtime/context";
 import "@/components/threads/threads.css";
@@ -123,8 +123,9 @@ export function TaskConversationPanel({
   focusMessageId?: string;
   onClose: () => void;
 }) {
-  const { org } = useOrg();
-  const at = useTaskConversation(org.id, issue, true);
-  if (!at) return <ChannelSkeleton thread panel />;
-  return <ThreadPage threadId={at.rootId} focusMessageId={focusMessageId} onClose={onClose} />;
+  return (
+    <TaskThreadGate issue={issue} onClose={onClose}>
+      {(rootId) => <ThreadPage threadId={rootId} focusMessageId={focusMessageId} onClose={onClose} />}
+    </TaskThreadGate>
+  );
 }

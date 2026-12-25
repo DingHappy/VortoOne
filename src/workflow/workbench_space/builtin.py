@@ -13,6 +13,7 @@ from src.utils.ids import workspace_owner_id
 from src.workflow import usage_month
 from src.workflow.members.accounts import MemberAccounts
 from src.workflow.members.registry import MemberRegistry
+from src.workflow.workbench_space.layout_prompt import workbench_layout_prompt
 from src.workflow.workbench_space.models import WorkbenchError, WorkbenchSecurityError
 from src.workflow.workbench_space.policy_guard import PolicyGuard
 from src.workflow.workbench_space.store import WorkbenchStore
@@ -95,7 +96,13 @@ class BuiltinChat:
             if remaining < 0:
                 break
             history.extend([{"role": "assistant", "content": answer}, {"role": "user", "content": question}])
-        return [{"role": "system", "content": _SYSTEM}, *reversed(history), {"role": "user", "content": ctx.prompt}]
+        layout = workbench_layout_prompt(
+            ctx.prompt, prior_layout=history[0]["content"] if history else None
+        )
+        user = {"role": "user", "content": ctx.prompt}
+        if layout:
+            return [{"role": "system", "content": layout}, user]
+        return [{"role": "system", "content": _SYSTEM}, *reversed(history), user]
 
     async def __call__(self, ctx: ToolPromptContext) -> str:
         source = await asyncio.to_thread(

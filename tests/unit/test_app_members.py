@@ -32,6 +32,18 @@ def _roles(home):
     return {role["id"]: role for role in home["client"].get(f"{home['base']}/roles").json()["roles"]}
 
 
+def test_owner_sidebar_counts_current_members_but_not_pending_invites(home):
+    root, client, base = home["root"], home["client"], home["base"]
+    owner = Principal(OWNER, "owner")
+    registry = MemberRegistry(root)
+    registry.invite(owner, groups=[])
+    assert client.get(f"{base}/overview").json()["people"] == 1
+    joined = _join(root)
+    assert client.get(f"{base}/overview").json()["people"] == 2
+    registry.remove_member(owner, joined)
+    assert client.get(f"{base}/overview").json()["people"] == 1
+
+
 def test_a_new_space_lists_the_built_in_groups_in_order(home):
     body = home["client"].get(f"{home['base']}/roles").json()
     assert [(role["id"], role["kind"], role["position"]) for role in body["roles"]] == [

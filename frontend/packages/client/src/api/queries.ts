@@ -122,6 +122,7 @@ import type {
   IssueColumn,
   IssueInput,
   IssuePatch,
+  WorkbenchAction,
   IssueProjectRef,
   IssueStatus,
   IssuesView,
@@ -4150,10 +4151,11 @@ export const useArtifactBlob = (orgId: string, id: string, version: number, enab
 // ── Issues ───────────────────────────────────────────────────────────────────
 
 /** `project`: only a project's tasks (its id), or `none` for the ones with no project. The server filters. */
-export const useIssues = (orgId: string, q = "", project = "") => {
+export const useIssues = (orgId: string, q = "", project = "", enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.issueList(orgId, q, project),
+    enabled,
     queryFn: () => api.issues.list(orgId, { ...(q ? { q } : {}), ...(project ? { projectId: project } : {}) }),
     placeholderData: (prev) => prev,
     // While an agent works on an issue its steps change without an event: look again every 10 s.
@@ -4264,6 +4266,7 @@ export function useIssueAction(orgId: string) {
     mutationFn: (
       action:
         | { type: "create"; input: IssueInput }
+        | { type: "workbench"; id: string; input: WorkbenchAction }
         | { type: "update"; id: string; patch: IssuePatch }
         | { type: "delete"; id: string }
         | { type: "criterion"; id: string; criterionId: string; done: boolean; expectedText: string }
@@ -4274,6 +4277,8 @@ export function useIssueAction(orgId: string) {
       switch (action.type) {
         case "create":
           return api.issues.create(orgId, action.input);
+        case "workbench":
+          return api.issues.workbenchAction(orgId, action.id, action.input);
         case "update":
           return api.issues.update(orgId, action.id, action.patch);
         case "delete":

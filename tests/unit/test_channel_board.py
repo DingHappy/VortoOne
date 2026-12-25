@@ -124,3 +124,36 @@ def test_channel_board_reads_only_visible_linked_issues_and_tracks_current_statu
     changed = preview["member"].patch(f"{board_url}/{issue_id}", json={"status": "done"})
     assert changed.status_code == 200, changed.text
     assert _read(preview["initiator"], channel)["items"][0]["state"] == "done"
+
+
+def test_only_the_original_person_suggestion_has_a_direct_completion(preview, monkeypatch):
+    worker, lead = preview["member"], preview["initiator"]
+    issues = f"{preview['base']}/issues"
+    receipt = _confirm(preview, _preview_token(preview, monkeypatch, "person")).json()
+    path = f"{issues}/{receipt['issueId']}"
+    card = worker.get(f"{issues}/by-number/{receipt['issueNumber']}").json()
+    # A manual card with identical content, audience and assignee still needs review.
+    copy = lead.post(issues, json={key: card[key] for key in ("title", "description", "assignee", "audience")})
+    assert copy.status_code == 200, copy.text
+    assert worker.patch(f"{issues}/{copy.json()['id']}", json={"status": "done"}).status_code == 403
+    for patch in ({"columnId": "col-done"}, {"status": "done", "title": "改名"}, {"status": "done", "criteria": []}):
+        assert worker.patch(path, json=patch).status_code == 403
+    assert worker.patch(path, json={"status": "in_progress"}).status_code == 200
+    assert worker.patch(path, json={"status": "done"}).status_code == 403
+    submitted = worker.patch(path, json={"status": "in_review"}).json()
+    assert submitted["status"] == "in_review"
+    assert worker.patch(path, json={"status": "done"}).status_code == 403
+    assert worker.post(path + "/workbench-action", json={
+        "action": "accept", "expectedUpdatedAt": submitted["updatedAt"],
+    }).status_code == 403
+    assert lead.patch(path, json={"status": "todo"}).status_code == 200
+    assert worker.patch(path, json={"status": "done"}).status_code == 403
+
+
+def test_channel_assignment_reassigned_back_to_original_member_still_needs_review(preview, monkeypatch):
+    worker, lead = preview["member"], preview["initiator"]
+    receipt = _confirm(preview, _preview_token(preview, monkeypatch, "person")).json()
+    path = f"{preview['base']}/issues/{receipt['issueId']}"
+    for assignee in (None, {"type": "person", "id": worker.member_id}):
+        assert lead.patch(path, json={"assignee": assignee}).status_code == 200
+    assert worker.patch(path, json={"status": "done"}).status_code == 403

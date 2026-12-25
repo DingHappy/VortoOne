@@ -237,6 +237,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { checkedBlockedReply, checkedWorkReply, instructionText, takeWorkReply } from "@/lib/codex-continuation";
+import { issueDiscussionDraft, mayDiscussIssue, takeIssueDiscussion } from "@/lib/issue-discussion";
 import {
   Children,
   type ComponentProps,
@@ -2716,6 +2717,23 @@ function ChannelView({
   // A thread with no composer (archived, read only here) has nothing for "Responder" to do.
   const replies =
     !thread || !(chrome?.composerReplacement || chrome?.locked || channel.can?.post === false || org.deletion);
+  const discussionKey = useRouterState({ select: state => state.location.state.issueDiscussion });
+  useEffect(() => {
+    if (!discussionKey || thread || !draftKey || !chrome?.dmAgentId || dir.loading) return;
+    const agent = dir.agentById.get(chrome.dmAgentId);
+    const text = takeIssueDiscussion(discussionKey, { orgId: org.id, userId: me.user.id, agentId: chrome.dmAgentId });
+    if (!text || !agent || !mayDiscussIssue(org, me.user.id, agent) || !isMember || !readable || org.deletion ||
+        chrome.locked || chrome.composerReplacement || channel.can?.post === false) return;
+    let prepared = false;
+    editor.update((current) => {
+      const next = files.length || quote ? current : issueDiscussionDraft(current, text);
+      prepared = current !== next;
+      return next;
+    });
+    if (!prepared) toast.show(t("issues.conversation.draftKept"), "warning");
+    composer.current?.focus();
+  }, [discussionKey, thread, draftKey, chrome, dir, org, me.user.id, isMember, readable, channel.can?.post,
+    editor, files.length, quote, t, toast]);
   const replyKey = useRouterState({ select: state => state.location.state.codexWorkReply });
   useEffect(() => {
     if (!replyKey || !thread || !members.isSuccess || dir.loading || !replies ||

@@ -1,4 +1,5 @@
 import { useIssue } from "@vortoone/client";
+import { useRouterState } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -43,6 +44,12 @@ function IssueOver({ number, onClose }: { number: number; onClose: () => void })
   const { org } = useOrg();
   const toast = useToast();
   const issue = useIssue(org.id, number);
+  // The chosen agent may be this very DM. In that case the conversation stays mounted under the dialog.
+  const discussion = useRouterState({ select: (s) => s.location.state.issueDiscussion });
+  const [openedAt] = useState(discussion);
+  useEffect(() => {
+    if (discussion && discussion !== openedAt) onClose();
+  }, [discussion, openedAt, onClose]);
   useEffect(() => {
     if (!issue.isError) return;
     toast.show(t("issues.notFound"), "error");

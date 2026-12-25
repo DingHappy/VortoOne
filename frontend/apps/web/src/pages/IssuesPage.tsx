@@ -86,7 +86,7 @@ import { DeleteProjectDialog, ProjectChip, ProjectDialog } from "./IssueProjects
 import { DisplayButton, IssueFilters, PRIORITY_ICON } from "./IssuesToolbar";
 import { type CardMove, type DropResult, type IssueDrag, useIssueDrag } from "./issue-drag";
 import { TopicsLink } from "@/components/TopicsLink";
-import { NewIssueDialog } from "./NewIssueDialog";
+import { canCreateTask, NewIssueDialog } from "./NewIssueDialog";
 import "./issues.css";
 
 export { BOARD, PRIORITIES, STATUSES, splitCriteria } from "@/lib/issues";
@@ -169,7 +169,7 @@ export function IssuesPage() {
   const presetProject = project && !project.archived ? project.id : null;
   const look = useRightHandLook();
   const posts = can(org, "post");
-  const adds = posts && !project?.archived;
+  const adds = canCreateTask(org) && !project?.archived;
   const open = all.filter(isOpen);
   const listed = all.find((i) => i.number === openNumber) ?? null;
   // On a project's board a task that isn't in it still opens (a link, or its project changed in its own dialog).
@@ -330,19 +330,21 @@ export function IssuesPage() {
             <EmptyState
               size="page"
               agent={look}
-              title={t(posts ? "issues.emptyTitle" : "issues.emptyViewerTitle")}
+              title={t(adds ? "issues.emptyTitle" : "issues.emptyViewerTitle")}
               actions={
-                posts && (
+                (adds || posts) && (
                   <>
-                    <Button variant="primary" icon="plus" onClick={() => setCreating({ columnId: null })}>
-                      {t("issues.new")}
-                    </Button>
-                    <AskAgentButton draft={t("issues.askFirst")} />
+                    {adds && (
+                      <Button variant="primary" icon="plus" onClick={() => setCreating({ columnId: null })}>
+                        {t("issues.new")}
+                      </Button>
+                    )}
+                    {posts && <AskAgentButton draft={t("issues.askFirst")} />}
                   </>
                 )
               }
             >
-              {t(posts ? "issues.empty" : "issues.emptyViewer")}
+              {t(adds ? "issues.empty" : "issues.emptyViewer")}
             </EmptyState>
           )}
           {emptyProject && (
@@ -394,7 +396,7 @@ export function IssuesPage() {
           )}
         </div>
         {opened && (
-          <IssueDialog issue={opened} focusMessageId={focusParam ?? undefined} onClose={() => setOpenParam(null)} />
+          <IssueDialog key={opened.id} issue={opened} focusMessageId={focusParam ?? undefined} onClose={() => setOpenParam(null)} />
         )}
         <NewIssueDialog
           open={creating !== false}

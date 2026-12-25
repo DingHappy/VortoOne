@@ -1779,9 +1779,10 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
             ))
 
     turn_status = "done"
+    layout_turn = False
 
     async def _run():
-        nonlocal turn_status
+        nonlocal turn_status, layout_turn
         outcome = "completed"
         slow_notice = asyncio.create_task(_slow_model_notice())
         try:
@@ -1907,6 +1908,16 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
             if sess and sess.get("usage") is not None:
                 from src.llm.client import bind_usage
                 bind_usage(sess["usage"])
+            if main_item and not marks:
+                # Only the app's own main DM, after its selected model and usage scope are bound.
+                # Layout responses need neither a connection to MCP nor task/browser context.
+                from src.web.personal_answers import private_layout_prompt
+                layout = private_layout_prompt(agent, text)
+                if layout:
+                    layout_turn = True
+                    await agent.run_turn(text, mode=mode, emit=agent_emit, stream_cb=agent_stream,
+                                         owner_text=text, text_only_system=layout, **extra_cbs)
+                    return
             await _ensure_mcp(agent, agent_say)   # 首回合按需连 MCP（config/mcp.yaml 存在才连）
             from src.gateway.agent_session import sync_custom_connector_tools
             from src.gateway.workspace_scope import current_workspace_scope
@@ -2036,8 +2047,9 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         bindings.unbind()
         if main_item is None:
             _persist_session(websocket)
-        # A local workspace answer is already a summary. Don't make an extra model request for it.
-        if personal_handoff is None and (main_item is None or committed) and not (turn_record or {}).get("personal_view"):
+        # Neither a local answer nor a layout proposal needs a second model request for a digest.
+        if (personal_handoff is None and not layout_turn and (main_item is None or committed)
+                and not (turn_record or {}).get("personal_view")):
             _schedule_turn_digest(key, rid)   # 交接给外部框架的内容留在原对话。
         await _advance_prompt_queue(websocket, reason=stop_reason)
 

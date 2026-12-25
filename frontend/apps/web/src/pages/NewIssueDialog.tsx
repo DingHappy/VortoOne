@@ -1,10 +1,12 @@
-import type { Issue, IssueColumn, IssuePriority } from "@vortoone/client";
-import { useIssueAction, useIssueProjects, useStartAgentOnTask } from "@vortoone/client";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Issue, IssueColumn, IssuePriority, OrgSummary } from "@vortoone/client";
+import { keys, useIssueColumns, useIssueAction, useIssueProjects, useStartAgentOnTask } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
 import { MAX_UPLOAD_MB } from "@vortoone/client/lib/files";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { NO_PROJECT, pickableProjects } from "@vortoone/client/lib/issue-projects";
+import { can } from "@vortoone/client/lib/permissions";
 import { type AudienceChoice, EVERYONE } from "@vortoone/client/lib/who-sees";
 import {
   Button,
@@ -29,7 +31,7 @@ import {
   Switch,
   useAutoGrow,
 } from "@vortoone/ui";
-import { type ClipboardEvent, type KeyboardEvent, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { actorFromKey, NO_ACTOR, useActors } from "@/components/actors";
@@ -44,6 +46,14 @@ import { useTextLimit } from "@/hooks/useTextLimit";
 import { columnIdOf, columnsOf, PRIORITIES, splitCriteria, useColumnTitle } from "@/lib/issues";
 import { useToast } from "@/lib/toast";
 import { ProjectDialog } from "./IssueProjects";
+
+export const canCreateTask = (org: OrgSummary) => !org.deletion && (org.role === "owner" || can(org, "edit_wiki"));
+
+export function CreateTeamTask({ onClose }: { onClose: () => void }) {
+  const { org } = useOrg();
+  const columns = useIssueColumns(org.id);
+  return <NewIssueDialog open columnId={null} columns={columns.data ?? []} onClose={onClose} />;
+}
 
 /** Description + criteria back into the quick box's text ("-" lines are criteria there). */
 const joinCriteria = (description: string, criteria: string[]) =>
@@ -89,6 +99,12 @@ export function NewIssueDialog({
   const projects = pickableProjects(useIssueProjects(org.id).data?.projects ?? []);
   const chosenProject = projects.find((p) => p.id === project) ?? null;
   const actors = useActors();
+  const qc = useQueryClient();
+  // The invitation may have been accepted after its dialog was closed.
+  // Refresh the directory even if the sidebar already has a fresh cache.
+  useEffect(() => {
+    if (open) void qc.refetchQueries({ queryKey: keys.members(org.id), exact: true, type: "active" });
+  }, [open, org.id, qc]);
   const action = useIssueAction(org.id);
   const start = useStartAgentOnTask(org.id);
   const [wide, setWide] = useState(false);
@@ -157,7 +173,7 @@ export function NewIssueDialog({
   const limit = useTextLimit(FIELD_LIMITS.issueDescription);
   const shown = wide ? description : text;
   const tooLong = overLimit(shown, limit);
-  const ready = title.trim() !== "" && !tooLong && !files.uploading && !action.isPending;
+  const ready = canCreateTask(org) && title.trim() !== "" && !tooLong && !files.uploading && !action.isPending;
   const unsaved = useEdited(open, [title, text, description, criteria, draftCriterion, due, files.items.length]);
   /** "Pedir" right after creating: when it can't start, the toast says why, with Pedir de novo. */
   const startAgent = (issue: Issue, picked: { id: string; name: string }, again = false) => {

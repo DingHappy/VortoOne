@@ -170,7 +170,7 @@ class StaffConversations:
                 'instance': self.instance, 'approval_source': 'owner_role_conversation'}, durable=True):
             raise OSError('主人操作审计未能保存，未放行')
 
-    def submit(self, member_id, body, *, via=None, owner_chat=False, codex_attachment_ids=None,
+    def submit(self, member_id, body, *, via=None, owner_chat=False, direct_message=False, codex_attachment_ids=None,
                codex_attachment_only=False, codex_session=None, codex_epoch=None):
         require_owner_route(self.root)
         self._instance(body['instance'])
@@ -224,7 +224,7 @@ class StaffConversations:
                 options['codex_epoch'] = codex_epoch
             self._audit('主人交给角色处理任务', task_id, digest({**args, **options}))
             task = service.assign(owner, args, expected=(member, role), task_id=task_id, via=via, owner_chat=owner_chat,
-                                  **options)
+                                  direct_message=direct_message, **options)
             return {'task': self._view(task), 'replayed': False}
 
     def retry_personal_codex(self, member_id: str, task_id: str, *, codex_session=None) -> None:

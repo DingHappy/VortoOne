@@ -29,7 +29,7 @@ export function SpaceModeSwitcher({ active, compact = false, orgId, className }:
     if (next === active) return;
     rememberSpace(next);
     if (next === "workbench") {
-      void navigate({ to: "/workbench" });
+      void navigate({ to: "/workbench", search: { orgId: targetOrgId ?? undefined } });
       return;
     }
     if (targetOrgId) {
@@ -48,7 +48,7 @@ export function SpaceModeSwitcher({ active, compact = false, orgId, className }:
         variant="ghost"
         size="sm"
         iconOnly
-        icon={next === "workbench" ? "codeBlock" : "home"}
+        icon={next === "workbench" ? "grid" : "members"}
         aria-label={label}
         title={label}
         className={className}
@@ -67,14 +67,14 @@ export function SpaceModeSwitcher({ active, compact = false, orgId, className }:
       className={className}
       options={[
         {
-          value: "workbench",
-          label: t("workbench.space.personal"),
-          mark: <Icon name="codeBlock" size={14} />,
-        },
-        {
           value: "enterprise",
           label: t("workbench.space.enterprise"),
-          mark: <Icon name="home" size={14} />,
+          mark: <Icon name="members" size={14} />,
+        },
+        {
+          value: "workbench",
+          label: t("workbench.space.personal"),
+          mark: <Icon name="grid" size={14} />,
         },
       ]}
     />

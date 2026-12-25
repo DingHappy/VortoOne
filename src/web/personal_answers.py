@@ -9,6 +9,17 @@ from src.agents.taint import mark_message_external, mark_tainted
 from src.web.app_personal_overview import overview
 
 
+def private_layout_prompt(agent, text: str) -> str | None:
+    """Only a proposal in the preceding reply of this DM can supply layout context."""
+    from src.workflow.workbench_space.layout_prompt import workbench_layout_prompt
+
+    history = getattr(agent, "history", None)
+    last = history[-1] if isinstance(history, list) and history else None
+    reply = last.get("content") if isinstance(last, dict) and last.get("role") == "assistant" else None
+    prior = reply if isinstance(reply, str) and "```vorto-workbench" in reply else None
+    return workbench_layout_prompt(text, prior_layout=prior)
+
+
 @dataclass(frozen=True)
 class Answer:
     text: str

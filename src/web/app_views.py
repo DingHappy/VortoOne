@@ -362,7 +362,14 @@ def _timezone(root: str) -> str:
 
 
 def overview(root: str) -> Dict[str, Any]:
-    return {"name": workspace_identity(root)[0], "role": "owner", "people": 1, "agents": len(agents(root)),
+    from src.workflow.members.registry import MemberRegistry
+
+    # The local owner is not in the registry. Pending invitations do not count.
+    try:
+        people = 1 + len(MemberRegistry(root).snapshot()["members"])
+    except (OSError, ValueError):
+        people = 1  # Keep the owner's overview available if the directory cannot be read.
+    return {"name": workspace_identity(root)[0], "role": "owner", "people": people, "agents": len(agents(root)),
             "budgetUsedPercent": 0, "approvalsWaitingForMe": 0, "proposalsWaitingForMe": 0}
 
 

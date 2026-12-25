@@ -18,6 +18,7 @@ from src.agents.principal import MEMBER, OWNER, Principal
 from src.memory.write_policy import redact_secret_like
 from src.utils.ids import workspace_owner_id
 from src.gateway import relay_members
+from src.gateway.desktop_tasks import TASK_OPS, validate_request
 from src.workflow.desktop_setup import initial_owner_name
 from src.workflow.members import inbox_events
 from src.workflow.members.channels import TeamChannels, is_team_channel
@@ -336,6 +337,9 @@ def _dispatch(root, allowed, request, member_id, subject, window, resolve=False)
 
 def _as_actor(channels, actor, allowed, request, *, resolve=False, window=None):
     op = request["op"]
+    if op in TASK_OPS:
+        from src.gateway.desktop_tasks import as_member
+        return as_member(channels, actor, allowed, request)
     if op == "channels":
         return {"channels": [row for row in _available(channels, actor) if row["id"] in allowed]}
     channel_id = request["channelId"]
@@ -371,9 +375,11 @@ async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: s
     if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
         raise ValueError("invalid")
     op = request.get("op")
-    if op not in _FIELDS or not _FIELDS[op] <= set(request):
+    if op in TASK_OPS:
+        validate_request(request)
+    elif op not in _FIELDS or not _FIELDS[op] <= set(request):
         raise ValueError("invalid")
-    extra = set(request) - _FIELDS[op]
+    extra = set() if op in TASK_OPS else set(request) - _FIELDS[op]
     if op in ("messages", "dm_messages"):
         if request.get("receipts", "1") != "1" or (extra - {"receipts"}) not in (set(), {"before"}, {"cursor"}):
             raise ValueError("invalid")

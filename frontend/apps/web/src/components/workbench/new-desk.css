@@ -1,0 +1,60 @@
+.wb-new-desk .ac-dialog__body {
+  overflow-wrap: anywhere;
+}
+
+.wb-new-desk__recent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wb-new-desk__recent > .ac-btn {
+  min-width: 0;
+  max-width: min(100%, 15ch);
+  background: var(--side);
+}
+
+.wb-new-desk__recent > .ac-btn:hover {
+  background: var(--side-hover);
+}
+
+.wb-new-desk__recent > .ac-btn > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wb-new-desk__more > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  padding-block: var(--space-1);
+}
+
+.wb-new-desk__more > summary:hover,
+.wb-new-desk__more[open] > summary {
+  color: var(--ink);
+}
+
+.wb-new-desk__more > :not(summary) {
+  margin-top: var(--space-3);
+}
+
+.wb-new-desk__more > label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+@media (max-width: 440px) {
+  .wb-new-desk .ac-seg--block > .ac-seg__item {
+    min-width: 0;
+    padding-inline: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+}

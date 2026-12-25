@@ -7,7 +7,7 @@ import {
   useChannels,
   useComputerSetup,
   useDms,
-  useIssueColumns,
+  useIssues,
   useMissionList,
   useNotificationAction,
   useNotificationCount,
@@ -58,6 +58,8 @@ import { NoAiBanner } from "@/components/NoAi";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { Face, Headline, SystemFace } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
+import { openAssignments } from "@/components/workbench/layout";
+import { useBoardRefresh } from "@/components/workbench/use-board-refresh";
 import { HomeMural } from "@/components/widgets/HomeMural";
 import { useProposalsTile } from "@/components/widgets/ProposalsTile";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
@@ -68,7 +70,7 @@ import { TYPED_VALUES } from "@/i18n";
 import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
-import { NewIssueDialog } from "./NewIssueDialog";
+import { CreateTeamTask } from "./NewIssueDialog";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
@@ -87,6 +89,11 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const now = useNow(60_000);
+  const issues = useIssues(org.id, "", "", !org.deletion && !allWaiting);
+  useBoardRefresh(!org.deletion && !allWaiting, () => {
+    void issues.refetch({ cancelRefetch: false });
+  });
+  const assigned = issues.isSuccess && !issues.isPlaceholderData ? openAssignments(issues.data, me.user.id) : 0;
   const waitingList = useNotifications(org.id, "waiting");
   const badge = useNotificationCount(org.id);
   const inbox = useNotifications(org.id, "all");
@@ -150,7 +157,18 @@ export function HomePage({ allWaiting = false }: { allWaiting?: boolean }) {
     <div className="page page--list home">
       <PageHeader
         title={t(`home.greeting.${dayPart(new Date(now).getHours())}`, { name: firstName(me.user.name) })}
-        meta={loaded && summary}
+        meta={allWaiting || org.deletion ? loaded && summary : (
+          <>
+            <Link className="ac-link" to="/org/$orgId/team" params={{ orgId: org.id }} search={{ workspace: true }}>
+              {t("home.summary.board")}
+            </Link>
+            {" · "}
+            <Link className="ac-link" to="/workbench" search={{ orgId: org.id }}>
+              {assigned ? t("home.summary.assigned", { count: assigned }) : t("workbench.board.myTasks")}
+            </Link>
+            {loaded && (showSteps || waitingCount || working.length) ? " · " + summary : null}
+          </>
+        )}
         actions={<StartChoice />}
       />
 
@@ -345,15 +363,9 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
       )}
       {modelOpen && <OnboardingModelDialog orgId={org.id} onClose={() => setModelOpen(false)} />}
       {aiOpen && <DesktopAiSetupDialog onClose={() => setAiOpen(false)} />}
-      {taskOpen && <FirstDesktopTask onClose={() => setTaskOpen(false)} />}
+      {taskOpen && <CreateTeamTask onClose={() => setTaskOpen(false)} />}
     </>
   );
-}
-
-function FirstDesktopTask({ onClose }: { onClose: () => void }) {
-  const { org } = useOrg();
-  const columns = useIssueColumns(org.id);
-  return <NewIssueDialog open columnId={null} columns={columns.data ?? []} onClose={onClose} />;
 }
 
 /** "Ao abrir o app": Início, where I left off, or one of my channels (ADR 0108). */

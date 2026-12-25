@@ -147,6 +147,92 @@ async def test_agent_message_task_uses_one_run_and_projects_its_result(home, mon
     assert owner.get(f"{channel}/board").json()["items"][0]["state"] == "canceled"
 
 
+def test_board_blockers_require_the_visible_current_dispatch_and_live_ledger(home, monkeypatch):
+    from src.workflow.board.channel_tasks import sync_message_task
+
+    owner, reader = home["owner"], _join(home)
+    outsider = _join(home, "outsider@example.test")
+    channel = _create(home, "blockers", visibility="private", people=[reader.member_id])
+    agent = home["agent"]["id"]
+    assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
+    source = _message(owner, channel, "交付材料")
+    saved = _submission(owner, f"{channel}/messages/{source}/task", assignee={"type": "agent", "id": agent})
+    issue = saved["issue"]
+    issues = f"{home['base']}/issues"
+    detail = f"{issues}/by-number/{issue['number']}"
+    ledger = TaskLedger(home["root"])
+    task = ledger.load(saved["dispatch"]["taskId"])
+
+    def publish(status):
+        task.status = status
+        assert ledger.save(task)
+        sync_message_task(home["root"], task)
+
+    def badge():
+        [row] = reader.get(issues).json()["issues"]
+        assert row["status"] == "in_progress" and "channelDispatch" not in row
+        assert "private-content" not in json.dumps(row)
+        assert reader.get(detail).json()["blocked"] == row["blocked"]
+        return row["blocked"]
+
+    task.collaboration["approval"] = {"status": "pending", "payload": {"message": "private-content"}}
+    publish("paused")
+    assert badge() is None
+    publish("blocked")
+    blocked = badge()
+    assert set(blocked) == {"reason", "since"} and blocked["reason"] == "waiting_approval" and blocked["since"]
+    task.collaboration.pop("approval")
+    task.collaboration["quota"] = {"status": "waiting", "reason": "private-content"}
+    publish("blocked")
+    assert badge()["reason"] == "paused"
+    task.collaboration.pop("quota")
+    task.collaboration["questions"] = [{"status": "open", "question": "private-content"}]
+    publish("blocked")
+    assert badge()["reason"] == "waiting_input"
+    # Both resumption and a mismatching record invalidate the receipt before the next sync.
+    task.status = "running"
+    assert ledger.save(task)
+    assert badge() is None
+    task.status = "blocked"
+    where = task.collaboration["dispatch"]["channel"]
+    actor, where["actorId"] = where["actorId"], "someone-else"
+    assert ledger.save(task)
+    assert badge() is None
+    where["actorId"] = actor
+    assert ledger.save(task)
+
+    # An ordinary active dispatch on the same board must not trigger another ledger read.
+    other = _message(owner, channel, "其他材料")
+    response = owner.post(f"{channel}/messages/{other}/task", json={
+        "clientId": "submit-2", "title": "进行中", "assignee": {"type": "agent", "id": agent}})
+    assert response.status_code == 201
+    running = ledger.load(response.json()["dispatch"]["taskId"])
+    running.status = "running"
+    assert ledger.save(running)
+    sync_message_task(home["root"], running)
+    loads = []
+    load = TaskLedger.load
+
+    def counted(self, tid, **kwargs):
+        loads.append(tid)
+        return load(self, tid, **kwargs)
+
+    monkeypatch.setattr(TaskLedger, "load", counted)
+    assert outsider.get(issues).json()["issues"] == []
+    assert outsider.get(detail).status_code == 404
+    assert reader.get(issues, params={"q": "unrelated"}).json()["issues"] == []
+    assert loads == []
+    rows = reader.get(issues).json()["issues"]
+    assert len(rows) == 2 and [row["id"] for row in rows if row["blocked"]] == [issue["id"]]
+    assert loads == [task.id]
+    # Moving the work to a person severs the live binding without changing its stage.
+    moved = owner.patch(f"{issues}/{issue['id']}", json={"assignee": {"type": "person", "id": reader.member_id}})
+    assert moved.status_code == 200 and moved.json()["blocked"] is None
+    loads.clear()
+    assert all(row["blocked"] is None for row in reader.get(issues).json()["issues"])
+    assert loads == []
+
+
 async def test_member_work_routes_review_to_initiator_and_acceptance_to_owner(home, monkeypatch):
     owner, initiator = home["owner"], _join(home)
     ordinary = _join(home, "ordinary@example.test")

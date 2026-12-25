@@ -3,6 +3,7 @@ import {
   createWorkbenchClient,
   decodeBase64Utf8,
   useMe,
+  useIssues,
   type WorkbenchAnnotation,
   type WorkbenchClient,
   type WorkbenchDesk,
@@ -20,6 +21,7 @@ import {
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { resolveEnterpriseOrgId } from "@/lib/space-mode";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { SessionDrafts } from "./session-drafts";
 
 const MAX_PTY_CHARS = 180_000;
 const EVENT_PAGE_SIZE = 300;
@@ -45,6 +47,7 @@ export function sessionBusy(session: WorkbenchSession) {
 }
 
 export interface WorkbenchContextValue {
+  orgId: string | null;
   client: WorkbenchClient;
   socket: WorkbenchSocket;
   hostInfo: WorkbenchHostAdvertisement | null;
@@ -60,13 +63,15 @@ export interface WorkbenchContextValue {
   quotas: { items: unknown[]; alerts: unknown[]; error?: string } | null;
   ptyOutput: Record<string, string>;
   sessionEvents: Record<string, WorkbenchSessionEvent[]>;
+  sessionDrafts: SessionDrafts;
+  sessionLoadErrors: Record<string, string>;
   sessionAnnotations: Record<string, WorkbenchAnnotation[]>;
   diffRevision: Record<string, number>;
   quotaAlertBySession: Record<string, string>;
   refreshDesks: () => Promise<WorkbenchDesk[]>;
   refreshTools: () => Promise<void>;
   refreshSidecarHealth: () => Promise<WorkbenchSidecarHealth | null>;
-  refreshEnterpriseWork: (orgId?: string) => Promise<WorkbenchEnterpriseWorkItem[]>;
+  refreshEnterpriseWork: () => Promise<void>;
   savePolicy: (nextPolicy: WorkbenchPolicyEnvelope, orgId?: string) => Promise<WorkbenchPolicyEnvelope>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
   launchPrompt: (session: WorkbenchSession, text: string, annotationIds?: string[], tainted?: boolean) => Promise<void>;
@@ -90,11 +95,11 @@ function appendPtyChunk(prev: string, chunk: string): string {
   return next.length > MAX_PTY_CHARS ? next.slice(next.length - MAX_PTY_CHARS) : next;
 }
 
-export function WorkbenchProvider({ children }: { children: ReactNode }) {
+export function WorkbenchProvider({ children, orgId }: { children: ReactNode; orgId?: string | null }) {
   const me = useMe().data;
   const defaultOrgId = useMemo(
-    () => resolveEnterpriseOrgId(me, storage.get(STORAGE_KEYS.lastOrg)) ?? "local",
-    [me],
+    () => resolveEnterpriseOrgId(me, orgId ?? storage.get(STORAGE_KEYS.lastOrg)) ?? "local",
+    [me, orgId],
   );
   const [hostInfo, setHostInfo] = useState<WorkbenchHostAdvertisement | null>(() => advertisedWorkbenchHost());
   const [sidecarHealth, setSidecarHealth] = useState<WorkbenchSidecarHealth | null>(null);
@@ -108,10 +113,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   });
   const [policy, setPolicy] = useState<WorkbenchPolicyEnvelope | null>(null);
   const [canEditPolicy, setCanEditPolicy] = useState(false);
-  const [enterpriseWork, setEnterpriseWork] = useState<WorkbenchEnterpriseWorkItem[]>([]);
+  // Share the board query with the workspace and the team. The legacy bridge's
+  // capped preview drops older assignments and truncates descriptions.
+  const issues = useIssues(defaultOrgId, "", "", !!orgId);
+  const enterpriseWork = useMemo<WorkbenchEnterpriseWorkItem[]>(() => {
+    if (!orgId || issues.isPlaceholderData || issues.isError) return [];
+    const linked = new Map(desks.filter(d => d.status === "active" && d.org_id === orgId)
+      .map(d => [d.linked_work_id, d.id]));
+    return (issues.data ?? []).map(item => ({
+      ...item, orgId, updated: item.updatedAt, linkedDeskId: linked.get(item.id) ?? null,
+    }));
+  }, [orgId, desks, issues.data, issues.isPlaceholderData, issues.isError]);
+  const refetchIssues = issues.refetch;
+  const refreshEnterpriseWork = useCallback(async () => {
+    if (orgId) await refetchIssues();
+  }, [orgId, refetchIssues]);
   const [quotas, setQuotas] = useState<{ items: unknown[]; alerts: unknown[]; error?: string } | null>(null);
   const [ptyOutput, setPtyOutput] = useState<Record<string, string>>({});
   const [sessionEvents, setSessionEvents] = useState<Record<string, WorkbenchSessionEvent[]>>({});
+  const [sessionDrafts] = useState(() => new SessionDrafts());
+  const [sessionLoadErrors, setSessionLoadErrors] = useState<Record<string, string>>({});
   const [sessionAnnotations, setSessionAnnotations] = useState<Record<string, WorkbenchAnnotation[]>>({});
   const [diffRevision, setDiffRevision] = useState<Record<string, number>>({});
   const [quotaAlertBySession, setQuotaAlertBySession] = useState<Record<string, string>>({});
@@ -147,13 +168,18 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     );
   }, [sessionSync]);
 
+  const listRevision = useRef(0);
   const refreshDesks = useCallback(async () => {
+    const revision = ++listRevision.current;
     try {
       setDesksError(null);
       const revisions = new Map([...syncById.current].map(([id, sync]) => [id, sync.revision]));
       const res = await client.listDesks();
       // Never attach the remote UI to an existing shell on the enterprise server.
       const desks = res.desks.filter((desk) => client.localAvailable || desk.execution_host === "server_hosted");
+      // Only the latest successful list can invalidate drafts, never a failed or superseded fetch.
+      if (revision !== listRevision.current) return desks;
+      sessionDrafts.retain(new Set(desks.flatMap((desk) => (desk.sessions ?? []).map((s) => s.id))));
       // A desk refresh may have started before a prompt or its terminal frame.
       const changed = new Set([...syncById.current].filter(([id, sync]) =>
         sync.pending || sync.revision !== (revisions.get(id) ?? 0),
@@ -168,12 +194,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       });
       return desks;
     } catch (err) {
-      setDesksError(err instanceof Error ? err.message : String(err));
+      if (revision === listRevision.current) setDesksError(err instanceof Error ? err.message : String(err));
       return [];
     } finally {
-      setLoadingDesks(false);
+      if (revision === listRevision.current) setLoadingDesks(false);
     }
-  }, [client]);
+  }, [client, sessionDrafts]);
 
   const refreshTools = useCallback(async () => {
     try {
@@ -194,19 +220,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       // Keep previous catalog on transient failure.
     }
   }, [client]);
-
-  const refreshEnterpriseWork = useCallback(
-    async (orgId?: string) => {
-      try {
-        const res = await client.listEnterpriseWork({ orgId: orgId || defaultOrgId || "local", limit: 30 });
-        setEnterpriseWork(res.items);
-        return res.items;
-      } catch {
-        return [];
-      }
-    },
-    [client, defaultOrgId],
-  );
 
   const savePolicy = useCallback(
     async (nextPolicy: WorkbenchPolicyEnvelope, orgId = "") => {
@@ -257,14 +270,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
           if (res.events.length < EVENT_PAGE_SIZE || lastSeq <= afterSeq) {
             if (sync.revision === revision && !sync.pending) {
               updateSessionInState(res.session);
+              if (!res.events.length) {
+                setSessionEvents((prev) => prev[sessionId] ? prev : { ...prev, [sessionId]: [] });
+              }
               setAnnotationsForSession(sessionId, res.annotations);
+              setSessionLoadErrors((prev) => {
+                if (!prev[sessionId]) return prev;
+                const next = { ...prev };
+                delete next[sessionId];
+                return next;
+              });
             }
             break;
           }
           afterSeq = lastSeq;
         }
-      } catch {
-        // Ignore transient session load failures.
+      } catch (err) {
+        if (sync.revision === revision) {
+          const message = err instanceof Error ? err.message : String(err);
+          setSessionLoadErrors((prev) => ({ ...prev, [sessionId]: message }));
+        }
       }
     },
     [client, sessionSync, setAnnotationsForSession, updateSessionInState],
@@ -348,13 +373,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshDesks();
     void refreshTools();
-    void refreshEnterpriseWork();
     void refreshSidecarHealth();
     void client
       .getQuotas()
       .then((q) => setQuotas(q))
       .catch(() => null);
-  }, [client, refreshDesks, refreshTools, refreshEnterpriseWork, refreshSidecarHealth]);
+  }, [client, refreshDesks, refreshTools, refreshSidecarHealth]);
 
   useEffect(() => {
     socket.connect();
@@ -432,6 +456,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<WorkbenchContextValue>(
     () => ({
+      orgId: orgId ?? null,
       client,
       socket,
       hostInfo,
@@ -447,6 +472,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotas,
       ptyOutput,
       sessionEvents,
+      sessionDrafts,
+      sessionLoadErrors,
       sessionAnnotations,
       diffRevision,
       quotaAlertBySession,
@@ -464,6 +491,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       updateSessionInState,
     }),
     [
+      orgId,
       client,
       socket,
       hostInfo,
@@ -479,6 +507,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       quotas,
       ptyOutput,
       sessionEvents,
+      sessionDrafts,
+      sessionLoadErrors,
       sessionAnnotations,
       diffRevision,
       quotaAlertBySession,

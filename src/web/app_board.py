@@ -18,6 +18,8 @@ from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
 from src.utils.ids import workspace_owner_id
 from src.workflow.members import inbox_events
+from src.workflow.board import handoffs
+from src.workflow.board.handoffs import actions_for as _actions, may_review as _may_review
 
 MAX_HANDOFF = 4000
 
@@ -46,9 +48,7 @@ def can_see(issue: Dict[str, Any], who: Principal, *, readable_channel: str | No
         return bool(who.home and app_channels.channels(who.home).can_read(who, channel_id))
     if who.is_owner:
         return True
-    audience = issue.get("audience") or {}
-    people = [(issue.get("createdBy") or {}).get("id"), (issue.get("assignee") or {}).get("id")]
-    return audience.get("mode") == "everyone" or who.id in (audience.get("userIds") or []) or who.id in people
+    return handoffs.audience_includes(issue, who)
 
 
 def _known_people(root: str) -> set:
@@ -174,6 +174,58 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
     return options
 
 
+def _blocked(board: Board, issue: dict, job: dict) -> dict | None:
+    """A paused receipt can also mean a manual stop. Only project a live, matching blocker."""
+    from src.workflow.board.channel_tasks import review_actor, task_origin
+    from src.workflow.tasks.tasks import MAX_SCAN_RECORD_BYTES, TaskLedger
+
+    if issue["status"] != "in_progress" or not job["follow_dispatch"] or job["state"] != "paused":
+        return None
+    task = TaskLedger(board.root).load(job["task_id"], max_bytes=MAX_SCAN_RECORD_BYTES)
+    if not task or task.status != "blocked":
+        return None
+    where = task_origin(task)
+    if (where.get("issueId") != issue["id"] or where.get("id") != message_channel(issue)
+            or where.get("message") != issue["source"].get("messageId")
+            or where.get("actorId") != review_actor(job) or task.collaboration.get("round") != job["revision"]):
+        return None
+    member = task.collaboration["dispatch"].get("member")
+    if (not isinstance(member, str)
+            or issue["assignee"] != {"type": "agent", "id": views.member_agent_id(board.root, member)}):
+        return None
+    # Keep the private question, approval payload and budget details out of the issue.
+    quota = task.collaboration.get("quota")
+    approval = task.collaboration.get("approval")
+    if isinstance(quota, dict) and quota.get("status") == "waiting":
+        reason = "paused"
+    elif isinstance(approval, dict) and approval.get("status") == "pending":
+        reason = "waiting_approval"
+    else:
+        reason = "waiting_input"
+    return {"reason": reason, "since": views._iso(task.updated if isinstance(task.updated, str) else None)}
+
+
+def describe_workbench(board, who, rows):
+    from src.web import app_members
+
+    if rows:
+        handoffs.describe_workbench(board, who, rows, edit=can_edit(board.root, who),
+                                    approves=app_members.may_approve(board.root, who))
+
+
+def workbench_action(root, who, issue_id, body):
+    from src.web import app_members
+
+    board = Board(root)
+    with handoffs.actor_access(board, who, write=True):
+        updated = handoffs.apply_workbench_action(
+            board, who, issue_id, body, edit=can_edit(root, who), approves=app_members.may_approve(root, who),
+            authorize_scope=lambda issue, _: _visible(root, who, issue))
+    if message_channel(updated):
+        inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
+    return _view(board, _visible(root, who, updated), who, detail=True)
+
+
 def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Optional[Dict[str, Any]] = None,
           issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False) -> Dict[str, Any]:
     projects = projects if projects is not None else {item["id"]: item for item in board.projects()}
@@ -190,6 +242,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
         if parent is None or not can_see(parent, who):
             row["parentIssueId"] = None
     if detail:
+        describe_workbench(board, who, [row])
         row["subIssues"] = [{"id": child["id"], "number": child["number"], "title": child["title"],
                              "status": child["status"], "assignee": child["assignee"]}
                             for child in board.children(issue["id"]) if can_see(child, who)]
@@ -205,6 +258,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True,
                                      report_details=who.is_owner or bool(job and who.id == job["actor_id"]))
             if dispatch is not None:
+                row["blocked"] = _blocked(board, issue, job)
                 if (dispatch.get("taskId") or "").startswith("task-channel-") and not dispatch.get("channelDeliveryId"):
                     from src.web.app_channel_tasks import project_progress
                     from src.workflow.tasks.tasks import TaskLedger
@@ -236,6 +290,11 @@ def listing(root: str, who: Principal, *, q: str = "", project_id: str = "") -> 
                 and needle != f"#{issue['number']}":
             continue
         rows.append(_view(board, issue, who, projects=projects, issues=issues))
+    describe_workbench(board, who, rows)
+    candidates = {row["id"]: row for row in rows if row["status"] == "in_progress" and message_channel(row)}
+    for issue_id, job in board.paused_message_tasks(list(candidates)).items():
+        row = candidates[issue_id]
+        row["blocked"] = _blocked(board, row, job)
     return rows
 
 
@@ -265,11 +324,33 @@ def create(root: str, who: Principal, body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+    from src.web import app_members
+    from src.workflow.members.registry import Refused
+
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
     if "assignee" in patch:
         _check_actor(root, patch["assignee"])
-    updated = board.update(issue_id, _actor_of(who), patch)
+
+    def authorize(current, meta, stage, reassigning, direct_completion):
+        _visible(root, who, current)
+        assigned_by, protected = meta
+        if protected or (current["assignee"] or {}).get("type") != "person":
+            return  # Existing dispatch and delivery rules still apply.
+        if direct_completion or _may_review(current, who, assigned_by, approves):
+            return
+        if reassigning or "criteria" in patch or "criterionChange" in patch:
+            raise Refused("只有下发人或验收人能改派任务或修改验收标准")
+        if stage and stage != current["status"]:
+            next_stage = {"todo": "in_progress", "in_progress": "in_review"}.get(current["status"])
+            if current["assignee"] != _actor_of(who) or stage != next_stage:
+                raise Refused("你不能更改这项任务的状态")
+
+    with handoffs.actor_access(board, who, write=True):
+        if not can_edit(root, who):
+            raise Refused("你没有编辑看板的权限")
+        approves = app_members.may_approve(root, who)
+        updated = board.update(issue_id, _actor_of(who), patch, authorize=authorize)
     if message_channel(updated):
         inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
     return _view(board, updated, who, detail=True)
@@ -302,9 +383,26 @@ def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[
 
 def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, done: Any, *,
                   expected_text: Any = None) -> Dict[str, Any]:
+    from src.web import app_members
+    from src.workflow.members.registry import Refused
+
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
-    issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who), expected_text=expected_text)
+
+    def authorize(current, meta):
+        _visible(root, who, current)
+        assigned_by, protected = meta
+        if (not protected and (current["assignee"] or {}).get("type") == "person"
+                and not _may_review(current, who, assigned_by, approves)
+                and "criterion" not in _actions(current, who, meta, True, approves)):
+            raise Refused("你不能勾选这项任务的验收标准")
+
+    with handoffs.actor_access(board, who, write=True):
+        if not can_edit(root, who):
+            raise Refused("你没有编辑看板的权限")
+        approves = app_members.may_approve(root, who)
+        issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who),
+                                    expected_text=expected_text, authorize=authorize)
     if message_channel(issue):
         inbox_events.notify_members(root, (workspace_owner_id(root), issue["createdBy"]["id"]))
     return _view(board, issue, who, detail=True)
@@ -344,6 +442,11 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     issue = _visible(root, who, board.issue(issue_id))
     if message_channel(issue):
         raise Refused("频道消息任务只使用频道内确认的分派入口")
+    # The legacy handoff changes the assignee, too. Check before starting any agent.
+    if (issue["assignee"] or {}).get("type") == "person":
+        assigned_by, protected = board.workbench_meta([issue])[issue_id]
+        if protected or not _may_review(issue, who, assigned_by, app_members.may_approve(root, who)):
+            raise Refused("只有下发人或验收人能改派任务")
     if not isinstance(agent_id, str):
         raise BoardError("要选一位 agent")
     staff_id = staff_of(root, agent_id)
@@ -364,7 +467,13 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     patch: Dict[str, Any] = {"assignee": {"type": "agent", "id": agent_id}}
     if issue["status"] == "todo":
         patch["status"] = "in_progress"
-    board.update(issue_id, author, patch)
+
+    def unchanged(current, meta, _stage, _reassigning, _direct_completion):
+        from src.workflow.board.store import WorkChanged
+        if current["assignee"] != issue["assignee"] or meta[1]:
+            raise WorkChanged("负责人已变化，请刷新任务")
+
+    board.update(issue_id, author, patch, authorize=unchanged)
     board.record(issue_id, author, "agent_asked", "asked an agent to work on it",
                  {"agentId": agent_id, "taskId": str(task.get("id") or "")})
     return _view(board, board.issue(issue_id), who, detail=True)

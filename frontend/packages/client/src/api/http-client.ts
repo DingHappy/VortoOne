@@ -1728,6 +1728,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       askAgent: (orgId, id, agentId) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/ask-agent`, { json: { agentId } }),
+      workbenchAction: (orgId, id, input) =>
+        request<Issue>(`${org(orgId)}/issues/${enc(id)}/workbench-action`, { json: input }),
       reviewChannelWork: (orgId, id, decision) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/review`, { json: decision }),
       conversation: (orgId, id) =>

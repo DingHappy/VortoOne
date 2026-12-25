@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import uuid
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -189,6 +189,15 @@ class NotFound(LookupError):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _after(previous: str) -> str:
+    """Two edits in one millisecond must not share an optimistic concurrency token."""
+    now = _now()
+    if now > previous:
+        return now
+    stamp = datetime.fromisoformat(previous.replace("Z", "+00:00")) + timedelta(milliseconds=1)
+    return stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _actor(value: Any) -> Dict[str, str]:
@@ -373,6 +382,64 @@ class Board:
                     for row in conn.execute("SELECT * FROM activity WHERE issue_id = ? ORDER BY created, id",
                                             (issue_id,))]
 
+    def recent_comments(self, issue_id: str) -> List[dict]:
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT id, author, text, created FROM activity WHERE issue_id = ? AND kind = 'comment' "
+                "ORDER BY created DESC, rowid DESC LIMIT 10", (issue_id,))
+            return [{"id": row["id"], "author": json.loads(row["author"]), "text": row["text"],
+                     "createdAt": row["created"]} for row in rows][::-1]
+
+    def workbench_meta(self, issues: list[dict], *, conn=None) -> dict:
+        """Latest assignment and protected dispatch for a visible batch, or within a write transaction."""
+        if not issues:
+            return {}
+        if conn is None:
+            with self._db() as db:
+                return self.workbench_meta(issues, conn=db)
+        cards = {issue["id"]: issue for issue in issues}
+        rows = conn.execute(
+            "WITH visible AS (SELECT value AS id FROM json_each(?)), latest AS ("
+            "SELECT issue_id, max(rowid) AS stamp FROM activity WHERE event IN ('assigned','unassigned') "
+            "AND issue_id IN (SELECT id FROM visible) GROUP BY issue_id) "
+            "SELECT v.id, a.author, a.event, a.params, j.task_id FROM visible v "
+            "LEFT JOIN latest l ON l.issue_id = v.id LEFT JOIN activity a ON a.rowid = l.stamp "
+            "LEFT JOIN channel_message_tasks j ON j.issue_id = v.id AND j.follow_dispatch = 1",
+            (json.dumps(list(cards)),))
+        result = {}
+        for row in rows:
+            issue = cards[row["id"]]
+            by = None
+            if issue["assignee"]:
+                if not row["event"]:
+                    by = issue["createdBy"]
+                elif row["event"] == "assigned" and json.loads(row["params"]) == issue["assignee"]:
+                    by = json.loads(row["author"])
+            result[row["id"]] = (by, bool(row["task_id"]))
+        return result
+
+    def workbench_action(self, issue_id: str, author: dict, body: dict, authorize) -> dict:
+        """Authorize against the same assignment, revision and dispatch that the action will update."""
+        with TASK_STATE_LOCK, self._db(write=True) as conn:
+            issue = self._issue(conn, issue_id)
+            authorize(issue, self.workbench_meta([issue], conn=conn)[issue_id])
+            action = body["action"]
+            at = _after(issue["updatedAt"])
+            if action == "criterion":
+                self._tick(conn, issue, body["criterionId"], body["done"], author, body["text"], at)
+            else:
+                if action != "comment":
+                    stage = {"start": "in_progress", "submit": "in_review",
+                             "accept": "done", "return": "in_progress"}[action]
+                    conn.execute("UPDATE issues SET status = ?, column_id = ? WHERE id = ?",
+                                 (stage, self._column_for(conn, stage), issue_id))
+                    self._event(conn, issue_id, author, "status_changed", f"moved it to {stage}",
+                                {"from": issue["status"], "to": stage})
+                if body.get("text"):
+                    self._comment(conn, issue_id, author, body["text"], at)
+                conn.execute("UPDATE issues SET updated = ? WHERE id = ?", (at, issue_id))
+            return self._issue(conn, issue_id)
+
     # ── 写：卡片 ──────────────────────────────────────────────────────────────
     def _column_for(self, conn, stage: str) -> str:
         row = conn.execute("SELECT id FROM columns WHERE stage = ? ORDER BY position LIMIT 1", (stage,)).fetchone()
@@ -473,6 +540,18 @@ class Board:
         with self._db() as conn:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
+
+    def paused_message_tasks(self, issue_ids: List[str]) -> Dict[str, dict]:
+        """Fetch only current pause candidates for the visible cards, in a single query."""
+        if not issue_ids:
+            return {}
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT issue_id, task_id, state, follow_dispatch, actor_id, review_actor_id, revision "
+                "FROM channel_message_tasks WHERE follow_dispatch = 1 AND state = 'paused' "
+                "AND task_id IS NOT NULL AND issue_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(issue_ids),))
+            return {row["issue_id"]: dict(row) for row in rows}
 
     def read_message_task(self, issue_id):
         """Look up the dispatch receipt without migrating a legacy board."""
@@ -1150,7 +1229,25 @@ class Board:
                          (json.dumps(receipt, ensure_ascii=False), dispatch_id))
             return receipt
 
-    def update(self, issue_id: str, author: Dict[str, str], patch: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def _original_channel_assignment(conn, issue, author, patch):
+        # A confirmed one-person suggestion looks like a manual card. Only its
+        # immutable dispatch receipt and untouched handoff history distinguish it.
+        if (patch != {"status": "done"} or issue["status"] != "todo" or issue["criteria"]
+                or issue["assignee"] != author or author.get("type") != "person"):
+            return False
+        return conn.execute(
+            "SELECT 1 FROM channel_recommendation_dispatches "
+            "WHERE json_extract(receipt, '$.issueId') = :issue "
+            "AND json_extract(receipt, '$.status') = 'assigned' "
+            "AND json_extract(plan, '$.kind') = 'person' "
+            "AND json_extract(plan, '$.primary.id') = :member "
+            "AND NOT EXISTS (SELECT 1 FROM activity WHERE issue_id = :issue "
+            "AND event IN ('assigned', 'unassigned', 'status_changed')) LIMIT 1",
+            {"issue": issue["id"], "member": author["id"]},
+        ).fetchone() is not None
+
+    def update(self, issue_id: str, author: Dict[str, str], patch: Dict[str, Any], *, authorize=None) -> Dict[str, Any]:
         allowed = {"title", "description", "status", "priority", "assignee", "dueDate", "labels", "boardRank",
                    "githubUrl", "columnId", "projectId", "criteria", "criterionChange"}
         if "criteria" in patch and "criterionChange" in patch:
@@ -1232,6 +1329,9 @@ class Board:
             if not changes:
                 return current
             reassigning = "assignee" in patch and patch["assignee"] != current["assignee"]
+            if authorize and (reassigning or stage is not None or "criteria" in patch or "criterionChange" in patch):
+                authorize(current, self.workbench_meta([current], conn=conn)[issue_id], stage, reassigning,
+                          self._original_channel_assignment(conn, current, author, patch))
             # A rank-only drag also submits the existing column. Keep its review attached.
             detaching = reassigning or (stage is not None and stage != current["status"])
             if detaching:
@@ -1241,7 +1341,7 @@ class Board:
                 ).fetchone()
                 if managed_review and author["id"] != managed_review["review_actor_id"]:
                     raise BoardError("只有确认交付的所有者能移交待验收的工作")
-            changes["updated"] = _now()
+            changes["updated"] = _after(current["updatedAt"])
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))
             if detaching:
@@ -1261,19 +1361,26 @@ class Board:
         return self.issue(issue_id)
 
     def set_criterion(self, issue_id: str, criterion_id: str, done: bool, author: Dict[str, str], *,
-                      expected_text: Any = None) -> Dict[str, Any]:
+                      expected_text: Any = None, authorize=None) -> Dict[str, Any]:
         if type(done) is not bool:
             raise BoardError("done 要是布尔值")
         with TASK_STATE_LOCK, self._db(write=True) as conn:
-            criteria = self._issue(conn, issue_id)["criteria"]
-            found = next((item for item in criteria if item["id"] == criterion_id), None)
-            if found is None:
-                raise NotFound("没有这条验收项")
-            _check_criterion_text(found, expected_text)
-            found["done"], found["doneBy"] = done, author if done else None
-            conn.execute("UPDATE issues SET criteria = ?, updated = ? WHERE id = ?",
-                         (json.dumps(criteria), _now(), issue_id))
+            issue = self._issue(conn, issue_id)
+            if authorize:
+                authorize(issue, self.workbench_meta([issue], conn=conn)[issue_id])
+            self._tick(conn, issue, criterion_id, done, author, expected_text, _after(issue["updatedAt"]))
             return self._issue(conn, issue_id)
+
+    @staticmethod
+    def _tick(conn, issue, criterion_id, done, author, expected_text, at):
+        criteria = issue["criteria"]
+        found = next((item for item in criteria if item["id"] == criterion_id), None)
+        if found is None:
+            raise NotFound("没有这条验收项")
+        _check_criterion_text(found, expected_text)
+        found["done"], found["doneBy"] = done, author if done else None
+        conn.execute("UPDATE issues SET criteria = ?, updated = ? WHERE id = ?",
+                     (json.dumps(criteria), at, issue["id"]))
 
     def delete(self, issue_id: str) -> None:
         with TASK_STATE_LOCK, self._db(write=True) as conn:
@@ -1284,13 +1391,18 @@ class Board:
 
     def comment(self, issue_id: str, author: Dict[str, str], text: Any) -> Dict[str, Any]:
         body = _text(text, MAX_COMMENT, "评论", required=True)
-        self.issue(issue_id)
-        comment_id = uuid.uuid4().hex
-        with self._db() as conn:
-            conn.execute("INSERT INTO activity(id, issue_id, kind, author, text, created) "
-                         "VALUES(?, ?, 'comment', ?, ?, ?)", (comment_id, issue_id, json.dumps(author), body, _now()))
-            conn.execute("UPDATE issues SET updated = ? WHERE id = ?", (_now(), issue_id))
+        with self._db(write=True) as conn:
+            at = _after(self._issue(conn, issue_id)["updatedAt"])
+            comment_id = self._comment(conn, issue_id, author, body, at)
+            conn.execute("UPDATE issues SET updated = ? WHERE id = ?", (at, issue_id))
         return next(item for item in self.activity(issue_id) if item["id"] == comment_id)
+
+    @staticmethod
+    def _comment(conn, issue_id, author, body, at):
+        comment_id = uuid.uuid4().hex
+        conn.execute("INSERT INTO activity(id, issue_id, kind, author, text, created) "
+                     "VALUES(?, ?, 'comment', ?, ?, ?)", (comment_id, issue_id, json.dumps(author), body, at))
+        return comment_id
 
     def record(self, issue_id: str, author: Dict[str, str], event: str, text: str,
                params: Optional[Dict[str, str]] = None, *, auto: bool = False) -> None:

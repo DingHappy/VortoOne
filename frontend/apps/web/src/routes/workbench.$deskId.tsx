@@ -8,15 +8,16 @@ import { WorkbenchContextDrawer } from "@/components/workbench/WorkbenchContextD
 import { useWorkbench } from "@/components/workbench/WorkbenchProvider";
 
 export const Route = createFileRoute("/workbench/$deskId")({
-  validateSearch: (search: Record<string, unknown>): { sessionId?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { sessionId?: string; view?: "diff" | "files" | "chat" } => ({
     sessionId: typeof search.sessionId === "string" ? search.sessionId : undefined,
+    view: search.view === "diff" || search.view === "files" || search.view === "chat" ? search.view : undefined,
   }),
   component: WorkbenchDeskRoute,
 });
 
 function WorkbenchDeskRoute() {
   const { deskId } = Route.useParams();
-  const { sessionId } = Route.useSearch();
+  const { sessionId, view } = Route.useSearch();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { desks, loadingDesks } = useWorkbench();
@@ -48,17 +49,34 @@ function WorkbenchDeskRoute() {
     );
   }
 
+  // Built-in chat cannot access a checkout. Reopening a managed file session
+  // should land in its editor, while an explicit switch to chat remains linkable.
+  const opensFiles = (id?: string | null) => {
+    const target = id ? desk.sessions?.find((s) => s.id === id) : desk.sessions?.[0];
+    return target?.tool_id === "builtin" && target.view_mode !== "terminal" && !!target.worktree_path;
+  };
   return (
     <DeskWorkspace
-      key={JSON.stringify([desk.id, sessionId])}
+      key={desk.id}
       desk={desk}
-      initialSessionId={sessionId}
-      renderDiff={(session, onSwitchToSession, onEditFile) => (
+      selection={{ sessionId: sessionId ?? null, showDiff: view === "diff", showFiles: view === "files" || (!view && opensFiles(sessionId)) }}
+      onSelectionChange={(next) => navigate({
+        to: "/workbench/$deskId",
+        params: { deskId },
+        search: {
+          sessionId: next.sessionId ?? undefined,
+          view: next.showDiff ? "diff" : next.showFiles ? "files" : opensFiles(next.sessionId) ? "chat" : undefined,
+        },
+        replace: true,
+        resetScroll: false,
+      })}
+      renderDiff={(session, onSwitchToSession, onEditFile, onFileCount) => (
         <AnnotatedDiffView
           key={session?.id}
           session={session}
           onSwitchToSession={onSwitchToSession}
           onEditFile={onEditFile}
+          onFileCount={onFileCount}
         />
       )}
       renderBrowser={(session, agentSessions, onSwitchToSession) => (

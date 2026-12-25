@@ -1946,6 +1946,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/workbench-action",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/join-requests",
     "methods": [
       "GET"

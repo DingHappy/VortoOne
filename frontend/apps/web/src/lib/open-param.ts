@@ -57,6 +57,18 @@ export function taskSearch(search: Record<string, unknown>): { open?: string | n
   return { ...openSearch(search), ...m };
 }
 
+/** A link to a team message takes precedence over the private agent picker. */
+export function issueSearch(search: Record<string, unknown>): ReturnType<typeof taskSearch> & {
+  discussion?: true;
+  talk?: true;
+} {
+  const task = taskSearch(search);
+  if (task.m) return task;
+  if (search.discussion === true || search.discussion === "true") return { ...task, discussion: true };
+  if (search.talk === true || search.talk === "true") return { ...task, talk: true };
+  return task;
+}
+
 /** `validateSearch` for the board: a task's, and `project`, the project whose board it is (`none`: tasks with none). */
 export function boardSearch(search: Record<string, unknown>): ReturnType<typeof taskSearch> & { project?: string } {
   const project = projectFilterOf(search.project);

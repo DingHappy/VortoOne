@@ -181,6 +181,7 @@ import type {
   IssueConversationRef,
   IssueInput,
   IssuePatch,
+  WorkbenchAction,
   IssueProject,
   IssueProjectRef,
   IssueProjects,
@@ -1461,6 +1462,7 @@ export interface ApiClient {
     comment(orgId: string, id: string, text: string, attachmentIds?: string[]): Promise<IssueActivity>;
     /** "Pedir à Ada para implementar": assigns the agent and starts its work in the task's conversation. */
     askAgent(orgId: string, id: string, agentId: string): Promise<Issue>;
+    workbenchAction(orgId: string, id: string, input: WorkbenchAction): Promise<Issue>;
     reviewChannelWork(orgId: string, id: string, decision: ChannelWorkDecision): Promise<Issue>;
     /** The task's conversation (made on first use): the thread the chat's routes read and post to (ADR 0145). */
     conversation(orgId: string, id: string): Promise<IssueConversationRef>;

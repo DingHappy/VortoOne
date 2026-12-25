@@ -129,6 +129,61 @@ def test_worktree_files_tree_quick_edit_security_and_optimistic_concurrency(tmp_
     asyncio.run(_run())
 
 
+async def test_fleet_reviews_manual_edits_and_open_annotations(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: False)
+    repo = _init_repo(tmp_path)
+    svc = WorkbenchService(tmp_path / "state")
+    try:
+        desk = svc.create_desk(owner_subject="owner", title="Files", kind="code", repo_root=str(repo))
+        session = await svc.create_session(
+            owner_subject="owner", desk_id=desk.id, tool_id="builtin", create_worktree=True
+        )
+
+        async def check_lane(expected: str):
+            fleet = await svc.get_fleet_overview("owner")
+            card, = fleet["sessions"]
+            assert card["lane"] == expected
+            assert fleet["summary"][f"{expected}Count"] == 1
+            return card
+
+        assert (await check_lane("idle"))["worktreeDirty"] is False
+        doc = await svc.read_session_file("owner", session.id, path="README.md")
+        saved = await svc.write_session_file(
+            "owner", session.id, path="README.md", content="# Edited\n", expected_sha256=doc["sha256"]
+        )
+        edited = await check_lane("review")
+        assert edited["executionState"] == "idle"
+        assert edited["worktreeDirty"] is True
+        assert edited["changedFiles"] == 1
+        assert edited["openAnnotations"] == 0
+
+        for state, lane in [("waiting_user", "attention"), ("running", "running"), ("finished", "review")]:
+            svc.store.update_session("owner", session.id, execution_state=state)
+            await check_lane(lane)
+
+        svc.store.update_session("owner", session.id, execution_state="idle")
+        await svc.write_session_file(
+            "owner", session.id, path="README.md", content=doc["content"], expected_sha256=saved["sha256"]
+        )
+        await check_lane("idle")
+        note = svc.create_annotation(
+            owner_subject="owner", session_id=session.id, file_path="README.md", side="new",
+            start_line=1, end_line=1, line_snippet="# Demo", comment="Check the title",
+        )
+        annotated = await check_lane("review")
+        assert annotated["worktreeDirty"] is False
+        assert annotated["openAnnotations"] == 1
+        svc.update_annotation("owner", note.id, status="resolved")
+        await check_lane("idle")
+
+        svc.store.update_session("owner", session.id, native_session_id="resume-id")
+        await check_lane("idle")
+        svc.store.update_session("owner", session.id, execution_state="finished")
+        await check_lane("review")
+    finally:
+        await svc.shutdown()
+
+
 def test_coordinator_fanout_and_bridge_mcp_orchestration_with_rbac(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sandbox_policy, "shell_enabled", lambda: True)

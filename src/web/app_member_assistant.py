@@ -380,7 +380,7 @@ async def _turn(root: str, member_id: str, rid: str, text: str) -> None:
     from src.agents.principal import MEMBER
     from src.llm.usage_ledger import usage_source
     from src.web.assistant_stream import update_preview
-    from src.web.personal_answers import workspace_answer
+    from src.web.personal_answers import private_layout_prompt, workspace_answer
 
     quick = None
     reply, status = "", "failed"
@@ -393,8 +393,10 @@ async def _turn(root: str, member_id: str, rid: str, text: str) -> None:
             sess = await asyncio.to_thread(_session, root, member_id)
             with usage_source(f"personal:{member_id}"):
                 quick = await workspace_answer(sess["agent"], Principal(MEMBER, member_id, root), text)
+                layout = None if quick else private_layout_prompt(sess["agent"], text)
                 answer = quick.text if quick else await sess["agent"].run_turn(
-                    text, mode="build", stream_cb=lambda text: update_preview(run, text))
+                    text, mode="build", stream_cb=lambda text: update_preview(run, text),
+                    **({"text_only_system": layout} if layout else {}))
             reply = str(answer or "").strip()
             if reply:
                 status = "done"
